@@ -1,0 +1,63 @@
+"""ClickHouse HTTP 接口的最小客户端（只用 HTTP 接口，不引入驱动依赖）。"""
+
+import json
+from collections.abc import Iterable, Mapping
+from typing import Any
+
+import httpx
+
+
+class ClickHouseError(Exception):
+    pass
+
+
+class ClickHouse:
+    def __init__(self, client: httpx.AsyncClient, database: str) -> None:
+        self._client = client
+        self.database = database
+
+    @classmethod
+    def create(
+        cls, url: str, database: str, user: str = "default", password: str = "", timeout: float = 30
+    ) -> "ClickHouse":
+        return cls(
+            httpx.AsyncClient(
+                base_url=url,
+                headers={"X-ClickHouse-User": user, "X-ClickHouse-Key": password},
+                timeout=timeout,
+            ),
+            database,
+        )
+
+    async def aclose(self) -> None:
+        await self._client.aclose()
+
+    async def _post(self, sql: str, body: bytes | None = None, *, use_db: bool = True) -> str:
+        params = {"query": sql} if body is not None else {}
+        # 64 位整数按 JSON 数字输出（默认值随版本变过），金额是 Int64，必须稳定
+        params["output_format_json_quote_64bit_integers"] = "0"
+        if use_db:
+            params["database"] = self.database
+        response = await self._client.post(
+            "/", params=params, content=body if body is not None else sql.encode()
+        )
+        if response.status_code != 200:
+            raise ClickHouseError(response.text.strip()[:500])
+        return response.text
+
+    async def command(self, sql: str, *, use_db: bool = True) -> None:
+        await self._post(sql, use_db=use_db)
+
+    async def query(self, sql: str) -> list[dict[str, Any]]:
+        text = await self._post(sql.rstrip().rstrip(";") + " FORMAT JSONEachRow")
+        return [json.loads(line) for line in text.splitlines() if line]
+
+    async def insert(self, table: str, rows: Iterable[Mapping[str, Any]]) -> int:
+        payload = "\n".join(json.dumps(row, ensure_ascii=False, default=str) for row in rows)
+        if not payload:
+            return 0
+        # 同步插入：返回即已落盘，之后才能在 Valkey 中确认消息
+        await self._post(
+            f"INSERT INTO {table} SETTINGS async_insert=0 FORMAT JSONEachRow", payload.encode()
+        )
+        return payload.count("\n") + 1

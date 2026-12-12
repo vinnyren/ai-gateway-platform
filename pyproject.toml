@@ -58,6 +58,8 @@ known-first-party = ["gw_domain", "gw_contracts", "gateway_ext", "portal_api", "
 python_version = "3.12"
 warn_unused_configs = true
 ignore_missing_imports = true
+# 各包 tests/ 都有 conftest.py 且无 __init__.py，同名模块会让 mypy 拒绝检查
+exclude = ['(^|/)tests/conftest\.py$']
 
 [[tool.mypy.overrides]]
 module = ["gw_domain.*", "gw_contracts.*"]

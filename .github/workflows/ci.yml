@@ -28,9 +28,26 @@ jobs:
         ports: ["5432:5432"]
         options: >-
           --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+      valkey:
+        image: valkey/valkey:8
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "valkey-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
+      clickhouse:
+        image: clickhouse/clickhouse-server:25.8
+        env:
+          # 测试用：默认用户无密码且允许从宿主机访问
+          CLICKHOUSE_SKIP_USER_SETUP: "1"
+        ports: ["8123:8123"]
+        options: >-
+          --health-cmd "clickhouse-client --query 'SELECT 1'" --health-interval 5s
+          --health-timeout 5s --health-retries 20
     env:
       PORTAL_TEST_ADMIN_URL: postgresql://postgres:pw@localhost:5432/postgres
       PORTAL_REQUIRE_DB: "1"
+      WORKER_TEST_VALKEY_URL: redis://localhost:6379/15
+      WORKER_TEST_CLICKHOUSE_URL: http://localhost:8123
+      WORKER_REQUIRE_SERVICES: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6

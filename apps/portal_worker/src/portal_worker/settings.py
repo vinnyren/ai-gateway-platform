@@ -1,0 +1,23 @@
+import socket
+
+from pydantic import SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class WorkerSettings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="WORKER_", env_file=".env", extra="ignore")
+
+    # 与 LiteLLM 插件写入的是同一个实例（插件侧变量为 GATEWAY_VALKEY_URL）
+    valkey_url: str = "redis://localhost:6379/0"
+    consumer_group: str = "portal_worker"
+    consumer_name: str = socket.gethostname()
+
+    clickhouse_url: str = "http://localhost:8123"
+    clickhouse_user: str = "default"
+    clickhouse_password: SecretStr = SecretStr("")
+    clickhouse_database: str = "usage"
+
+    batch_size: int = 500
+    block_ms: int = 1000
+    # 其他消费者崩溃后，其未确认消息闲置超过此时长即被接管
+    claim_idle_ms: int = 300_000

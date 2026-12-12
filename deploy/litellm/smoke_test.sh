@@ -3,6 +3,7 @@
 #   1. 设置 LITELLM_LICENSE 时必须拒绝启动（退出码 78）
 #   2. 正常启动后，经 gateway_ext 钩子完成一次模拟调用
 #   3. 门户使用的 Admin API 契约测试（需在仓库根目录、有 uv）
+#   4. 门户令牌的调用产生结算事件（Valkey Stream）；发往 Langfuse 的数据不含调用内容
 set -euo pipefail
 IMAGE="${1:?usage: smoke_test.sh <image>}"
 
@@ -18,10 +19,16 @@ echo "ok"
 
 echo "== 2. 模拟调用"
 docker network create gw-smoke >/dev/null
-trap 'docker rm -f gw-pg gw-litellm >/dev/null 2>&1; docker network rm gw-smoke >/dev/null 2>&1' EXIT
+trap 'docker rm -f gw-pg gw-litellm gw-valkey gw-otlp >/dev/null 2>&1; docker network rm gw-smoke >/dev/null 2>&1' EXIT
 docker run -d --name gw-pg --network gw-smoke -e POSTGRES_PASSWORD=pw -e POSTGRES_DB=litellm postgres:16 >/dev/null
+docker run -d --name gw-valkey --network gw-smoke valkey/valkey:8 >/dev/null
+docker run -d --name gw-otlp --network gw-smoke \
+  -v "$(cd "$(dirname "$0")" && pwd)/fake_otlp_collector.py:/collector.py:ro" \
+  python:3.12-slim python /collector.py 4318 /tmp/otlp.bin >/dev/null
 docker run -d --name gw-litellm --network gw-smoke -p 4000:4000 \
   -e LITELLM_MASTER_KEY=sk-smoke -e DATABASE_URL=postgresql://postgres:pw@gw-pg:5432/litellm \
+  -e GATEWAY_VALKEY_URL=redis://gw-valkey:6379/0 \
+  -e LANGFUSE_OTEL_HOST=http://gw-otlp:4318 -e LANGFUSE_PUBLIC_KEY=pk-lf-smoke -e LANGFUSE_SECRET_KEY=sk-lf-smoke \
   "$IMAGE" >/dev/null
 for _ in $(seq 1 90); do
   curl -sf localhost:4000/health/liveliness >/dev/null && break
@@ -39,4 +46,30 @@ echo "== 3. Admin API 契约"
 LITELLM_CONTRACT_URL=http://localhost:4000 LITELLM_CONTRACT_KEY=sk-smoke \
   uv run pytest -q -p no:cacheprovider packages/contracts/tests/test_litellm_admin_contract.py \
   || { docker logs gw-litellm | tail -50; exit 1; }
+echo "ok"
+
+echo "== 4. 结算事件与 Langfuse 元数据"
+MARK="SMOKE-SECRET-$$"
+key=$(curl -sf localhost:4000/key/generate -H "Authorization: Bearer sk-smoke" -H "Content-Type: application/json" \
+  -d '{"metadata":{"kind":"internal","token_id":"tok-smoke","department_id":"dep-smoke","employee_id":"emp-smoke"}}' \
+  | python3 -c 'import sys, json; print(json.load(sys.stdin)["key"])')
+for stream in false true; do
+  curl -sf localhost:4000/v1/chat/completions -H "Authorization: Bearer $key" -H "Content-Type: application/json" \
+    -d "{\"model\":\"mock-chat\",\"stream\":$stream,\"messages\":[{\"role\":\"user\",\"content\":\"$MARK\"}]}" >/dev/null
+done
+for _ in $(seq 1 30); do
+  n=$(docker exec gw-valkey valkey-cli XLEN usage_events)
+  exports=$(docker exec gw-otlp sh -c 'grep -c "^=== " /tmp/otlp.bin 2>/dev/null || echo 0')
+  [ "$n" -ge 2 ] && [ "$exports" -ge 1 ] && break
+  sleep 2
+done
+echo "usage_events=$n otlp_exports=$exports"
+[ "$n" -ge 2 ] || { docker logs gw-litellm 2>&1 | tail -50; echo "结算事件未写入"; exit 1; }
+docker exec gw-valkey valkey-cli XRANGE usage_events - + COUNT 1 | grep -q '"principal_id":"dep-smoke"' \
+  || { echo "结算事件内容不符"; exit 1; }
+[ "$exports" -ge 1 ] || { docker logs gw-litellm 2>&1 | tail -50; echo "Langfuse 未收到数据"; exit 1; }
+if docker exec gw-otlp grep -q "$MARK" /tmp/otlp.bin; then
+  echo "发往 Langfuse 的数据包含调用内容"; exit 1
+fi
+docker exec gw-otlp grep -q "tok-smoke" /tmp/otlp.bin || { echo "Langfuse 未收到令牌元数据"; exit 1; }
 echo "ok"
