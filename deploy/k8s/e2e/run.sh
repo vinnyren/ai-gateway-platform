@@ -16,6 +16,7 @@ step() { echo; echo "==> $*"; }
 diagnose() {
   echo; echo "==> 失败诊断"
   kubectl get pods -A -o wide || true
+  kubectl describe nodes | sed -n "/Allocated resources/,/Events/p" || true
   kubectl -n "$NS" get events --sort-by=.lastTimestamp | tail -60 || true
   kubectl -n "$NS" get cluster,database,objectstore,backup,clickhouseinstallation,keycloak,keycloakrealmimport -o wide || true
   for pod in $(kubectl -n "$NS" get pods -o name 2>/dev/null); do
