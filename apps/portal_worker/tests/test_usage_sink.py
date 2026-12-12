@@ -157,3 +157,36 @@ async def test_run_loop_stops(valkey: "redis.Redis", ch: ClickHouse, stream: str
     stop.set()
     await asyncio.wait_for(task, 5)
     assert (await ch.query("SELECT count() AS n FROM usage_event"))[0]["n"] == 1
+
+
+async def test_run_recovers_when_clickhouse_is_down_at_startup(
+    valkey: "redis.Redis", ch: ClickHouse, stream: str
+) -> None:
+    sink = _sink(valkey, ch, stream, retry_delay=0.05)
+    await sink.ensure_group()
+    await _publish(valkey, stream, _event("call-1"))
+    real_insert = ch.insert
+    ch.insert = _broken  # type: ignore[method-assign]
+    with pytest.raises(ClickHouseError):
+        await sink.poll_once()  # 留下一条本消费者未确认的消息，模拟崩溃前状态
+
+    stop = asyncio.Event()
+    task = asyncio.create_task(sink.run(stop))
+    await asyncio.sleep(0.2)
+    assert not task.done()  # ClickHouse 不可用时启动恢复失败，进程不退出
+    await _publish(valkey, stream, _event("call-2"))
+    ch.insert = real_insert  # type: ignore[method-assign]
+    for _ in range(100):
+        if (await valkey.xpending(stream, "g"))["pending"] == 0:
+            rows = await ch.query("SELECT count() AS n FROM usage_event")
+            if rows[0]["n"] == 2:
+                break
+        await asyncio.sleep(0.05)
+    stop.set()
+    await asyncio.wait_for(task, 5)
+    assert (await ch.query("SELECT count() AS n FROM usage_event"))[0]["n"] == 2
+    assert (await valkey.xpending(stream, "g"))["pending"] == 0
+
+
+async def _broken(*args: object, **kwargs: object) -> int:
+    raise ClickHouseError("down")

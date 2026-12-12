@@ -11,6 +11,7 @@ Valkey Stream 消费组语义是「至少一次」：写入 ClickHouse 成功后
 """
 
 import asyncio
+import contextlib
 import logging
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
@@ -76,6 +77,7 @@ class UsageSink:
         batch_size: int = 500,
         block_ms: int = 1000,
         claim_idle_ms: int = 300_000,
+        retry_delay: float = 5.0,
     ) -> None:
         self.valkey = valkey
         self.ch = ch
@@ -85,6 +87,7 @@ class UsageSink:
         self.batch_size = batch_size
         self.block_ms = block_ms
         self.claim_idle_ms = claim_idle_ms
+        self.retry_delay = retry_delay
 
     async def ensure_group(self) -> None:
         try:
@@ -162,23 +165,25 @@ class UsageSink:
         return await self._handle(messages)
 
     async def run(self, stop: asyncio.Event, claim_every: float = 60.0) -> None:
-        await self.ensure_group()
-        await self.drain_own_pending()
+        """消费直到 stop 被设置。任何故障（含启动时 Valkey/ClickHouse 不可用）都退避重试。
+
+        每次（重新）进入正常消费前，先处理本消费者名下未确认的消息，保证它们先于新消息写入。
+        """
         loop = asyncio.get_running_loop()
+        recovered = False
         next_claim = 0.0
         while not stop.is_set():
             try:
+                if not recovered:
+                    await self.ensure_group()
+                    await self.drain_own_pending()
+                    recovered = True
                 if loop.time() >= next_claim:
                     await self.claim_stale()
                     next_claim = loop.time() + claim_every
                 await self.poll_once()
-            except Exception:
+            except Exception:  # 未确认的消息不会丢，退避后从恢复步骤重来
                 logger.exception("usage sink iteration failed; retrying")
-                await asyncio.sleep(5)
-                await self.drain_own_pending_safely()
-
-    async def drain_own_pending_safely(self) -> None:
-        try:
-            await self.drain_own_pending()
-        except Exception:
-            logger.exception("retrying own pending messages failed")
+                recovered = False
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(stop.wait(), self.retry_delay)
