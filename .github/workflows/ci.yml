@@ -47,6 +47,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: apps/portal_web/package.json
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -69,6 +71,8 @@ jobs:
       - name: Python 运行时依赖
         run: uv run python tools/license_gate/check.py python
       - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: apps/portal_web/package.json
       - uses: actions/setup-node@v4
         with:
           node-version: 22
