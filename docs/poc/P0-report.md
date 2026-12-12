@@ -1,26 +1,26 @@
-# P0 PoC 报告（本地可验证部分）
+# P0 PoC 报告
 
 | 项 | 内容 |
 |----|------|
 | 日期 | 2026-12-12 |
 | 对应 | 开发技术方案 v1.1 第 13.1 节 PoC 清单 |
 | 环境 | LiteLLM 1.113.3（pip 安装，与派生镜像同版本）、PostgreSQL 16、Valkey 7.2.14（apt；ADR-0002 目标为 Valkey 8，待复测）、4 vCPU 沙箱 |
-| 上游 | 自写假上游 `poc/p0/fake_upstream.py`：OpenAI 兼容，流式每句 0.2 s，末尾带 usage（含 `cached_tokens`、`reasoning_tokens`） |
-| 代码 | `poc/p0/`：探针钩子、假上游、预扣/结算 Lua 原型、压测脚本 |
+| 上游 | 自写假上游 `poc/p0/fake_upstream.py`：OpenAI 兼容，流式每句 0.2 s，末尾带 usage（含 `cached_tokens`、`reasoning_tokens`）。2026-12-12 补测真实上游：火山方舟 Coding Plan（见文末「真实上游补测」） |
+| 代码 | `poc/p0/`：探针钩子、假上游、预扣/结算 Lua 原型、压测脚本；真实上游补测用 `upstream_usage.py`、`real_upstream_cases.py`、`config_ark.yaml` |
 
 ## 结论一览
 
 | # | 假设 | 结论 | 对方案的影响 |
 |---|------|------|--------------|
 | 1 | 钩子抛异常可控制状态码与错误体 | ✅ 成立，须用 `ProxyException` | 5.4 节写明用法 |
-| 2 | 回调可取得完整 usage | ⚠️ 假上游下成立；真实 8 家上游**未测** | 需开放网络与 API Key |
-| 3 | 断连后回调带已产生 usage | ⚠️ 有回调，但 usage 是 LiteLLM **本地估算** | 结算事件须标注 usage 来源 |
+| 2 | 回调可取得完整 usage | ✅ 火山方舟 2 个模型成立（缓存、推理 token 完整）；⚠️ 豆包流式**重复下发 usage 块**；其余 7 家**未测**，千帆额度用尽 | 计费只取回调 usage，不累加流式 usage 块 |
+| 3 | 断连后回调带已产生 usage | ⚠️ 有回调，但 usage 是 LiteLLM **本地估算**（真实上游复测结论相同） | 结算事件须标注 usage 来源 |
 | 4 | 钩子内可读令牌 metadata | ✅ 成立 | 无 |
 | 5 | 多副本限流计数一致 | ✅ 成立（2 实例共用 Valkey） | 无 |
 | 6 | 所用能力无许可证可用 | ❌ **`/global/spend/report` 是 Enterprise 功能** | 6.4 节更正数据来源 |
 | 7 | 插件附加时延 P99 < 3 ms | ✅ 插件对吞吐无可测影响；❗ LiteLLM 本身吞吐偏低 | 性能风险上调，P1 须在生产规格硬件复测 |
 | 8 | 预扣 Lua 在 Valkey 上行为正确 | ✅ 成立（7.2） | Valkey 8 复测 |
-| 9 | 流式可按句截断 | ⚠️ 能截断，但**截断后的调用对 LiteLLM 完全不可见** | 插件须自行产出结算事件；需决策（见文末） |
+| 9 | 流式可按句截断 | ⚠️ 能截断，但**截断后的调用对 LiteLLM 完全不可见**；真实上游下**逐块匹配会漏，须按句缓冲后再下发** | 插件须自行产出结算事件（已决策，见文末）；输出侧按句缓冲 |
 | 10 | 内容安全接口时延 | ⏸ 未测 | 需云厂商账号 |
 
 ## 逐项记录
@@ -45,13 +45,13 @@
 - `response_cost` 按 `model_info` 单价计算，未对缓存 token 打折（未配置缓存价）。
 - OpenAI 文档口径下 `completion_tokens` 已包含 `reasoning_tokens`（本 PoC 的假上游无法验证这一点）。`gw_domain.pricing.Usage` 要求字段互不重叠，适配器须按各上游口径归一化（OpenAI 口径为 `output = completion − reasoning`），这一点必须在真实上游上逐家确认。
 
-真实上游各家字段差异**未验证**：本会话网络不允许访问模型 API。
+真实上游补测见文末「真实上游补测」：火山方舟两个模型的字段与假上游一致；其余各家仍**未验证**。
 
 ### #3 客户端中途断开
 
 客户端 0.7 s 后断开（已收 4 句）：成功回调**会触发**，SpendLogs 有记录，但 usage 为 `prompt=8, completion=28`，是 LiteLLM 按已下发内容本地估算的（上游实际 `prompt=50`），缓存与推理 token 为 0。
 
-**结论**：断连调用的计费基于估算值。结算事件须带 `usage_source: upstream | estimated` 字段，估算类单独进对账报表。
+**结论**：断连调用的计费基于估算值。结算事件须带 `usage_source: upstream | estimated` 字段，估算类单独进对账报表。真实上游复测结论相同（见文末）。
 
 ### #4 钩子内读取主体信息
 
@@ -105,15 +105,58 @@
 | B. 截断后同步读完上游再返回（不下发） | 2.28 s（等上游生成完） | 成功回调，**上游真实 usage** |
 | C. 截断后后台读完上游 | 0.73 s | LiteLLM 已关闭上游连接，读到 0 块，无回调 |
 
+真实上游复测三种方式结论相同，但发现**逐块匹配违规词会漏**，见文末「真实上游补测」。
+
 ### #10 内容安全时延
 
 未测：需要已签约云厂商的内容安全接口账号与网络放行。
+
+## 真实上游补测（2026-12-12）
+
+| 项 | 内容 |
+|----|------|
+| 上游 | 火山方舟 Coding Plan，OpenAI 兼容接口 `https://ark.cn-beijing.volces.com/api/coding/v3`；千帆 Token Plan `https://qianfan.baidubce.com/v2/tokenplan/personal` |
+| 模型 | `deepseek-v4-1-flash-261017`、`doubao-seed-2-1-lite-260915` |
+| 方式 | 先直连上游记录原始 usage（`upstream_usage.py`），再经 LiteLLM 1.113.3 ＋ 探针钩子复测 #2 #3 #9（`config_ark.yaml`、`real_upstream_cases.py`） |
+| 局限 | 两者都是**个人订阅接口**，结论只代表这两个接口，按量计费接口（方舟 `/api/v3`、千帆 `/v2`）的字段可能不同；个人订阅不得用于生产。千帆调用全部返回 429 `credit_quota_exceeded`（Token Plan Person monthly quota limit exceeded），**未能测试** |
+
+### #2 usage 字段
+
+| 场景 | 结果 |
+|------|------|
+| 非流式，同一长前缀连续两次（deepseek） | 第二次 `prompt_tokens_details.cached_tokens = 1408 / 1486`，前缀缓存生效；`completion_tokens_details.reasoning_tokens` 每次都有 |
+| 流式，带 `stream_options.include_usage` | 末尾 usage 块字段齐全 |
+| 流式，**不带** `include_usage` | 方舟**仍然**在末尾下发 usage |
+| 流式，豆包 `doubao-seed-2-1-lite` | 上游把同一个末尾 usage 块**下发两次**（内容完全相同） |
+| 经 LiteLLM | 回调 `standard_logging_object` 中 `prompt/completion/total_tokens` 与缓存、推理 token 均与上游一致；豆包重复的 usage 只计一次，客户端也只收到一次 |
+| 推理开关 | 方舟的 `thinking` 参数直接放在请求顶层会被 LiteLLM 以 400 拒绝（`openai/` 模型不认识该参数），须放进 `extra_body` |
+
+**结论**：计费**只取 LiteLLM 回调里的 usage**，不得自行累加流式响应中的 usage 块，否则豆包类模型会重复计费。适配器须处理上游私有参数（如 `thinking`）经 `extra_body` 透传。
+
+### #3 客户端中途断开
+
+流式请求（约 800 字文章）在 4 s 后断开（仍处于推理阶段）：成功回调触发，`prompt_tokens = 29`；同一提示词直连上游得到的真实 `prompt_tokens = 26`。说明回调中的 usage 仍是 LiteLLM 本地估算，结论与假上游一致。与假上游不同的是，这次估算把已下发的推理内容计入了 `reasoning_tokens`。
+
+### #9 流式截断
+
+| 方式 | 客户端 | 回调与 usage |
+|------|--------|--------------|
+| A. 截断即返回 | 0.9–1.6 s 收到 `content_filter` | 无回调，无记录 |
+| B. 截断后读完上游再返回 | 1.1 s（本例输出很短） | 成功回调，上游真实 usage |
+| C. 截断后后台读完上游 | 0.9 s | 无回调，无 `bg_drained` 记录 |
+
+三种方式结论与假上游一致，已决策的方式 A＋插件自报不变。但发现两个问题：
+
+1. **逐块匹配会漏**：假上游每块是一整句，真实上游会把一个词拆到多个块里（如 `BAN` ＋ `NED`）。原探针钩子按单块匹配，两次都没拦住，违规词原样下发给客户端。探针已改为匹配累积内容（`probe_hooks.py`）。
+2. **累积匹配仍会泄露前缀**：改为累积匹配后能截断，但违规词的第一个字符 `B` 在识别前已经下发。
+
+**结论**：输出侧内容安全必须**按句缓冲**：钩子先缓存当前句，整句送审通过后再下发，不能边收边下发、事后截断。这会给每句增加一次送审延迟，首字时延受第一句送审耗时影响，需结合 #10 实测评估。
 
 ## 未完成项与所需支持
 
 | 项 | 需要 |
 |----|------|
-| #2 真实上游 usage | 开放各模型 API 主机的网络访问，并通过安全表单提供各家 API Key |
+| #2 真实上游 usage | 火山方舟已补测。其余各家（含千帆，Token Plan 当月额度已用尽）仍需网络放行与 API Key；个人订阅接口（Coding Plan / Token Plan）之外，还应补测按量计费接口 |
 | #10 内容安全时延 | 云厂商内容安全接口的网络放行与账号凭证 |
 | Valkey 8 复测 | 在派生镜像 CI 或预发环境用 `valkey/valkey:8` 复跑 `bench_reserve.py` |
 | 生产规格性能 | P1 在目标机型上复测，定位 LiteLLM 单 worker 瓶颈 |
