@@ -47,6 +47,13 @@ def _conflict() -> HTTPException:
     return HTTPException(status.HTTP_409_CONFLICT, "already exists")
 
 
+async def _lock_token(session: SessionDep, token_id: uuid.UUID) -> ApiToken:
+    token = await session.get(ApiToken, token_id, with_for_update=True, populate_existing=True)
+    if token is None:  # 令牌行不会被删除
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "token not found")
+    return token
+
+
 async def _department(session: SessionDep, department_id: uuid.UUID) -> Department:
     department = await session.get(Department, department_id)
     if department is None:
@@ -300,31 +307,45 @@ async def issue_token(
     session.add(token)
     await session.commit()
 
-    # 第 2 步：在 LiteLLM 签发
+    # 第 2 步：在 LiteLLM 签发（不持锁，避免长事务）
     try:
         issued = await issue_key(litellm, token)
     except LiteLLMAdminError as exc:
-        token.status = TokenStatus.FAILED
-        await audit.append(
-            session,
-            actor,
-            "token.issue_failed",
-            "api_token",
-            str(token.id),
-            after=token_snapshot(token),
-            note=f"litellm {exc.status}",
-        )
+        locked = await _lock_token(session, token.id)
+        if locked.status == TokenStatus.PENDING:
+            locked.status = TokenStatus.FAILED
+            await audit.append(
+                session,
+                actor,
+                "token.issue_failed",
+                "api_token",
+                str(locked.id),
+                after=token_snapshot(locked),
+                note=f"litellm {exc.status}",
+            )
         await session.commit()
         raise _upstream_error(exc) from exc
 
-    # 第 3 步：回写哈希并审计（审计里不含任何密钥材料）
-    token.status = TokenStatus.ACTIVE
-    token.litellm_key_hash = issued.key_hash
+    # 第 3 步：加锁复查后回写。签发期间令牌可能已被吊销或被对账收尾，
+    # 此时不得激活，必须删掉刚签发的 key
+    locked = await _lock_token(session, token.id)
+    if locked.status != TokenStatus.PENDING:
+        final_status = locked.status
+        await session.rollback()
+        try:
+            await litellm.delete_keys([issued.key_hash])
+        except LiteLLMAdminError as exc:
+            raise _upstream_error(exc) from exc
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, f"token became {final_status} during issuance"
+        )
+    locked.status = TokenStatus.ACTIVE
+    locked.litellm_key_hash = issued.key_hash
     await audit.append(
-        session, actor, "token.issue", "api_token", str(token.id), after=token_snapshot(token)
+        session, actor, "token.issue", "api_token", str(locked.id), after=token_snapshot(locked)
     )
     await session.commit()
-    return IssuedTokenOut(**TokenOut.model_validate(token).model_dump(), key=issued.plaintext)
+    return IssuedTokenOut(**TokenOut.model_validate(locked).model_dump(), key=issued.plaintext)
 
 
 @router.get("/departments/{department_id}/tokens", response_model=list[TokenOut])
@@ -349,9 +370,7 @@ async def revoke_token(
     actor: ActorDep,
     litellm: LiteLLMDep,
 ) -> ApiToken:
-    token = await session.get(ApiToken, token_id, with_for_update=True)
-    if token is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "token not found")
+    token = await _lock_token(session, token_id)
     me = await employee_of(session, principal)
     if me is not None and token.employee_id == me.id:
         await require(request, session, principal, token.department_id, "token", "revoke_own")

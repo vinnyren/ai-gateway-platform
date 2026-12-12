@@ -4,6 +4,7 @@ import json
 import secrets
 import time
 import uuid
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 import httpx
@@ -22,9 +23,14 @@ class FakeLiteLLM:
         self.teams: dict[str, dict[str, Any]] = {}
         self.keys: dict[str, dict[str, Any]] = {}  # hash -> key 记录
         self.fail_next: dict[str, int] = {}  # path -> 返回的错误码（一次性）
+        # 在 /key/generate 返回前执行一次，用于模拟签发期间发生的并发操作
+        self.during_generate: Callable[[], Awaitable[None]] | None = None
 
-    def _handle(self, request: httpx.Request) -> httpx.Response:
+    async def _handle(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
+        if path == "/key/generate" and self.during_generate is not None:
+            hook, self.during_generate = self.during_generate, None
+            await hook()
         if path in self.fail_next:
             return httpx.Response(self.fail_next.pop(path), json={"error": "injected"})
         body = json.loads(request.content) if request.content else {}

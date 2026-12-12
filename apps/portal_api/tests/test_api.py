@@ -205,3 +205,29 @@ async def test_every_write_is_audited_and_chain_verifies(
         await client.get("/api/v1/audit/verify", headers=idp.headers("aud", ["auditor"]))
     ).json()
     assert report["ok"] is True and report["checked"] == 6
+
+
+async def _pending_token_id(client: httpx.AsyncClient, dept: str, h: dict[str, str]) -> str:
+    listed = (await client.get(f"/api/v1/departments/{dept}/tokens", headers=h)).json()
+    (pending,) = [t for t in listed if t["status"] == "pending"]
+    return str(pending["id"])
+
+
+async def test_revoke_during_issuance_wins(
+    client: httpx.AsyncClient, idp: FakeIdP, litellm: FakeLiteLLM
+) -> None:
+    dept, _, _ = await _setup_dept(client, idp)
+    ha = idp.headers("alice")
+    hb = idp.headers("bob")
+
+    async def revoke_meanwhile() -> None:
+        token_id = await _pending_token_id(client, dept, hb)
+        r = await client.post(f"/api/v1/tokens/{token_id}/revoke", headers=hb)
+        assert r.json()["status"] == "revoked"
+
+    litellm.during_generate = revoke_meanwhile
+    r = await client.post(f"/api/v1/departments/{dept}/tokens", json={"alias": "x"}, headers=ha)
+    assert r.status_code == 409
+    assert litellm.keys == {}  # 刚签发的 key 已被删掉
+    listed = (await client.get(f"/api/v1/departments/{dept}/tokens", headers=ha)).json()
+    assert [t["status"] for t in listed] == ["revoked"]

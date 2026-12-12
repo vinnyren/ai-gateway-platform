@@ -2,9 +2,12 @@
 
 规则：
 - 部门 → team：team_id = dept-<部门 uuid>，确定性生成，ensure_team 幂等，可随时重放
-- 令牌 → key：key_alias = 门户令牌 id。签发分三步：落库 pending → LiteLLM 签发 → 回写 active。
+- 令牌 → key：key_alias = 门户令牌 id。签发分三步：
+  落库 pending → LiteLLM 签发 → 加行锁复查后回写 active。
   中途失败留下的 pending 由 reconcile_pending_tokens 收尾：LiteLLM 里若已有同名 key，
   因明文已丢失只能删掉，令牌标记为 failed，由用户重新签发。
+- 并发约定：改令牌状态的各方（签发回写、吊销、对账）都先拿令牌行锁并复查状态，
+  只有仍为 pending 时才可激活；签发回写发现已非 pending 时删除刚签发的 key。
 """
 
 import uuid
@@ -76,13 +79,15 @@ async def reconcile_pending_tokens(
         ).all()
     done = 0
     for token_id in ids:
-        orphan = await admin.find_key_hash(str(token_id))
-        if orphan:
-            await admin.delete_keys([orphan])
+        # 持行锁复查后再做删除：签发回写也要拿同一把行锁，两者串行。
+        # 若这里先收尾为 failed，随后完成的签发会看到非 pending 并自行删除新 key
         async with sessionmaker() as session, session.begin():
             token = await session.get(ApiToken, token_id, with_for_update=True)
             if token is None or token.status != TokenStatus.PENDING:
                 continue
+            orphan = await admin.find_key_hash(str(token_id))
+            if orphan:
+                await admin.delete_keys([orphan])
             before = token_snapshot(token)
             token.status = TokenStatus.FAILED
             await audit.append(

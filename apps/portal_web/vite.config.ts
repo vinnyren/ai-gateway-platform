@@ -19,7 +19,8 @@ export default defineConfig({
   ],
   server: {
     proxy: {
-      '/api': { target: 'http://localhost:8000', rewrite: path => path.replace(/^\/api/, '') }
+      // 后端路由前缀即 /api/v1，原样转发
+      '/api': { target: 'http://localhost:8000' }
     }
   },
   test: {
