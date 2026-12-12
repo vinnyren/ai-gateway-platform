@@ -59,6 +59,11 @@ services:
       PORTAL_S3_SECRET_KEY: local-secret
       # 本地演示用主密钥（全零），生产由密钥管理系统注入
       PORTAL_CONTENT_KEK: "local:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+      # 成本分摊报表读 portal-worker 写入的日汇总；报表时区须与 WORKER_REPORT_TIMEZONE 一致
+      PORTAL_CLICKHOUSE_URL: http://clickhouse:8123
+      PORTAL_CLICKHOUSE_USER: gateway
+      PORTAL_CLICKHOUSE_PASSWORD: gateway
+      PORTAL_REPORT_TIMEZONE: Asia/Shanghai
       UV_PROJECT_ENVIRONMENT: /tmp/venv
     volumes:
       - ../..:/repo
@@ -164,6 +169,7 @@ services:
       WORKER_CLICKHOUSE_URL: http://clickhouse:8123
       WORKER_CLICKHOUSE_USER: gateway
       WORKER_CLICKHOUSE_PASSWORD: gateway
+      WORKER_REPORT_TIMEZONE: Asia/Shanghai
       WORKER_DATABASE_URL: postgresql+asyncpg://gateway:gateway@postgres:5432/portal
       WORKER_S3_ENDPOINT: http://seaweedfs:8333
       WORKER_S3_ACCESS_KEY: local

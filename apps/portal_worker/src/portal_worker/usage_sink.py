@@ -10,9 +10,9 @@ from typing import Any
 
 import redis.asyncio as redis
 
+from gw_contracts.clickhouse import ClickHouse
 from gw_contracts.events import USAGE_STREAM, UsageEvent
 from gw_domain.money import MICRO_PER_YUAN
-from portal_worker.clickhouse import ClickHouse
 from portal_worker.stream_sink import DEAD_LETTER_SUFFIX, StreamSink
 
 __all__ = ["DEAD_LETTER_SUFFIX", "UsageSink", "cost_micros", "to_row"]

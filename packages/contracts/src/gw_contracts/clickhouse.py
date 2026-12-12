@@ -1,4 +1,8 @@
-"""ClickHouse HTTP 接口的最小客户端（只用 HTTP 接口，不引入驱动依赖）。"""
+"""ClickHouse HTTP 接口的最小客户端（只用 HTTP 接口，不引入驱动依赖）。
+
+portal_worker 写入用量明细与日汇总，portal_api 查询报表，共用此客户端。
+查询参数一律走 ClickHouse 的服务端参数（``{name:Type}`` 占位、``param_name`` 传值），不拼接 SQL。
+"""
 
 import json
 from collections.abc import Iterable, Mapping
@@ -32,24 +36,36 @@ class ClickHouse:
     async def aclose(self) -> None:
         await self._client.aclose()
 
-    async def _post(self, sql: str, body: bytes | None = None, *, use_db: bool = True) -> str:
-        params = {"query": sql} if body is not None else {}
+    async def _post(
+        self,
+        sql: str,
+        body: bytes | None = None,
+        *,
+        use_db: bool = True,
+        params: Mapping[str, Any] | None = None,
+    ) -> str:
+        query_params: dict[str, str] = {"query": sql} if body is not None else {}
+        query_params.update({f"param_{k}": str(v) for k, v in (params or {}).items()})
         # 64 位整数按 JSON 数字输出（默认值随版本变过），金额是 Int64，必须稳定
-        params["output_format_json_quote_64bit_integers"] = "0"
+        query_params["output_format_json_quote_64bit_integers"] = "0"
         if use_db:
-            params["database"] = self.database
+            query_params["database"] = self.database
         response = await self._client.post(
-            "/", params=params, content=body if body is not None else sql.encode()
+            "/", params=query_params, content=body if body is not None else sql.encode()
         )
         if response.status_code != 200:
             raise ClickHouseError(response.text.strip()[:500])
         return response.text
 
-    async def command(self, sql: str, *, use_db: bool = True) -> None:
-        await self._post(sql, use_db=use_db)
+    async def command(
+        self, sql: str, *, use_db: bool = True, params: Mapping[str, Any] | None = None
+    ) -> None:
+        await self._post(sql, use_db=use_db, params=params)
 
-    async def query(self, sql: str) -> list[dict[str, Any]]:
-        text = await self._post(sql.rstrip().rstrip(";") + " FORMAT JSONEachRow")
+    async def query(
+        self, sql: str, params: Mapping[str, Any] | None = None
+    ) -> list[dict[str, Any]]:
+        text = await self._post(sql.rstrip().rstrip(";") + " FORMAT JSONEachRow", params=params)
         return [json.loads(line) for line in text.splitlines() if line]
 
     async def insert(self, table: str, rows: Iterable[Mapping[str, Any]]) -> int:

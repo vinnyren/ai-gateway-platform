@@ -26,3 +26,11 @@ class Settings(BaseSettings):
     # 主密钥：id:base64(32 字节)[,id:base64...]；为空时调阅不可用（加密销毁不需要主密钥）
     content_kek: SecretStr = SecretStr("")
     content_retention_months: int = 6
+
+    # 成本分摊报表（方案 5.15）：读 portal_worker 写入的 ClickHouse 日汇总
+    clickhouse_url: str = "http://localhost:8123"
+    clickhouse_user: str = "default"
+    clickhouse_password: SecretStr = SecretStr("")
+    clickhouse_database: str = "usage"
+    # 仅用于在报表中标注；切日由 portal_worker 的 WORKER_REPORT_TIMEZONE 决定，两者须一致
+    report_timezone: str = "Asia/Shanghai"

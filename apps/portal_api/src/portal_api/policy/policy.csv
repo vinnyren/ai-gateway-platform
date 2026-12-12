@@ -31,3 +31,7 @@ p, compliance, content, request_access
 p, compliance, content, approve_access
 p, compliance, approval, read
 p, compliance, department, read
+p, platform_admin, cost_report, read
+p, finance, cost_report, read
+p, auditor, cost_report, read
+p, dept_admin, cost_report, read

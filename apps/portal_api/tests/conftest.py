@@ -20,6 +20,8 @@ from botocore.exceptions import BotoCoreError, ClientError
 from portal_fakes import FakeIdP, FakeLiteLLM
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from gw_contracts.clickhouse import ClickHouse
+from gw_contracts.clickhouse_migrate import migrate
 from gw_contracts.content_archive import ContentKeyStore, KeyRing, ObjectStore
 from portal_api.content import ContentArchive
 from portal_api.db import make_engine, make_sessionmaker
@@ -31,6 +33,8 @@ APP_DIR = Path(__file__).resolve().parents[1]
 S3_URL = os.environ.get("TEST_S3_URL", "http://localhost:8333")
 S3_ACCESS_KEY = os.environ.get("TEST_S3_ACCESS_KEY", "gw-access")
 S3_SECRET_KEY = os.environ.get("TEST_S3_SECRET_KEY", "gw-secret")
+# 成本报表测试用的 ClickHouse（与 portal_worker 测试共用实例，各测试独立库）
+CLICKHOUSE_URL = os.environ.get("WORKER_TEST_CLICKHOUSE_URL", "http://localhost:8123")
 
 
 def _db_url(name: str, driver: str = "postgresql+asyncpg") -> str:
@@ -113,17 +117,35 @@ async def archive(database_url: str, objects: ObjectStore) -> AsyncIterator[Cont
     await engine.dispose()
 
 
+@pytest.fixture
+async def ch() -> AsyncIterator[ClickHouse]:
+    client = ClickHouse.create(CLICKHOUSE_URL, f"portal_t_{uuid.uuid4().hex[:8]}")
+    try:
+        await client.command("SELECT 1", use_db=False)
+    except httpx.HTTPError as exc:
+        await client.aclose()
+        if os.environ.get("PORTAL_REQUIRE_DB") == "1":
+            raise
+        pytest.skip(f"ClickHouse 不可用：{exc}")
+    await migrate(client)
+    yield client
+    await client.command(f"DROP DATABASE IF EXISTS {client.database}", use_db=False)
+    await client.aclose()
+
+
 def _app_client(
     sessionmaker: async_sessionmaker[AsyncSession],
     idp: FakeIdP,
     litellm: FakeLiteLLM,
     content: ContentArchive | None = None,
+    clickhouse: ClickHouse | None = None,
 ) -> httpx.AsyncClient:
     app = create_app(
         sessionmaker=sessionmaker,
         token_verifier=idp.verifier(),
         litellm=litellm.admin(),
         content=content,
+        clickhouse=clickhouse,
     )
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://portal")
 
@@ -145,4 +167,16 @@ async def content_client(
 ) -> AsyncIterator[httpx.AsyncClient]:
     """接入对象存储的门户（调阅需要）。"""
     async with _app_client(sessionmaker, idp, litellm, archive) as c:
+        yield c
+
+
+@pytest.fixture
+async def report_client(
+    sessionmaker: async_sessionmaker[AsyncSession],
+    idp: FakeIdP,
+    litellm: FakeLiteLLM,
+    ch: ClickHouse,
+) -> AsyncIterator[httpx.AsyncClient]:
+    """接入 ClickHouse 的门户（成本报表需要）。"""
+    async with _app_client(sessionmaker, idp, litellm, clickhouse=ch) as c:
         yield c

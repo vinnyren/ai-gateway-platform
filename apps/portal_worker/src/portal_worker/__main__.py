@@ -1,7 +1,10 @@
 """portal_worker 入口。
 
-python -m portal_worker run                 # 消费结算事件写 ClickHouse；消费内容加密写对象存储
+python -m portal_worker run                 # 消费结算事件写 ClickHouse 并定期重算日汇总；
+                                            # 消费内容加密写对象存储
 python -m portal_worker migrate-clickhouse  # 执行 ClickHouse schema 迁移
+python -m portal_worker rollup-usage --since 2026-12-01 [--until 2027-01-01]
+                                            # 手工回补日汇总（迟到事件、更改报表时区后）
 """
 
 import argparse
@@ -10,15 +13,18 @@ import contextlib
 import logging
 import signal
 import sys
+from datetime import date, datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import redis.asyncio as redis
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from gw_contracts.clickhouse import ClickHouse
+from gw_contracts.clickhouse_migrate import migrate
 from gw_contracts.content_archive import ContentKeyStore, KeyRing, ObjectStore
-from portal_worker.clickhouse import ClickHouse
 from portal_worker.content_sink import ContentSink
-from portal_worker.migrate import migrate
+from portal_worker.rollup import rollup, run_periodic
 from portal_worker.settings import WorkerSettings
 from portal_worker.usage_sink import UsageSink
 
@@ -83,6 +89,15 @@ async def run(settings: WorkerSettings, stop: asyncio.Event | None = None) -> No
         async with asyncio.TaskGroup() as group:
             for sink in sinks:
                 group.create_task(sink.run(stop))
+            group.create_task(
+                run_periodic(
+                    ch,
+                    stop,
+                    tz=settings.report_timezone,
+                    days=settings.rollup_days,
+                    interval=settings.rollup_interval_s,
+                )
+            )
     finally:
         await engine.dispose()
         await ch.aclose()
@@ -99,15 +114,31 @@ async def migrate_clickhouse(settings: WorkerSettings) -> list[str]:
     return applied
 
 
+async def rollup_usage(settings: WorkerSettings, since: date, until: date | None) -> None:
+    ch = _clickhouse(settings)
+    try:
+        end = until or (datetime.now(ZoneInfo(settings.report_timezone)).date() + timedelta(days=1))
+        await rollup(ch, since, end, settings.report_timezone)
+    finally:
+        await ch.aclose()
+    logger.info("usage rollup recomputed %s..%s (%s)", since, end, settings.report_timezone)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="portal_worker")
-    parser.add_argument("command", choices=["run", "migrate-clickhouse"])
+    parser.add_argument("command", choices=["run", "migrate-clickhouse", "rollup-usage"])
+    parser.add_argument("--since", type=date.fromisoformat, help="rollup-usage：起始日（含）")
+    parser.add_argument("--until", type=date.fromisoformat, help="rollup-usage：结束日（不含）")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO)
     logging.getLogger("httpx").setLevel(logging.WARNING)  # 每次写入一行请求日志太吵
     settings = WorkerSettings()
     if args.command == "run":
         asyncio.run(run(settings))
+    elif args.command == "rollup-usage":
+        if args.since is None:
+            parser.error("rollup-usage requires --since")
+        asyncio.run(rollup_usage(settings, args.since, args.until))
     else:
         asyncio.run(migrate_clickhouse(settings))
     return 0
