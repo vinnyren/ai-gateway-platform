@@ -111,6 +111,29 @@ def _body(cfg: Config, i: int) -> dict[str, Any]:
     return body
 
 
+async def _consume_stream(
+    resp: aiohttp.ClientResponse, started: float, ttft_out: list[float]
+) -> str:
+    """读完 SSE 流。只有收到 ``[DONE]`` 且途中没有错误事件才算成功：HTTP 200 之后
+    上游或网关仍可能在流里下发错误、或提前断开，这些都不能计入成功 QPS。"""
+    async for raw in resp.content:
+        line = raw.strip()
+        if not line.startswith(b"data:"):
+            continue
+        if not ttft_out:
+            ttft_out.append((time.perf_counter() - started) * 1000)
+        data = line[5:].strip()
+        if data == b"[DONE]":
+            return "200"
+        try:
+            event = json.loads(data)
+        except ValueError:
+            return "stream_malformed"
+        if isinstance(event, dict) and event.get("error"):
+            return "stream_error"
+    return "stream_incomplete"
+
+
 async def _one(session: aiohttp.ClientSession, cfg: Config, i: int, t0: float, out: Result) -> None:
     started = time.perf_counter()
     headers = {"Authorization": f"Bearer {cfg.keys[i % len(cfg.keys)]}"}
@@ -121,11 +144,9 @@ async def _one(session: aiohttp.ClientSession, cfg: Config, i: int, t0: float, o
         ) as resp:
             status = str(resp.status)
             if cfg.stream and resp.status == 200:
-                async for line in resp.content:
-                    if ttft is None and line.startswith(b"data:"):
-                        ttft = (time.perf_counter() - started) * 1000
-                    if line.strip() == b"data: [DONE]":
-                        break
+                first: list[float] = []
+                status = await _consume_stream(resp, started, first)
+                ttft = first[0] if first else None
             else:
                 await resp.read()
     except TimeoutError:

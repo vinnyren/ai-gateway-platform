@@ -5,9 +5,10 @@ import sys
 import time
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
-from loadgen import Config, Sample, percentile, run, summarize
+from loadgen import Config, Sample, _consume_stream, percentile, run, summarize
 
 HERE = Path(__file__).parent
 
@@ -102,3 +103,34 @@ def test_against_fake_upstream(fake_upstream: str, stream: bool) -> None:
     assert 15 < opened["ok"] < 80 and opened["error_rate"] == 0
     if stream:
         assert closed["ttft_ms"]["p50"] > 0
+
+
+class _FakeContent:
+    def __init__(self, lines: list[bytes]) -> None:
+        self._lines = lines
+
+    def __aiter__(self) -> "_FakeContent":
+        return self
+
+    async def __anext__(self) -> bytes:
+        if not self._lines:
+            raise StopAsyncIteration
+        return self._lines.pop(0)
+
+
+@pytest.mark.parametrize(
+    ("lines", "expected"),
+    [
+        ([b'data: {"choices": []}\n', b"\n", b"data: [DONE]\n"], "200"),
+        ([b'data: {"choices": []}\n'], "stream_incomplete"),  # 提前断开，没有 [DONE]
+        ([b'data: {"error": {"message": "upstream failed"}}\n', b"data: [DONE]\n"], "stream_error"),
+        ([b"data: not-json\n"], "stream_malformed"),
+    ],
+)
+async def test_stream_success_requires_done_without_error(
+    lines: list[bytes], expected: str
+) -> None:
+    resp = SimpleNamespace(content=_FakeContent(list(lines)))
+    first: list[float] = []
+    assert await _consume_stream(resp, 0.0, first) == expected  # type: ignore[arg-type]
+    assert first  # 首个 data 行即记录首字时延

@@ -12,6 +12,12 @@ def _dist(d: dict[str, Any] | None) -> str:
     return f"{d['p50']:.0f} / {d['p99']:.0f}" if d else "—"
 
 
+def _drained(r: dict[str, Any]) -> str:
+    if "drained_after_s" not in r:
+        return "—"
+    return "超时未清零" if r["drained_after_s"] is None else str(r["drained_after_s"])
+
+
 def render(rows: list[dict[str, Any]]) -> str:
     out = []
     scenarios = [r for r in rows if r.get("kind") == "scenario"]
@@ -46,7 +52,7 @@ def render(rows: list[dict[str, Any]]) -> str:
             out.append(
                 f"| {r['stream']} | {r.get('group') or '（无消费者）'} "
                 f"| {r.get('lag_at_end_of_load', r.get('length'))} | {r.get('lag_now', '—')} "
-                f"| {r.get('drained_after_s', '—')} |"
+                f"| {_drained(r)} |"
             )
     return "\n".join(out)
 
