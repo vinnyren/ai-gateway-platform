@@ -10,6 +10,9 @@ metadata:
     helm.sh/hook-delete-policy: before-hook-creation
 spec:
   restartPolicy: Never
+  {{- with .Values.imagePullSecrets }}
+  imagePullSecrets: {{- toYaml . | nindent 4 }}
+  {{- end }}
   securityContext: {{- include "gw.podSecurity" . | nindent 4 }}
   containers:
     - name: smoke
