@@ -2,3 +2,6 @@
 #
 # [allow.some-package]
 # reason = "MPL-2.0 弱著佐权，仅动态链接未修改源码；法务审批单 LG-2026-001"
+
+[allow."@soybeanjs/cva"]
+reason = "VeanUI（@vean/ui，MIT）的依赖，同一维护者其余包均为 MIT，但本包未声明许可证。项目负责人在 PR #2 中决定例外放行；尚无法务审批记录。"

@@ -36,6 +36,6 @@ npx @vean/cli@0.51.5 search <keyword>
 - 构建工具从模板自带的 vite-plus 换成了普通的 Vite ＋ Vitest：vite-plus 会带进几个没有声明许可证的原生依赖，过不了许可门禁。
 - 补了 `@unocss/reset` 作为样式重置（模板里没有），并开启了 `skipLibCheck`。
 
-## 已知问题：许可门禁
+## 许可门禁例外
 
-VeanUI 依赖的 `@soybeanjs/cva` 在 npm 包和源码仓库里都没有声明许可证，因此 `tools/license_gate/check.py npm` 不通过。是否放行，需要法务决定（写入 `tools/license_gate/allow.toml`），或者请上游补上许可证。
+VeanUI 依赖的 `@soybeanjs/cva` 在 npm 包和源码仓库里都没有声明许可证。项目负责人决定例外放行，已写入 `tools/license_gate/allow.toml`；尚无法务审批记录。
