@@ -109,11 +109,21 @@ async def world(report_client: httpx.AsyncClient, idp: FakeIdP, ch: ClickHouse) 
                 "model": "big",
                 "cost_micros": 7,
             },
-            # 研发部 11 月、1 月：不在 12 月报表内
-            {"day": "2026-11-30", "principal_id": a["dept"], "cost_micros": 999},
+            # 研发部 11 月、1 月：不在 12 月报表内（重算时间也不计入 12 月报表）
+            {
+                "day": "2026-11-30",
+                "principal_id": a["dept"],
+                "cost_micros": 999,
+                "computed_at": "2026-12-12 12:00:00.000",
+            },
             {"day": "2027-01-01", "principal_id": a["dept"], "cost_micros": 999},
             # 市场部
-            {"day": "2026-12-02", "principal_id": b["dept"], "cost_micros": 3_000_000},
+            {
+                "day": "2026-12-02",
+                "principal_id": b["dept"],
+                "cost_micros": 3_000_000,
+                "computed_at": "2026-12-12 11:00:00.000",
+            },
             # 客户令牌不进部门报表
             {
                 "day": "2026-12-02",
@@ -137,7 +147,7 @@ async def test_company_report_by_department(
         "2027-01-01",
         "Asia/Shanghai",
     )
-    assert body["computed_at"].startswith("2026-12-12T10:00")
+    assert body["computed_at"].startswith("2026-12-12T11:00")  # 只看报表覆盖的汇总行
     assert [(row["label"], row["cost_micros"], row["calls"]) for row in body["rows"]] == [
         ("市场部", 3_000_000, 1),
         ("研发部", 1_750_007, 6),
@@ -160,6 +170,10 @@ async def test_department_report_groups_and_labels(
         assert r.status_code == 200, r.text
         return [(row["label"], row["cost_micros"]) for row in r.json()["rows"]]
 
+    r = await report_client.get(URL, params=params, headers=_admin(idp))
+    assert r.json()["computed_at"] == "2026-12-12T10:00:00Z"  # 不受其他部门、区间外影响
+    r = await report_client.get(URL, params={"month": "2025-01"}, headers=_admin(idp))
+    assert r.json()["computed_at"] is None and r.json()["rows"] == []
     assert await rows("project") == [("=搜索", 1_750_000), ("（未归属项目）", 7)]
     assert await rows("token") == [("ci-bot", 1_750_000), ("tok", 7)]
     assert await rows("employee") == [("Bob 研发部", 1_750_000), ("", 7)]

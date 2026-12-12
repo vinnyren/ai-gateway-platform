@@ -99,3 +99,12 @@ async def test_recompute_replaces_previous_rollup(ch: ClickHouse) -> None:
 def test_recent_window_includes_today_in_report_timezone() -> None:
     now = datetime(2026, 12, 12, 17, 0, tzinfo=UTC)  # 上海已是 12-13 凌晨
     assert recent_window(TZ, 3, now) == (date(2026, 12, 11), date(2026, 12, 14))
+
+
+async def test_rebuild_in_new_timezone_drops_obsolete_groups(ch: ClickHouse) -> None:
+    # UTC 17:00 在上海是次日 1:00
+    await _insert(ch, _event("c1", datetime(2026, 12, 12, 17, 0, tzinfo=UTC)))
+    await rollup(ch, date(2026, 12, 12), date(2026, 12, 14), TZ)
+    assert [(r["day"], r["calls"]) for r in await _daily(ch)] == [("2026-12-13", 1)]
+    await rollup(ch, date(2026, 12, 12), date(2026, 12, 14), "UTC")
+    assert [(r["day"], r["calls"]) for r in await _daily(ch)] == [("2026-12-12", 1)]

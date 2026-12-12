@@ -11,7 +11,7 @@ import io
 import uuid
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 from sqlalchemy import select
@@ -58,7 +58,7 @@ METRICS = (
 )
 
 _REPORT_SQL = """
-SELECT {key} AS key, {sums}
+SELECT {key} AS key, {sums}, toString(max(computed_at)) AS computed_at
 FROM usage_daily FINAL
 WHERE principal_kind = 'department'
   AND day >= {{start:Date}} AND day < {{end:Date}}
@@ -94,7 +94,7 @@ class CostReport:
     department_id: uuid.UUID | None
     rows: list[CostRow]
     total: CostRow
-    computed_at: datetime | None = field(default=None)  # 汇总最后一次重算的时间（UTC）
+    computed_at: datetime | None = field(default=None)  # 所含汇总行最后一次重算的时间（UTC）
 
 
 def yuan(micros: int) -> str:
@@ -142,14 +142,11 @@ async def department_costs(
         for r in raw
     ]
     total = CostRow(key="", label="合计", **{m: sum(getattr(r, m) for r in rows) for m in METRICS})
-    freshness = await ch.query("SELECT max(computed_at) AS at FROM usage_daily")
-    computed_at = _parse_ch_time(freshness[0]["at"]) if freshness else None
+    # 只看本报表覆盖到的汇总行：区间外、其他部门的重算时间与这份数据无关
+    computed_at = max(
+        (datetime.fromisoformat(r["computed_at"]).replace(tzinfo=UTC) for r in raw), default=None
+    )
     return CostReport(start, end, group_by, department_id, rows, total, computed_at)
-
-
-def _parse_ch_time(value: str) -> datetime | None:
-    parsed = datetime.fromisoformat(value)
-    return None if parsed.year <= 1970 else parsed  # 空表时 max() 返回 1970-01-01
 
 
 def _uuids(keys: Iterable[str]) -> list[uuid.UUID]:
