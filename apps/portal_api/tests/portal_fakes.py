@@ -1,0 +1,107 @@
+"""测试替身：内存版 LiteLLM Admin API、本地签名的 OIDC 令牌。"""
+
+import json
+import secrets
+import time
+import uuid
+from collections.abc import Awaitable, Callable
+from typing import Any
+
+import httpx
+import jwt
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+from gw_contracts.litellm_admin import LiteLLMAdmin, hash_key
+from portal_api.auth import JwksCache, TokenVerifier
+
+ISSUER = "http://idp.test/realms/staff"
+AUDIENCE = "portal"
+
+
+class FakeLiteLLM:
+    def __init__(self) -> None:
+        self.teams: dict[str, dict[str, Any]] = {}
+        self.keys: dict[str, dict[str, Any]] = {}  # hash -> key 记录
+        self.fail_next: dict[str, int] = {}  # path -> 返回的错误码（一次性）
+        # 在 /key/generate 返回前执行一次，用于模拟签发期间发生的并发操作
+        self.during_generate: Callable[[], Awaitable[None]] | None = None
+
+    async def _handle(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/key/generate" and self.during_generate is not None:
+            hook, self.during_generate = self.during_generate, None
+            await hook()
+        if path in self.fail_next:
+            return httpx.Response(self.fail_next.pop(path), json={"error": "injected"})
+        body = json.loads(request.content) if request.content else {}
+        match path:
+            case "/team/info":
+                team_id = request.url.params["team_id"]
+                if team_id not in self.teams:
+                    return httpx.Response(404, json={"detail": "not found"})
+                return httpx.Response(
+                    200, json={"team_id": team_id, "team_info": self.teams[team_id]}
+                )
+            case "/team/new":
+                if body["team_id"] in self.teams:
+                    return httpx.Response(400, json={"detail": "exists"})
+                self.teams[body["team_id"]] = body
+                return httpx.Response(200, json=body)
+            case "/team/update":
+                self.teams[body["team_id"]].update(body)
+                return httpx.Response(200, json=body)
+            case "/key/generate":
+                if body["team_id"] not in self.teams:
+                    return httpx.Response(400, json={"detail": "team not found"})
+                plaintext = "sk-" + secrets.token_urlsafe(16)
+                key_hash = hash_key(plaintext)
+                self.keys[key_hash] = body | {"token": key_hash}
+                return httpx.Response(200, json={"key": plaintext, "token_id": key_hash})
+            case "/key/list":
+                alias = request.url.params.get("key_alias")
+                found = [k for k in self.keys.values() if k["key_alias"] == alias]
+                return httpx.Response(200, json={"keys": found})
+            case "/key/delete":
+                missing = [h for h in body["keys"] if h not in self.keys]
+                if missing:
+                    return httpx.Response(404, json={"detail": "not found"})
+                for h in body["keys"]:
+                    del self.keys[h]
+                return httpx.Response(200, json={"deleted_keys": body["keys"]})
+        return httpx.Response(404, json={"detail": f"unhandled {path}"})
+
+    def admin(self) -> LiteLLMAdmin:
+        return LiteLLMAdmin(
+            httpx.AsyncClient(
+                base_url="http://litellm.test", transport=httpx.MockTransport(self._handle)
+            )
+        )
+
+
+class FakeIdP:
+    def __init__(self) -> None:
+        self._key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        self.kid = uuid.uuid4().hex
+        jwk = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(self._key.public_key()))
+        self.jwks = {"keys": [jwk | {"kid": self.kid, "alg": "RS256", "use": "sig"}]}
+
+    def verifier(self) -> TokenVerifier:
+        async def fetch() -> dict[str, Any]:
+            return self.jwks
+
+        return TokenVerifier(JwksCache(fetch, min_refresh=0), issuer=ISSUER, audience=AUDIENCE)
+
+    def token(self, sub: str, roles: list[str] | None = None, **overrides: Any) -> str:
+        now = int(time.time())
+        claims: dict[str, Any] = {
+            "sub": sub,
+            "iss": ISSUER,
+            "aud": AUDIENCE,
+            "iat": now,
+            "exp": now + 300,
+            "realm_access": {"roles": roles or []},
+        } | overrides
+        return jwt.encode(claims, self._key, algorithm="RS256", headers={"kid": self.kid})
+
+    def headers(self, sub: str, roles: list[str] | None = None, **overrides: Any) -> dict[str, str]:
+        return {"Authorization": f"Bearer {self.token(sub, roles, **overrides)}"}

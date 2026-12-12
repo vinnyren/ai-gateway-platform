@@ -1,0 +1,124 @@
+"""LiteLLM Admin API 客户端（只用 MIT 核心端点，ADR-0002）。
+
+门户是主数据的唯一来源，LiteLLM 里的 team / key 都是投影：
+- 部门 → team，team_id 由门户确定性生成，重复投影是幂等的
+- 令牌 → key，key_alias = 门户令牌 id；门户只保存 key 的哈希（token_id）
+"""
+
+import hashlib
+from dataclasses import dataclass
+from typing import Any
+
+import httpx
+
+
+class LiteLLMAdminError(Exception):
+    def __init__(self, status: int, body: str) -> None:
+        super().__init__(f"LiteLLM admin API {status}: {body[:300]}")
+        self.status = status
+        self.body = body
+
+
+@dataclass(frozen=True, slots=True)
+class IssuedKey:
+    plaintext: str  # 只在签发时返回一次给调用方，门户不落库
+    key_hash: str
+
+
+def hash_key(plaintext: str) -> str:
+    """与 LiteLLM 的 hash_token 一致：sk- 开头的明文取 SHA-256 十六进制。"""
+    return hashlib.sha256(plaintext.encode()).hexdigest()
+
+
+class LiteLLMAdmin:
+    def __init__(self, client: httpx.AsyncClient) -> None:
+        """client 需已设置 base_url 与 Authorization: Bearer <master key>。"""
+        self._client = client
+
+    @classmethod
+    def create(cls, base_url: str, master_key: str, timeout: float = 10.0) -> "LiteLLMAdmin":
+        return cls(
+            httpx.AsyncClient(
+                base_url=base_url,
+                headers={"Authorization": f"Bearer {master_key}"},
+                timeout=timeout,
+            )
+        )
+
+    async def aclose(self) -> None:
+        await self._client.aclose()
+
+    async def _call(self, method: str, path: str, **kwargs: Any) -> Any:
+        response = await self._client.request(method, path, **kwargs)
+        if response.status_code >= 400:
+            raise LiteLLMAdminError(response.status_code, response.text)
+        return response.json()
+
+    # ---- team ----
+
+    async def team_exists(self, team_id: str) -> bool:
+        try:
+            await self._call("GET", "/team/info", params={"team_id": team_id})
+        except LiteLLMAdminError as exc:
+            # 不同版本对不存在的 team 返回 400 或 404
+            if exc.status in (400, 404):
+                return False
+            raise
+        return True
+
+    async def ensure_team(
+        self,
+        team_id: str,
+        alias: str,
+        *,
+        models: list[str] | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> None:
+        payload: dict[str, Any] = {
+            "team_id": team_id,
+            "team_alias": alias,
+            "metadata": metadata or {},
+        }
+        if models is not None:
+            payload["models"] = models
+        if await self.team_exists(team_id):
+            await self._call("POST", "/team/update", json=payload)
+        else:
+            await self._call("POST", "/team/new", json=payload)
+
+    # ---- key ----
+
+    async def generate_key(
+        self,
+        alias: str,
+        team_id: str,
+        *,
+        models: list[str],
+        metadata: dict[str, Any],
+    ) -> IssuedKey:
+        data = await self._call(
+            "POST",
+            "/key/generate",
+            json={"key_alias": alias, "team_id": team_id, "models": models, "metadata": metadata},
+        )
+        plaintext = str(data["key"])
+        key_hash = data.get("token_id") or hash_key(plaintext)
+        return IssuedKey(plaintext=plaintext, key_hash=str(key_hash))
+
+    async def find_key_hash(self, alias: str) -> str | None:
+        data = await self._call(
+            "GET", "/key/list", params={"key_alias": alias, "return_full_object": "true"}
+        )
+        for key in data.get("keys", []):
+            if isinstance(key, dict) and key.get("key_alias") == alias:
+                return str(key["token"])
+        return None
+
+    async def delete_keys(self, key_hashes: list[str]) -> None:
+        if not key_hashes:
+            return
+        try:
+            await self._call("POST", "/key/delete", json={"keys": key_hashes})
+        except LiteLLMAdminError as exc:
+            if exc.status != 404:  # 已不存在视为成功，保证吊销幂等
+                raise

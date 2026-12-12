@@ -19,7 +19,7 @@
 | `packages/gateway_ext` | `gateway_ext`：LiteLLM 进程内插件与许可守卫 |
 | `apps/portal_api` | 门户 API（FastAPI） |
 | `apps/portal_worker` | 结算、对账等后台任务 |
-| `apps/portal_web` | 前端（React＋TypeScript＋Vite＋Ant Design） |
+| `apps/portal_web` | 前端（Vue 3＋TypeScript＋Vite＋VeanUI，见 ADR-0014） |
 | `deploy/litellm` | LiteLLM 派生镜像（官方镜像按 digest 锁定） |
 | `deploy/compose` | 本地 / PoC 环境 |
 | `tools/license_gate` | 许可门禁 |
@@ -37,6 +37,13 @@ make check
 ```
 
 `make check` 依次运行 lint（ruff、mypy、import-linter）、测试、许可门禁与前端构建，与 CI 一致。
+
+门户的数据库测试需要一个 PostgreSQL 16（每个测试从已迁移的模板库克隆独立数据库）。
+默认连接 `postgresql://postgres@localhost:5432/postgres`，可用 `PORTAL_TEST_ADMIN_URL` 覆盖；
+连不上时这些测试会跳过，设置 `PORTAL_REQUIRE_DB=1` 则改为失败（CI 如此设置）。
+
+LiteLLM Admin API 契约测试需要一个真实的 LiteLLM，设置 `LITELLM_CONTRACT_URL` 与
+`LITELLM_CONTRACT_KEY` 后运行；CI 在派生镜像冒烟测试中执行。
 
 启动本地环境（需要 Docker）：
 

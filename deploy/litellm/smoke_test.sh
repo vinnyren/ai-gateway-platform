@@ -2,6 +2,7 @@
 # 派生镜像冒烟测试（CI 使用）：
 #   1. 设置 LITELLM_LICENSE 时必须拒绝启动（退出码 78）
 #   2. 正常启动后，经 gateway_ext 钩子完成一次模拟调用
+#   3. 门户使用的 Admin API 契约测试（需在仓库根目录、有 uv）
 set -euo pipefail
 IMAGE="${1:?usage: smoke_test.sh <image>}"
 
@@ -32,4 +33,10 @@ body=$(curl -sf localhost:4000/v1/chat/completions \
   -d '{"model":"mock-chat","messages":[{"role":"user","content":"ping"}]}')
 echo "$body" | grep -q pong || { echo "$body"; docker logs gw-litellm | tail -50; exit 1; }
 docker logs gw-litellm 2>&1 | grep -qi "gateway_ext" && echo "gateway_ext 已加载" || true
+echo "ok"
+
+echo "== 3. Admin API 契约"
+LITELLM_CONTRACT_URL=http://localhost:4000 LITELLM_CONTRACT_KEY=sk-smoke \
+  uv run pytest -q -p no:cacheprovider packages/contracts/tests/test_litellm_admin_contract.py \
+  || { docker logs gw-litellm | tail -50; exit 1; }
 echo "ok"

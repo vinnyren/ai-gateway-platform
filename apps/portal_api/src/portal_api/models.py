@@ -1,0 +1,137 @@
+"""门户库 ORM 模型。术语见仓库根目录 CONTEXT.md。
+
+P1 只含内控侧主体：部门、员工、项目、令牌，以及审计与角色绑定。
+"""
+
+import enum
+import uuid
+from datetime import datetime
+
+from sqlalchemy import (
+    BigInteger,
+    DateTime,
+    Enum,
+    ForeignKey,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+def _uuid() -> uuid.UUID:
+    return uuid.uuid4()
+
+
+class Timestamped:
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class DepartmentStatus(enum.StrEnum):
+    ACTIVE = "active"
+    DISABLED = "disabled"
+
+
+class Department(Timestamped, Base):
+    __tablename__ = "department"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    name: Mapped[str] = mapped_column(String(100), unique=True)
+    status: Mapped[DepartmentStatus] = mapped_column(
+        Enum(DepartmentStatus, name="department_status"), default=DepartmentStatus.ACTIVE
+    )
+    # LiteLLM team 投影的 id；由投影器确定性生成（dept-<uuid>），见 projection.py
+    litellm_team_id: Mapped[str | None] = mapped_column(String(64), unique=True)
+
+
+class EmployeeStatus(enum.StrEnum):
+    ACTIVE = "active"
+    DISABLED = "disabled"
+
+
+class Employee(Timestamped, Base):
+    __tablename__ = "employee"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    department_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("department.id"), index=True)
+    idp_subject: Mapped[str] = mapped_column(String(255), unique=True)
+    display_name: Mapped[str] = mapped_column(String(100))
+    status: Mapped[EmployeeStatus] = mapped_column(
+        Enum(EmployeeStatus, name="employee_status"), default=EmployeeStatus.ACTIVE
+    )
+
+
+class Project(Timestamped, Base):
+    """部门之下的成本归集标签，不持有预算。"""
+
+    __tablename__ = "project"
+    __table_args__ = (UniqueConstraint("department_id", "name"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    department_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("department.id"), index=True)
+    name: Mapped[str] = mapped_column(String(100))
+
+
+class TokenStatus(enum.StrEnum):
+    PENDING = "pending"  # 已落库，尚未投影到 LiteLLM
+    ACTIVE = "active"
+    REVOKED = "revoked"
+    FAILED = "failed"  # 投影失败，由对账任务处理
+
+
+class ApiToken(Timestamped, Base):
+    """令牌。只保存 LiteLLM 的 key 哈希，从不保存明文。"""
+
+    __tablename__ = "api_token"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    department_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("department.id"), index=True)
+    employee_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("employee.id"), index=True)
+    project_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("project.id"))
+    alias: Mapped[str] = mapped_column(String(100))
+    models: Mapped[list[str]] = mapped_column(ARRAY(String(200)), default=list)
+    status: Mapped[TokenStatus] = mapped_column(
+        Enum(TokenStatus, name="token_status"), default=TokenStatus.PENDING
+    )
+    litellm_key_hash: Mapped[str | None] = mapped_column(String(128), unique=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class RoleBinding(Timestamped, Base):
+    """部门域内的角色授予（部门管理员）。平台级角色来自 IdP 令牌。"""
+
+    __tablename__ = "role_binding"
+    __table_args__ = (UniqueConstraint("employee_id", "department_id", "role"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    employee_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("employee.id"), index=True)
+    department_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("department.id"), index=True)
+    role: Mapped[str] = mapped_column(String(50))
+
+
+class AuditLog(Base):
+    """append-only 审计表，行间以 SHA-256 哈希链连接（方案 5.11）。"""
+
+    __tablename__ = "audit_log"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    actor: Mapped[str] = mapped_column(String(255))
+    realm: Mapped[str] = mapped_column(String(50))
+    action: Mapped[str] = mapped_column(String(100))
+    resource_type: Mapped[str] = mapped_column(String(50))
+    resource_id: Mapped[str] = mapped_column(String(100))
+    before: Mapped[dict[str, object] | None] = mapped_column(JSONB)
+    after: Mapped[dict[str, object] | None] = mapped_column(JSONB)
+    request_id: Mapped[str | None] = mapped_column(String(100))
+    prev_hash: Mapped[str] = mapped_column(String(64))
+    hash: Mapped[str] = mapped_column(String(64), unique=True)
+    note: Mapped[str | None] = mapped_column(Text)
