@@ -1,0 +1,15 @@
+[project]
+name = "gw-contracts"
+version = "0.0.0"
+requires-python = ">=3.12"
+dependencies = ["gw-domain", "pydantic>=2.7"]
+
+[build-system]
+requires = ["uv_build>=0.8,<0.12"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "gw_contracts"
+
+[tool.uv.sources]
+gw-domain = { workspace = true }

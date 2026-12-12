@@ -1,5 +1,5 @@
 import { URL, fileURLToPath } from 'node:url'
-import { defineConfig } from 'vite'
+import { defineConfig } from 'vitest/config'
 import Vue from '@vitejs/plugin-vue'
 import UnoCSS from 'unocss/vite'
 import Components from 'unplugin-vue-components/vite'
@@ -16,5 +16,13 @@ export default defineConfig({
       dts: fileURLToPath(new URL('./src/typings/components.d.ts', import.meta.url)),
       resolvers: [UiResolver()]
     })
-  ]
+  ],
+  server: {
+    proxy: {
+      '/api': { target: 'http://localhost:8000', rewrite: path => path.replace(/^\/api/, '') }
+    }
+  },
+  test: {
+    environment: 'node'
+  }
 })

@@ -1,0 +1,16 @@
+[project]
+name = "gateway-ext"
+version = "0.0.0"
+requires-python = ">=3.12"
+dependencies = ["gw-domain", "gw-contracts", "litellm==1.113.3"]
+
+[build-system]
+requires = ["uv_build>=0.8,<0.12"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "gateway_ext"
+
+[tool.uv.sources]
+gw-domain = { workspace = true }
+gw-contracts = { workspace = true }

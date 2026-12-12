@@ -1,6 +1,49 @@
 # ai-gateway-platform
 
-大模型 API 网关「运营＋企业内控」平台。
+大模型 API 网关「运营＋企业内控」平台：以 LiteLLM MIT 核心为流量底座，运营与内控能力自建。
 
+## 文档
+
+- [开发技术方案 v1.1](docs/大模型API网关开发技术方案_20261213.md)
 - [选型方案 v1.1](docs/大模型API网关运营与内控混合平台选型方案_20261213.md)
-- [开发技术方案 v1.0](docs/大模型API网关开发技术方案_20261213.md)
+- [领域术语表](CONTEXT.md)：代码与文档统一使用其中的术语
+- [架构决策记录](docs/adr/)
+- [净室规格](docs/cleanroom/)：触及计费敏感模块的 PR 必须链接
+
+## 仓库结构
+
+| 路径 | 内容 |
+|------|------|
+| `packages/domain` | `gw_domain`：纯领域逻辑（定价、金额、账务），禁止 IO |
+| `packages/contracts` | `gw_contracts`：事件 schema 与跨进程契约 |
+| `packages/gateway_ext` | `gateway_ext`：LiteLLM 进程内插件与许可守卫 |
+| `apps/portal_api` | 门户 API（FastAPI） |
+| `apps/portal_worker` | 结算、对账等后台任务 |
+| `apps/portal_web` | 前端（Vue 3＋TypeScript＋Vite＋VeanUI，见 ADR-0014） |
+| `deploy/litellm` | LiteLLM 派生镜像（官方镜像按 digest 锁定） |
+| `deploy/compose` | 本地 / PoC 环境 |
+| `tools/license_gate` | 许可门禁 |
+
+## 本地开发
+
+需要 [uv](https://docs.astral.sh/uv/)、Node 22 与 pnpm。
+
+```bash
+make sync
+```
+
+```bash
+make check
+```
+
+`make check` 依次运行 lint（ruff、mypy、import-linter）、测试、许可门禁与前端构建，与 CI 一致。
+
+启动本地环境（需要 Docker）：
+
+```bash
+make image
+```
+
+```bash
+docker compose -f deploy/compose/docker-compose.yml up --build
+```
