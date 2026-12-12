@@ -5,9 +5,9 @@ from typing import Any
 import pytest
 import redis.asyncio as redis
 
+from gw_contracts.clickhouse import ClickHouse, ClickHouseError
+from gw_contracts.clickhouse_migrate import migrate, migrations
 from gw_contracts.events import PrincipalKind, UsageEvent, UsageTokens
-from portal_worker.clickhouse import ClickHouse, ClickHouseError
-from portal_worker.migrate import migrate, migrations
 from portal_worker.usage_sink import DEAD_LETTER_SUFFIX, UsageSink, cost_micros
 
 

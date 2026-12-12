@@ -16,9 +16,9 @@ import redis.asyncio as redis
 from botocore.exceptions import BotoCoreError, ClientError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
+from gw_contracts.clickhouse import ClickHouse
+from gw_contracts.clickhouse_migrate import migrate
 from gw_contracts.content_archive import ObjectStore, metadata
-from portal_worker.clickhouse import ClickHouse
-from portal_worker.migrate import migrate
 
 VALKEY_URL = os.environ.get("WORKER_TEST_VALKEY_URL", "redis://localhost:6379/15")
 CLICKHOUSE_URL = os.environ.get("WORKER_TEST_CLICKHOUSE_URL", "http://localhost:8123")

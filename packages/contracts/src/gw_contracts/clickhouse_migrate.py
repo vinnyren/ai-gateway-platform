@@ -1,4 +1,6 @@
-"""ClickHouse schema 迁移：按文件名顺序执行 clickhouse_migrations/*.sql，每个文件一条语句。
+"""ClickHouse 用量库 schema 迁移（portal_worker 执行，portal_api 测试也用）。
+
+按文件名顺序执行 clickhouse_migrations/*.sql，每个文件一条语句。
 
 已执行的版本记在目标库的 schema_migrations 表中。ClickHouse 的 DDL 不是事务性的，
 所以每个迁移都必须可重复执行（CREATE ... IF NOT EXISTS、ADD COLUMN IF NOT EXISTS）。
@@ -6,9 +8,9 @@
 
 from importlib import resources
 
-from portal_worker.clickhouse import ClickHouse
+from gw_contracts.clickhouse import ClickHouse
 
-MIGRATIONS_PACKAGE = "portal_worker.clickhouse_migrations"
+MIGRATIONS_PACKAGE = "gw_contracts.clickhouse_migrations"
 
 
 def migrations() -> list[tuple[str, str]]:

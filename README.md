@@ -45,6 +45,7 @@ make check
 `portal_worker` 与 `gateway_ext` 的部分测试需要 Valkey 和 ClickHouse，默认连接
 `redis://localhost:6379/15` 和 `http://localhost:8123`，可用 `WORKER_TEST_VALKEY_URL`、
 `WORKER_TEST_CLICKHOUSE_URL` 覆盖；连不上时跳过，设置 `WORKER_REQUIRE_SERVICES=1` 则改为失败（CI 如此设置）。
+门户的成本报表测试也用这个 ClickHouse（受 `PORTAL_REQUIRE_DB` 约束）。
 
 内容留存的测试还需要 S3 兼容对象存储（本地用 SeaweedFS：`weed server -s3 -s3.config=<鉴权配置>`），
 默认 `http://localhost:8333`、访问密钥 `gw-access` / `gw-secret`，可用 `TEST_S3_URL`、

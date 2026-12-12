@@ -4,9 +4,10 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from gw_contracts.clickhouse import ClickHouse
 from gw_contracts.content_archive import ContentKeyStore, KeyRing, ObjectStore
 from gw_contracts.litellm_admin import LiteLLMAdmin
-from portal_api.api import approval_routes, content_routes
+from portal_api.api import approval_routes, content_routes, report_routes
 from portal_api.api.routes import router
 from portal_api.auth import JwksCache, TokenVerifier, http_jwks_fetcher
 from portal_api.authz import load_enforcer
@@ -22,6 +23,7 @@ def create_app(
     token_verifier: TokenVerifier | None = None,
     litellm: LiteLLMAdmin | None = None,
     content: ContentArchive | None = None,
+    clickhouse: ClickHouse | None = None,
 ) -> FastAPI:
     """依赖可注入，便于测试；未注入的按 settings 在启动时创建。"""
     settings = settings or Settings()
@@ -52,9 +54,20 @@ def create_app(
                     settings.s3_region,
                 ),
             )
+        owned_clickhouse = None
+        if clickhouse is None:
+            owned_clickhouse = ClickHouse.create(
+                settings.clickhouse_url,
+                settings.clickhouse_database,
+                settings.clickhouse_user,
+                settings.clickhouse_password.get_secret_value(),
+            )
+            app.state.clickhouse = owned_clickhouse
         try:
             yield
         finally:
+            if owned_clickhouse is not None:
+                await owned_clickhouse.aclose()
             if owned_litellm is not None:
                 await owned_litellm.aclose()
             if engine is not None:
@@ -68,6 +81,7 @@ def create_app(
     app.state.sessionmaker = sessionmaker
     app.state.litellm = litellm
     app.state.content = content
+    app.state.clickhouse = clickhouse
     app.state.token_verifier = token_verifier or TokenVerifier(
         JwksCache(http_jwks_fetcher(settings.oidc_jwks_url)),
         issuer=settings.oidc_issuer,
@@ -76,6 +90,7 @@ def create_app(
     app.include_router(router)
     app.include_router(approval_routes.router)
     app.include_router(content_routes.router)
+    app.include_router(report_routes.router)
 
     @app.get("/healthz", tags=["ops"])
     async def healthz() -> dict[str, str]:

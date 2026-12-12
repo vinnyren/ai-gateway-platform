@@ -22,6 +22,12 @@ class WorkerSettings(BaseSettings):
     # 其他消费者崩溃后，其未确认消息闲置超过此时长即被接管
     claim_idle_ms: int = 300_000
 
+    # ---- 用量日汇总（成本分摊报表，方案 5.15）----
+    # 报表按此时区切日；更改后须用 rollup-usage --since 重算全部历史
+    report_timezone: str = "Asia/Shanghai"
+    rollup_days: int = 3
+    rollup_interval_s: float = 600.0
+
     # ---- 内容留存（方案 5.13）----
     # 关闭只用于没有对象存储的开发环境；生产必须开启（客户组织调用一律留存）
     content_archive: bool = True
