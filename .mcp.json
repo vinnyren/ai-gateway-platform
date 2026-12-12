@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "vean": {
+      "command": "npx",
+      "args": ["-y", "@vean/cli@0.51.5", "mcp", "--cwd", "apps/portal_web"],
+      "env": {
+        "NODE_USE_ENV_PROXY": "1"
+      }
+    }
+  }
+}

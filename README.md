@@ -19,7 +19,7 @@
 | `packages/gateway_ext` | `gateway_ext`：LiteLLM 进程内插件与许可守卫 |
 | `apps/portal_api` | 门户 API（FastAPI） |
 | `apps/portal_worker` | 结算、对账等后台任务 |
-| `apps/portal_web` | 前端（React＋TypeScript＋Vite＋Ant Design） |
+| `apps/portal_web` | 前端（Vue 3＋TypeScript＋Vite＋VeanUI，见 ADR-0014） |
 | `deploy/litellm` | LiteLLM 派生镜像（官方镜像按 digest 锁定） |
 | `deploy/compose` | 本地 / PoC 环境 |
 | `tools/license_gate` | 许可门禁 |
