@@ -8,6 +8,7 @@ case：usage_nonstream | usage_stream_doubao | disconnect | truncate_A | truncat
 import json
 import socket
 import sys
+import threading
 import time
 import urllib.request
 
@@ -22,19 +23,32 @@ def call(body, stream=False, stop_after_s=None):
     if not stream:
         return {"usage": json.loads(r.read()).get("usage"), "s": round(time.time() - t0, 2)}
     text, usage, finish, n = "", [], None, 0
-    for raw in r:
-        line = raw.decode().strip()
-        if not line.startswith("data:") or line == "data: [DONE]":
-            continue
-        n += 1
-        c = json.loads(line[5:])
-        if c.get("usage"): usage.append(c["usage"])
-        for ch in c.get("choices") or []:
-            text += (ch.get("delta") or {}).get("content") or ""
-            finish = ch.get("finish_reason") or finish
-        if stop_after_s and time.time() - t0 > stop_after_s:
-            r.fp.raw._sock.shutdown(socket.SHUT_RDWR); r.close()
-            return {"disconnected_after_s": stop_after_s, "chunks": n, "text_chars": len(text)}
+    timer = None
+    if stop_after_s:
+        # 独立计时器：上游停顿、没有新块到达时也要按时断开（Codex 审查意见）
+        sock = r.fp.raw._sock
+        timer = threading.Timer(stop_after_s, lambda: sock.shutdown(socket.SHUT_RDWR))
+        timer.start()
+    try:
+        for raw in r:
+            line = raw.decode().strip()
+            if not line.startswith("data:") or line == "data: [DONE]":
+                continue
+            n += 1
+            c = json.loads(line[5:])
+            if c.get("usage"): usage.append(c["usage"])
+            for ch in c.get("choices") or []:
+                text += (ch.get("delta") or {}).get("content") or ""
+                finish = ch.get("finish_reason") or finish
+    except OSError:
+        pass  # 计时器关闭了连接
+    finally:
+        if timer:
+            timer.cancel()
+    if stop_after_s and finish is None:
+        r.close()
+        return {"disconnect_requested_s": stop_after_s, "disconnected_after_s": round(time.time() - t0, 2),
+                "chunks": n, "text_chars": len(text)}
     return {"chunks": n, "finish": finish, "client_usage": usage, "text_tail": text[-80:], "s": round(time.time() - t0, 2)}
 
 case = sys.argv[1]
