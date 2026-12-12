@@ -1,0 +1,12 @@
+# 压测 release 的叠加 values：在目标集群的生产 values 之上再 -f 本文件，装到独立 namespace。
+#   helm install lt deploy/helm/gateway-platform -n gateway-loadtest -f prod-values.yaml \
+#     -f deploy/k8s/loadtest/values-loadtest.yaml
+# 关掉 HPA、固定副本数，才能从饱和场景测出每 pod 吞吐（= 容量公式的系数）。
+litellm:
+  autoscaling: { enabled: false }
+  replicas: 4
+  pdb: { minAvailable: 1 }
+
+postgres:
+  cnpg:
+    backup: { enabled: false }   # 压测库跑完即删，不必备份

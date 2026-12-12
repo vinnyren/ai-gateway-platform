@@ -154,6 +154,7 @@ jobs:
         run: |
           helm lint "$CHART" -f deploy/k8s/e2e/values-e2e.yaml
           helm lint "$CHART" -f "$CHART/ci/external-values.yaml"
+          helm lint "$CHART" -f deploy/k8s/e2e/values-e2e.yaml -f deploy/k8s/loadtest/values-loadtest.yaml
       - name: 渲染并校验内置资源
         run: |
           for values in deploy/k8s/e2e/values-e2e.yaml "$CHART/ci/external-values.yaml"; do
@@ -161,6 +162,12 @@ jobs:
             # Operator 自定义资源由 kind 端到端在真实 API Server 上校验
             kubeconform -strict -summary -ignore-missing-schemas -kubernetes-version 1.33.0 "rendered-$(basename "$values")"
           done
+      - name: 压测清单（假上游与压测 Job，由 LiteLLM Deployment 派生）
+        run: |
+          helm template gw "$CHART" -f deploy/k8s/e2e/values-e2e.yaml --show-only templates/litellm.yaml \
+            | yq -o=json 'select(.kind == "Deployment")' \
+            | python3 deploy/k8s/loadtest/manifests.py > rendered-loadtest.yaml
+          kubeconform -strict -summary -kubernetes-version 1.33.0 rendered-loadtest.yaml
       - name: 缺少必填项时渲染失败
         run: |
           if helm template gw "$CHART" > /dev/null 2>&1; then echo "缺少必填项却渲染成功"; exit 1; fi

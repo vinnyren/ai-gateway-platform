@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# kind 端到端：装 Operator → 构建并加载镜像 → 部署平台 chart → helm test → PG 备份到对象存储。
+# kind 端到端：装 Operator → 构建并加载镜像 → 部署平台 chart → helm test → PG 备份到对象存储 → 压测工具冒烟。
 # 需要 docker、kind、kubectl、helm、uv；在仓库根目录执行：deploy/k8s/e2e/run.sh
 # 环境变量：KEEP_CLUSTER=1 结束后保留集群；SKIP_BUILD=1 跳过镜像构建（镜像已存在时）。
 set -euo pipefail
@@ -108,5 +108,22 @@ spec:
 YAML
 kubectl -n "$NS" wait --for=jsonpath='{.status.phase}'=completed backup/e2e-backup --timeout=600s
 kubectl -n "$NS" get backup e2e-backup -o jsonpath='{.status.phase} {.status.beginWal}..{.status.endWal}{"\n"}'
+
+step "压测工具冒烟：假上游 → LiteLLM → 插件 → 事件流 → worker，以及多副本限流一致性"
+# 2 vCPU 的 runner 上只验证压测链路可用，不看性能数字
+UPSTREAM_REPLICAS=1 UPSTREAM_WORKERS=1 UPSTREAM_CPU=10m LOADGEN_CPU=10m JOB_TIMEOUT=900 \
+  SUITE_ARGS="--keys 10 --teams 2 --ratelimit-rpm 20 --ratelimit-keys 4 --drain-timeout 120" \
+  "$REPO/deploy/k8s/loadtest/run.sh" -n "$NS" -r "$RELEASE" \
+  -s "$REPO/deploy/k8s/loadtest/scenarios-smoke.json" -o /tmp/loadtest-smoke.jsonl
+python3 - /tmp/loadtest-smoke.jsonl <<'PY'
+import json, sys
+rows = [json.loads(line) for line in open(sys.argv[1])]
+scenarios = [r for r in rows if r["kind"] == "scenario"]
+assert len(scenarios) == 2 and all(r["ok"] > 0 and r["error_rate"] == 0 for r in scenarios), scenarios
+assert any(r["kind"] == "ratelimit" and r["passed"] for r in rows), rows
+usage = [r for r in rows if r["kind"] == "backlog" and r["stream"] == "usage_events" and r.get("group")]
+assert usage and all(not r["lag_now"] and not r["pending_now"] for r in usage), usage  # worker 已消费完结算事件
+print("压测冒烟通过")
+PY
 
 step "通过"

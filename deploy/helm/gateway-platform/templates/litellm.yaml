@@ -35,7 +35,9 @@ metadata:
     {{- include "gw.labels" . | nindent 4 }}
     app.kubernetes.io/component: litellm
 spec:
+  {{- if not .Values.litellm.autoscaling.enabled }}
   replicas: {{ .Values.litellm.replicas }}
+  {{- end }}
   strategy:
     rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
   selector:
@@ -68,6 +70,8 @@ spec:
       {{- with .Values.litellm.tolerations }}
       tolerations: {{- toYaml . | nindent 8 }}
       {{- end }}
+      # SIGTERM 后 uvicorn 停止接新连接、等在途请求（含长流式响应）结束；给足时间再强杀
+      terminationGracePeriodSeconds: {{ .Values.litellm.terminationGracePeriodSeconds }}
       securityContext:
         seccompProfile: { type: RuntimeDefault }
       containers:
@@ -145,3 +149,37 @@ spec:
   minAvailable: {{ .Values.litellm.pdb.minAvailable }}
   selector:
     matchLabels: {{- include "gw.selector" (list . "litellm") | nindent 6 }}
+{{- with .Values.litellm.autoscaling }}
+{{- if .enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $fullname }}-litellm
+  labels: {{- include "gw.labels" $ | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ $fullname }}-litellm
+  minReplicas: {{ $.Values.litellm.replicas }}
+  maxReplicas: {{ .maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .targetCPUUtilizationPercentage }}
+  behavior:
+    # 扩容要快（LLM 流量突发），缩容要慢（长流式连接在 pod 退出时会被切断）
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies:
+        - { type: Percent, value: 100, periodSeconds: 30 }
+    scaleDown:
+      stabilizationWindowSeconds: 600
+      policies:
+        - { type: Pods, value: 1, periodSeconds: 120 }
+{{- end }}
+{{- end }}

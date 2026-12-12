@@ -7,6 +7,7 @@ images:
 litellm:
   replicas: 2
   pdb: { minAvailable: 1 }
+  autoscaling: { enabled: false }   # kind 未装 metrics-server
   mockModel: true
   resources:
     requests: { cpu: 10m, memory: 512Mi }
