@@ -311,6 +311,14 @@ async def issue_token(
     try:
         issued = await issue_key(litellm, token)
     except LiteLLMAdminError as exc:
+        # 失败不代表 LiteLLM 没建出 key（如超时）。先按 alias 清理可能的残留，
+        # 清理成功才标记 failed；清理也失败则保持 pending，交给对账任务收尾
+        try:
+            orphan = await litellm.find_key_hash(str(token.id))
+            if orphan:
+                await litellm.delete_keys([orphan])
+        except LiteLLMAdminError:
+            raise _upstream_error(exc) from exc
         locked = await _lock_token(session, token.id)
         if locked.status == TokenStatus.PENDING:
             locked.status = TokenStatus.FAILED
@@ -321,7 +329,7 @@ async def issue_token(
                 "api_token",
                 str(locked.id),
                 after=token_snapshot(locked),
-                note=f"litellm {exc.status}",
+                note=f"litellm {exc.status}" + ("; orphan key deleted" if orphan else ""),
             )
         await session.commit()
         raise _upstream_error(exc) from exc

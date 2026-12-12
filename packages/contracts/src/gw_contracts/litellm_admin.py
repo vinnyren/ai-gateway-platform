@@ -13,10 +13,21 @@ import httpx
 
 
 class LiteLLMAdminError(Exception):
+    """LiteLLM Admin API 调用失败。status=0 表示没有收到响应（连接失败、超时），
+    此时请求是否已在 LiteLLM 生效未知，调用方必须按「可能已生效」处理。"""
+
     def __init__(self, status: int, body: str) -> None:
         super().__init__(f"LiteLLM admin API {status}: {body[:300]}")
         self.status = status
         self.body = body
+
+
+@dataclass(frozen=True, slots=True)
+class TeamBudget:
+    """LiteLLM 原生预算。max_budget 的单位与 model_info 中注册的成本价一致（元）。"""
+
+    max_budget: float
+    budget_duration: str  # 如 1d、1w、1mo
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,12 +60,20 @@ class LiteLLMAdmin:
         await self._client.aclose()
 
     async def _call(self, method: str, path: str, **kwargs: Any) -> Any:
-        response = await self._client.request(method, path, **kwargs)
+        try:
+            response = await self._client.request(method, path, **kwargs)
+        except httpx.TransportError as exc:
+            raise LiteLLMAdminError(0, f"{type(exc).__name__}: {exc}") from exc
         if response.status_code >= 400:
             raise LiteLLMAdminError(response.status_code, response.text)
         return response.json()
 
     # ---- team ----
+
+    async def team_info(self, team_id: str) -> dict[str, Any]:
+        data = await self._call("GET", "/team/info", params={"team_id": team_id})
+        info: dict[str, Any] = data.get("team_info", data)
+        return info
 
     async def team_exists(self, team_id: str) -> bool:
         try:
@@ -73,11 +92,15 @@ class LiteLLMAdmin:
         *,
         models: list[str] | None = None,
         metadata: dict[str, Any] | None = None,
+        budget: TeamBudget | None = None,
     ) -> None:
+        """以门户状态全量覆盖 team。budget 为 None 表示不设预算（清除已有上限）。"""
         payload: dict[str, Any] = {
             "team_id": team_id,
             "team_alias": alias,
             "metadata": metadata or {},
+            "max_budget": budget.max_budget if budget else None,
+            "budget_duration": budget.budget_duration if budget else None,
         }
         if models is not None:
             payload["models"] = models

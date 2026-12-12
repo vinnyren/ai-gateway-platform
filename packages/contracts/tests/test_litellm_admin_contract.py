@@ -9,7 +9,7 @@ import uuid
 
 import pytest
 
-from gw_contracts.litellm_admin import LiteLLMAdmin, hash_key
+from gw_contracts.litellm_admin import LiteLLMAdmin, TeamBudget, hash_key
 
 URL = os.environ.get("LITELLM_CONTRACT_URL")
 KEY = os.environ.get("LITELLM_CONTRACT_KEY", "")
@@ -26,6 +26,18 @@ async def test_team_and_key_lifecycle() -> None:
         await admin.ensure_team(team_id, "契约测试", metadata={"department_id": team_id})
         await admin.ensure_team(team_id, "契约测试-改名")  # 重放幂等
         assert await admin.team_exists(team_id)
+
+        # 部门预算：设置、修改、清除
+        await admin.ensure_team(team_id, "契约测试", budget=TeamBudget(123.45, "1mo"))
+        info = await admin.team_info(team_id)
+        assert (info["max_budget"], info["budget_duration"]) == (123.45, "1mo")
+        assert info["budget_reset_at"]
+        await admin.ensure_team(team_id, "契约测试", budget=TeamBudget(10, "1d"))
+        info = await admin.team_info(team_id)
+        assert (info["max_budget"], info["budget_duration"]) == (10, "1d")
+        await admin.ensure_team(team_id, "契约测试")
+        info = await admin.team_info(team_id)
+        assert (info["max_budget"], info["budget_duration"]) == (None, None)
 
         alias = str(uuid.uuid4())
         issued = await admin.generate_key(alias, team_id, models=[], metadata={"token_id": alias})

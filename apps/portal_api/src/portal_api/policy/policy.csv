@@ -14,3 +14,12 @@ p, dept_admin, token, manage
 p, dept_member, department, read
 p, dept_member, token, issue_own
 p, dept_member, token, revoke_own
+p, platform_admin, budget, request
+p, dept_admin, budget, request
+p, platform_admin, budget, approve
+p, finance, budget, approve
+p, platform_admin, approval, read
+p, finance, approval, read
+p, auditor, approval, read
+p, dept_admin, approval, read
+p, finance, department, read

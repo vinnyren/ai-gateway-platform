@@ -9,13 +9,16 @@ from datetime import datetime
 
 from sqlalchemy import (
     BigInteger,
+    CheckConstraint,
     DateTime,
     Enum,
     ForeignKey,
+    Index,
     String,
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -40,8 +43,22 @@ class DepartmentStatus(enum.StrEnum):
     DISABLED = "disabled"
 
 
+class BudgetPeriod(enum.StrEnum):
+    """取值即 LiteLLM budget_duration 的写法。"""
+
+    DAILY = "1d"
+    WEEKLY = "1w"
+    MONTHLY = "1mo"
+
+
 class Department(Timestamped, Base):
     __tablename__ = "department"
+    __table_args__ = (
+        CheckConstraint(
+            "(budget_micros IS NULL) = (budget_period IS NULL)", name="budget_complete"
+        ),
+        CheckConstraint("budget_micros IS NULL OR budget_micros > 0", name="budget_positive"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
     name: Mapped[str] = mapped_column(String(100), unique=True)
@@ -50,6 +67,11 @@ class Department(Timestamped, Base):
     )
     # LiteLLM team 投影的 id；由投影器确定性生成（dept-<uuid>），见 projection.py
     litellm_team_id: Mapped[str | None] = mapped_column(String(64), unique=True)
+    # 预算：周期内成本上限（微元）。两者同时为空表示不设预算；只能经审批修改
+    budget_micros: Mapped[int | None] = mapped_column(BigInteger)
+    budget_period: Mapped[BudgetPeriod | None] = mapped_column(
+        Enum(BudgetPeriod, name="budget_period", values_callable=lambda e: [m.value for m in e])
+    )
 
 
 class EmployeeStatus(enum.StrEnum):
@@ -115,6 +137,56 @@ class RoleBinding(Timestamped, Base):
     employee_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("employee.id"), index=True)
     department_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("department.id"), index=True)
     role: Mapped[str] = mapped_column(String(50))
+
+
+class ApprovalStatus(enum.StrEnum):
+    PENDING = "pending"
+    APPROVED = "approved"  # 已批准、门户侧已生效，网关侧尚未确认生效
+    APPLIED = "applied"  # 网关侧也已生效
+    REJECTED = "rejected"
+    CANCELLED = "cancelled"
+
+
+class Approval(Base):
+    """maker-checker 审批单（方案 5.10）。发起人与复核人必须不同，由数据库约束兜底。"""
+
+    __tablename__ = "approval"
+    __table_args__ = (
+        CheckConstraint("checker IS NULL OR checker <> maker", name="maker_is_not_checker"),
+        # 同一对象同一类型同时只能有一张待审单
+        Index(
+            "uq_approval_one_pending",
+            "type",
+            "target_id",
+            unique=True,
+            postgresql_where=text("status = 'pending'"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    type: Mapped[str] = mapped_column(String(50))
+    target_type: Mapped[str] = mapped_column(String(50))
+    target_id: Mapped[str] = mapped_column(String(100))
+    # 权限域：部门管理员只能看到本部门的审批单；平台级审批（如价目表）为空
+    department_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("department.id"), index=True)
+    payload: Mapped[dict[str, object]] = mapped_column(JSONB)
+    # 发起时目标的状态快照，复核人据此看清「从什么改成什么」
+    current: Mapped[dict[str, object] | None] = mapped_column(JSONB)
+    reason: Mapped[str] = mapped_column(Text)
+    status: Mapped[ApprovalStatus] = mapped_column(
+        Enum(
+            ApprovalStatus, name="approval_status", values_callable=lambda e: [m.value for m in e]
+        ),
+        default=ApprovalStatus.PENDING,
+    )
+    maker: Mapped[str] = mapped_column(String(255))
+    checker: Mapped[str | None] = mapped_column(String(255))
+    decision_note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class AuditLog(Base):

@@ -35,6 +35,7 @@ npx @vean/cli@0.51.5 search <keyword>
 - `@vean/cli` 0.51.5 的 npm 包不含 UI 源码，`init` 会跳过生成 `src/ui/resolver`，导致构建失败。这里按 CLI 的本意从 v0.51.5 源码补齐了该文件，并让它指向本地的 `src/ui/components`。升级 VeanUI 时需要按同样方式重新生成。
 - 构建工具从模板自带的 vite-plus 换成了普通的 Vite ＋ Vitest：vite-plus 会带进几个没有声明许可证的原生依赖，过不了许可门禁。
 - 补了 `@unocss/reset` 作为样式重置（模板里没有），并开启了 `skipLibCheck`。
+- `src/ui/components/button/button-loading.vue`：上游 0.51.5 的 `autoLoading` 不等待异步点击处理函数，加载态会立即清除，按钮可能被重复点击。这里已在本地修复，并补了测试（`button-loading.test.ts`）。重新执行 `vean add button` 会覆盖这处修改。
 
 ## 许可门禁例外
 

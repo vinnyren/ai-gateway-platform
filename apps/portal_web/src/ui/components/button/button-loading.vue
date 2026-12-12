@@ -37,7 +37,9 @@ const onClick = async (event: MouseEvent) => {
   internalLoading.value = true;
 
   try {
-    clickHandlers.forEach(handler => handler?.(event));
+    // Wait for async handlers so loading spans the whole operation and blocks repeat clicks.
+    // Local fix on top of upstream @vean/ui 0.51.5, which drops the returned promises.
+    await Promise.all(clickHandlers.map(handler => handler?.(event)));
   } finally {
     if (props.loadingDuration) {
       await new Promise(resolve => {
