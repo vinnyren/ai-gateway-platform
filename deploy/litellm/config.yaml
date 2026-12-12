@@ -8,7 +8,10 @@ model_list:
       mock_response: "pong"
 
 litellm_settings:
-  callbacks: gateway_ext.hooks.proxy_handler_instance
+  # 结算事件 → Valkey Stream；Langfuse 只收元数据（见 gateway_ext.observability）
+  callbacks:
+    - gateway_ext.hooks.proxy_handler_instance
+    - gateway_ext.observability.langfuse_logger
 
 general_settings:
   master_key: os.environ/LITELLM_MASTER_KEY

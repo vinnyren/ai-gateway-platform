@@ -42,6 +42,10 @@ make check
 默认连接 `postgresql://postgres@localhost:5432/postgres`，可用 `PORTAL_TEST_ADMIN_URL` 覆盖；
 连不上时这些测试会跳过，设置 `PORTAL_REQUIRE_DB=1` 则改为失败（CI 如此设置）。
 
+`portal_worker` 与 `gateway_ext` 的部分测试需要 Valkey 和 ClickHouse，默认连接
+`redis://localhost:6379/15` 和 `http://localhost:8123`，可用 `WORKER_TEST_VALKEY_URL`、
+`WORKER_TEST_CLICKHOUSE_URL` 覆盖；连不上时跳过，设置 `WORKER_REQUIRE_SERVICES=1` 则改为失败（CI 如此设置）。
+
 LiteLLM Admin API 契约测试需要一个真实的 LiteLLM，设置 `LITELLM_CONTRACT_URL` 与
 `LITELLM_CONTRACT_KEY` 后运行；CI 在派生镜像冒烟测试中执行。
 

@@ -1,0 +1,130 @@
+"""结算事件构建。输入形状取自 LiteLLM 1.113.3 实测的 StandardLoggingPayload。"""
+
+from typing import Any
+
+from gateway_ext.hooks import GatewayHooks
+from gateway_ext.publisher import UsagePublisher
+from gateway_ext.usage import build_usage_event, normalize_usage
+from gw_contracts.events import PrincipalKind, UsageEvent, UsageSource
+
+INTERNAL_KEY = {
+    "kind": "internal",
+    "token_id": "tok-1",
+    "department_id": "dep-1",
+    "employee_id": "emp-1",
+    "project_id": "prj-1",
+}
+
+USAGE = {
+    "completion_tokens": 100,
+    "prompt_tokens": 50,
+    "total_tokens": 150,
+    "completion_tokens_details": {"reasoning_tokens": 7, "audio_tokens": None},
+    "prompt_tokens_details": {"cached_tokens": 20, "audio_tokens": None},
+}
+
+
+def _kwargs(
+    key_meta: dict[str, Any] | None = None, usage: dict[str, Any] | None = None, **slo: Any
+) -> dict[str, Any]:
+    payload = {
+        "id": "chatcmpl-1",
+        "model": "openai/fake-chat",
+        "model_group": "fake-chat",
+        "model_id": "chan-fake-1",
+        "response_cost": 0.00165,
+        "status": "success",
+        "endTime": 1797105245.472778,
+        "metadata": {
+            "user_api_key_auth_metadata": INTERNAL_KEY if key_meta is None else key_meta,
+            "usage_object": USAGE if usage is None else usage,
+        },
+    } | slo
+    return {"litellm_call_id": "call-1", "standard_logging_object": payload}
+
+
+def test_normalize_openai_usage() -> None:
+    tokens = normalize_usage(USAGE)
+    assert tokens.model_dump() == {
+        "input_tokens": 30,
+        "cache_read_tokens": 20,
+        "cache_write_tokens": 0,
+        "output_tokens": 93,
+        "reasoning_tokens": 7,
+    }
+
+
+def test_normalize_anthropic_style_cache_fields() -> None:
+    tokens = normalize_usage(
+        {
+            "prompt_tokens": 1000,
+            "completion_tokens": 10,
+            "cache_read_input_tokens": 600,
+            "cache_creation_input_tokens": 300,
+        }
+    )
+    assert (tokens.input_tokens, tokens.cache_read_tokens, tokens.cache_write_tokens) == (
+        100,
+        600,
+        300,
+    )
+
+
+def test_normalize_never_negative() -> None:
+    tokens = normalize_usage({"prompt_tokens": 5, "prompt_tokens_details": {"cached_tokens": 9}})
+    assert tokens.input_tokens == 0
+
+
+def test_department_event() -> None:
+    event = build_usage_event(_kwargs())
+    assert event is not None
+    assert event.call_id == "call-1"
+    assert event.principal_kind == PrincipalKind.DEPARTMENT and event.principal_id == "dep-1"
+    assert (event.token_id, event.project_id, event.employee_id) == ("tok-1", "prj-1", "emp-1")
+    assert (event.model, event.channel_id) == ("fake-chat", "chan-fake-1")
+    assert event.response_cost == 0.00165 and event.succeeded
+    assert event.usage_source == UsageSource.UPSTREAM
+    assert event.occurred_at.isoformat() == "2026-12-12T19:54:05.472778+00:00"
+
+
+def test_failed_call_with_usage_is_billed() -> None:
+    event = build_usage_event(_kwargs(status="failure"))
+    assert event is not None and not event.succeeded
+
+
+def test_skipped_without_usage() -> None:
+    assert build_usage_event(_kwargs(usage={"prompt_tokens": 0, "completion_tokens": 0})) is None
+    assert build_usage_event(_kwargs(usage={})) is None
+
+
+def test_skipped_for_keys_not_issued_by_portal() -> None:
+    assert build_usage_event(_kwargs(key_meta={})) is None  # master key
+    assert build_usage_event(_kwargs(key_meta={"kind": "internal", "token_id": "t"})) is None
+    assert build_usage_event({"litellm_call_id": "x"}) is None
+
+
+def test_customer_org_event() -> None:
+    event = build_usage_event(
+        _kwargs(key_meta={"kind": "customer", "token_id": "t", "customer_org_id": "org-1"})
+    )
+    assert event is not None
+    assert event.principal_kind == PrincipalKind.CUSTOMER_ORG and event.principal_id == "org-1"
+
+
+class _Recorder(UsagePublisher):
+    def __init__(self) -> None:
+        super().__init__(client=None)
+        self.events: list[UsageEvent] = []
+
+    async def publish(self, event: UsageEvent) -> bool:
+        self.events.append(event)
+        return True
+
+
+async def test_hooks_emit_on_success_and_failure() -> None:
+    recorder = _Recorder()
+    hooks = GatewayHooks(publisher=recorder)
+    await hooks.async_log_success_event(_kwargs(), None, None, None)
+    await hooks.async_log_failure_event(_kwargs(status="failure"), None, None, None)
+    await hooks.async_log_success_event(_kwargs(key_meta={}), None, None, None)
+    assert [e.succeeded for e in recorder.events] == [True, False]

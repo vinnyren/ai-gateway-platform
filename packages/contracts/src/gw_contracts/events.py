@@ -16,6 +16,15 @@ class PrincipalKind(StrEnum):
     DEPARTMENT = "department"
 
 
+USAGE_STREAM = "usage_events"
+"""结算事件所在的 Valkey Stream（ADR-0012）。"""
+
+
+class UsageSource(StrEnum):
+    UPSTREAM = "upstream"  # 上游返回的 usage
+    ESTIMATED = "estimated"  # 插件按已下发内容估算（如内容安全截断，PoC #9）
+
+
 class UsageTokens(BaseModel):
     """归一化后的用量，各字段互不重叠（见 gw_domain.pricing.Usage）。"""
 
@@ -48,3 +57,5 @@ class UsageEvent(BaseModel):
     price_version: int | None = Field(default=None, description="预扣时使用的价目表版本")
     succeeded: bool
     occurred_at: datetime
+    usage_source: UsageSource = UsageSource.UPSTREAM
+    employee_id: str | None = Field(default=None, description="部门令牌的持有员工")
