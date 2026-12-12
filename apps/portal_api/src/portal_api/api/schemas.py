@@ -17,6 +17,8 @@ class DepartmentOut(_Out):
     name: str
     status: str
     litellm_team_id: str | None
+    budget_micros: int | None
+    budget_period: str | None
 
 
 class EmployeeIn(BaseModel):
@@ -90,3 +92,37 @@ class ChainReportOut(BaseModel):
     checked: int
     first_bad_id: int | None
     tail_hash: str
+
+
+class BudgetRequestIn(BaseModel):
+    amount_micros: int | None = Field(default=None, gt=0, description="周期内成本上限，整数微元")
+    period: str | None = Field(
+        default=None, description="1d / 1w / 1mo；与金额同时为空表示取消预算"
+    )
+    reason: str = Field(min_length=1, max_length=2000)
+
+
+class ApprovalOut(_Out):
+    id: uuid.UUID
+    type: str
+    target_type: str
+    target_id: str
+    department_id: uuid.UUID | None
+    payload: dict[str, object]
+    current: dict[str, object] | None
+    reason: str
+    status: str
+    maker: str
+    checker: str | None
+    decision_note: str | None
+    created_at: datetime
+    decided_at: datetime | None
+    applied_at: datetime | None
+
+
+class DecisionIn(BaseModel):
+    note: str | None = Field(default=None, max_length=2000)
+
+
+class RejectIn(BaseModel):
+    note: str = Field(min_length=1, max_length=2000)

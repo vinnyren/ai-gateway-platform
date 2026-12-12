@@ -16,7 +16,8 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from gw_contracts.litellm_admin import IssuedKey, LiteLLMAdmin
+from gw_contracts.litellm_admin import IssuedKey, LiteLLMAdmin, TeamBudget
+from gw_domain.money import MICRO_PER_YUAN
 from portal_api import audit
 from portal_api.models import ApiToken, Department, TokenStatus
 
@@ -27,11 +28,23 @@ def team_id_for(department_id: uuid.UUID) -> str:
     return f"dept-{department_id}"
 
 
+def team_budget(department: Department) -> TeamBudget | None:
+    """微元 → LiteLLM 的元。仅在网关边界转换为 float，平台内部始终是整数微元。"""
+    if department.budget_micros is None or department.budget_period is None:
+        return None
+    return TeamBudget(
+        max_budget=department.budget_micros / MICRO_PER_YUAN,
+        budget_duration=department.budget_period.value,
+    )
+
+
 async def project_department(admin: LiteLLMAdmin, department: Department) -> None:
+    """以门户当前状态全量覆盖 team（名称、预算），幂等。"""
     await admin.ensure_team(
         team_id_for(department.id),
         department.name,
         metadata={"department_id": str(department.id)},
+        budget=team_budget(department),
     )
 
 

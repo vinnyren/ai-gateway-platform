@@ -20,6 +20,14 @@ class LiteLLMAdminError(Exception):
 
 
 @dataclass(frozen=True, slots=True)
+class TeamBudget:
+    """LiteLLM 原生预算。max_budget 的单位与 model_info 中注册的成本价一致（元）。"""
+
+    max_budget: float
+    budget_duration: str  # 如 1d、1w、1mo
+
+
+@dataclass(frozen=True, slots=True)
 class IssuedKey:
     plaintext: str  # 只在签发时返回一次给调用方，门户不落库
     key_hash: str
@@ -56,6 +64,11 @@ class LiteLLMAdmin:
 
     # ---- team ----
 
+    async def team_info(self, team_id: str) -> dict[str, Any]:
+        data = await self._call("GET", "/team/info", params={"team_id": team_id})
+        info: dict[str, Any] = data.get("team_info", data)
+        return info
+
     async def team_exists(self, team_id: str) -> bool:
         try:
             await self._call("GET", "/team/info", params={"team_id": team_id})
@@ -73,11 +86,15 @@ class LiteLLMAdmin:
         *,
         models: list[str] | None = None,
         metadata: dict[str, Any] | None = None,
+        budget: TeamBudget | None = None,
     ) -> None:
+        """以门户状态全量覆盖 team。budget 为 None 表示不设预算（清除已有上限）。"""
         payload: dict[str, Any] = {
             "team_id": team_id,
             "team_alias": alias,
             "metadata": metadata or {},
+            "max_budget": budget.max_budget if budget else None,
+            "budget_duration": budget.budget_duration if budget else None,
         }
         if models is not None:
             payload["models"] = models

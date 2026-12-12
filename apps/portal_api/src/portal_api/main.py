@@ -5,6 +5,7 @@ from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from gw_contracts.litellm_admin import LiteLLMAdmin
+from portal_api.api import approval_routes
 from portal_api.api.routes import router
 from portal_api.auth import JwksCache, TokenVerifier, http_jwks_fetcher
 from portal_api.authz import load_enforcer
@@ -53,6 +54,7 @@ def create_app(
         audience=settings.oidc_audience,
     )
     app.include_router(router)
+    app.include_router(approval_routes.router)
 
     @app.get("/healthz", tags=["ops"])
     async def healthz() -> dict[str, str]:
