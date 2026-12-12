@@ -4,7 +4,7 @@ import httpx
 import pytest
 from portal_fakes import FakeIdP, FakeLiteLLM
 from sqlalchemy import text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from gw_contracts.litellm_admin import LiteLLMAdmin
@@ -251,3 +251,61 @@ async def test_maintenance_reconcile_against_fake_gateway(
     code = await maintenance.reconcile(Settings(database_url=database_url))
     assert code == 0
     assert litellm.teams[f"dept-{dept}"]["max_budget"] == 7.0
+
+
+async def test_gateway_unreachable_defers_to_replay(
+    client: httpx.AsyncClient,
+    idp: FakeIdP,
+    litellm: FakeLiteLLM,
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    dept = await _setup(client, idp)
+    approval_id = (
+        await _request(client, idp, dept, {"amount_micros": 3_000_000, "period": "1d"})
+    ).json()["id"]
+
+    async def unreachable() -> None:
+        raise httpx.ConnectError("gateway down")
+
+    litellm.during["/team/info"] = unreachable
+    r = await client.post(
+        f"/api/v1/approvals/{approval_id}/approve", json={}, headers=_finance(idp)
+    )
+    assert r.status_code == 200 and r.json()["status"] == "approved"
+
+    litellm.during["/team/info"] = unreachable
+    assert await reapply_approved(sessionmaker, litellm.admin()) == (0, 1)  # 计数而不是中断
+    assert await reapply_approved(sessionmaker, litellm.admin()) == (1, 0)
+    assert litellm.teams[f"dept-{dept}"]["max_budget"] == 3.0
+
+
+async def test_projection_holds_department_lock(
+    client: httpx.AsyncClient,
+    idp: FakeIdP,
+    litellm: FakeLiteLLM,
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    """投影期间部门行被锁住，另一张审批的生效（_apply 取同一把锁）只能等投影结束。"""
+    dept = await _setup(client, idp)
+    approval_id = (
+        await _request(client, idp, dept, {"amount_micros": 3_000_000, "period": "1d"})
+    ).json()["id"]
+    observed: list[str] = []
+
+    async def try_lock_department() -> None:
+        async with sessionmaker() as other:
+            try:
+                await other.execute(
+                    text("SELECT 1 FROM department WHERE id = :id FOR UPDATE NOWAIT"), {"id": dept}
+                )
+                observed.append("free")
+            except DBAPIError as exc:
+                observed.append("locked" if "lock" in str(exc).lower() else repr(exc))
+            await other.rollback()
+
+    litellm.during["/team/update"] = try_lock_department
+    r = await client.post(
+        f"/api/v1/approvals/{approval_id}/approve", json={}, headers=_finance(idp)
+    )
+    assert r.json()["status"] == "applied"
+    assert observed == ["locked"]

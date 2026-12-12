@@ -13,6 +13,9 @@ import httpx
 
 
 class LiteLLMAdminError(Exception):
+    """LiteLLM Admin API 调用失败。status=0 表示没有收到响应（连接失败、超时），
+    此时请求是否已在 LiteLLM 生效未知，调用方必须按「可能已生效」处理。"""
+
     def __init__(self, status: int, body: str) -> None:
         super().__init__(f"LiteLLM admin API {status}: {body[:300]}")
         self.status = status
@@ -57,7 +60,10 @@ class LiteLLMAdmin:
         await self._client.aclose()
 
     async def _call(self, method: str, path: str, **kwargs: Any) -> Any:
-        response = await self._client.request(method, path, **kwargs)
+        try:
+            response = await self._client.request(method, path, **kwargs)
+        except httpx.TransportError as exc:
+            raise LiteLLMAdminError(0, f"{type(exc).__name__}: {exc}") from exc
         if response.status_code >= 400:
             raise LiteLLMAdminError(response.status_code, response.text)
         return response.json()

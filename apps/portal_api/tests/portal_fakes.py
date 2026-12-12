@@ -25,12 +25,24 @@ class FakeLiteLLM:
         self.fail_next: dict[str, int] = {}  # path -> 返回的错误码（一次性）
         # 在 /key/generate 返回前执行一次，用于模拟签发期间发生的并发操作
         self.during_generate: Callable[[], Awaitable[None]] | None = None
+        # path -> 一次性钩子：在处理该请求前执行
+        self.during: dict[str, Callable[[], Awaitable[None]]] = {}
+        # path -> 一次性传输层异常：先照常处理请求（模拟「已生效但响应丢失」），再抛出
+        self.lose_response: dict[str, Exception] = {}
 
     async def _handle(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
         if path == "/key/generate" and self.during_generate is not None:
             hook, self.during_generate = self.during_generate, None
             await hook()
+        if path in self.during:
+            await self.during.pop(path)()
+        response = self._dispatch(request, path)
+        if path in self.lose_response:
+            raise self.lose_response.pop(path)
+        return response
+
+    def _dispatch(self, request: httpx.Request, path: str) -> httpx.Response:
         if path in self.fail_next:
             return httpx.Response(self.fail_next.pop(path), json={"error": "injected"})
         body = json.loads(request.content) if request.content else {}

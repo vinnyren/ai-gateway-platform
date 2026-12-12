@@ -57,7 +57,9 @@ async def _apply(
 
 
 async def _project(session: AsyncSession, litellm: LiteLLMAdmin, target_id: str) -> None:
-    await project_department(litellm, await _load(session, target_id))
+    # 持部门行锁直到投影所在事务结束：与 _apply 用同一把锁，保证「读取预算 → 写入网关」
+    # 不会与另一张审批的生效交错，较旧的预算不会覆盖较新的预算
+    await project_department(litellm, await _load(session, target_id, lock=True))
 
 
 DEPARTMENT_BUDGET = register(

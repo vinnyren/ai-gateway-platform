@@ -231,3 +231,31 @@ async def test_revoke_during_issuance_wins(
     assert litellm.keys == {}  # 刚签发的 key 已被删掉
     listed = (await client.get(f"/api/v1/departments/{dept}/tokens", headers=ha)).json()
     assert [t["status"] for t in listed] == ["revoked"]
+
+
+async def test_issue_timeout_after_key_created_cleans_up(
+    client: httpx.AsyncClient, idp: FakeIdP, litellm: FakeLiteLLM
+) -> None:
+    """LiteLLM 已建出 key 但响应丢失：不得留下门户不知道的可用 key。"""
+    dept, _, _ = await _setup_dept(client, idp)
+    litellm.lose_response["/key/generate"] = httpx.ReadTimeout("lost")
+    ha = idp.headers("alice")
+    r = await client.post(f"/api/v1/departments/{dept}/tokens", json={"alias": "x"}, headers=ha)
+    assert r.status_code == 502
+    assert litellm.keys == {}
+    listed = (await client.get(f"/api/v1/departments/{dept}/tokens", headers=ha)).json()
+    assert [t["status"] for t in listed] == ["failed"]
+
+
+async def test_issue_cleanup_failure_leaves_pending_for_reconciler(
+    client: httpx.AsyncClient, idp: FakeIdP, litellm: FakeLiteLLM
+) -> None:
+    dept, _, _ = await _setup_dept(client, idp)
+    litellm.lose_response["/key/generate"] = httpx.ReadTimeout("lost")
+    litellm.fail_next["/key/list"] = 503
+    ha = idp.headers("alice")
+    r = await client.post(f"/api/v1/departments/{dept}/tokens", json={"alias": "x"}, headers=ha)
+    assert r.status_code == 502
+    listed = (await client.get(f"/api/v1/departments/{dept}/tokens", headers=ha)).json()
+    assert [t["status"] for t in listed] == ["pending"]
+    assert len(litellm.keys) == 1  # 留给对账任务删除
