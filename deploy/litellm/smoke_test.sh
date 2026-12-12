@@ -29,6 +29,7 @@ docker run -d --name gw-litellm --network gw-smoke -p 4000:4000 \
   -e LITELLM_MASTER_KEY=sk-smoke -e DATABASE_URL=postgresql://postgres:pw@gw-pg:5432/litellm \
   -e GATEWAY_VALKEY_URL=redis://gw-valkey:6379/0 \
   -e LANGFUSE_OTEL_HOST=http://gw-otlp:4318 -e LANGFUSE_PUBLIC_KEY=pk-lf-smoke -e LANGFUSE_SECRET_KEY=sk-lf-smoke \
+  -e OTEL_BSP_SCHEDULE_DELAY=500 \
   "$IMAGE" >/dev/null
 for _ in $(seq 1 90); do
   curl -sf localhost:4000/health/liveliness >/dev/null && break
@@ -57,19 +58,33 @@ for stream in false true; do
   curl -sf localhost:4000/v1/chat/completions -H "Authorization: Bearer $key" -H "Content-Type: application/json" \
     -d "{\"model\":\"mock-chat\",\"stream\":$stream,\"messages\":[{\"role\":\"user\",\"content\":\"$MARK\"}]}" >/dev/null
 done
+# 导出到 Langfuse 是批量、异步的，第 2 步主密钥的 ping 也会被导出。
+# 只等「已有导出」会在本步两次调用导出之前就放行，于是检查落空（竞态）。
+# 所以先等本步调用的令牌元数据出现在导出里，再等导出静止，确保两次调用都已导出，
+# 最后才检查导出内容。上面把批次间隔设为 0.5 s（OTEL_BSP_SCHEDULE_DELAY），
+# 3 s 内导出数不变即视为静止，留出 6 倍余量。
+exports() { docker exec gw-otlp sh -c 'grep -ac "^=== " /tmp/otlp.bin 2>/dev/null' || echo 0; }
+n=0
+seen=no
 for _ in $(seq 1 30); do
   n=$(docker exec gw-valkey valkey-cli XLEN usage_events)
-  exports=$(docker exec gw-otlp sh -c 'grep -c "^=== " /tmp/otlp.bin 2>/dev/null || echo 0')
-  [ "$n" -ge 2 ] && [ "$exports" -ge 1 ] && break
+  if docker exec gw-otlp grep -aq "tok-smoke" /tmp/otlp.bin 2>/dev/null; then seen=yes; fi
+  [ "$n" -ge 2 ] && [ "$seen" = yes ] && break
   sleep 2
 done
-echo "usage_events=$n otlp_exports=$exports"
+count=$(exports)
+for _ in $(seq 1 10); do
+  sleep 3
+  now=$(exports)
+  [ "$now" = "$count" ] && break
+  count=$now
+done
+echo "usage_events=$n otlp_exports=$count token_metadata=$seen"
 [ "$n" -ge 2 ] || { docker logs gw-litellm 2>&1 | tail -50; echo "结算事件未写入"; exit 1; }
 docker exec gw-valkey valkey-cli XRANGE usage_events - + COUNT 1 | grep -q '"principal_id":"dep-smoke"' \
   || { echo "结算事件内容不符"; exit 1; }
-[ "$exports" -ge 1 ] || { docker logs gw-litellm 2>&1 | tail -50; echo "Langfuse 未收到数据"; exit 1; }
-if docker exec gw-otlp grep -q "$MARK" /tmp/otlp.bin; then
+[ "$seen" = yes ] || { docker logs gw-litellm 2>&1 | tail -50; echo "Langfuse 未收到令牌元数据"; exit 1; }
+if docker exec gw-otlp grep -aq "$MARK" /tmp/otlp.bin; then
   echo "发往 Langfuse 的数据包含调用内容"; exit 1
 fi
-docker exec gw-otlp grep -q "tok-smoke" /tmp/otlp.bin || { echo "Langfuse 未收到令牌元数据"; exit 1; }
 echo "ok"
