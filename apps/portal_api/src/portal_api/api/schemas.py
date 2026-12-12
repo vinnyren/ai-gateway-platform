@@ -19,6 +19,7 @@ class DepartmentOut(_Out):
     litellm_team_id: str | None
     budget_micros: int | None
     budget_period: str | None
+    retain_content: bool
 
 
 class EmployeeIn(BaseModel):

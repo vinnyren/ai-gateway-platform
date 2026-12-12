@@ -39,11 +39,14 @@ def team_budget(department: Department) -> TeamBudget | None:
 
 
 async def project_department(admin: LiteLLMAdmin, department: Department) -> None:
-    """以门户当前状态全量覆盖 team（名称、预算），幂等。"""
+    """以门户当前状态全量覆盖 team（名称、预算、内容留存开关），幂等。
+
+    retain_content 由 LiteLLM 插件在 pre-call 钩子中读取（gateway_ext.content）。
+    """
     await admin.ensure_team(
         team_id_for(department.id),
         department.name,
-        metadata={"department_id": str(department.id)},
+        metadata={"department_id": str(department.id), "retain_content": department.retain_content},
         budget=team_budget(department),
     )
 

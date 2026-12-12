@@ -16,14 +16,21 @@ import httpx
 import pytest
 from alembic import command
 from alembic.config import Config
+from botocore.exceptions import BotoCoreError, ClientError
 from portal_fakes import FakeIdP, FakeLiteLLM
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from gw_contracts.content_archive import ContentKeyStore, KeyRing, ObjectStore
+from portal_api.content import ContentArchive
 from portal_api.db import make_engine, make_sessionmaker
 from portal_api.main import create_app
 
 ADMIN_URL = os.environ.get("PORTAL_TEST_ADMIN_URL", "postgresql://postgres@localhost:5432/postgres")
 APP_DIR = Path(__file__).resolve().parents[1]
+# 内容留存测试用的 S3 兼容对象存储（本地 SeaweedFS）；不可用时同样受 PORTAL_REQUIRE_DB 约束
+S3_URL = os.environ.get("TEST_S3_URL", "http://localhost:8333")
+S3_ACCESS_KEY = os.environ.get("TEST_S3_ACCESS_KEY", "gw-access")
+S3_SECRET_KEY = os.environ.get("TEST_S3_SECRET_KEY", "gw-secret")
 
 
 def _db_url(name: str, driver: str = "postgresql+asyncpg") -> str:
@@ -81,13 +88,61 @@ def litellm() -> FakeLiteLLM:
 
 
 @pytest.fixture
+async def objects() -> AsyncIterator[ObjectStore]:
+    """共用一个测试桶，每个测试一个独立根前缀。
+
+    SeaweedFS 每个桶独占一组卷，逐测试建桶会很快耗尽卷配额。
+    """
+    store = ObjectStore.create(
+        S3_URL, "gw-test", S3_ACCESS_KEY, S3_SECRET_KEY, root=f"portal-{uuid.uuid4().hex[:8]}"
+    )
+    try:
+        await store.ensure_bucket()
+    except (BotoCoreError, ClientError) as exc:
+        if os.environ.get("PORTAL_REQUIRE_DB") == "1":
+            raise
+        pytest.skip(f"S3 不可用：{exc}")
+    yield store
+    await store.delete_prefix("")
+
+
+@pytest.fixture
+async def archive(database_url: str, objects: ObjectStore) -> AsyncIterator[ContentArchive]:
+    engine = make_engine(database_url)
+    yield ContentArchive(ContentKeyStore(engine, KeyRing.parse(f"k1:{'A' * 43}=")), objects)
+    await engine.dispose()
+
+
+def _app_client(
+    sessionmaker: async_sessionmaker[AsyncSession],
+    idp: FakeIdP,
+    litellm: FakeLiteLLM,
+    content: ContentArchive | None = None,
+) -> httpx.AsyncClient:
+    app = create_app(
+        sessionmaker=sessionmaker,
+        token_verifier=idp.verifier(),
+        litellm=litellm.admin(),
+        content=content,
+    )
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://portal")
+
+
+@pytest.fixture
 async def client(
     sessionmaker: async_sessionmaker[AsyncSession], idp: FakeIdP, litellm: FakeLiteLLM
 ) -> AsyncIterator[httpx.AsyncClient]:
-    app = create_app(
-        sessionmaker=sessionmaker, token_verifier=idp.verifier(), litellm=litellm.admin()
-    )
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app), base_url="http://portal"
-    ) as c:
+    async with _app_client(sessionmaker, idp, litellm) as c:
+        yield c
+
+
+@pytest.fixture
+async def content_client(
+    sessionmaker: async_sessionmaker[AsyncSession],
+    idp: FakeIdP,
+    litellm: FakeLiteLLM,
+    archive: ContentArchive,
+) -> AsyncIterator[httpx.AsyncClient]:
+    """接入对象存储的门户（调阅需要）。"""
+    async with _app_client(sessionmaker, idp, litellm, archive) as c:
         yield c

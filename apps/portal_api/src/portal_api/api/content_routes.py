@@ -1,0 +1,115 @@
+"""内容留存 API：部门留存开关申请、调阅申请、读取已批准的调阅（方案 5.13）。"""
+
+import uuid
+from datetime import date
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, Request, status
+from pydantic import BaseModel, Field
+
+from portal_api import approvals, content
+from portal_api.api.deps import ActorDep, PrincipalDep, SessionDep, require
+from portal_api.api.schemas import ApprovalOut
+from portal_api.models import Approval, Department
+
+router = APIRouter(prefix="/api/v1")
+
+
+class RetentionRequestIn(BaseModel):
+    retain: bool
+    reason: str = Field(min_length=1, max_length=2000)
+
+
+class AccessRequestIn(BaseModel):
+    department_id: uuid.UUID
+    day: date = Field(description="调用结束时刻的 UTC 日期")
+    call_id: str = Field(min_length=1, max_length=50, pattern=r"^[A-Za-z0-9._-]+$")
+    purpose: content.AccessPurpose
+    reason: str = Field(min_length=1, max_length=2000)
+
+
+def _http(exc: approvals.ApprovalError | content.ContentAccessError) -> HTTPException:
+    return HTTPException(exc.code, str(exc))
+
+
+@router.post(
+    "/departments/{department_id}/content-retention-requests",
+    response_model=ApprovalOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def request_retention_change(
+    department_id: uuid.UUID,
+    body: RetentionRequestIn,
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    actor: ActorDep,
+) -> Approval:
+    if await session.get(Department, department_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "department not found")
+    kind = content.DEPARTMENT_CONTENT_RETENTION
+    await require(request, session, principal, department_id, *kind.submit_permission)
+    try:
+        approval = await approvals.submit(
+            session,
+            actor,
+            kind,
+            str(department_id),
+            content.RetentionChange(retain=body.retain),
+            body.reason,
+        )
+    except approvals.ApprovalError as exc:
+        raise _http(exc) from exc
+    await session.commit()
+    return approval
+
+
+@router.post(
+    "/content-access-requests", response_model=ApprovalOut, status_code=status.HTTP_201_CREATED
+)
+async def request_content_access(
+    body: AccessRequestIn,
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    actor: ActorDep,
+) -> Approval:
+    kind = content.CONTENT_ACCESS
+    await require(request, session, principal, body.department_id, *kind.submit_permission)
+    ref = content.ContentRef(body.department_id, body.day, body.call_id)
+    try:
+        approval = await approvals.submit(
+            session, actor, kind, str(ref), content.AccessRequest(purpose=body.purpose), body.reason
+        )
+    except approvals.ApprovalError as exc:
+        raise _http(exc) from exc
+    await session.commit()
+    return approval
+
+
+@router.get("/content-access/{approval_id}")
+async def read_content(
+    approval_id: uuid.UUID,
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    actor: ActorDep,
+) -> dict[str, Any]:
+    archive: content.ContentArchive | None = request.app.state.content
+    if archive is None:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "content archive not configured")
+    approval = await session.get(Approval, approval_id)
+    if approval is None or approval.type != content.CONTENT_ACCESS.type:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "content access approval not found")
+    await require(
+        request,
+        session,
+        principal,
+        approval.department_id,
+        *content.CONTENT_ACCESS.submit_permission,
+    )
+    try:
+        record = await content.read_granted(session, archive, actor, approval_id)
+    except content.ContentAccessError as exc:
+        raise _http(exc) from exc
+    return record.model_dump(mode="json")

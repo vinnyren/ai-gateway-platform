@@ -1,0 +1,67 @@
+"""内容记录构建。输入形状取自 LiteLLM 1.113.3 实测的 StandardLoggingPayload。"""
+
+from typing import Any
+
+from gateway_ext.content import build_content_record
+from gw_contracts.events import PrincipalKind
+
+INTERNAL_KEY = {
+    "kind": "internal",
+    "token_id": "tok-1",
+    "department_id": "dep-1",
+    "employee_id": "emp-1",
+    "project_id": "prj-1",
+}
+
+
+def _kwargs(key_meta: dict[str, Any] | None = None, **slo: Any) -> dict[str, Any]:
+    payload = {
+        "id": "chatcmpl-1",
+        "model_group": "fake-chat",
+        "status": "success",
+        "endTime": 1797105245.472778,
+        "messages": [{"role": "user", "content": "你好"}],
+        "response": {"choices": [{"message": {"role": "assistant", "content": "pong"}}]},
+        "error_str": None,
+        "metadata": {"user_api_key_auth_metadata": INTERNAL_KEY if key_meta is None else key_meta},
+    } | slo
+    return {"litellm_call_id": "call-1", "standard_logging_object": payload}
+
+
+def test_department_record() -> None:
+    record = build_content_record(_kwargs())
+    assert record is not None
+    assert (record.principal_kind, record.principal_id) == (PrincipalKind.DEPARTMENT, "dep-1")
+    assert (record.token_id, record.employee_id, record.project_id) == ("tok-1", "emp-1", "prj-1")
+    assert record.request == [{"role": "user", "content": "你好"}]
+    assert record.response["choices"][0]["message"]["content"] == "pong"
+    assert record.succeeded and record.oversize_bytes is None
+    assert record.occurred_at.isoformat() == "2026-12-12T19:54:05.472778+00:00"
+
+
+def test_failed_call_keeps_request_and_error() -> None:
+    record = build_content_record(
+        _kwargs(status="failure", response={}, error_str="400: invalid model")
+    )
+    assert record is not None and not record.succeeded
+    assert record.response is None and record.error == "400: invalid model"
+    assert record.request is not None
+
+
+def test_oversize_record_drops_body() -> None:
+    record = build_content_record(_kwargs(), max_bytes=100)
+    assert record is not None
+    assert record.request is None and record.response is None
+    assert record.oversize_bytes is not None and record.oversize_bytes > 100
+
+
+def test_skipped_for_keys_not_issued_by_portal() -> None:
+    assert build_content_record(_kwargs(key_meta={})) is None
+    assert build_content_record({"litellm_call_id": "x"}) is None
+
+
+def test_customer_record() -> None:
+    record = build_content_record(
+        _kwargs(key_meta={"kind": "customer", "token_id": "t", "customer_org_id": "org-1"})
+    )
+    assert record is not None and record.principal_kind == PrincipalKind.CUSTOMER_ORG

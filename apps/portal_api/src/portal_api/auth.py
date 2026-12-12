@@ -12,7 +12,7 @@ import httpx
 import jwt
 from fastapi import HTTPException, Request, status
 
-PLATFORM_ROLES = frozenset({"platform_admin", "finance", "auditor"})
+PLATFORM_ROLES = frozenset({"platform_admin", "finance", "auditor", "compliance"})
 
 JwksFetcher = Callable[[], Awaitable[dict[str, Any]]]
 

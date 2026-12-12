@@ -46,6 +46,10 @@ make check
 `redis://localhost:6379/15` 和 `http://localhost:8123`，可用 `WORKER_TEST_VALKEY_URL`、
 `WORKER_TEST_CLICKHOUSE_URL` 覆盖；连不上时跳过，设置 `WORKER_REQUIRE_SERVICES=1` 则改为失败（CI 如此设置）。
 
+内容留存的测试还需要 S3 兼容对象存储（本地用 SeaweedFS：`weed server -s3 -s3.config=<鉴权配置>`），
+默认 `http://localhost:8333`、访问密钥 `gw-access` / `gw-secret`，可用 `TEST_S3_URL`、
+`TEST_S3_ACCESS_KEY`、`TEST_S3_SECRET_KEY` 覆盖。
+
 LiteLLM Admin API 契约测试需要一个真实的 LiteLLM，设置 `LITELLM_CONTRACT_URL` 与
 `LITELLM_CONTRACT_KEY` 后运行；CI 在派生镜像冒烟测试中执行。
 

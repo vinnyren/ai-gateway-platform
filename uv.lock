@@ -1117,16 +1117,22 @@ name = "gw-contracts"
 version = "0.0.0"
 source = { editable = "packages/contracts" }
 dependencies = [
+    { name = "boto3" },
+    { name = "cryptography" },
     { name = "gw-domain" },
     { name = "httpx" },
     { name = "pydantic" },
+    { name = "sqlalchemy", extra = ["asyncio"] },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "boto3", specifier = ">=1.34" },
+    { name = "cryptography", specifier = ">=43" },
     { name = "gw-domain", editable = "packages/domain" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "pydantic", specifier = ">=2.7" },
+    { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.30" },
 ]
 
 [[package]]
@@ -2256,20 +2262,24 @@ name = "portal-worker"
 version = "0.0.0"
 source = { editable = "apps/portal_worker" }
 dependencies = [
+    { name = "asyncpg" },
     { name = "gw-contracts" },
     { name = "gw-domain" },
     { name = "httpx" },
     { name = "pydantic-settings" },
     { name = "redis" },
+    { name = "sqlalchemy", extra = ["asyncio"] },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "asyncpg", specifier = ">=0.29" },
     { name = "gw-contracts", editable = "packages/contracts" },
     { name = "gw-domain", editable = "packages/domain" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "pydantic-settings", specifier = ">=2.4" },
     { name = "redis", specifier = ">=5" },
+    { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.30" },
 ]
 
 [[package]]

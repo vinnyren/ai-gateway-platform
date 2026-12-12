@@ -6,6 +6,10 @@ dependencies = [
     "gw-domain",
     "httpx>=0.27",
     "pydantic>=2.7",
+    # 内容归档（content_archive）用；LiteLLM 插件只用 events，不加载这些
+    "cryptography>=43",
+    "sqlalchemy[asyncio]>=2.0.30",
+    "boto3>=1.34",
 ]
 
 [build-system]

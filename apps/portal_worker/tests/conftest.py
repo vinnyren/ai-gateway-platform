@@ -1,22 +1,34 @@
-"""worker 测试依赖真实的 Valkey 与 ClickHouse。
+"""worker 测试依赖真实的 Valkey、ClickHouse、PostgreSQL 与 S3 兼容对象存储。
 
-地址取自 WORKER_TEST_VALKEY_URL / WORKER_TEST_CLICKHOUSE_URL；连不上时跳过，
-设置 WORKER_REQUIRE_SERVICES=1（CI）时改为失败。每个测试用独立的 stream 与数据库。
+地址取自 WORKER_TEST_VALKEY_URL / WORKER_TEST_CLICKHOUSE_URL / WORKER_TEST_POSTGRES_URL
+（缺省用 PORTAL_TEST_ADMIN_URL）/ TEST_S3_URL；连不上时跳过，
+设置 WORKER_REQUIRE_SERVICES=1（CI）时改为失败。每个测试用独立的 stream、数据库与 bucket。
 """
 
 import os
 import uuid
 from collections.abc import AsyncIterator
 
+import asyncpg
 import httpx
 import pytest
 import redis.asyncio as redis
+from botocore.exceptions import BotoCoreError, ClientError
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
+from gw_contracts.content_archive import ObjectStore, metadata
 from portal_worker.clickhouse import ClickHouse
 from portal_worker.migrate import migrate
 
 VALKEY_URL = os.environ.get("WORKER_TEST_VALKEY_URL", "redis://localhost:6379/15")
 CLICKHOUSE_URL = os.environ.get("WORKER_TEST_CLICKHOUSE_URL", "http://localhost:8123")
+POSTGRES_URL = os.environ.get(
+    "WORKER_TEST_POSTGRES_URL",
+    os.environ.get("PORTAL_TEST_ADMIN_URL", "postgresql://postgres@localhost:5432/postgres"),
+)
+S3_URL = os.environ.get("TEST_S3_URL", "http://localhost:8333")
+S3_ACCESS_KEY = os.environ.get("TEST_S3_ACCESS_KEY", "gw-access")
+S3_SECRET_KEY = os.environ.get("TEST_S3_SECRET_KEY", "gw-secret")
 
 
 def _unavailable(what: str, exc: Exception) -> None:
@@ -54,3 +66,45 @@ async def ch() -> AsyncIterator[ClickHouse]:
     yield client
     await client.command(f"DROP DATABASE IF EXISTS {client.database}", use_db=False)
     await client.aclose()
+
+
+async def _pg_admin(sql: str) -> None:
+    conn = await asyncpg.connect(POSTGRES_URL)
+    try:
+        await conn.execute(sql)
+    finally:
+        await conn.close()
+
+
+@pytest.fixture
+async def pg() -> AsyncIterator[AsyncEngine]:
+    """独立数据库，只建 content_key 表（生产中由 portal_api 迁移创建，见其一致性测试）。"""
+    name = f"worker_t_{uuid.uuid4().hex[:8]}"
+    try:
+        await _pg_admin(f'CREATE DATABASE "{name}"')
+    except (OSError, asyncpg.PostgresError) as exc:
+        _unavailable("PostgreSQL", exc)
+    base = POSTGRES_URL.rsplit("/", 1)[0].replace("postgresql://", "postgresql+asyncpg://", 1)
+    engine = create_async_engine(f"{base}/{name}")
+    async with engine.begin() as conn:
+        await conn.run_sync(metadata.create_all)
+    yield engine
+    await engine.dispose()
+    await _pg_admin(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+
+
+@pytest.fixture
+async def objects() -> AsyncIterator[ObjectStore]:
+    """共用一个测试桶，每个测试一个独立根前缀。
+
+    SeaweedFS 每个桶独占一组卷，逐测试建桶会很快耗尽卷配额。
+    """
+    store = ObjectStore.create(
+        S3_URL, "gw-test", S3_ACCESS_KEY, S3_SECRET_KEY, root=f"worker-{uuid.uuid4().hex[:8]}"
+    )
+    try:
+        await store.ensure_bucket()
+    except (BotoCoreError, ClientError) as exc:
+        _unavailable("S3", exc)
+    yield store
+    await store.delete_prefix("")
