@@ -51,19 +51,3 @@ spec:
   ports:
     - { name: s3, port: 8333, targetPort: s3 }
     - { name: master, port: 9333, targetPort: master }
----
-apiVersion: batch/v1
-kind: Job
-metadata:
-  name: seaweedfs-buckets
-spec:
-  backoffLimit: 20
-  template:
-    spec:
-      restartPolicy: OnFailure
-      containers:
-        - name: buckets
-          image: chrislusf/seaweedfs:4.57
-          command: ["sh", "-c"]
-          args:
-            - printf 's3.bucket.create -name content\ns3.bucket.create -name pg-backup\n' | weed shell -master=seaweedfs:9333

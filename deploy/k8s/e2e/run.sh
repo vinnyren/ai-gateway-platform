@@ -43,6 +43,11 @@ if [ "${SKIP_BUILD:-0}" != "1" ]; then
   docker build -q -f "$REPO/deploy/portal/Dockerfile" -t gateway-portal:e2e "$REPO"
 fi
 kind load docker-image --name "$CLUSTER" gateway-litellm:e2e gateway-portal:e2e
+# 镜像已在 kind 节点里，删掉宿主机上的副本与构建缓存，给有状态组件的卷留出磁盘
+if [ "${SKIP_BUILD:-0}" != "1" ]; then
+  docker image rm gateway-litellm:e2e gateway-portal:e2e >/dev/null
+  docker builder prune -af >/dev/null
+fi
 
 step "Operators"
 "$REPO/deploy/k8s/operators/install.sh"
@@ -66,7 +71,17 @@ secret gateway-content-kek --from-literal=kek="e2e:$(openssl rand -base64 32)"
 for name in gateway-content-s3 gateway-pg-backup-s3; do
   secret "$name" --from-literal=access-key=e2e-access --from-literal=secret-key=e2e-secret-key
 done
-kubectl -n "$NS" wait --for=condition=complete job/seaweedfs-buckets --timeout=300s
+kubectl -n "$NS" rollout status deploy/seaweedfs --timeout=300s
+# weed shell 经 gRPC（master 19333、filer 18888）操作，在 pod 内执行最简单；filer 就绪前会失败，重试
+for i in $(seq 1 30); do
+  if kubectl -n "$NS" exec deploy/seaweedfs -- sh -c \
+      "printf 's3.bucket.create -name content\ns3.bucket.create -name pg-backup\n' | weed shell -master=localhost:9333" \
+      && kubectl -n "$NS" exec deploy/seaweedfs -- sh -c "echo s3.bucket.list | weed shell -master=localhost:9333" | grep -q pg-backup; then
+    break
+  fi
+  [ "$i" = 30 ] && { echo "建桶失败"; exit 1; }
+  sleep 5
+done
 
 step "部署平台 chart"
 helm install "$RELEASE" "$CHART" -n "$NS" -f "$HERE/values-e2e.yaml" --wait --timeout 20m
