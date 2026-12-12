@@ -23,3 +23,11 @@ p, finance, approval, read
 p, auditor, approval, read
 p, dept_admin, approval, read
 p, finance, department, read
+p, platform_admin, content_retention, request
+p, dept_admin, content_retention, request
+p, platform_admin, content_retention, approve
+p, compliance, content_retention, approve
+p, compliance, content, request_access
+p, compliance, content, approve_access
+p, compliance, approval, read
+p, compliance, department, read

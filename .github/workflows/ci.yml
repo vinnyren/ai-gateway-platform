@@ -48,8 +48,18 @@ jobs:
       WORKER_TEST_VALKEY_URL: redis://localhost:6379/15
       WORKER_TEST_CLICKHOUSE_URL: http://localhost:8123
       WORKER_REQUIRE_SERVICES: "1"
+      TEST_S3_URL: http://localhost:8333
     steps:
       - uses: actions/checkout@v4
+      # 服务容器不能传启动参数，SeaweedFS 需要 server -s3，所以手动起；与 uv sync 并行就绪
+      - name: 启动 SeaweedFS（S3 兼容对象存储，测试用）
+        run: |
+          cat > "$RUNNER_TEMP/s3.json" <<'JSON'
+          {"identities":[{"name":"test","credentials":[{"accessKey":"gw-access","secretKey":"gw-secret"}],
+            "actions":["Admin","Read","Write","List","Tagging"]}]}
+          JSON
+          docker run -d --name seaweedfs -p 8333:8333 -v "$RUNNER_TEMP/s3.json:/etc/s3.json:ro" \
+            chrislusf/seaweedfs:4.57 server -dir=/data -s3 -s3.port=8333 -s3.config=/etc/s3.json
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: ${{ matrix.python }}
@@ -63,6 +73,14 @@ jobs:
         run: uv run mypy packages apps
       - name: 分层与依赖约束
         run: uv run lint-imports
+      - name: 等待 SeaweedFS
+        run: |
+          for i in $(seq 60); do
+            curl -s -o /dev/null http://localhost:8333/ && exit 0
+            sleep 1
+          done
+          docker logs seaweedfs
+          exit 1
       - name: pytest
         run: uv run pytest -q
 

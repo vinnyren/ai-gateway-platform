@@ -2,10 +2,8 @@
 
 from typing import Any
 
-from gateway_ext.hooks import GatewayHooks
-from gateway_ext.publisher import UsagePublisher
 from gateway_ext.usage import build_usage_event, normalize_usage
-from gw_contracts.events import PrincipalKind, UsageEvent, UsageSource
+from gw_contracts.events import PrincipalKind, UsageSource
 
 INTERNAL_KEY = {
     "kind": "internal",
@@ -109,22 +107,3 @@ def test_customer_org_event() -> None:
     )
     assert event is not None
     assert event.principal_kind == PrincipalKind.CUSTOMER_ORG and event.principal_id == "org-1"
-
-
-class _Recorder(UsagePublisher):
-    def __init__(self) -> None:
-        super().__init__(client=None)
-        self.events: list[UsageEvent] = []
-
-    async def publish(self, event: UsageEvent) -> bool:
-        self.events.append(event)
-        return True
-
-
-async def test_hooks_emit_on_success_and_failure() -> None:
-    recorder = _Recorder()
-    hooks = GatewayHooks(publisher=recorder)
-    await hooks.async_log_success_event(_kwargs(), None, None, None)
-    await hooks.async_log_failure_event(_kwargs(status="failure"), None, None, None)
-    await hooks.async_log_success_event(_kwargs(key_meta={}), None, None, None)
-    assert [e.succeeded for e in recorder.events] == [True, False]

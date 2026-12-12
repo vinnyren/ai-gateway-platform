@@ -4,6 +4,7 @@
 #   2. 正常启动后，经 gateway_ext 钩子完成一次模拟调用
 #   3. 门户使用的 Admin API 契约测试（需在仓库根目录、有 uv）
 #   4. 门户令牌的调用产生结算事件（Valkey Stream）；发往 Langfuse 的数据不含调用内容
+#   5. 调用内容入队待留存；关闭留存的部门（team metadata.retain_content=false）不入队
 set -euo pipefail
 IMAGE="${1:?usage: smoke_test.sh <image>}"
 
@@ -72,4 +73,26 @@ if docker exec gw-otlp grep -q "$MARK" /tmp/otlp.bin; then
   echo "发往 Langfuse 的数据包含调用内容"; exit 1
 fi
 docker exec gw-otlp grep -q "tok-smoke" /tmp/otlp.bin || { echo "Langfuse 未收到令牌元数据"; exit 1; }
+echo "ok"
+
+echo "== 5. 内容留存入队与部门开关"
+docker exec gw-valkey valkey-cli XRANGE content_events - + | grep -q "$MARK" \
+  || { docker logs gw-litellm 2>&1 | tail -50; echo "调用内容未入队"; exit 1; }
+curl -sf localhost:4000/team/new -H "Authorization: Bearer sk-smoke" -H "Content-Type: application/json" \
+  -d '{"team_id":"dept-smoke-off","team_alias":"smoke-off","metadata":{"retain_content":false}}' >/dev/null
+off_key=$(curl -sf localhost:4000/key/generate -H "Authorization: Bearer sk-smoke" -H "Content-Type: application/json" \
+  -d '{"team_id":"dept-smoke-off","metadata":{"kind":"internal","token_id":"tok-off","department_id":"dep-off"}}' \
+  | python3 -c 'import sys, json; print(json.load(sys.stdin)["key"])')
+OFF_MARK="SMOKE-OFF-$$"
+before=$(docker exec gw-valkey valkey-cli XLEN usage_events)
+curl -sf localhost:4000/v1/chat/completions -H "Authorization: Bearer $off_key" -H "Content-Type: application/json" \
+  -d "{\"model\":\"mock-chat\",\"messages\":[{\"role\":\"user\",\"content\":\"$OFF_MARK\"}]}" >/dev/null
+for _ in $(seq 1 30); do
+  [ "$(docker exec gw-valkey valkey-cli XLEN usage_events)" -gt "$before" ] && break
+  sleep 1
+done
+[ "$(docker exec gw-valkey valkey-cli XLEN usage_events)" -gt "$before" ] || { echo "关闭留存的部门未产生结算事件"; exit 1; }
+if docker exec gw-valkey valkey-cli XRANGE content_events - + | grep -q "$OFF_MARK"; then
+  echo "关闭留存的部门内容仍被入队"; exit 1
+fi
 echo "ok"

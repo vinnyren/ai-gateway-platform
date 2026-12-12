@@ -9,6 +9,7 @@ from datetime import datetime
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     DateTime,
     Enum,
@@ -19,6 +20,7 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
     text,
+    true,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -72,6 +74,8 @@ class Department(Timestamped, Base):
     budget_period: Mapped[BudgetPeriod | None] = mapped_column(
         Enum(BudgetPeriod, name="budget_period", values_callable=lambda e: [m.value for m in e])
     )
+    # 调用内容留存（方案 5.13）：默认开启，只能经审批修改；投影为 team metadata.retain_content
+    retain_content: Mapped[bool] = mapped_column(Boolean, server_default=true(), default=True)
 
 
 class EmployeeStatus(enum.StrEnum):

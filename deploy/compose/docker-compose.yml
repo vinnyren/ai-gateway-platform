@@ -46,20 +46,35 @@ services:
       valkey: { condition: service_started }
       langfuse-web: { condition: service_started }
 
+  portal-migrate:
+    image: ghcr.io/astral-sh/uv:python3.12-bookworm-slim
+    working_dir: /repo
+    command: ["uv", "run", "--frozen", "alembic", "-c", "apps/portal_api/alembic.ini", "upgrade", "head"]
+    environment: &portal-env
+      PORTAL_DATABASE_URL: postgresql+asyncpg://gateway:gateway@postgres:5432/portal
+      PORTAL_VALKEY_URL: redis://valkey:6379/1
+      PORTAL_LITELLM_BASE_URL: http://litellm:4000
+      PORTAL_S3_ENDPOINT: http://seaweedfs:8333
+      PORTAL_S3_ACCESS_KEY: local
+      PORTAL_S3_SECRET_KEY: local-secret
+      # 本地演示用主密钥（全零），生产由密钥管理系统注入
+      PORTAL_CONTENT_KEK: "local:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+      UV_PROJECT_ENVIRONMENT: /tmp/venv
+    volumes:
+      - ../..:/repo
+    depends_on:
+      postgres: { condition: service_healthy }
+
   portal-api:
     image: ghcr.io/astral-sh/uv:python3.12-bookworm-slim
     working_dir: /repo
     command: ["uv", "run", "--frozen", "uvicorn", "portal_api.main:app", "--host", "0.0.0.0"]
-    environment:
-      PORTAL_DATABASE_URL: postgresql+asyncpg://gateway:gateway@postgres:5432/portal
-      PORTAL_VALKEY_URL: redis://valkey:6379/1
-      PORTAL_LITELLM_BASE_URL: http://litellm:4000
-      UV_PROJECT_ENVIRONMENT: /tmp/venv
+    environment: *portal-env
     volumes:
       - ../..:/repo
     ports: ["8000:8000"]
     depends_on:
-      postgres: { condition: service_healthy }
+      portal-migrate: { condition: service_completed_successfully }
 
   # ---------- 分析与观测 ----------
 
@@ -77,7 +92,8 @@ services:
       interval: 5s
       retries: 30
 
-  # S3 兼容对象存储（Langfuse 事件上传；后续内容留存）。不用 MinIO（AGPL）
+  # S3 兼容对象存储（Langfuse 事件上传、调用内容留存）。不用 MinIO（AGPL）。
+  # 本地未开启 S3 鉴权；生产须配置 -s3.config 与每个使用方独立的访问密钥
   seaweedfs:
     image: chrislusf/seaweedfs:4.57
     command: ["server", "-dir=/data", "-s3", "-s3.port=8333"]
@@ -89,7 +105,8 @@ services:
     command:
       - >
         sleep 5 &&
-        echo 's3.bucket.create -name langfuse' | weed shell -master=seaweedfs:9333
+        printf 's3.bucket.create -name langfuse\ns3.bucket.create -name content\n' |
+        weed shell -master=seaweedfs:9333
     depends_on: [seaweedfs]
     restart: on-failure
 
@@ -147,6 +164,11 @@ services:
       WORKER_CLICKHOUSE_URL: http://clickhouse:8123
       WORKER_CLICKHOUSE_USER: gateway
       WORKER_CLICKHOUSE_PASSWORD: gateway
+      WORKER_DATABASE_URL: postgresql+asyncpg://gateway:gateway@postgres:5432/portal
+      WORKER_S3_ENDPOINT: http://seaweedfs:8333
+      WORKER_S3_ACCESS_KEY: local
+      WORKER_S3_SECRET_KEY: local-secret
+      WORKER_CONTENT_KEK: "local:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
       UV_PROJECT_ENVIRONMENT: /tmp/venv
     volumes:
       - ../..:/repo
@@ -163,4 +185,6 @@ services:
       - ../..:/repo
     depends_on:
       portal-worker-migrate: { condition: service_completed_successfully }
+      portal-migrate: { condition: service_completed_successfully }
+      seaweedfs-init: { condition: service_completed_successfully }
       valkey: { condition: service_started }

@@ -4,11 +4,13 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from gw_contracts.content_archive import ContentKeyStore, KeyRing, ObjectStore
 from gw_contracts.litellm_admin import LiteLLMAdmin
-from portal_api.api import approval_routes
+from portal_api.api import approval_routes, content_routes
 from portal_api.api.routes import router
 from portal_api.auth import JwksCache, TokenVerifier, http_jwks_fetcher
 from portal_api.authz import load_enforcer
+from portal_api.content import ContentArchive
 from portal_api.db import make_engine, make_sessionmaker
 from portal_api.settings import Settings
 
@@ -19,6 +21,7 @@ def create_app(
     sessionmaker: async_sessionmaker[AsyncSession] | None = None,
     token_verifier: TokenVerifier | None = None,
     litellm: LiteLLMAdmin | None = None,
+    content: ContentArchive | None = None,
 ) -> FastAPI:
     """依赖可注入，便于测试；未注入的按 settings 在启动时创建。"""
     settings = settings or Settings()
@@ -35,6 +38,20 @@ def create_app(
                 settings.litellm_base_url, settings.litellm_master_key.get_secret_value()
             )
             app.state.litellm = owned_litellm
+        if content is None and settings.content_kek.get_secret_value():
+            content_engine = make_engine(settings.database_url)
+            app.state.content = ContentArchive(
+                ContentKeyStore(
+                    content_engine, KeyRing.parse(settings.content_kek.get_secret_value())
+                ),
+                ObjectStore.create(
+                    settings.s3_endpoint,
+                    settings.s3_bucket,
+                    settings.s3_access_key,
+                    settings.s3_secret_key.get_secret_value(),
+                    settings.s3_region,
+                ),
+            )
         try:
             yield
         finally:
@@ -42,12 +59,15 @@ def create_app(
                 await owned_litellm.aclose()
             if engine is not None:
                 await engine.dispose()
+            if content is None and app.state.content is not None:
+                await app.state.content.keys.engine.dispose()
 
     app = FastAPI(title="AI Gateway Portal", version="0.0.0", lifespan=lifespan)
     app.state.settings = settings
     app.state.enforcer = load_enforcer()
     app.state.sessionmaker = sessionmaker
     app.state.litellm = litellm
+    app.state.content = content
     app.state.token_verifier = token_verifier or TokenVerifier(
         JwksCache(http_jwks_fetcher(settings.oidc_jwks_url)),
         issuer=settings.oidc_issuer,
@@ -55,6 +75,7 @@ def create_app(
     )
     app.include_router(router)
     app.include_router(approval_routes.router)
+    app.include_router(content_routes.router)
 
     @app.get("/healthz", tags=["ops"])
     async def healthz() -> dict[str, str]:

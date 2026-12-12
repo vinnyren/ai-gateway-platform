@@ -21,3 +21,17 @@ class WorkerSettings(BaseSettings):
     block_ms: int = 1000
     # 其他消费者崩溃后，其未确认消息闲置超过此时长即被接管
     claim_idle_ms: int = 300_000
+
+    # ---- 内容留存（方案 5.13）----
+    # 关闭只用于没有对象存储的开发环境；生产必须开启（客户组织调用一律留存）
+    content_archive: bool = True
+    # 门户库：content_key 表（数据密钥）由 portal_api 的迁移创建
+    database_url: str = "postgresql+asyncpg://postgres@localhost:5432/portal"
+    s3_endpoint: str = "http://localhost:8333"
+    s3_bucket: str = "content"
+    s3_region: str = "us-east-1"
+    s3_access_key: str = ""
+    s3_secret_key: SecretStr = SecretStr("")
+    # 主密钥：id:base64(32 字节)[,id:base64...]，第一把用于新密钥，其余只解旧密钥
+    content_kek: SecretStr = SecretStr("")
+    content_batch_size: int = 50

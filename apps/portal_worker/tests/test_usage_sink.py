@@ -39,7 +39,7 @@ async def _publish(valkey: "redis.Redis", stream: str, *events: UsageEvent) -> N
 def _sink(
     valkey: "redis.Redis", ch: ClickHouse, stream: str, consumer: str = "c1", **kw: object
 ) -> UsageSink:
-    return UsageSink(valkey, ch, group="g", consumer=consumer, stream=stream, block_ms=50, **kw)  # type: ignore[arg-type]
+    return UsageSink(valkey, ch, group="g", consumer=consumer, stream=stream, block_ms=50, **kw)
 
 
 def test_cost_micros_rounding() -> None:

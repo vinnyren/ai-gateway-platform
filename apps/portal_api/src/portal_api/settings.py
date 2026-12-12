@@ -16,3 +16,13 @@ class Settings(BaseSettings):
     oidc_issuer: str = "http://localhost:8080/realms/staff"
     oidc_audience: str = "portal"
     oidc_jwks_url: str = "http://localhost:8080/realms/staff/protocol/openid-connect/certs"
+
+    # 调用内容留存（方案 5.13）：调阅解密与加密销毁用，与 portal_worker 指向同一对象存储
+    s3_endpoint: str = "http://localhost:8333"
+    s3_bucket: str = "content"
+    s3_region: str = "us-east-1"
+    s3_access_key: str = ""
+    s3_secret_key: SecretStr = SecretStr("")
+    # 主密钥：id:base64(32 字节)[,id:base64...]；为空时调阅不可用（加密销毁不需要主密钥）
+    content_kek: SecretStr = SecretStr("")
+    content_retention_months: int = 6

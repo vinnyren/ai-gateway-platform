@@ -42,6 +42,19 @@ def _has_usage(tokens: UsageTokens) -> bool:
     return any(tokens.model_dump().values())
 
 
+def token_principal(key_meta: dict[str, Any]) -> tuple[PrincipalKind, str] | None:
+    """门户签发 key 时写入的 metadata → 令牌归属主体；不是门户签发的 key 返回 None。"""
+    if not key_meta.get("token_id"):
+        return None
+    if key_meta.get("kind") == "internal":
+        principal_id = key_meta.get("department_id")
+        kind = PrincipalKind.DEPARTMENT
+    else:
+        principal_id = key_meta.get("customer_org_id")
+        kind = PrincipalKind.CUSTOMER_ORG
+    return (kind, str(principal_id)) if principal_id else None
+
+
 def build_usage_event(kwargs: dict[str, Any]) -> UsageEvent | None:
     """返回结算事件；非门户签发的 key（如 master key）或没有任何用量的调用返回 None。"""
     payload = kwargs.get("standard_logging_object")
@@ -49,18 +62,10 @@ def build_usage_event(kwargs: dict[str, Any]) -> UsageEvent | None:
         return None
     metadata = payload.get("metadata") or {}
     key_meta = metadata.get("user_api_key_auth_metadata") or {}
-    token_id = key_meta.get("token_id")
-    if not token_id:
+    principal = token_principal(key_meta)
+    if principal is None:
         return None
-
-    if key_meta.get("kind") == "internal":
-        principal_kind = PrincipalKind.DEPARTMENT
-        principal_id = key_meta.get("department_id")
-    else:
-        principal_kind = PrincipalKind.CUSTOMER_ORG
-        principal_id = key_meta.get("customer_org_id")
-    if not principal_id:
-        return None
+    principal_kind, principal_id = principal
 
     tokens = normalize_usage(metadata.get("usage_object") or {})
     if not _has_usage(tokens):  # 有 usage 即计费，包括失败与断连的调用；没有则无事可记
@@ -76,8 +81,8 @@ def build_usage_event(kwargs: dict[str, Any]) -> UsageEvent | None:
     return UsageEvent(
         call_id=str(kwargs.get("litellm_call_id") or payload["id"]),
         principal_kind=principal_kind,
-        principal_id=str(principal_id),
-        token_id=str(token_id),
+        principal_id=principal_id,
+        token_id=str(key_meta["token_id"]),
         project_id=key_meta.get("project_id"),
         employee_id=key_meta.get("employee_id"),
         model=str(payload.get("model_group") or payload.get("model") or ""),
