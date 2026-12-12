@@ -98,9 +98,15 @@ class StreamSink[T](ABC):
             if self.dead_letter_keeps_body:
                 entry["event"] = _decode(raw) if raw is not None else ""
             await self.valkey.xadd(self.stream + DEAD_LETTER_SUFFIX, entry)
-        await self.valkey.xack(self.stream, self.group, *ack_ids)
         if self.delete_after_ack:
-            await self.valkey.xdel(self.stream, *ack_ids)
+            # MULTI/EXEC：确认与删除要么都生效要么都不生效。若先确认后崩溃，
+            # 消息已不在待确认列表里，再也不会被处理，明文会一直留在流中
+            async with self.valkey.pipeline(transaction=True) as pipe:
+                pipe.xack(self.stream, self.group, *ack_ids)
+                pipe.xdel(self.stream, *ack_ids)
+                await pipe.execute()
+        else:
+            await self.valkey.xack(self.stream, self.group, *ack_ids)
         return written
 
     async def drain_own_pending(self) -> int:

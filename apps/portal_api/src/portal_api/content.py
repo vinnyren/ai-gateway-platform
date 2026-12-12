@@ -39,6 +39,8 @@ logger = logging.getLogger("portal_api.content")
 RETENTION_MONTHS = 6
 # 批准后发起人可读取内容的时限
 ACCESS_WINDOW = timedelta(hours=24)
+# 销毁后在此窗口内每次运行都复查对象是否残留（须大于 shred-content 的运行间隔）
+REPURGE_WINDOW = timedelta(days=2)
 
 SYSTEM_ACTOR = audit.Actor(subject="system:content", realm="system")
 
@@ -280,7 +282,8 @@ async def shred_expired(
 ) -> ShredReport:
     """先销毁过期数据密钥（每个「主体 × 日」一个事务并入审计），再删除对应对象。
 
-    两步都幂等：删除对象失败的日期 purged_at 仍为空，下次运行继续删除。
+    两步都幂等：删除对象失败的日期 purged_at 仍为空，下次运行继续删除；
+    销毁后 REPURGE_WINDOW 内的日期每次运行都复查，清掉销毁前后迟到写入的对象。
     """
     cutoff = retention_cutoff(today or datetime.now(UTC).date(), months)
     async with sessionmaker() as session:
@@ -322,23 +325,37 @@ async def shred_expired(
             )
             destroyed += 1
 
+    # 销毁后不久的日期要再扫一遍：worker 缓存 DEK 最多 10 分钟，销毁前后在途或迟到的写入
+    # 可能在首次删除之后又落下对象（无法解密，但不应残留）。窗口须大于本任务的运行间隔
+    revisit_since = datetime.now(UTC) - REPURGE_WINDOW
     async with sessionmaker() as session:
         unpurged = (
             await session.execute(
-                select(content_key.c.principal_kind, content_key.c.principal_id, content_key.c.day)
-                .where(content_key.c.destroyed_at.is_not(None), content_key.c.purged_at.is_(None))
+                select(
+                    content_key.c.principal_kind,
+                    content_key.c.principal_id,
+                    content_key.c.day,
+                    content_key.c.purged_at,
+                )
+                .where(
+                    content_key.c.destroyed_at.is_not(None),
+                    content_key.c.purged_at.is_(None)
+                    | (content_key.c.destroyed_at > revisit_since),
+                )
                 .order_by(content_key.c.day)
             )
         ).all()
 
     purged_objects = purged_days = 0
-    for kind, principal_id, day in unpurged:
+    for kind, principal_id, day, purged_at in unpurged:
         prefix = day_prefix(kind, principal_id, day)
         try:
             count = await objects.delete_prefix(prefix)
         except Exception:
             logger.exception("failed to purge %s; will retry next run", prefix)
             continue
+        if purged_at is not None and count == 0:
+            continue  # 复查无残留，不重复记审计
         async with sessionmaker() as session, session.begin():
             await session.execute(
                 content_key.update()

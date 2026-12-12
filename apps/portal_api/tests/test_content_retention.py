@@ -298,3 +298,31 @@ async def test_content_key_table_matches_shared_definition(database_url: str) ->
     assert migrated.keys() == shared.keys()
     assert {k: v[1] for k, v in migrated.items()} == {k: v[1] for k, v in shared.items()}
     assert pk["constrained_columns"] == [c.name for c in content_key.primary_key.columns]
+
+
+async def test_shred_revisits_recently_destroyed_days(
+    content_client: httpx.AsyncClient,
+    idp: FakeIdP,
+    archive: ContentArchive,
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    """worker 缓存的 DEK 在销毁后仍可能写入迟到的对象；下次运行要把它清掉。"""
+    dept = await _department(content_client, idp)
+    old_day = date(2026, 6, 11)
+    await _archive_call(archive, dept, "old-1", old_day)
+    first = await shred_expired(sessionmaker, archive.objects, today=date(2026, 12, 12))
+    assert (first.destroyed, first.purged_objects) == (1, 1)
+
+    stale = object_key(PrincipalKind.DEPARTMENT, dept, old_day, "late-1")
+    await archive.objects.put(stale, b"GWC1 written with a cached key")
+    second = await shred_expired(sessionmaker, archive.objects, today=date(2026, 12, 12))
+    assert (second.destroyed, second.purged_objects, second.purged_days) == (0, 1, 1)
+    assert await archive.objects.keys(f"department/{dept}/") == []
+
+    async with sessionmaker() as session:
+        purges = (
+            await session.scalars(
+                select(AuditLog.after).where(AuditLog.action == "content_key.purge")
+            )
+        ).all()
+    assert purges == [{"objects_deleted": 1}, {"objects_deleted": 1}]
