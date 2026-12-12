@@ -157,6 +157,7 @@ services:
     image: ghcr.io/astral-sh/uv:python3.12-bookworm-slim
     working_dir: /repo
     command: ["uv", "run", "--frozen", "python", "-m", "portal_worker", "run"]
+    restart: unless-stopped
     environment: *worker-env
     volumes:
       - ../..:/repo
