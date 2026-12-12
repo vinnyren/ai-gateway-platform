@@ -75,13 +75,15 @@ class ProbeHooks(CustomLogger):
     async def async_post_call_streaming_iterator_hook(self, user_api_key_dict: Any, response: Any, request_data: dict):
         call_id = request_data.get("litellm_call_id")
         n = 0
+        seen = ""  # 累积已输出内容：真实上游会把一个词拆到多个块里，逐块匹配会漏（补测发现）
         async for chunk in response:
             n += 1
             try:
                 content = chunk.choices[0].delta.content or ""
             except Exception:  # noqa: BLE001
                 content = ""
-            if "BANNED" in content:
+            seen += content
+            if "BANNED" in seen:
                 _log("truncate", call_id=call_id, at_chunk=n)
                 chunk.choices[0].delta.content = ""
                 chunk.choices[0].finish_reason = "content_filter"

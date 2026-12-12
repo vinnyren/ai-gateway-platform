@@ -1,0 +1,21 @@
+# 真实上游补测（火山方舟 Coding Plan，OpenAI 兼容接口）。
+# 密钥从环境变量读取；云端会话里由代理注入，填任意占位值即可。
+model_list:
+  - model_name: ark-deepseek-flash
+    litellm_params:
+      model: openai/deepseek-v4-1-flash-261017
+      api_base: https://ark.cn-beijing.volces.com/api/coding/v3
+      api_key: os.environ/ARK_API_KEY
+  - model_name: ark-doubao-lite
+    litellm_params:
+      model: openai/doubao-seed-2-1-lite-260915
+      api_base: https://ark.cn-beijing.volces.com/api/coding/v3
+      api_key: os.environ/ARK_API_KEY
+
+litellm_settings:
+  callbacks: probe_hooks.probe
+  # 默认的 aiohttp 传输不读 HTTPS_PROXY；改用 httpx 以便走代理
+  disable_aiohttp_transport: true
+
+general_settings:
+  master_key: sk-poc-master
