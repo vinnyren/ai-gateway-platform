@@ -1,0 +1,79 @@
+{{- $fullname := include "gw.fullname" . -}}
+# helm test：集群内连通性与基本功能冒烟（CI 的 kind 端到端也跑它）
+apiVersion: v1
+kind: Pod
+metadata:
+  name: {{ $fullname }}-smoke
+  labels: {{- include "gw.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  restartPolicy: Never
+  {{- with .Values.imagePullSecrets }}
+  imagePullSecrets: {{- toYaml . | nindent 4 }}
+  {{- end }}
+  securityContext: {{- include "gw.podSecurity" . | nindent 4 }}
+  containers:
+    - name: smoke
+      image: {{ include "gw.image" (list .Values.images.portal .) }}
+      imagePullPolicy: {{ .Values.images.portal.pullPolicy }}
+      env:
+        - name: LITELLM_MASTER_KEY
+          valueFrom:
+            secretKeyRef: { name: {{ .Values.secrets.litellm.name }}, key: {{ .Values.secrets.litellm.masterKeyKey }} }
+        - name: CLICKHOUSE_PASSWORD
+          valueFrom:
+            secretKeyRef: { name: {{ .Values.secrets.clickhouse.name }}, key: {{ .Values.secrets.clickhouse.passwordKey }} }
+        - name: LITELLM_URL
+          value: {{ printf "http://%s-litellm:%v" $fullname .Values.litellm.port }}
+        - name: PORTAL_URL
+          value: {{ printf "http://%s-portal-api:8000" $fullname }}
+        - name: CLICKHOUSE_URL
+          value: {{ include "gw.clickhouseUrl" . }}
+        - name: CLICKHOUSE_DATABASE
+          value: {{ .Values.clickhouse.database }}
+        - name: MOCK_MODEL
+          value: {{ .Values.litellm.mockModel | quote }}
+        {{- if .Values.keycloak.enabled }}
+        - name: KEYCLOAK_URL
+          value: {{ printf "http://%s-service:8080" (include "gw.keycloakName" .) }}
+        {{- end }}
+      command:
+        - python
+        - -c
+        - |
+          import os, httpx
+
+          def check(name, ok, detail=""):
+              print(("ok   " if ok else "FAIL ") + name, detail)
+              if not ok:
+                  raise SystemExit(1)
+
+          env = os.environ
+          r = httpx.get(env["LITELLM_URL"] + "/health/readiness", timeout=10)
+          check("litellm readiness", r.status_code == 200, r.text[:200])
+          if env["MOCK_MODEL"] == "true":
+              r = httpx.post(
+                  env["LITELLM_URL"] + "/v1/chat/completions",
+                  headers={"Authorization": "Bearer " + env["LITELLM_MASTER_KEY"]},
+                  json={"model": "mock-chat", "messages": [{"role": "user", "content": "ping"}]},
+                  timeout=30,
+              )
+              check("litellm mock chat", r.status_code == 200 and "pong" in r.text, r.text[:200])
+          r = httpx.get(env["PORTAL_URL"] + "/healthz", timeout=10)
+          check("portal-api healthz", r.status_code == 200, r.text)
+          r = httpx.get(env["PORTAL_URL"] + "/api/v1/departments", timeout=10)
+          check("portal-api requires auth", r.status_code == 401, str(r.status_code))
+          r = httpx.post(
+              env["CLICKHOUSE_URL"],
+              params={"database": env["CLICKHOUSE_DATABASE"]},
+              headers={"X-ClickHouse-User": "gateway", "X-ClickHouse-Key": env["CLICKHOUSE_PASSWORD"]},
+              content=b"SELECT count() FROM schema_migrations",
+              timeout=10,
+          )
+          check("clickhouse usage migrations", r.status_code == 200 and int(r.text) >= 2, r.text)
+          if "KEYCLOAK_URL" in env:
+              r = httpx.get(env["KEYCLOAK_URL"] + "/realms/staff/.well-known/openid-configuration", timeout=10)
+              check("keycloak staff realm", r.status_code == 200, str(r.status_code))
+      securityContext: {{- include "gw.containerSecurity" . | nindent 8 }}

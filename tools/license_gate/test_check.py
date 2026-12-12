@@ -20,3 +20,28 @@ def test_or_picks_permissive_alternative() -> None:
 def test_unknown_rejected() -> None:
     assert verdict("UNKNOWN") is not None
     assert verdict("") is not None
+
+
+def test_image_repository_strips_tag_and_digest() -> None:
+    from check import image_repository
+
+    assert image_repository("valkey/valkey:8.1") == "valkey/valkey"
+    assert image_repository("localhost:5000/gw/portal:1.0") == "localhost:5000/gw/portal"
+    assert image_repository("ghcr.io/x/y@sha256:abc") == "ghcr.io/x/y"
+    assert image_repository("gateway-portal") == "gateway-portal"
+
+
+def test_unregistered_or_denied_images_fail() -> None:
+    from check import image_packages, verdict
+
+    manifest = """
+      containers:
+        - image: valkey/valkey:8.1
+        - name: x
+          image: "minio/minio:latest"
+    imageName: ghcr.io/cloudnative-pg/postgresql:17
+    """
+    found = {p.name: p for p in image_packages(manifest)}
+    assert set(found) == {"valkey/valkey", "minio/minio", "ghcr.io/cloudnative-pg/postgresql"}
+    assert verdict(found["valkey/valkey"].license) is None
+    assert verdict(found["minio/minio"].license) == "许可证未知"

@@ -1,0 +1,66 @@
+# kind 端到端测试的 values：单节点、小资源、本地构建镜像（kind load），对象存储为测试用 SeaweedFS
+# GitHub 托管 runner 仅 2 vCPU，kind 控制面与各 Operator 已占去大半：CPU request 一律取象征值，只为能调度
+images:
+  litellm: { repository: gateway-litellm, tag: e2e, pullPolicy: Never }
+  portal: { repository: gateway-portal, tag: e2e, pullPolicy: Never }
+
+litellm:
+  replicas: 2
+  pdb: { minAvailable: 1 }
+  mockModel: true
+  resources:
+    requests: { cpu: 10m, memory: 512Mi }
+    limits: { memory: 1536Mi }
+
+portal:
+  api:
+    replicas: 1
+    resources: { requests: { cpu: 10m, memory: 128Mi } }
+  worker:
+    resources: { requests: { cpu: 10m, memory: 128Mi } }
+
+contentStore:
+  endpoint: http://seaweedfs:8333
+
+valkey:
+  bundled:
+    storage: { size: 1Gi }
+    resources: { requests: { cpu: 10m, memory: 64Mi } }
+    maxmemory: 200mb
+
+postgres:
+  cnpg:
+    instances: 2
+    synchronousReplicas: 1
+    storage: { size: 1Gi }
+    walStorage: { size: 1Gi }
+    resources: { requests: { cpu: 10m, memory: 256Mi } }
+    parameters: { max_connections: "100" }
+    backup:
+      destinationPath: s3://pg-backup/e2e/
+      endpointURL: http://seaweedfs:8333
+      secret: gateway-pg-backup-s3
+      sidecarEnv:
+        - { name: AWS_REQUEST_CHECKSUM_CALCULATION, value: when_required }
+        - { name: AWS_RESPONSE_CHECKSUM_VALIDATION, value: when_required }
+
+clickhouse:
+  operator:
+    storage: { size: 2Gi }
+    resources: { requests: { cpu: 10m, memory: 512Mi } }
+
+keycloak:
+  instances: 1
+  hostname: http://sso.e2e.local
+  resources:
+    requests: { cpu: 10m, memory: 512Mi }
+    limits: { memory: 1536Mi }
+  staffRealm:
+    portalRedirectUris: ["http://portal.e2e.local/*"]
+    portalWebOrigins: ["http://portal.e2e.local"]
+
+ingress:
+  enabled: true
+  apiHost: api.e2e.local
+  portalHost: portal.e2e.local
+  ssoHost: sso.e2e.local

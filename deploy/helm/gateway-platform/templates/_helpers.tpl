@@ -1,0 +1,250 @@
+{{/* 名称与标签 */}}
+{{- define "gw.name" -}}
+{{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+
+{{- define "gw.fullname" -}}
+{{- if .Values.fullnameOverride -}}
+{{- .Values.fullnameOverride | trunc 40 | trimSuffix "-" -}}
+{{- else -}}
+{{- $name := default .Chart.Name .Values.nameOverride -}}
+{{- if contains $name .Release.Name -}}
+{{- .Release.Name | trunc 40 | trimSuffix "-" -}}
+{{- else -}}
+{{- printf "%s-%s" .Release.Name $name | trunc 40 | trimSuffix "-" -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "gw.labels" -}}
+helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" }}
+app.kubernetes.io/name: {{ include "gw.name" . }}
+app.kubernetes.io/instance: {{ .Release.Name }}
+app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
+app.kubernetes.io/managed-by: {{ .Release.Service }}
+{{- end -}}
+
+{{/* 用法：include "gw.selector" (list . "litellm") */}}
+{{- define "gw.selector" -}}
+{{- $ctx := index . 0 -}}
+app.kubernetes.io/name: {{ include "gw.name" $ctx }}
+app.kubernetes.io/instance: {{ $ctx.Release.Name }}
+app.kubernetes.io/component: {{ index . 1 }}
+{{- end -}}
+
+{{- define "gw.image" -}}
+{{- $img := index . 0 -}}
+{{- $ctx := index . 1 -}}
+{{- printf "%s:%s" $img.repository (default $ctx.Chart.AppVersion $img.tag) -}}
+{{- end -}}
+
+{{- define "gw.required" -}}
+{{- $_ := required "contentStore.endpoint 必填" .Values.contentStore.endpoint -}}
+{{- if .Values.keycloak.enabled -}}
+{{- $_ := required "keycloak.hostname 必填（含协议）" .Values.keycloak.hostname -}}
+{{- end -}}
+{{- if and (eq .Values.postgres.mode "cnpg") .Values.postgres.cnpg.backup.enabled -}}
+{{- $_ := required "postgres.cnpg.backup.destinationPath 必填（或关闭 backup.enabled）" .Values.postgres.cnpg.backup.destinationPath -}}
+{{- end -}}
+{{- end -}}
+
+{{/* ---------- 有状态组件地址 ---------- */}}
+
+{{- define "gw.pgCluster" -}}{{ include "gw.fullname" . }}-pg{{- end -}}
+
+{{- define "gw.pgHost" -}}
+{{- if eq .Values.postgres.mode "cnpg" -}}
+{{- printf "%s-rw" (include "gw.pgCluster" .) -}}
+{{- else -}}
+{{- required "postgres.external.host 必填" .Values.postgres.external.host -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "gw.pgPort" -}}
+{{- if eq .Values.postgres.mode "cnpg" -}}5432{{- else -}}{{ .Values.postgres.external.port }}{{- end -}}
+{{- end -}}
+
+{{- define "gw.valkeyHost" -}}
+{{- if eq .Values.valkey.mode "bundled" -}}
+{{- printf "%s-valkey" (include "gw.fullname" .) -}}
+{{- else -}}
+{{- required "valkey.external.host 必填" .Values.valkey.external.host -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "gw.valkeyPort" -}}
+{{- if eq .Values.valkey.mode "bundled" -}}6379{{- else -}}{{ .Values.valkey.external.port }}{{- end -}}
+{{- end -}}
+
+{{/* Valkey 连接串；口令取自同一容器内先定义的环境变量 VALKEY_PASSWORD */}}
+{{- define "gw.valkeyUrl" -}}
+{{- $ctx := index . 0 -}}
+{{- printf "redis://:$(VALKEY_PASSWORD)@%s:%s/%v" (include "gw.valkeyHost" $ctx) (include "gw.valkeyPort" $ctx) (index . 1) -}}
+{{- end -}}
+
+{{- define "gw.chiName" -}}{{ include "gw.fullname" . }}-ch{{- end -}}
+
+{{- define "gw.clickhouseUrl" -}}
+{{- if eq .Values.clickhouse.mode "operator" -}}
+{{- printf "http://clickhouse-%s:8123" (include "gw.chiName" .) -}}
+{{- else -}}
+{{- required "clickhouse.external.url 必填" .Values.clickhouse.external.url -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "gw.keycloakName" -}}{{ include "gw.fullname" . }}-kc{{- end -}}
+
+{{- define "gw.oidcIssuer" -}}
+{{- if .Values.portal.oidc.issuer -}}
+{{- .Values.portal.oidc.issuer -}}
+{{- else -}}
+{{- printf "%s/realms/staff" (trimSuffix "/" (required "keycloak.hostname 或 portal.oidc.issuer 必填" .Values.keycloak.hostname)) -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "gw.oidcJwksUrl" -}}
+{{- if .Values.portal.oidc.jwksUrl -}}
+{{- .Values.portal.oidc.jwksUrl -}}
+{{- else if .Values.keycloak.enabled -}}
+{{- printf "http://%s-service:8080/realms/staff/protocol/openid-connect/certs" (include "gw.keycloakName" .) -}}
+{{- else -}}
+{{- printf "%s/protocol/openid-connect/certs" (include "gw.oidcIssuer" .) -}}
+{{- end -}}
+{{- end -}}
+
+{{/* ---------- 环境变量片段 ---------- */}}
+
+{{/* 数据库账号：DB_USER / DB_PASSWORD（必须排在引用它们的连接串之前） */}}
+{{- define "gw.dbCredentialEnv" -}}
+- name: DB_USER
+  valueFrom:
+    secretKeyRef: { name: {{ . }}, key: username }
+- name: DB_PASSWORD
+  valueFrom:
+    secretKeyRef: { name: {{ . }}, key: password }
+{{- end -}}
+
+{{- define "gw.valkeyPasswordEnv" -}}
+- name: VALKEY_PASSWORD
+  valueFrom:
+    secretKeyRef: { name: {{ .Values.secrets.valkey.name }}, key: {{ .Values.secrets.valkey.passwordKey }} }
+{{- end -}}
+
+{{/* 门户 asyncpg 连接串（asyncpg 用 ssl= 而不是 sslmode=） */}}
+{{- define "gw.portalDatabaseUrl" -}}
+{{- printf "postgresql+asyncpg://$(DB_USER):$(DB_PASSWORD)@%s:%s/portal?ssl=%s" (include "gw.pgHost" .) (include "gw.pgPort" .) .Values.postgres.sslmode -}}
+{{- end -}}
+
+{{/* 门户进程（api、迁移、维护任务）共用的环境变量 */}}
+{{- define "gw.portalEnv" -}}
+{{ include "gw.dbCredentialEnv" .Values.secrets.dbPortal }}
+{{ include "gw.valkeyPasswordEnv" . }}
+- name: PORTAL_ENV
+  value: prod
+- name: PORTAL_DATABASE_URL
+  value: {{ include "gw.portalDatabaseUrl" . | quote }}
+- name: PORTAL_VALKEY_URL
+  value: {{ include "gw.valkeyUrl" (list . 1) | quote }}
+- name: PORTAL_LITELLM_BASE_URL
+  value: {{ printf "http://%s-litellm:%v" (include "gw.fullname" .) .Values.litellm.port | quote }}
+- name: PORTAL_LITELLM_MASTER_KEY
+  valueFrom:
+    secretKeyRef: { name: {{ .Values.secrets.litellm.name }}, key: {{ .Values.secrets.litellm.masterKeyKey }} }
+- name: PORTAL_OIDC_ISSUER
+  value: {{ include "gw.oidcIssuer" . | quote }}
+- name: PORTAL_OIDC_AUDIENCE
+  value: {{ .Values.portal.oidc.audience | quote }}
+- name: PORTAL_OIDC_JWKS_URL
+  value: {{ include "gw.oidcJwksUrl" . | quote }}
+- name: PORTAL_S3_ENDPOINT
+  value: {{ .Values.contentStore.endpoint | quote }}
+- name: PORTAL_S3_BUCKET
+  value: {{ .Values.contentStore.bucket | quote }}
+- name: PORTAL_S3_REGION
+  value: {{ .Values.contentStore.region | quote }}
+- name: PORTAL_S3_ACCESS_KEY
+  valueFrom:
+    secretKeyRef: { name: {{ .Values.secrets.contentS3.name }}, key: {{ .Values.secrets.contentS3.accessKeyKey }} }
+- name: PORTAL_S3_SECRET_KEY
+  valueFrom:
+    secretKeyRef: { name: {{ .Values.secrets.contentS3.name }}, key: {{ .Values.secrets.contentS3.secretKeyKey }} }
+- name: PORTAL_CONTENT_KEK
+  valueFrom:
+    secretKeyRef: { name: {{ .Values.secrets.contentKek.name }}, key: {{ .Values.secrets.contentKek.key }} }
+- name: PORTAL_CONTENT_RETENTION_MONTHS
+  value: {{ .Values.portal.contentRetentionMonths | quote }}
+- name: PORTAL_CLICKHOUSE_URL
+  value: {{ include "gw.clickhouseUrl" . | quote }}
+- name: PORTAL_CLICKHOUSE_USER
+  value: gateway
+- name: PORTAL_CLICKHOUSE_PASSWORD
+  valueFrom:
+    secretKeyRef: { name: {{ .Values.secrets.clickhouse.name }}, key: {{ .Values.secrets.clickhouse.passwordKey }} }
+- name: PORTAL_CLICKHOUSE_DATABASE
+  value: {{ .Values.clickhouse.database | quote }}
+- name: PORTAL_REPORT_TIMEZONE
+  value: {{ .Values.portal.reportTimezone | quote }}
+{{- end -}}
+
+{{/* worker 与 ClickHouse 迁移任务共用 */}}
+{{- define "gw.workerEnv" -}}
+{{ include "gw.dbCredentialEnv" .Values.secrets.dbPortal }}
+{{ include "gw.valkeyPasswordEnv" . }}
+- name: WORKER_VALKEY_URL
+  value: {{ include "gw.valkeyUrl" (list . 0) | quote }}
+- name: WORKER_CONSUMER_NAME
+  valueFrom:
+    fieldRef: { fieldPath: metadata.name }
+- name: WORKER_CLICKHOUSE_URL
+  value: {{ include "gw.clickhouseUrl" . | quote }}
+- name: WORKER_CLICKHOUSE_USER
+  value: gateway
+- name: WORKER_CLICKHOUSE_PASSWORD
+  valueFrom:
+    secretKeyRef: { name: {{ .Values.secrets.clickhouse.name }}, key: {{ .Values.secrets.clickhouse.passwordKey }} }
+- name: WORKER_CLICKHOUSE_DATABASE
+  value: {{ .Values.clickhouse.database | quote }}
+- name: WORKER_REPORT_TIMEZONE
+  value: {{ .Values.portal.reportTimezone | quote }}
+- name: WORKER_DATABASE_URL
+  value: {{ include "gw.portalDatabaseUrl" . | quote }}
+- name: WORKER_CONTENT_ARCHIVE
+  value: {{ .Values.portal.worker.contentArchive | quote }}
+- name: WORKER_S3_ENDPOINT
+  value: {{ .Values.contentStore.endpoint | quote }}
+- name: WORKER_S3_BUCKET
+  value: {{ .Values.contentStore.bucket | quote }}
+- name: WORKER_S3_REGION
+  value: {{ .Values.contentStore.region | quote }}
+- name: WORKER_S3_ACCESS_KEY
+  valueFrom:
+    secretKeyRef: { name: {{ .Values.secrets.contentS3.name }}, key: {{ .Values.secrets.contentS3.accessKeyKey }} }
+- name: WORKER_S3_SECRET_KEY
+  valueFrom:
+    secretKeyRef: { name: {{ .Values.secrets.contentS3.name }}, key: {{ .Values.secrets.contentS3.secretKeyKey }} }
+- name: WORKER_CONTENT_KEK
+  valueFrom:
+    secretKeyRef: { name: {{ .Values.secrets.contentKek.name }}, key: {{ .Values.secrets.contentKek.key }} }
+{{- end -}}
+
+{{/* 等待门户库迁移到最新版本（alembic current 输出带 (head)） */}}
+{{- define "gw.waitPortalSchema" -}}
+- name: wait-schema
+  image: {{ include "gw.image" (list .Values.images.portal .) }}
+  imagePullPolicy: {{ .Values.images.portal.pullPolicy }}
+  command: ["sh", "-c", "until alembic -c /app/alembic/alembic.ini current 2>/dev/null | grep -q '(head)'; do echo waiting for portal schema; sleep 3; done"]
+  env:
+    {{- include "gw.portalEnv" . | nindent 4 }}
+  securityContext:
+    {{- include "gw.containerSecurity" . | nindent 4 }}
+{{- end -}}
+
+{{- define "gw.podSecurity" -}}
+runAsNonRoot: true
+seccompProfile: { type: RuntimeDefault }
+{{- end -}}
+
+{{- define "gw.containerSecurity" -}}
+allowPrivilegeEscalation: false
+capabilities: { drop: ["ALL"] }
+{{- end -}}

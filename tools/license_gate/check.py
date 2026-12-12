@@ -3,6 +3,7 @@
 用法：
     python tools/license_gate/check.py python   # 需在 uv 环境中运行
     python tools/license_gate/check.py npm      # 需在 apps/portal_web 中已 pnpm install
+    python tools/license_gate/check.py images rendered.yaml   # helm template 渲染结果
 
 只扫描运行时依赖（随产品分发的部分）；开发工具不分发，不在扫描范围。
 例外须经法务审批后写入同目录 allow.toml。
@@ -100,11 +101,42 @@ def npm_packages() -> list[Package]:
     return packages
 
 
+IMAGE_FIELD = re.compile(r"^\s*-?\s*(?:image|imageName):\s*[\"']?([^\s\"'#]+)", re.MULTILINE)
+
+
+def image_repository(ref: str) -> str:
+    """去掉 tag 与 digest：registry/ns/name:tag@sha256:... → registry/ns/name。"""
+    ref = ref.split("@", 1)[0]
+    last = ref.rsplit("/", 1)
+    if ":" in last[-1]:
+        ref = ref[: ref.rfind(":")]
+    return ref
+
+
+def image_packages(manifest: str) -> list[Package]:
+    """部署清单里的容器镜像，许可证取自 images.toml 的登记（镜像没有可机读的许可证元数据）。"""
+    registry = tomllib.loads((HERE / "images.toml").read_text(encoding="utf-8")).get("images", {})
+    packages = []
+    for ref in sorted(set(IMAGE_FIELD.findall(manifest))):
+        repo = image_repository(ref)
+        entry = registry.get(repo, {})
+        packages.append(Package(repo, ref, str(entry.get("license", ""))))
+    return packages
+
+
 def main(argv: list[str]) -> int:
-    if len(argv) != 2 or argv[1] not in {"python", "npm"}:
+    if not (
+        (len(argv) == 2 and argv[1] in {"python", "npm"})
+        or (len(argv) == 3 and argv[1] == "images")
+    ):
         print(__doc__, file=sys.stderr)
         return 2
-    packages = python_packages() if argv[1] == "python" else npm_packages()
+    if argv[1] == "images":
+        packages = image_packages(Path(argv[2]).read_text(encoding="utf-8"))
+    elif argv[1] == "python":
+        packages = python_packages()
+    else:
+        packages = npm_packages()
     allow = load_allowlist()
 
     failures: list[str] = []
@@ -117,7 +149,8 @@ def main(argv: list[str]) -> int:
             continue
         failures.append(f"  {pkg.name} {pkg.version}：{reason}")
 
-    print(f"已扫描 {len(packages)} 个 {argv[1]} 运行时依赖")
+    kind = "容器镜像" if argv[1] == "images" else f"{argv[1]} 运行时依赖"
+    print(f"已扫描 {len(packages)} 个 {kind}")
     if failures:
         print("许可门禁未通过：", *failures, sep="\n")
         return 1

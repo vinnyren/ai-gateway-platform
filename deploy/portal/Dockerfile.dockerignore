@@ -1,0 +1,12 @@
+**/.venv
+**/__pycache__
+**/node_modules
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/tests
+dist
+apps/portal_web
+poc
+docs
+.git
