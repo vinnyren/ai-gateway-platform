@@ -107,6 +107,7 @@ for _ in $(seq 1 30); do
   sleep 1
 done
 [ "$(docker exec gw-valkey valkey-cli XLEN usage_events)" -gt "$before" ] || { echo "关闭留存的部门未产生结算事件"; exit 1; }
+sleep 2  # 同一回调里内容在结算事件之后发布，留出时间，避免「还没发布」被误判为「没有入队」
 if docker exec gw-valkey valkey-cli XRANGE content_events - + | grep -q "$OFF_MARK"; then
   echo "关闭留存的部门内容仍被入队"; exit 1
 fi
