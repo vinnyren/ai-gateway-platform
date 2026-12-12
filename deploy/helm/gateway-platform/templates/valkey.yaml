@@ -1,0 +1,88 @@
+{{- if eq .Values.valkey.mode "bundled" }}
+{{- $fullname := include "gw.fullname" . -}}
+{{- $v := .Values.valkey.bundled -}}
+# 单主 Valkey＋AOF。存放：预扣计数、结算事件流与内容队列（Streams）、门户缓存。
+# Streams 是至少一次投递的事件总线（ADR-0012），AOF 每秒刷盘，重启最多丢 1 秒的入队事件。
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $fullname }}-valkey
+  labels: {{- include "gw.labels" . | nindent 4 }}
+data:
+  valkey.conf: |
+    dir /data
+    appendonly yes
+    appendfsync everysec
+    maxmemory {{ $v.maxmemory }}
+    # 事件流与预扣计数不能被逐出：内存满时写入报错，而不是静默丢数据
+    maxmemory-policy noeviction
+    protected-mode no
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $fullname }}-valkey
+  labels:
+    {{- include "gw.labels" . | nindent 4 }}
+    app.kubernetes.io/component: valkey
+spec:
+  serviceName: {{ $fullname }}-valkey
+  replicas: 1
+  selector:
+    matchLabels: {{- include "gw.selector" (list . "valkey") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "gw.selector" (list . "valkey") | nindent 8 }}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: valkey
+          image: {{ printf "%s:%s" .Values.images.valkey.repository .Values.images.valkey.tag }}
+          imagePullPolicy: {{ .Values.images.valkey.pullPolicy }}
+          # 口令从环境变量传入，不写进配置文件
+          command: ["sh", "-c", "exec valkey-server /etc/valkey/valkey.conf --requirepass \"$VALKEY_PASSWORD\""]
+          env: {{- include "gw.valkeyPasswordEnv" . | nindent 12 }}
+          ports:
+            - { name: valkey, containerPort: 6379 }
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "REDISCLI_AUTH=\"$VALKEY_PASSWORD\" valkey-cli ping | grep -q PONG"]
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket: { port: valkey }
+            periodSeconds: 15
+          resources: {{- toYaml $v.resources | nindent 12 }}
+          securityContext: {{- include "gw.containerSecurity" . | nindent 12 }}
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: config, mountPath: /etc/valkey }
+      volumes:
+        - name: config
+          configMap: { name: {{ $fullname }}-valkey }
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- with $v.storage.storageClass }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ $v.storage.size }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}-valkey
+  labels: {{- include "gw.labels" . | nindent 4 }}
+spec:
+  selector: {{- include "gw.selector" (list . "valkey") | nindent 4 }}
+  ports:
+    - { name: valkey, port: 6379, targetPort: valkey }
+{{- end }}

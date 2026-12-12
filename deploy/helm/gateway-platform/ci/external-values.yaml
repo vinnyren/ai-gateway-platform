@@ -1,0 +1,29 @@
+# 静态检查用：有状态组件全部用外部实例（复用企业现有 PG / ClickHouse / Valkey / IdP），
+# 覆盖 chart 中 external 分支的渲染。
+images:
+  litellm: { tag: "1.0.0" }
+  portal: { tag: "1.0.0" }
+contentStore:
+  endpoint: https://s3.example.internal
+langfuse:
+  host: https://langfuse.example.internal
+postgres:
+  mode: external
+  external: { host: pg.example.internal, port: 5432 }
+valkey:
+  mode: external
+  external: { host: valkey.example.internal, port: 6379 }
+clickhouse:
+  mode: external
+  external: { url: "http://clickhouse.example.internal:8123" }
+keycloak:
+  enabled: false
+portal:
+  oidc:
+    issuer: https://sso.example.com/realms/staff
+ingress:
+  enabled: true
+  className: example
+  tlsSecret: gateway-tls
+  apiHost: api.example.com
+  portalHost: portal.example.com

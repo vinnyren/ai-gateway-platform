@@ -1,0 +1,129 @@
+{{- if eq .Values.postgres.mode "cnpg" }}
+{{- $cluster := include "gw.pgCluster" . -}}
+{{- $pg := .Values.postgres.cnpg -}}
+{{- $s := .Values.secrets -}}
+# CloudNativePG（方案 11.2）：同步复制、自动故障切换；WAL 持续归档＋每日全量备份到对象存储，支持 PITR。
+# 数据库：portal（initdb 创建）、litellm、keycloak（托管角色＋Database 资源）。
+# 账号 Secret 的 username 必须与角色名一致：portal / litellm / keycloak。
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: {{ $cluster }}
+  labels: {{- include "gw.labels" . | nindent 4 }}
+spec:
+  instances: {{ $pg.instances }}
+  {{- with $pg.imageName }}
+  imageName: {{ . }}
+  {{- end }}
+  primaryUpdateStrategy: unsupervised
+  postgresql:
+    parameters: {{- toYaml $pg.parameters | nindent 6 }}
+    {{- if and (gt (int $pg.instances) 1) (gt (int $pg.synchronousReplicas) 0) }}
+    synchronous:
+      method: any
+      number: {{ $pg.synchronousReplicas }}
+      # 同步副本全部不可用时降级为异步，优先保证可写（单副本故障不停服）
+      dataDurability: preferred
+    {{- end }}
+  bootstrap:
+    initdb:
+      database: portal
+      owner: portal
+      secret: { name: {{ $s.dbPortal }} }
+  managed:
+    roles:
+      - name: litellm
+        ensure: present
+        login: true
+        passwordSecret: { name: {{ $s.dbLitellm }} }
+      {{- if .Values.keycloak.enabled }}
+      - name: keycloak
+        ensure: present
+        login: true
+        passwordSecret: { name: {{ $s.dbKeycloak }} }
+      {{- end }}
+  storage:
+    size: {{ $pg.storage.size }}
+    {{- with $pg.storage.storageClass }}
+    storageClass: {{ . }}
+    {{- end }}
+  walStorage:
+    size: {{ $pg.walStorage.size }}
+    {{- with $pg.walStorage.storageClass }}
+    storageClass: {{ . }}
+    {{- end }}
+  resources: {{- toYaml $pg.resources | nindent 4 }}
+  affinity:
+    # 实例分散到不同节点
+    enablePodAntiAffinity: true
+    topologyKey: kubernetes.io/hostname
+    podAntiAffinityType: preferred
+  {{- if $pg.backup.enabled }}
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: {{ $cluster }}-backup
+  {{- end }}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: {{ $cluster }}-litellm
+  labels: {{- include "gw.labels" . | nindent 4 }}
+spec:
+  cluster: { name: {{ $cluster }} }
+  name: litellm
+  owner: litellm
+{{- if .Values.keycloak.enabled }}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: {{ $cluster }}-keycloak
+  labels: {{- include "gw.labels" . | nindent 4 }}
+spec:
+  cluster: { name: {{ $cluster }} }
+  name: keycloak
+  owner: keycloak
+{{- end }}
+{{- if $pg.backup.enabled }}
+---
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: {{ $cluster }}-backup
+  labels: {{- include "gw.labels" . | nindent 4 }}
+spec:
+  {{- with $pg.backup.sidecarEnv }}
+  instanceSidecarConfiguration:
+    env: {{- toYaml . | nindent 6 }}
+  {{- end }}
+  retentionPolicy: {{ $pg.backup.retentionPolicy | quote }}
+  configuration:
+    destinationPath: {{ $pg.backup.destinationPath | quote }}
+    {{- with $pg.backup.endpointURL }}
+    endpointURL: {{ . | quote }}
+    {{- end }}
+    s3Credentials:
+      accessKeyId: { name: {{ $pg.backup.secret }}, key: access-key }
+      secretAccessKey: { name: {{ $pg.backup.secret }}, key: secret-key }
+    wal:
+      compression: {{ $pg.backup.walCompression }}
+    data:
+      compression: {{ $pg.backup.walCompression }}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: {{ $cluster }}-daily
+  labels: {{- include "gw.labels" . | nindent 4 }}
+spec:
+  schedule: {{ $pg.backup.schedule | quote }}
+  backupOwnerReference: self
+  cluster: { name: {{ $cluster }} }
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
+{{- end }}
+{{- end }}

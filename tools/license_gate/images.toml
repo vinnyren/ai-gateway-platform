@@ -1,0 +1,27 @@
+# 部署清单中容器镜像的许可证登记（键为不含 tag 的镜像仓库）。
+# 未登记的镜像视为许可证未知，门禁拒绝；登记前须核对上游许可证。
+# 明确排除：MinIO（AGPL）、Redis 7.4 及以后（RSAL/SSPL）、Bitnami 镜像（目录已转商业订阅）。
+
+[images."gateway-litellm"]
+license = "MIT"
+note = "本仓库派生镜像：LiteLLM 开源核心（MIT，不含 enterprise 目录）＋本仓库代码"
+
+[images."gateway-portal"]
+license = "Proprietary-Internal"
+note = "本仓库自研代码"
+
+[images."valkey/valkey"]
+license = "BSD-3-Clause"
+
+[images."clickhouse/clickhouse-server"]
+license = "Apache-2.0"
+
+[images."ghcr.io/cloudnative-pg/postgresql"]
+license = "PostgreSQL"
+
+[images."quay.io/keycloak/keycloak"]
+license = "Apache-2.0"
+
+[images."chrislusf/seaweedfs"]
+license = "Apache-2.0"
+note = "仅 kind 端到端测试使用的对象存储"

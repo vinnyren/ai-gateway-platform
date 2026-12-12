@@ -1,0 +1,77 @@
+{{- if .Values.keycloak.enabled }}
+{{- $kc := .Values.keycloak -}}
+{{- $name := include "gw.keycloakName" . -}}
+# 官方 Keycloak Operator（ADR-0011）。Service：{{ $name }}-service:8080；TLS 在 Ingress 终止。
+# 首个管理员口令由 Operator 生成在 Secret {{ $name }}-initial-admin，登录后应改为企业 IdP 账号管理。
+apiVersion: k8s.keycloak.org/v2beta1
+kind: Keycloak
+metadata:
+  name: {{ $name }}
+  labels: {{- include "gw.labels" . | nindent 4 }}
+spec:
+  instances: {{ $kc.instances }}
+  {{- with $kc.image }}
+  image: {{ . }}
+  {{- end }}
+  db:
+    vendor: postgres
+    host: {{ include "gw.pgHost" . }}
+    port: {{ include "gw.pgPort" . }}
+    database: keycloak
+    usernameSecret: { name: {{ .Values.secrets.dbKeycloak }}, key: username }
+    passwordSecret: { name: {{ .Values.secrets.dbKeycloak }}, key: password }
+  http:
+    httpEnabled: true
+  hostname:
+    hostname: {{ $kc.hostname | quote }}
+  proxy:
+    headers: xforwarded
+  ingress:
+    enabled: false
+  resources: {{- toYaml $kc.resources | nindent 4 }}
+{{- if $kc.staffRealm.import }}
+---
+# 员工 realm 的初始配置；只在 realm 不存在时导入，之后以 Keycloak 管理台为准。
+# 平台角色与门户 PLATFORM_ROLES 一致；部门内角色由门户自己管理（RoleBinding）。
+apiVersion: k8s.keycloak.org/v2beta1
+kind: KeycloakRealmImport
+metadata:
+  name: {{ $name }}-staff
+  labels: {{- include "gw.labels" . | nindent 4 }}
+spec:
+  keycloakCRName: {{ $name }}
+  realm:
+    realm: staff
+    enabled: true
+    sslRequired: external
+    bruteForceProtected: true
+    accessTokenLifespan: 300
+    roles:
+      realm:
+        - { name: platform_admin, description: 平台超管 }
+        - { name: finance, description: 财务：预算复核、成本报表 }
+        - { name: auditor, description: 审计：只读审计日志与报表 }
+        - { name: compliance, description: 合规：内容留存复核、内容调阅 }
+    clients:
+      # 门户前端：公共客户端，授权码＋PKCE；访问令牌的 aud 带上门户 API
+      - clientId: portal-web
+        name: 门户
+        publicClient: true
+        standardFlowEnabled: true
+        directAccessGrantsEnabled: false
+        implicitFlowEnabled: false
+        redirectUris: {{- toJson $kc.staffRealm.portalRedirectUris | nindent 10 }}
+        webOrigins: {{- toJson $kc.staffRealm.portalWebOrigins | nindent 10 }}
+        attributes:
+          pkce.code.challenge.method: S256
+          post.logout.redirect.uris: "+"
+        protocolMappers:
+          - name: portal-audience
+            protocol: openid-connect
+            protocolMapper: oidc-audience-mapper
+            config:
+              included.custom.audience: {{ .Values.portal.oidc.audience | quote }}
+              access.token.claim: "true"
+              id.token.claim: "false"
+{{- end }}
+{{- end }}

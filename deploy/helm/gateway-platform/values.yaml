@@ -1,0 +1,234 @@
+# 平台 chart 的全部可配项。一个品牌一个 release（ADR-0003），品牌差异只在 values。
+#
+# 本 chart 不生成、不保存任何密钥：所有密钥都引用部署前已创建的 Secret（见 secrets 节与
+# deploy/helm/README.md）。有状态组件由 Operator 管理，本 chart 只声明它们的自定义资源，
+# 安装 Operator 见 deploy/k8s/operators/install.sh。
+
+nameOverride: ""
+fullnameOverride: ""
+
+imagePullSecrets: []
+
+images:
+  # LiteLLM 派生镜像（deploy/litellm/Dockerfile）
+  litellm:
+    repository: gateway-litellm
+    tag: ""            # 为空时用 Chart.appVersion
+    pullPolicy: IfNotPresent
+  # 门户镜像（deploy/portal/Dockerfile）：portal-api、portal-worker、迁移与维护任务共用
+  portal:
+    repository: gateway-portal
+    tag: ""
+    pullPolicy: IfNotPresent
+  valkey:
+    repository: valkey/valkey
+    tag: "8.1"
+    pullPolicy: IfNotPresent
+
+# ---------------------------------------------------------------------------
+# 密钥：全部是已有 Secret 的名字与键
+# ---------------------------------------------------------------------------
+secrets:
+  # LiteLLM master key：LiteLLM 与门户（投影）共用
+  litellm:
+    name: gateway-litellm
+    masterKeyKey: master-key
+  # 数据库账号（kubernetes.io/basic-auth：username / password）。
+  # 使用 CNPG 时这些 Secret 同时是 CNPG 托管角色的口令来源。
+  # 口令会拼进连接串，只能用 URL 安全字符（如 openssl rand -hex 24）
+  dbLitellm: gateway-db-litellm
+  dbPortal: gateway-db-portal
+  dbKeycloak: gateway-db-keycloak
+  # Valkey 口令（键 password）
+  valkey:
+    name: gateway-valkey
+    passwordKey: password
+  # ClickHouse 用户 gateway 的口令（键 password）
+  clickhouse:
+    name: gateway-clickhouse
+    passwordKey: password
+  # 调用内容留存的主密钥环（KEK，格式 id:base64[,id:base64]，见 ADR-0016）
+  contentKek:
+    name: gateway-content-kek
+    key: kek
+  # 内容留存对象存储的访问密钥
+  contentS3:
+    name: gateway-content-s3
+    accessKeyKey: access-key
+    secretKeyKey: secret-key
+  # Langfuse 项目密钥（langfuse.host 非空时需要）
+  langfuse:
+    name: gateway-langfuse
+    publicKeyKey: public-key
+    secretKeyKey: secret-key
+
+# ---------------------------------------------------------------------------
+# 数据面：LiteLLM
+# ---------------------------------------------------------------------------
+litellm:
+  replicas: 3                     # 可用性目标 99.9%：≥3 副本跨可用区（方案 11.1）
+  port: 4000
+  resources:
+    requests: { cpu: 500m, memory: 1Gi }
+    limits: { memory: 2Gi }
+  pdb:
+    minAvailable: 2
+  # 按可用区打散；单可用区集群（如 kind）用 ScheduleAnyway 即可
+  topologySpread:
+    enabled: true
+    topologyKey: topology.kubernetes.io/zone
+    whenUnsatisfiable: ScheduleAnyway
+  # 仅冒烟测试：加入不访问上游的 mock-chat 模型
+  mockModel: false
+  extraEnv: []
+  nodeSelector: {}
+  tolerations: []
+
+# Langfuse 自托管实例（只收元数据，ADR-0015）。为空则不注册 Langfuse 回调
+langfuse:
+  host: ""
+
+# ---------------------------------------------------------------------------
+# 门户
+# ---------------------------------------------------------------------------
+portal:
+  api:
+    replicas: 2
+    resources:
+      requests: { cpu: 200m, memory: 256Mi }
+      limits: { memory: 512Mi }
+  worker:
+    # Valkey Streams 消费者组：多副本各自以 pod 名作为消费者名
+    replicas: 1
+    resources:
+      requests: { cpu: 100m, memory: 256Mi }
+      limits: { memory: 512Mi }
+    contentArchive: true
+  # 报表切日时区：worker 与 api 必须一致（方案 5.15）
+  reportTimezone: Asia/Shanghai
+  contentRetentionMonths: 6
+  maintenance:
+    reconcileSchedule: "*/5 * * * *"
+    shredContentSchedule: "17 3 * * *"
+  oidc:
+    # 为空时由 keycloak.hostname 推出 {hostname}/realms/staff
+    issuer: ""
+    audience: portal
+    # 为空且 keycloak.enabled 时走集群内 Keycloak 服务取 JWKS
+    jwksUrl: ""
+
+# 内容留存对象存储（ADR-0004：复用现有 S3 兼容存储，或自建 SeaweedFS）
+contentStore:
+  endpoint: ""                    # 必填，如 https://s3.example.internal
+  bucket: content
+  region: us-east-1
+
+# ---------------------------------------------------------------------------
+# Valkey：P1 为单主＋AOF 持久化；Sentinel 高可用待客户端支持 Sentinel 后启用（见方案 11.2）
+# ---------------------------------------------------------------------------
+valkey:
+  mode: bundled                   # bundled | external
+  external:
+    host: ""
+    port: 6379
+  bundled:
+    storage:
+      size: 10Gi
+      storageClass: ""
+    resources:
+      requests: { cpu: 200m, memory: 512Mi }
+      limits: { memory: 1Gi }
+    maxmemory: 768mb
+
+# ---------------------------------------------------------------------------
+# PostgreSQL：CloudNativePG（方案 11.2）或外部实例
+# 数据库：litellm（LiteLLM）、portal（门户）、keycloak（Keycloak）
+# ---------------------------------------------------------------------------
+postgres:
+  mode: cnpg                      # cnpg | external
+  sslmode: require
+  external:
+    host: ""
+    port: 5432
+  cnpg:
+    instances: 3
+    # 同步复制：至少 1 个副本确认后才提交（RPO≈0）
+    synchronousReplicas: 1
+    imageName: ""                 # 为空用 Operator 默认镜像
+    storage:
+      size: 50Gi
+      storageClass: ""
+    walStorage:
+      size: 20Gi
+      storageClass: ""
+    resources:
+      requests: { cpu: "1", memory: 2Gi }
+      limits: { memory: 4Gi }
+    parameters:
+      max_connections: "300"
+    # WAL 持续归档＋定期全量备份到对象存储，支持 PITR（Barman Cloud 插件）
+    backup:
+      enabled: true
+      destinationPath: ""         # 如 s3://pg-backup/gateway/
+      endpointURL: ""             # S3 兼容端点；AWS S3 留空
+      # 访问密钥 Secret（键 access-key / secret-key）
+      secret: gateway-pg-backup-s3
+      retentionPolicy: 30d
+      schedule: "0 0 2 * * *"     # 六段 cron（含秒），每日 02:00
+      walCompression: gzip
+      # 备份 sidecar 的环境变量。部分 S3 兼容存储需关闭新版 boto3 的校验和：
+      # [{name: AWS_REQUEST_CHECKSUM_CALCULATION, value: when_required},
+      #  {name: AWS_RESPONSE_CHECKSUM_VALIDATION, value: when_required}]
+      sidecarEnv: []
+
+# ---------------------------------------------------------------------------
+# ClickHouse：Altinity ClickHouse Operator（usage 库；Langfuse 另行部署）
+# P1 为单分片单副本；多副本需迁移脚本改用 Replicated 引擎并部署 ClickHouse Keeper
+# ---------------------------------------------------------------------------
+clickhouse:
+  mode: operator                  # operator | external
+  external:
+    url: ""                       # 如 http://clickhouse.example:8123
+  database: usage
+  operator:
+    image: clickhouse/clickhouse-server:25.8
+    storage:
+      size: 100Gi
+      storageClass: ""
+    resources:
+      requests: { cpu: "1", memory: 4Gi }
+      limits: { memory: 8Gi }
+
+# ---------------------------------------------------------------------------
+# Keycloak：官方 Keycloak Operator，staff realm（ADR-0011）
+# ---------------------------------------------------------------------------
+keycloak:
+  enabled: true
+  instances: 2
+  # 对外地址（含协议），也是 OIDC issuer 的前缀；必填
+  hostname: ""
+  image: ""                       # 为空用 Operator 默认镜像
+  resources:
+    requests: { cpu: 500m, memory: 1Gi }
+    limits: { memory: 2Gi }
+  staffRealm:
+    import: true
+    # 门户前端（SPA，授权码＋PKCE）允许的回调地址
+    portalRedirectUris: []
+    portalWebOrigins: []
+
+# ---------------------------------------------------------------------------
+# 入口（TLS 在 Ingress 终止）
+# ---------------------------------------------------------------------------
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  tlsSecret: ""
+  # API 调用方入口 → LiteLLM
+  apiHost: ""
+  # 门户 → portal-api（/api、/healthz）
+  portalHost: ""
+  # 单点登录 → Keycloak
+  ssoHost: ""
+# 请求体上限（方案 3.1 入口限包体）、流式响应的读超时等按所用入口控制器写在 annotations 里

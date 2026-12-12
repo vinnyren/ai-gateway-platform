@@ -1,0 +1,69 @@
+# 仅 kind 端到端测试：单 pod SeaweedFS 作为 S3（内容留存桶 content、PG 备份桶 pg-backup）。
+# 生产复用现有对象存储或另行部署 SeaweedFS（方案 11.2）。
+apiVersion: v1
+kind: Secret
+metadata:
+  name: seaweedfs-s3
+stringData:
+  s3.json: |
+    {"identities": [{"name": "gateway",
+      "credentials": [{"accessKey": "e2e-access", "secretKey": "e2e-secret-key"}],
+      "actions": ["Admin", "Read", "Write", "List", "Tagging"]}]}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: seaweedfs
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: seaweedfs }
+  template:
+    metadata:
+      labels: { app: seaweedfs }
+    spec:
+      containers:
+        - name: seaweedfs
+          image: chrislusf/seaweedfs:4.57
+          args: ["server", "-dir=/data", "-s3", "-s3.port=8333", "-s3.config=/etc/seaweedfs/s3.json",
+                 "-volume.max=50", "-master.volumeSizeLimitMB=64"]
+          ports:
+            - { name: s3, containerPort: 8333 }
+            - { name: master, containerPort: 9333 }
+          readinessProbe:
+            tcpSocket: { port: s3 }
+            periodSeconds: 3
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: config, mountPath: /etc/seaweedfs }
+      volumes:
+        - name: data
+          emptyDir: {}
+        - name: config
+          secret: { secretName: seaweedfs-s3 }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: seaweedfs
+spec:
+  selector: { app: seaweedfs }
+  ports:
+    - { name: s3, port: 8333, targetPort: s3 }
+    - { name: master, port: 9333, targetPort: master }
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: seaweedfs-buckets
+spec:
+  backoffLimit: 20
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: buckets
+          image: chrislusf/seaweedfs:4.57
+          command: ["sh", "-c"]
+          args:
+            - printf 's3.bucket.create -name content\ns3.bucket.create -name pg-backup\n' | weed shell -master=seaweedfs:9333

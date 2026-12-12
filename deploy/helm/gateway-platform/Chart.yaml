@@ -1,0 +1,8 @@
+apiVersion: v2
+name: gateway-platform
+description: 大模型 API 网关平台（LiteLLM 数据面＋门户＋有状态组件的 Operator 资源）
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+# 有状态组件不由本 chart 安装 Operator，只声明其自定义资源；Operator 见 deploy/k8s/operators/install.sh
+kubeVersion: ">=1.29.0-0"
