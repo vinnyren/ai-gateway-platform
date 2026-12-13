@@ -63,7 +63,7 @@ async def _ensure_database(ch: ClickHouse, cluster: str) -> bool:
         else:
             await ch.command(f"CREATE DATABASE IF NOT EXISTS {ch.database}", use_db=False)
         return bool(cluster)
-    replicated = rows[0]["engine"] == "Replicated"
+    replicated: bool = rows[0]["engine"] == "Replicated"
     if bool(cluster) != replicated:
         raise ClickHouseTopologyError(
             f"库 {ch.database} 的引擎是 {rows[0]['engine']}，但配置为"
