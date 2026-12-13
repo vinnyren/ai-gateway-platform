@@ -186,6 +186,8 @@ jobs:
           kc --set postgres.external.caSecret.name=pg-ca | grep -q 'sslmode=verify-full'
           kc --set postgres.external.caSecret.name=pg-ca | grep -q 'secretName: pg-ca'
           grep -q 'hostnossl all all all reject' rendered-sentinel.yaml
+          # 部门硬预算超限须返回 429（LiteLLM 新版默认 422）
+          grep -q 'budget_exceeded_status_code: 429' rendered-sentinel.yaml
       - name: 压测清单（假上游与压测 Job，由 LiteLLM Deployment 派生）
         run: |
           helm template gw "$CHART" -f deploy/k8s/e2e/values-e2e.yaml --show-only templates/litellm.yaml \
