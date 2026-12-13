@@ -16,6 +16,11 @@ class WorkerSettings(BaseSettings):
     clickhouse_user: str = "default"
     clickhouse_password: SecretStr = SecretStr("")
     clickhouse_database: str = "usage"
+    # 多副本部署的集群名（Altinity Operator 中 CHI 的 cluster 名）；空为单机。
+    # 只影响迁移：非空时用量库建为 Replicated 库、表用 Replicated*MergeTree
+    clickhouse_cluster: str = ""
+    # 配置的副本数；迁移等全部副本进入集群后才建库（0 表示以 remote_servers 为准）
+    clickhouse_replicas: int = 0
 
     batch_size: int = 500
     block_ms: int = 1000

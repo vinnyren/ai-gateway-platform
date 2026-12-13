@@ -16,6 +16,9 @@ license = "BSD-3-Clause"
 [images."clickhouse/clickhouse-server"]
 license = "Apache-2.0"
 
+[images."clickhouse/clickhouse-keeper"]
+license = "Apache-2.0"
+
 [images."ghcr.io/cloudnative-pg/postgresql"]
 license = "PostgreSQL"
 

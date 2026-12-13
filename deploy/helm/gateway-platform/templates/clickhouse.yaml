@@ -1,7 +1,70 @@
 {{- if eq .Values.clickhouse.mode "operator" }}
 {{- $ch := .Values.clickhouse.operator -}}
-# Altinity ClickHouse Operator。Service：clickhouse-{{ include "gw.chiName" . }}:8123（HTTP）。
-# P1 单分片单副本：usage 库的表是非复制引擎，多副本须先把迁移改为 Replicated* 并部署 Keeper。
+{{- $replicas := int $ch.replicas -}}
+{{- if lt $replicas 1 }}{{ fail "clickhouse.operator.replicas 至少为 1" }}{{ end -}}
+{{- if gt $replicas 1 }}
+{{- $k := $ch.keeper -}}
+{{- if or (lt (int $k.replicas) 1) (eq (mod (int $k.replicas) 2) 0) }}
+{{- fail "clickhouse.operator.keeper.replicas 须为奇数（生产 3）" }}
+{{- end }}
+# ClickHouse Keeper（Raft，替代 ZooKeeper）：复制表与 Replicated 库的协调元数据。
+# Service：keeper-{{ include "gw.chkName" . }}:2181
+apiVersion: clickhouse-keeper.altinity.com/v1
+kind: ClickHouseKeeperInstallation
+metadata:
+  name: {{ include "gw.chkName" . }}
+  labels: {{- include "gw.labels" . | nindent 4 }}
+spec:
+  defaults:
+    templates:
+      podTemplate: keeper
+      dataVolumeClaimTemplate: data
+  configuration:
+    clusters:
+      - name: keeper
+        layout:
+          replicasCount: {{ int $k.replicas }}
+    settings:
+      listen_host: "0.0.0.0"
+      keeper_server/coordination_settings/raft_logs_level: information
+  templates:
+    podTemplates:
+      - name: keeper
+        metadata:
+          labels:
+            app.kubernetes.io/component: clickhouse-keeper
+        spec:
+          securityContext:
+            fsGroup: 101
+          affinity:
+            podAntiAffinity:
+              preferredDuringSchedulingIgnoredDuringExecution:
+                - weight: 100
+                  podAffinityTerm:
+                    topologyKey: kubernetes.io/hostname
+                    labelSelector:
+                      matchLabels:
+                        app.kubernetes.io/component: clickhouse-keeper
+          containers:
+            - name: clickhouse-keeper
+              image: {{ $k.image }}
+              resources: {{- toYaml $k.resources | nindent 16 }}
+    volumeClaimTemplates:
+      - name: data
+        spec:
+          accessModes: ["ReadWriteOnce"]
+          {{- with $k.storage.storageClass }}
+          storageClassName: {{ . }}
+          {{- end }}
+          resources:
+            requests:
+              storage: {{ $k.storage.size }}
+---
+{{- end }}
+# Altinity ClickHouse Operator。Service：clickhouse-{{ include "gw.chiName" . }}:8123（HTTP），
+# 在各副本间负载均衡。replicas > 1 时 usage 库为 Replicated 引擎、表为 Replicated*MergeTree
+# （由 migrate-clickhouse 以 ON CLUSTER 建库），协调走 Keeper（keeper-{{ include "gw.chkName" . }}）。
+# 单副本已有数据的实例改多副本须按 README「ClickHouse 多副本」迁移，迁移任务会拒绝混用。
 apiVersion: clickhouse.altinity.com/v1
 kind: ClickHouseInstallation
 metadata:
@@ -24,15 +87,35 @@ spec:
       gateway/networks/ip: "::/0"
       gateway/profile: default
       gateway/access_management: 0
+    {{- if gt $replicas 1 }}
+    zookeeper:
+      nodes:
+        - host: keeper-{{ include "gw.chkName" . }}
+          port: 2181
+    {{- end }}
     clusters:
       - name: default
         layout:
           shardsCount: 1
-          replicasCount: 1
+          replicasCount: {{ $replicas }}
   templates:
     podTemplates:
       - name: clickhouse
+        metadata:
+          labels:
+            app.kubernetes.io/component: clickhouse
         spec:
+          {{- if gt $replicas 1 }}
+          affinity:
+            podAntiAffinity:
+              preferredDuringSchedulingIgnoredDuringExecution:
+                - weight: 100
+                  podAffinityTerm:
+                    topologyKey: kubernetes.io/hostname
+                    labelSelector:
+                      matchLabels:
+                        app.kubernetes.io/component: clickhouse
+          {{- end }}
           containers:
             - name: clickhouse
               image: {{ $ch.image }}

@@ -1,4 +1,5 @@
 import asyncio
+import os
 from datetime import UTC, datetime
 from typing import Any
 
@@ -51,7 +52,8 @@ def test_cost_micros_rounding() -> None:
 
 
 async def test_migrations_are_idempotent(ch: ClickHouse) -> None:
-    assert await migrate(ch) == []  # 夹具已迁移过一次
+    cluster = os.environ.get("WORKER_TEST_CLICKHOUSE_CLUSTER", "")
+    assert await migrate(ch, cluster) == []  # 夹具已迁移过一次
     versions = [v for v, _ in migrations()]
     rows = await ch.query("SELECT version FROM schema_migrations ORDER BY version")
     assert [r["version"] for r in rows] == versions

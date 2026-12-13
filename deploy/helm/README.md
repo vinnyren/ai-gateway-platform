@@ -75,10 +75,43 @@ Sentinel 模式下所有客户端经哨兵发现主库，切换期间请求会�
 - 所有 Pod 同时重启时（如整个节点池重建），0 号 Pod 成为主库；若它之前是落后的从库，未复制到它的少量
   写入会丢失。
 
+### ClickHouse 多副本
+
+`clickhouse.operator.replicas`（默认 1；生产建议 2）：单分片，副本数大于 1 时 chart 另部署 ClickHouse
+Keeper（`clickhouse.operator.keeper`，默认 3 节点，奇数），并把集群名 `default` 传给迁移任务与 worker
+（`WORKER_CLICKHOUSE_CLUSTER`）。迁移任务据此以 `ON CLUSTER` 建 `Replicated` 引擎的 usage 库，表一律用
+`Replicated*MergeTree`（库级设置禁止建非复制表），之后的建表与改表经库自动同步到所有副本。
+
+- 读写都经 Service `clickhouse-<release>-gateway-platform-ch` 在副本间负载均衡；写入异步复制，一个副本
+  下线不影响写入与报表（worker 失败即退避重试，用量事件留在 Valkey 流中不丢），恢复后自动追平。
+- 报表在复制追平前可能从落后副本读到稍旧的数据（通常亚秒级）。
+- Keeper 失去多数派时表转为只读，worker 写入失败并在流中积压，Keeper 恢复后继续消费。
+- 外部实例（`clickhouse.mode=external`）为复制集群时，把 `clickhouse.external.cluster` 设为
+  `remote_servers` 中的集群名，并提供 `{shard}`、`{replica}` 宏。
+
+迁移任务检查集群里每个副本上 usage 库的引擎，与配置不一致（例如已有单副本数据后直接把 `replicas` 改为 2）
+即拒绝，不会把数据写进非复制表；因此它要求全部副本在线（并等配置的副本数全部进入集群，首次部署时后启动的
+副本也能建上库），有副本下线时 `helm upgrade` 的迁移任务会重试到副本恢复。副本的卷丢失重建后库也随之丢失，
+再执行一次 `helm upgrade` 让迁移任务补建，复制库会自动从其他副本同步表与数据。
+
+已有数据的单副本实例改多副本（停写期间插件照常发事件，事件在 Valkey 流中积压，不丢）。ClickHouse 只有
+worker 写入，必须**先停 worker 再加副本**：新副本一进 Service，运行中的 worker 就可能把事件写进新副本上的
+非复制表并确认，这些数据会在第 3 步随库删除而丢失。
+
+1. 停写：`helm upgrade` 只设 `portal.worker.replicas: 0`（`--wait`），确认 worker Pod 已全部退出。
+2. 再 `helm upgrade`，保持 worker 为 0 并设 `clickhouse.operator.replicas: 2`，等 Keeper 与新副本就绪
+   （迁移任务会报拓扑不一致并持续重试，属预期）。
+3. 在原副本（`chi-<chi>-default-0-0-0`）执行 `RENAME DATABASE usage TO usage_p1`；在其他副本执行
+   `DROP DATABASE IF EXISTS usage`（worker 已停，这些副本上至多有 Operator 同步过来的空表结构）。
+4. 迁移任务下次重试即在全部副本建好复制库表；确认任务完成后在任一副本执行
+   `INSERT INTO usage.usage_event SELECT * FROM usage_p1.usage_event` 与 `usage_daily` 的同样语句。
+5. `helm upgrade` 恢复 `portal.worker.replicas`，等流积压清零后在原副本 `DROP DATABASE usage_p1`。
+
 ## 5. 验证
 
-`deploy/k8s/e2e/run.sh` 在 kind 上完整走一遍：装 Operator → 构建并加载镜像 → 部署 → `helm test` →
-触发一次 PG 全量备份到对象存储。CI 的「K8s 端到端（kind）」任务执行它。
+`deploy/k8s/e2e/run.sh` 在 kind 上完整走一遍：装 Operator → 构建并加载镜像 → 部署（ClickHouse 2 副本＋
+Keeper、Valkey Sentinel）→ `helm test` → 触发一次 PG 全量备份到对象存储 → Valkey 主库切换 → 下线一个
+ClickHouse 副本跑压测冒烟 → 副本恢复后比对两副本数据一致。CI 的「K8s 端到端（kind）」任务执行它。
 
 ## 6. 容量与压测
 
@@ -97,6 +130,6 @@ deploy/k8s/loadtest/run.sh -n gateway-loadtest -r lt -o results.jsonl
 
 ## 已知限制（P1）
 
-- ClickHouse 为单副本；多副本需 `Replicated*` 引擎＋Keeper。
+- ClickHouse 为单分片（多副本见上），容量按单机规划；分片需要分布式表，未实现。
 - Keycloak 到 PostgreSQL 的连接未强制 TLS（集群内流量）。
 - 门户前端（portal_web）镜像尚未纳入 chart。
