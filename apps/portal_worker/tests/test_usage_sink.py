@@ -38,7 +38,7 @@ async def _publish(valkey: "redis.Redis", stream: str, *events: UsageEvent) -> N
 
 
 def _sink(
-    valkey: "redis.Redis", ch: ClickHouse, stream: str, consumer: str = "c1", **kw: object
+    valkey: "redis.Redis", ch: ClickHouse, stream: str, consumer: str = "c1", **kw: Any
 ) -> UsageSink:
     return UsageSink(valkey, ch, group="g", consumer=consumer, stream=stream, block_ms=50, **kw)
 

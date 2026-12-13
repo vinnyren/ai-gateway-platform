@@ -1,9 +1,8 @@
-"""账本入账与对账（方案 5.8）。交易由 gw_domain.ledger 构造，这里只负责写入 PG 与读取余额。
+"""账本（方案 5.8）：门户侧的入账入口、自洽对账与经审批的手工调账。
 
-- 入账幂等：每笔交易带业务幂等键（如 approval:<id>、usage:<call_id>），重复入账返回原交易
-- 并发：需要先读余额再决定扣减来源的入账（消费）先按 id 顺序锁住客户组织的科目行；
-  分录也按科目 id 顺序插入，触发器更新余额时加锁顺序一致，不会死锁
-- 数据库兜底：交易只增不改、提交时借贷必须平衡、余额缓存只能由分录更新（迁移 0008）
+交易由 gw_domain.ledger 构造，PG 读写在 gw_contracts.ledger_store（与 portal_worker 的结算共用）。
+入账带业务幂等键（approval:<id>、usage:<预扣 id> 等），重复入账返回原交易。
+数据库兜底：交易只增不改、提交时借贷必须平衡、余额缓存只能由分录更新（迁移 0008）。
 """
 
 import uuid
@@ -12,19 +11,15 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, select
-from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from gw_contracts import ledger_store
 from gw_contracts.litellm_admin import LiteLLMAdmin
 from gw_domain.ledger import (
-    ORG_ACCOUNTS,
     Account,
     Balances,
     Transaction,
     adjustment,
-    allocate,
-    consumption,
-    customer_view,
 )
 from portal_api.approvals import ApprovalError, ApprovalKind, register
 from portal_api.models import (
@@ -37,26 +32,6 @@ from portal_api.models import (
     LedgerTxnKind,
 )
 
-AccountKey = tuple[Account, uuid.UUID | None]
-
-
-async def _account_ids(session: AsyncSession, keys: set[AccountKey]) -> dict[AccountKey, int]:
-    """按需建科目并返回 id。"""
-    await session.execute(
-        insert(LedgerAccount)
-        .values([{"code": code.value, "customer_org_id": org} for code, org in keys])
-        .on_conflict_do_nothing(constraint="ledger_account_code_org")
-    )
-    orgs = {org for _, org in keys if org is not None}
-    rows = await session.execute(
-        select(LedgerAccount.id, LedgerAccount.code, LedgerAccount.customer_org_id).where(
-            LedgerAccount.code.in_([code.value for code, _ in keys]),
-            LedgerAccount.customer_org_id.is_(None) | LedgerAccount.customer_org_id.in_(orgs),
-        )
-    )
-    found = {(Account(code), org): id_ for id_, code, org in rows}
-    return {key: found[key] for key in keys}
-
 
 async def post(
     session: AsyncSession,
@@ -68,59 +43,23 @@ async def post(
     customer_org_id: uuid.UUID | None,
     approval_id: uuid.UUID | None = None,
     memo: str = "",
-) -> tuple[LedgerTxn, bool]:
-    """写入一笔交易。返回 (交易, 是否新写入)；幂等键已存在时不重复入账。"""
-    txn_id = await session.scalar(
-        insert(LedgerTxn)
-        .values(
-            id=uuid.uuid4(),
-            kind=kind,
-            idempotency_key=idempotency_key,
-            customer_org_id=customer_org_id,
-            approval_id=approval_id,
-            actor=actor,
-            memo=memo,
-        )
-        .on_conflict_do_nothing(index_elements=["idempotency_key"])
-        .returning(LedgerTxn.id)
+) -> ledger_store.Posted:
+    """写入一笔交易（见 gw_contracts.ledger_store.post）。"""
+    return await ledger_store.post(
+        session,
+        txn,
+        kind=kind.value,
+        idempotency_key=idempotency_key,
+        actor=actor,
+        customer_org_id=customer_org_id,
+        approval_id=approval_id,
+        memo=memo,
     )
-    if txn_id is None:
-        existing = await session.scalar(
-            select(LedgerTxn).where(LedgerTxn.idempotency_key == idempotency_key)
-        )
-        assert existing is not None
-        return existing, False
-    ids = await _account_ids(session, {(p.account, p.customer_org_id) for p in txn.postings})
-    entries = sorted(
-        ((ids[(p.account, p.customer_org_id)], p.amount_micros) for p in txn.postings),
-    )
-    await session.execute(
-        insert(LedgerEntry).values(
-            [{"txn_id": txn_id, "account_id": a, "amount_micros": amount} for a, amount in entries]
-        )
-    )
-    row = await session.get(LedgerTxn, txn_id)
-    assert row is not None
-    return row, True
 
 
 async def balances(session: AsyncSession, org_id: uuid.UUID, *, lock: bool = False) -> Balances:
     """客户视角的余额。lock=True 时锁住该组织的科目行，直到事务结束。"""
-    if lock:
-        await _account_ids(session, {(a, org_id) for a in ORG_ACCOUNTS})
-    query = (
-        select(LedgerAccount.code, LedgerAccount.balance_micros)
-        .where(LedgerAccount.customer_org_id == org_id)
-        .order_by(LedgerAccount.id)
-    )
-    if lock:
-        query = query.with_for_update()
-    raw = {Account(code): amount for code, amount in await session.execute(query)}
-    return Balances(
-        paid_micros=customer_view(Account.ORG_PAID, raw.get(Account.ORG_PAID, 0)),
-        gifted_micros=customer_view(Account.ORG_GIFTED, raw.get(Account.ORG_GIFTED, 0)),
-        receivable_micros=customer_view(Account.ORG_RECEIVABLE, raw.get(Account.ORG_RECEIVABLE, 0)),
-    )
+    return await ledger_store.balances(session, org_id, lock=lock)
 
 
 async def consume(
@@ -131,17 +70,15 @@ async def consume(
     idempotency_key: str,
     actor: str,
     memo: str = "",
-) -> tuple[LedgerTxn, bool]:
+) -> ledger_store.Posted:
     """按「赠送 → 实付 → 授信」顺序扣减一笔消费并记营业收入。"""
-    current = await balances(session, org.id, lock=True)
-    split = allocate(amount_micros, current, org.credit_limit_micros)
-    return await post(
+    return await ledger_store.consume(
         session,
-        consumption(org.id, split),
-        kind=LedgerTxnKind.CONSUMPTION,
+        org.id,
+        org.credit_limit_micros,
+        amount_micros,
         idempotency_key=idempotency_key,
         actor=actor,
-        customer_org_id=org.id,
         memo=memo,
     )
 

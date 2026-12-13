@@ -10,7 +10,7 @@
 所有读改写都在 Lua 脚本里原子完成：
 - reserve：组织须为 active，可用金额（三者之和）不少于预扣额，按「赠送 → 实付 → 授信」扣减
 - settle：退回预扣、再按同一顺序扣结算额（超出时有授信记授信，否则实付变负），删除预扣；
-  预扣已不在（已结算或被 resync 收掉）则什么也不做，所以重复结算无害
+  预扣已不在（已结算或被 resync 收掉）或不属于该组织则什么也不做，所以重复结算无害
 - resync：用 PG 的余额重算副本 = PG 余额 − 仍未结的预扣；PG 已入账的预扣直接收掉
 
 预扣 id 由网关生成（不用客户端可指定的 call_id），结算以它为幂等键。
@@ -69,8 +69,9 @@ return 'OK'
 _SETTLE = (
     _TAKE
     + """
-local h = redis.call('HMGET', KEYS[2], 'gifted', 'paid', 'credit')
+local h = redis.call('HMGET', KEYS[2], 'gifted', 'paid', 'credit', 'org')
 if not h[1] then return 0 end
+if h[4] ~= ARGV[3] then return 0 end  -- 预扣属于别的组织：不动
 redis.call('DEL', KEYS[2])
 redis.call('SREM', KEYS[3], ARGV[1])
 redis.call('ZREM', KEYS[4], ARGV[1])
@@ -205,7 +206,9 @@ class BillingState:
 
     async def settle(self, org_id: str, hold_id: str, bill_micros: int) -> bool:
         """退回预扣并扣结算额。预扣已不在时返回 False（已结算过或已由 resync 收掉）。"""
-        result = await self._settle(keys=self._keys(org_id, hold_id), args=[hold_id, bill_micros])
+        result = await self._settle(
+            keys=self._keys(org_id, hold_id), args=[hold_id, bill_micros, org_id]
+        )
         return bool(result)
 
     async def release(self, org_id: str, hold_id: str) -> bool:

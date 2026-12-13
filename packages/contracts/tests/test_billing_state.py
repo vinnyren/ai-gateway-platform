@@ -94,6 +94,10 @@ async def test_settle_refunds_difference_and_is_idempotent(state: BillingState) 
     assert await state.hold(req.hold_id) is None
     assert await state.open_holds(org) == []
     assert req.hold_id not in await state.due_holds(now_ms=2**62, limit=10_000)
+    other = _req(org, 10)
+    assert await state.reserve(other) is ReserveResult.OK
+    assert not await state.settle(_org(), other.hold_id, 0)  # 别的组织动不了这笔预扣
+    assert await state.hold(other.hold_id) is not None
 
 
 async def test_settle_overflow_goes_negative_or_to_credit(state: BillingState) -> None:

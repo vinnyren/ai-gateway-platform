@@ -425,3 +425,41 @@ class LedgerEntry(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+
+
+class UsageRecord(Base):
+    """客户组织调用的结算记录（方案 5.5、6），由 portal_worker 写入。
+
+    settle_key 是结算幂等键（usage:<预扣 id>），与账本交易的幂等键相同；bill_micros 按
+    price_version 的价目表与 price_tier 复算，unpriced 表示结算时模型未上架（不计费、告警）。
+    近 90 天明细在 PG，历史在 ClickHouse usage_event。
+    """
+
+    __tablename__ = "usage_record"
+    __table_args__ = (
+        CheckConstraint("bill_micros >= 0", name="usage_record_bill_non_negative"),
+        Index("ix_usage_record_org_occurred", "customer_org_id", "occurred_at"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    settle_key: Mapped[str] = mapped_column(String(200), unique=True)
+    call_id: Mapped[str] = mapped_column(String(200))
+    hold_id: Mapped[str | None] = mapped_column(String(64))
+    customer_org_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("customer_org.id"))
+    token_id: Mapped[str] = mapped_column(String(64))
+    model: Mapped[str] = mapped_column(String(200))
+    channel_id: Mapped[str] = mapped_column(String(200))
+    usage: Mapped[dict[str, int]] = mapped_column(JSONB)
+    usage_source: Mapped[str] = mapped_column(String(20))
+    succeeded: Mapped[bool] = mapped_column(Boolean)
+    price_version: Mapped[int | None] = mapped_column()
+    price_tier: Mapped[str] = mapped_column(String(50))
+    unpriced: Mapped[bool] = mapped_column(Boolean, server_default=false())
+    bill_micros: Mapped[int] = mapped_column(BigInteger)
+    cost_micros: Mapped[int | None] = mapped_column(BigInteger)
+    response_cost_micros: Mapped[int | None] = mapped_column(BigInteger)
+    ledger_txn_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("ledger_txn.id"))
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )

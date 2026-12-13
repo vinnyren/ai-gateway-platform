@@ -1,6 +1,7 @@
 """portal_worker 入口。
 
-python -m portal_worker run                 # 消费结算事件写 ClickHouse 并定期重算日汇总；
+python -m portal_worker run                 # 消费结算事件：客户组织调用结算入账、写 ClickHouse，
+                                            # 定期重算日汇总；
                                             # 消费内容加密写对象存储；复制审计日志到 ClickHouse；
                                             # 把最新价目表同步为 Valkey 售价快照
 python -m portal_worker migrate-clickhouse  # 执行 ClickHouse schema 迁移
@@ -28,6 +29,7 @@ from portal_worker import audit_mirror, price_sync
 from portal_worker.content_sink import ContentSink
 from portal_worker.rollup import rollup, run_periodic
 from portal_worker.settings import WorkerSettings
+from portal_worker.settlement import Settler
 from portal_worker.usage_sink import UsageSink
 
 logger = logging.getLogger("portal_worker")
@@ -60,7 +62,13 @@ async def run(settings: WorkerSettings, stop: asyncio.Event | None = None) -> No
     engine = create_async_engine(settings.database_url, pool_size=5)
     try:
         sinks: list[UsageSink | ContentSink] = [
-            UsageSink(valkey, ch, batch_size=settings.batch_size, **common)
+            UsageSink(
+                valkey,
+                ch,
+                settler=Settler(engine, valkey),
+                batch_size=settings.batch_size,
+                **common,
+            )
         ]
         if settings.content_archive:
             # 主密钥缺失时启动即失败，不能静默地不留存

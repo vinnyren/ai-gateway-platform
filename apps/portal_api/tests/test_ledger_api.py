@@ -154,10 +154,10 @@ async def test_consumption_order_and_idempotency(
         async with sessionmaker() as session, session.begin():
             org_row = await session.get(CustomerOrg, org.id)
             assert org_row is not None
-            _, created = await ledger.consume(
+            posted = await ledger.consume(
                 session, org_row, 150, idempotency_key="usage:call-1", actor="worker"
             )
-    assert created is False
+    assert posted.created is False
     async with sessionmaker() as session:
         current = await ledger.balances(session, org.id)
         # 赠送 30 先扣完，实付 100 扣完，预付费没有授信，剩下 20 记为负余额
