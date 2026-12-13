@@ -8,7 +8,9 @@
     "build": "vue-tsc --noEmit && vite build",
     "typecheck": "vue-tsc --noEmit",
     "test": "vitest run",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "gen:api": "openapi-typescript src/api/openapi.json -o src/api/schema.d.ts",
+    "gen:icons": "node scripts/icons.mjs"
   },
   "dependencies": {
     "@iconify/vue": "^5.0.6",
@@ -18,15 +20,23 @@
     "@unocss/reset": "^66.14.0",
     "@vean/aria": "^0.51.5",
     "@vean/theme": "^0.51.5",
+    "oidc-client-ts": "^3.5.0",
+    "openapi-fetch": "^0.17.0",
+    "qrcode": "^1.5.4",
     "vue": "^3.5.41",
     "vue-router": "^5.2.0"
   },
   "devDependencies": {
+    "@iconify-json/lucide": "^1.2.166",
+    "@iconify-json/svg-spinners": "^1.2.4",
+    "@iconify/utils": "^3.1.8",
     "@types/node": "^26.6.12",
+    "@types/qrcode": "^1.5.6",
     "@vean/unocss": "^0.51.5",
     "@vitejs/plugin-vue": "^6.0.7",
     "@vue/test-utils": "^2.6.0",
     "happy-dom": "^21.0.4",
+    "openapi-typescript": "^7.13.0",
     "typescript": "^6.0.3",
     "unocss": "^66.7.2",
     "unplugin-vue-components": "^32.1.0",

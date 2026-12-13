@@ -198,6 +198,24 @@ app.kubernetes.io/component: {{ index . 1 }}
 {{- end -}}
 {{- end -}}
 
+{{/* 前端直连的 IdP 源（CSP connect-src）：staff 与 customer issuer 的 scheme://host[:port]，去重 */}}
+{{- define "gw.idpOrigins" -}}
+{{- $origins := list (regexFind "^https?://[^/]+" (include "gw.oidcIssuer" .)) -}}
+{{- if .Values.portal.oidc.customer.enabled -}}
+{{- $origins = append $origins (regexFind "^https?://[^/]+" (include "gw.oidcCustomerIssuer" .)) -}}
+{{- end -}}
+{{- $origins | compact | uniq | join " " -}}
+{{- end -}}
+
+{{/* 客户调用网关的公开地址（控制台「接入」示例）：显式配置优先，否则由 ingress.apiHost 推出 */}}
+{{- define "gw.publicGatewayUrl" -}}
+{{- if .Values.portal.publicGatewayUrl -}}
+{{- .Values.portal.publicGatewayUrl -}}
+{{- else if .Values.ingress.apiHost -}}
+{{- printf "https://%s/v1" .Values.ingress.apiHost -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "gw.oidcCustomerJwksUrl" -}}
 {{- if .Values.portal.oidc.customer.jwksUrl -}}
 {{- .Values.portal.oidc.customer.jwksUrl -}}
@@ -265,6 +283,8 @@ app.kubernetes.io/component: {{ index . 1 }}
     secretKeyRef: { name: {{ .Values.secrets.litellm.name }}, key: {{ .Values.secrets.litellm.masterKeyKey }} }
 - name: PORTAL_OIDC_ISSUER
   value: {{ include "gw.oidcIssuer" . | quote }}
+- name: PORTAL_PUBLIC_GATEWAY_URL
+  value: {{ include "gw.publicGatewayUrl" . | quote }}
 - name: PORTAL_OIDC_AUDIENCE
   value: {{ .Values.portal.oidc.audience | quote }}
 - name: PORTAL_OIDC_JWKS_URL

@@ -17,6 +17,9 @@ spec:
   template:
     metadata:
       labels: {{- include "gw.selector" (list . "portal-web") | nindent 8 }}
+      annotations:
+        # CSP 变了要滚动重启 nginx
+        checksum/csp: {{ include "gw.idpOrigins" . | sha256sum }}
     spec:
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets: {{- toYaml . | nindent 8 }}
@@ -36,6 +39,21 @@ spec:
             periodSeconds: 20
           resources: {{- toYaml $web.resources | nindent 12 }}
           securityContext: {{- include "gw.containerSecurity" . | nindent 12 }}
+          volumeMounts:
+            - { name: csp, mountPath: /etc/nginx/portal, readOnly: true }
+      volumes:
+        - name: csp
+          configMap: { name: {{ $fullname }}-portal-web-csp }
+---
+# 前端要直连的 IdP 源（OIDC 换令牌），写进 nginx 的 CSP connect-src（deploy/portal-web/nginx.conf）
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $fullname }}-portal-web-csp
+  labels: {{- include "gw.labels" . | nindent 4 }}
+data:
+  csp.conf: |
+    set $csp_connect "{{ include "gw.idpOrigins" . }}";
 ---
 apiVersion: v1
 kind: Service

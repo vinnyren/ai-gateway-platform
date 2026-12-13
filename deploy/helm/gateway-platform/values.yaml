@@ -205,6 +205,8 @@ portal:
     enabled: true
     adminUrl: ""
     clientId: portal-sync
+  # 客户调用网关的公开地址（控制台「接入」示例用）；为空时由 ingress.apiHost 推出 https://<apiHost>/v1
+  publicGatewayUrl: ""
   oidc:
     # 为空时由 keycloak.hostname 推出 {hostname}/realms/staff
     issuer: ""

@@ -814,3 +814,33 @@ class ModerationTerm(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+
+
+MODEL_CAPABILITIES = ("chat", "vision", "tools", "reasoning", "json", "embedding", "audio")
+
+
+class ModelListing(Base):
+    """模型广场的展示信息（运营维护）。价格不在这里：广场的价格一律取当前价目表（方案 5.6）。
+
+    价目表里有、此处没有的模型照常展示（只有模型名）；hidden 的模型不在广场展示，但不影响调用。
+    """
+
+    __tablename__ = "model_listing"
+    __table_args__ = (
+        CheckConstraint(
+            "context_tokens IS NULL OR context_tokens > 0", name="model_listing_context_positive"
+        ),
+    )
+
+    model: Mapped[str] = mapped_column(String(200), primary_key=True)
+    display_name: Mapped[str] = mapped_column(String(200))
+    vendor: Mapped[str] = mapped_column(String(100))
+    description: Mapped[str] = mapped_column(Text, server_default="")
+    context_tokens: Mapped[int | None] = mapped_column()
+    capabilities: Mapped[list[str]] = mapped_column(ARRAY(String(32)), server_default="{}")
+    hidden: Mapped[bool] = mapped_column(Boolean, server_default=false())
+    sort_order: Mapped[int] = mapped_column(server_default=text("0"))
+    updated_by: Mapped[str] = mapped_column(String(255))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )

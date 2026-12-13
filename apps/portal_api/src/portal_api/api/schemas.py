@@ -532,3 +532,94 @@ class LedgerAdjustIn(BaseModel):
     delta_micros: int = Field(description="客户视角，正数为增加余额")
     memo: str = Field(min_length=1, max_length=500, description="调账原因，记入分录")
     reason: str = Field(min_length=1, max_length=2000, description="审批说明")
+
+
+# ---- 前端运行时配置与模型广场 ----
+
+
+class WebConfigOut(BaseModel):
+    """前端启动时读取的公开配置：OIDC 登录用的 issuer 与公开客户端 id（授权码＋PKCE）。"""
+
+    client_id: str
+    staff_issuer: str
+    customer_issuer: str | None
+    payment_channels: list[str]  # 已启用的线上支付渠道（alipay / wechat / sandbox）
+    gateway_base_url: str | None  # 客户调用网关的公开地址（OpenAI 兼容 base URL）
+
+
+Capability = Literal["chat", "vision", "tools", "reasoning", "json", "embedding", "audio"]
+
+
+class ModelListingIn(BaseModel):
+    display_name: str = Field(min_length=1, max_length=200)
+    vendor: str = Field(min_length=1, max_length=100)
+    description: str = Field(default="", max_length=2000)
+    context_tokens: int | None = Field(default=None, gt=0)
+    capabilities: list[Capability] = Field(default_factory=list, max_length=7)
+    hidden: bool = False
+    sort_order: int = 0
+
+
+class ModelListingOut(_Out):
+    model: str
+    display_name: str
+    vendor: str
+    description: str
+    context_tokens: int | None
+    capabilities: list[str]
+    hidden: bool
+    sort_order: int
+    updated_by: str
+    updated_at: datetime
+
+
+class PriceTierOut(BaseModel):
+    when_input_tokens_gt: int
+    input: int
+    output: int
+    cache_read: int | None
+    cache_write: int | None
+    reasoning: int | None
+
+
+class SellPriceOut(BaseModel):
+    """人民币售价。单价单位：微元 / 百万 token；cache_*、reasoning 为空表示与输入、输出同价。"""
+
+    input: int
+    output: int
+    cache_read: int | None
+    cache_write: int | None
+    reasoning: int | None
+    tiers: list[PriceTierOut]
+    per_request: int
+
+
+class MarketplaceModelOut(BaseModel):
+    model: str
+    display_name: str
+    vendor: str | None
+    description: str
+    context_tokens: int | None
+    capabilities: list[str]
+    price: SellPriceOut
+    exclusive: bool = False  # 专属价（只出现在客户组织自己的视图里）
+
+
+class MarketplaceOut(BaseModel):
+    price_version: int | None
+    price_tier: str
+    models: list[MarketplaceModelOut]
+
+
+class UsageRecordOut(_Out):
+    id: int
+    call_id: str
+    token_id: str
+    model: str
+    usage: dict[str, int]
+    usage_source: str
+    succeeded: bool
+    bill_micros: int
+    plan_units: int
+    plan_field: str | None
+    occurred_at: datetime

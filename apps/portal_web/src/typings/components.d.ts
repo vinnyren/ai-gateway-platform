@@ -13,7 +13,17 @@ declare module 'vue' {
   export interface GlobalComponents {
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
+    SAlert: typeof import('./../ui/components/alert')['SAlert']
     SButton: typeof import('./../ui/components/button')['SButton']
+    SCard: typeof import('./../ui/components/card')['SCard']
     SConfigProvider: typeof import('./../ui/components/config-provider')['SConfigProvider']
+    SDialog: typeof import('./../ui/components/dialog')['SDialog']
+    SEmpty: typeof import('./../ui/components/empty')['SEmpty']
+    SInput: typeof import('./../ui/components/input')['SInput']
+    SPopconfirm: typeof import('./../ui/components/popconfirm')['SPopconfirm']
+    SSelect: typeof import('./../ui/components/select')['SSelect']
+    SSpinner: typeof import('./../ui/components/spinner')['SSpinner']
+    STable: typeof import('./../ui/components/table')['STable']
+    STag: typeof import('./../ui/components/tag')['STag']
   }
 }

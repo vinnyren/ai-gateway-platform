@@ -136,3 +136,9 @@ p, operations, moderation, freeze
 p, operations, moderation, unfreeze_request
 p, compliance, moderation, unfreeze_approve
 p, platform_admin, moderation, unfreeze_approve
+p, platform_admin, catalog, read
+p, operations, catalog, read
+p, finance, catalog, read
+p, auditor, catalog, read
+p, platform_admin, catalog, manage
+p, operations, catalog, manage

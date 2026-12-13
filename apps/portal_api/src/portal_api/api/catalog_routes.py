@@ -1,0 +1,138 @@
+"""前端运行时配置、模型广场与运营维护的模型展示信息、客户组织的调用明细。"""
+
+import uuid
+from datetime import datetime
+from typing import Annotated
+
+from fastapi import APIRouter, HTTPException, Query, Request, status
+from sqlalchemy import select
+
+from gw_domain.price_book import DEFAULT_TIER
+from portal_api import audit, catalog, customer
+from portal_api.api.deps import ActorDep, PrincipalDep, SessionDep, require, require_org
+from portal_api.api.schemas import (
+    MarketplaceOut,
+    ModelListingIn,
+    ModelListingOut,
+    UsageRecordOut,
+    WebConfigOut,
+)
+from portal_api.authz import member_of
+from portal_api.models import ApiToken, ModelListing, UsageRecord
+
+router = APIRouter(prefix="/api/v1")
+
+# 能看到组织全部令牌与调用明细的角色；其余成员只看自己的令牌
+_ORG_WIDE = frozenset({"platform_admin", "operations", "finance", "auditor", "org_admin"})
+
+
+@router.get("/web-config", response_model=WebConfigOut)
+async def web_config(request: Request) -> WebConfigOut:
+    """公开：前端在登录前读取。"""
+    settings = request.app.state.settings
+    return WebConfigOut(
+        client_id=settings.web_client_id,
+        staff_issuer=settings.oidc_issuer,
+        customer_issuer=settings.oidc_customer_issuer or None,
+        gateway_base_url=settings.public_gateway_url or None,
+        payment_channels=sorted(str(c) for c in getattr(request.app.state, "payment_gateways", {})),
+    )
+
+
+@router.get("/marketplace", response_model=MarketplaceOut)
+async def public_marketplace(session: SessionDep) -> MarketplaceOut:
+    """公开：标准价格等级下的模型与售价。"""
+    return await catalog.marketplace(session, DEFAULT_TIER)
+
+
+@router.get("/customer-orgs/{org_id}/marketplace", response_model=MarketplaceOut)
+async def org_marketplace(
+    org_id: uuid.UUID, request: Request, session: SessionDep, principal: PrincipalDep
+) -> MarketplaceOut:
+    """该组织实际适用的售价：本组织的价格等级，有专属价的模型用专属价。"""
+    org = await customer.load_org(session, org_id)
+    await require_org(request, session, principal, org_id, "customer_org", "read")
+    return await catalog.marketplace(session, org.price_tier, org_id)
+
+
+@router.get("/model-listings", response_model=list[ModelListingOut])
+async def list_listings(
+    request: Request, session: SessionDep, principal: PrincipalDep
+) -> list[ModelListing]:
+    await require(request, session, principal, None, "catalog", "read")
+    query = select(ModelListing).order_by(ModelListing.sort_order, ModelListing.model)
+    return list((await session.scalars(query)).all())
+
+
+@router.put("/model-listings/{model:path}", response_model=ModelListingOut)
+async def put_listing(
+    model: str,
+    body: ModelListingIn,
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    actor: ActorDep,
+) -> ModelListing:
+    await require(request, session, principal, None, "catalog", "manage")
+    if not 0 < len(model) <= 200:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "invalid model name")
+    listing = await session.get(ModelListing, model, with_for_update=True)
+    before = _listing_state(listing) if listing else None
+    if listing is None:
+        listing = ModelListing(model=model)
+        session.add(listing)
+    for name, value in body.model_dump().items():
+        setattr(listing, name, value)
+    listing.updated_by = actor.subject
+    listing.updated_at = datetime.now().astimezone()
+    await audit.append(
+        session,
+        actor,
+        "model_listing.set",
+        "model_listing",
+        model,
+        before=before,
+        after=_listing_state(listing),
+    )
+    await session.commit()
+    await session.refresh(listing)
+    return listing
+
+
+def _listing_state(listing: ModelListing) -> dict[str, object]:
+    return {
+        "display_name": listing.display_name,
+        "vendor": listing.vendor,
+        "description": listing.description,
+        "context_tokens": listing.context_tokens,
+        "capabilities": list(listing.capabilities or []),
+        "hidden": listing.hidden,
+        "sort_order": listing.sort_order,
+    }
+
+
+@router.get("/customer-orgs/{org_id}/usage-records", response_model=list[UsageRecordOut])
+async def usage_records(
+    org_id: uuid.UUID,
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    token_id: uuid.UUID | None = None,
+    before_id: Annotated[int | None, Query(gt=0)] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+) -> list[UsageRecord]:
+    """调用明细（近 90 天），按时间倒序；before_id 翻页。成员只能看自己的令牌。"""
+    await customer.load_org(session, org_id)
+    roles = await require_org(request, session, principal, org_id, "customer_org", "read")
+    query = select(UsageRecord).where(UsageRecord.customer_org_id == org_id)
+    if not roles & _ORG_WIDE:
+        me = await member_of(session, principal)
+        own = select(ApiToken.id).where(ApiToken.member_id == (me.id if me else None))
+        query = query.where(
+            UsageRecord.token_id.in_([str(t) for t in (await session.scalars(own)).all()])
+        )
+    if token_id is not None:
+        query = query.where(UsageRecord.token_id == str(token_id))
+    if before_id is not None:
+        query = query.where(UsageRecord.id < before_id)
+    return list((await session.scalars(query.order_by(UsageRecord.id.desc()).limit(limit))).all())

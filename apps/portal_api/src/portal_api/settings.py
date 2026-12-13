@@ -16,6 +16,10 @@ class Settings(BaseSettings):
     oidc_issuer: str = "http://localhost:8080/realms/staff"
     oidc_audience: str = "portal"
     oidc_jwks_url: str = "http://localhost:8080/realms/staff/protocol/openid-connect/certs"
+    # 前端（SPA）在两个 realm 里共用的公开客户端，授权码＋PKCE
+    web_client_id: str = "portal-web"
+    # 客户调用网关的公开地址（控制台「接入」示例）；为空时前端不显示具体地址
+    public_gateway_url: str = ""
     # Keycloak customer realm（客户组织成员）；issuer 为空表示不接受客户登录
     oidc_customer_issuer: str = ""
     oidc_customer_jwks_url: str = ""

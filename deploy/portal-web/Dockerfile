@@ -15,5 +15,6 @@ RUN pnpm build
 # nginx 官方的非 root 变体：uid 101，监听 8080，临时文件与 pid 都在 /tmp
 FROM nginxinc/nginx-unprivileged:1.28-alpine
 COPY deploy/portal-web/nginx.conf /etc/nginx/conf.d/default.conf
+COPY deploy/portal-web/csp.conf /etc/nginx/portal/csp.conf
 COPY --from=build /src/dist /usr/share/nginx/html
 EXPOSE 8080
