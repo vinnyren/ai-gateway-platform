@@ -102,6 +102,15 @@ kubectl -n "$NS" wait --for=condition=Done "keycloakrealmimport/$RELEASE-gateway
 step "helm test"
 helm test "$RELEASE" -n "$NS" --logs --timeout 5m
 
+step "员工强制 2FA：仅凭口令拿不到授权码，必须绑定并输入 TOTP"
+KC="$RELEASE-gateway-platform-kc"
+kc_admin_user=$(kubectl -n "$NS" get secret "$KC-initial-admin" -o jsonpath='{.data.username}' | base64 -d)
+kc_admin_password=$(kubectl -n "$NS" get secret "$KC-initial-admin" -o jsonpath='{.data.password}' | base64 -d)
+# 在门户 API 的 Pod 里跑（镜像自带 httpx，网络上本就要访问 Keycloak 取 JWKS）
+kubectl -n "$NS" exec -i "deploy/$RELEASE-gateway-platform-portal-api" -- python - \
+  "http://$KC-service:8080" "$kc_admin_user" "$kc_admin_password" "http://portal.e2e.local/callback" \
+  < "$HERE/staff_2fa_probe.py"
+
 step "PostgreSQL 强制 TLS：Keycloak 以 verify-full 连接，未加密连接被服务端拒绝"
 PG="$RELEASE-gateway-platform-pg"
 primary=$(kubectl -n "$NS" get cluster "$PG" -o jsonpath='{.status.currentPrimary}')

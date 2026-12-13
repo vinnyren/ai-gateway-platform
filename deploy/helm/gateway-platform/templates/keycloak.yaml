@@ -74,6 +74,33 @@ spec:
     sslRequired: external
     bruteForceProtected: true
     accessTokenLifespan: 300
+    # 员工强制 2FA（方案 5.10）：浏览器登录改用 browser-2fa 流程，口令之后必须过 TOTP；
+    # 尚未绑定 TOTP 的账号（含新建、联邦导入的）登录时被要求先完成绑定，不能跳过。
+    # 门户客户端未开启 direct grant，口令直换令牌的通道不可用。
+    browserFlow: browser-2fa
+    otpPolicyType: totp
+    otpPolicyAlgorithm: HmacSHA1
+    otpPolicyDigits: 6
+    otpPolicyPeriod: 30
+    otpPolicyLookAheadWindow: 1
+    authenticationFlows:
+      - alias: browser-2fa
+        description: 浏览器登录：已有会话直接通过，否则口令＋TOTP 都必须通过
+        providerId: basic-flow
+        topLevel: true
+        builtIn: false
+        authenticationExecutions:
+          - { authenticator: auth-cookie, requirement: ALTERNATIVE, priority: 10, authenticatorFlow: false, userSetupAllowed: false }
+          - { authenticator: identity-provider-redirector, requirement: ALTERNATIVE, priority: 25, authenticatorFlow: false, userSetupAllowed: false }
+          - { flowAlias: browser-2fa-forms, requirement: ALTERNATIVE, priority: 30, authenticatorFlow: true, userSetupAllowed: false }
+      - alias: browser-2fa-forms
+        description: 口令与 TOTP 均为必需
+        providerId: basic-flow
+        topLevel: false
+        builtIn: false
+        authenticationExecutions:
+          - { authenticator: auth-username-password-form, requirement: REQUIRED, priority: 10, authenticatorFlow: false, userSetupAllowed: false }
+          - { authenticator: auth-otp-form, requirement: REQUIRED, priority: 20, authenticatorFlow: false, userSetupAllowed: false }
     roles:
       realm:
         - { name: platform_admin, description: 平台超管 }

@@ -125,7 +125,7 @@ worker 写入，必须**先停 worker 再加副本**：新副本一进 Service�
 ## 5. 验证
 
 `deploy/k8s/e2e/run.sh` 在 kind 上完整走一遍：装 Operator → 构建并加载镜像 → 部署（ClickHouse 2 副本＋
-Keeper、Valkey Sentinel）→ `helm test` → 确认 PG 强制 TLS（Keycloak verify-full、明文连接被拒）→
+Keeper、Valkey Sentinel）→ `helm test` → 员工强制 2FA（真实登录流程：仅凭口令拿不到授权码）→ 确认 PG 强制 TLS（Keycloak verify-full、明文连接被拒）→
 触发一次 PG 全量备份到对象存储 → Valkey 主库切换 → 下线一个
 ClickHouse 副本跑压测冒烟 → 副本恢复后比对两副本数据一致。CI 的「K8s 端到端（kind）」任务执行它。
 
