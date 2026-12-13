@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 import redis.asyncio as redis
 
+from gateway_ext import publisher
 from gateway_ext.publisher import UsagePublisher
 from gw_contracts.events import PrincipalKind, UsageEvent, UsageTokens
 
@@ -26,7 +27,7 @@ def _event() -> UsageEvent:
     )
 
 
-async def test_publish_appends_to_stream() -> None:
+async def _client() -> redis.Redis:
     client = redis.from_url(VALKEY_URL)
     try:
         await client.ping()
@@ -35,6 +36,11 @@ async def test_publish_appends_to_stream() -> None:
         if os.environ.get("WORKER_REQUIRE_SERVICES") == "1":
             raise
         pytest.skip(f"Valkey 不可用：{exc}")
+    return client
+
+
+async def test_publish_appends_to_stream() -> None:
+    client = await _client()
     stream = f"test_pub_{uuid.uuid4().hex[:8]}"
     try:
         assert await UsagePublisher(client, stream).publish(_event())
@@ -50,3 +56,19 @@ async def test_publish_failure_does_not_raise() -> None:
     client = redis.from_url("redis://127.0.0.1:1/0", socket_connect_timeout=0.2)
     assert await UsagePublisher(client).publish(_event()) is False
     await client.aclose()
+
+
+async def test_publish_waits_for_replicas_and_reports_unreplicated(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """单实例没有从库：WAIT 恒为 0，重发几次后报告失败；每次都已写入（下游按 call_id 去重）。"""
+    monkeypatch.setattr(publisher, "REPLICATION_RETRY_DELAYS_S", (0.0, 0.0))
+    monkeypatch.setattr(publisher, "WAIT_TIMEOUT_MS", 10)
+    client = await _client()
+    stream = f"test_pub_{uuid.uuid4().hex[:8]}"
+    try:
+        assert await UsagePublisher(client, stream, min_replicas=1).publish(_event()) is False
+        assert await client.xlen(stream) == 3
+    finally:
+        await client.delete(stream)
+        await client.aclose()

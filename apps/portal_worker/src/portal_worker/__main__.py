@@ -17,12 +17,12 @@ from datetime import date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
-import redis.asyncio as redis
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from gw_contracts.clickhouse import ClickHouse
 from gw_contracts.clickhouse_migrate import migrate
 from gw_contracts.content_archive import ContentKeyStore, KeyRing, ObjectStore
+from gw_contracts.valkey import connect
 from portal_worker.content_sink import ContentSink
 from portal_worker.rollup import rollup, run_periodic
 from portal_worker.settings import WorkerSettings
@@ -52,7 +52,8 @@ async def run(settings: WorkerSettings, stop: asyncio.Event | None = None) -> No
         "block_ms": settings.block_ms,
         "claim_idle_ms": settings.claim_idle_ms,
     }
-    valkey = redis.from_url(settings.valkey_url)
+    # 单实例或 Sentinel 地址均可（gw_contracts.valkey）；XREADGROUP 的阻塞时长须短于读超时
+    valkey = connect(settings.valkey_url)
     ch = _clickhouse(settings)
     engine = create_async_engine(settings.database_url, pool_size=5)
     try:
