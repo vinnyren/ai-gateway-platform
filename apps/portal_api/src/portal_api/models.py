@@ -1,6 +1,7 @@
 """门户库 ORM 模型。术语见仓库根目录 CONTEXT.md。
 
-P1 只含内控侧主体：部门、员工、项目、令牌，以及审计与角色绑定。
+P1：内控侧主体（部门、员工、项目、令牌）、审计、角色绑定与审批。
+P2：价目表。
 """
 
 import enum
@@ -215,3 +216,25 @@ class AuditLog(Base):
     prev_hash: Mapped[str] = mapped_column(String(64))
     hash: Mapped[str] = mapped_column(String(64), unique=True)
     note: Mapped[str | None] = mapped_column(Text)
+
+
+class PriceBookVersion(Base):
+    """已发布的价目表版本（方案 5.6）。只能经审批发布，发布即不可变（数据库触发器兜底）。
+
+    content 的格式与校验见 gw_domain.price_book；每笔结算引用一个版本号即可复算。
+    """
+
+    __tablename__ = "price_book"
+    __table_args__ = (
+        CheckConstraint("version > 0", name="price_book_version_positive"),
+        CheckConstraint("checker <> maker", name="price_book_maker_is_not_checker"),
+    )
+
+    version: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    content: Mapped[dict[str, object]] = mapped_column(JSONB)
+    approval_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("approval.id"), unique=True)
+    maker: Mapped[str] = mapped_column(String(255))
+    checker: Mapped[str] = mapped_column(String(255))
+    published_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )

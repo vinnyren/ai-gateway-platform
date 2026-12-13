@@ -33,6 +33,8 @@ class WorkerSettings(BaseSettings):
     rollup_days: int = 3
     # 审计日志从门户 PostgreSQL 复制到 ClickHouse 的间隔（秒）
     audit_mirror_interval_s: float = 60
+    # 门户已发布价目表同步为 Valkey 售价快照的间隔（秒）
+    price_sync_interval_s: float = 15
     rollup_interval_s: float = 600.0
 
     # ---- 内容留存（方案 5.13）----

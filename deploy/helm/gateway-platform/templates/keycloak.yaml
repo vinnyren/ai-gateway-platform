@@ -110,7 +110,8 @@ spec:
     roles:
       realm:
         - { name: platform_admin, description: 平台超管 }
-        - { name: finance, description: 财务：预算复核、成本报表 }
+        - { name: finance, description: 财务：预算与价目表复核、成本报表 }
+        - { name: operations, description: 运营：价目表起草与校准 }
         - { name: auditor, description: 审计：只读审计日志与报表 }
         - { name: compliance, description: 合规：内容留存复核、内容调阅 }
     clients:

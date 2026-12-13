@@ -7,7 +7,13 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from gw_contracts.clickhouse import ClickHouse
 from gw_contracts.content_archive import ContentKeyStore, KeyRing, ObjectStore
 from gw_contracts.litellm_admin import LiteLLMAdmin
-from portal_api.api import approval_routes, audit_routes, content_routes, report_routes
+from portal_api.api import (
+    approval_routes,
+    audit_routes,
+    content_routes,
+    price_routes,
+    report_routes,
+)
 from portal_api.api.routes import router
 from portal_api.audit_anchor import AnchorStore, anchor_store
 from portal_api.auth import JwksCache, TokenVerifier, http_jwks_fetcher
@@ -97,6 +103,7 @@ def create_app(
     app.include_router(content_routes.router)
     app.include_router(report_routes.router)
     app.include_router(audit_routes.router)
+    app.include_router(price_routes.router)
 
     @app.get("/healthz", tags=["ops"])
     async def healthz() -> dict[str, str]:

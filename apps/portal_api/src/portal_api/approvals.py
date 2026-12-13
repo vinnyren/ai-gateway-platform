@@ -49,9 +49,10 @@ class ApprovalKind:
     decide_permission: tuple[str, str]
     # 目标当前状态快照（随审批单保存，供复核人对照）；目标不存在时抛 ApprovalError(404)
     snapshot: Callable[[AsyncSession, str], Awaitable[dict[str, Any]]]
-    # 门户侧生效：在批准事务内执行，返回 (before, after) 供审计
+    # 门户侧生效：在批准事务内执行，返回 (before, after) 供审计。
+    # 收到的审批单已记下复核人（checker），状态仍是 pending
     apply: Callable[
-        [AsyncSession, str, BaseModel], Awaitable[tuple[dict[str, Any], dict[str, Any]]]
+        [AsyncSession, Approval, BaseModel], Awaitable[tuple[dict[str, Any], dict[str, Any]]]
     ]
     # 网关侧生效：提交后执行，必须幂等
     project: Callable[[AsyncSession, LiteLLMAdmin, str], Awaitable[None]]
@@ -149,11 +150,11 @@ async def approve(
         raise ApprovalError(403, "maker cannot approve their own request")
     kind = kind_of(approval)
     before_approval = approval_snapshot(approval)
+    approval.checker = actor.subject
     target_before, target_after = await kind.apply(
-        session, approval.target_id, parse_payload(kind, approval.payload)
+        session, approval, parse_payload(kind, approval.payload)
     )
     approval.status = ApprovalStatus.APPROVED
-    approval.checker = actor.subject
     approval.decision_note = note
     approval.decided_at = datetime.now(UTC)
     await audit.append(

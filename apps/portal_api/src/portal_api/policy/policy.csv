@@ -35,3 +35,12 @@ p, platform_admin, cost_report, read
 p, finance, cost_report, read
 p, auditor, cost_report, read
 p, dept_admin, cost_report, read
+p, platform_admin, price_book, request
+p, operations, price_book, request
+p, platform_admin, price_book, approve
+p, finance, price_book, approve
+p, platform_admin, price_book, read
+p, operations, price_book, read
+p, finance, price_book, read
+p, auditor, price_book, read
+p, operations, approval, read

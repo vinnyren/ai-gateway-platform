@@ -137,3 +137,44 @@ class DecisionIn(BaseModel):
 
 class RejectIn(BaseModel):
     note: str = Field(min_length=1, max_length=2000)
+
+
+class PriceBookRequestIn(BaseModel):
+    content: dict[str, object] = Field(description="完整的新价目表，格式见 gw_domain.price_book")
+    reason: str = Field(min_length=1, max_length=2000)
+
+
+class PriceBookVersionOut(_Out):
+    version: int
+    approval_id: uuid.UUID
+    maker: str
+    checker: str
+    published_at: datetime
+
+
+class PriceBookOut(PriceBookVersionOut):
+    content: dict[str, object]
+
+
+class UsageIn(BaseModel):
+    input_tokens: int = Field(default=0, ge=0)
+    cache_read_tokens: int = Field(default=0, ge=0)
+    cache_write_tokens: int = Field(default=0, ge=0)
+    output_tokens: int = Field(default=0, ge=0)
+    reasoning_tokens: int = Field(default=0, ge=0)
+
+
+class QuoteIn(BaseModel):
+    """按某个价目表版本试算一次调用：给 model 算售价，给 channel 算成本价，可同时给。"""
+
+    usage: UsageIn
+    model: str | None = None
+    tier: str = "standard"
+    customer_org_id: str | None = None
+    channel: str | None = None
+
+
+class QuoteOut(BaseModel):
+    version: int
+    sell_micros: int | None
+    cost_micros: int | None

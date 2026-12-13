@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from gw_contracts.litellm_admin import LiteLLMAdmin
 from portal_api.approvals import ApprovalError, ApprovalKind, register
-from portal_api.models import BudgetPeriod, Department
+from portal_api.models import Approval, BudgetPeriod, Department
 from portal_api.projection import project_department
 
 
@@ -46,8 +46,9 @@ async def _snapshot(session: AsyncSession, target_id: str) -> dict[str, Any]:
 
 
 async def _apply(
-    session: AsyncSession, target_id: str, payload: BaseModel
+    session: AsyncSession, approval: Approval, payload: BaseModel
 ) -> tuple[dict[str, Any], dict[str, Any]]:
+    target_id = approval.target_id
     assert isinstance(payload, BudgetChange)
     department = await _load(session, target_id, lock=True)
     before = _budget_state(department)

@@ -1,0 +1,178 @@
+"""价目表发布：运营起草 → 财务复核 → 新的不可变版本；按版本试算。"""
+
+from typing import Any
+
+import httpx
+import pytest
+from portal_fakes import FakeIdP
+from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from portal_api.models import AuditLog
+
+
+def _rule(input_: int, output: int, currency: str = "CNY") -> dict[str, Any]:
+    return {"currency": currency, "input": input_, "output": output}
+
+
+def _content(ratio_ppm: int = 1_500_000) -> dict[str, Any]:
+    return {
+        "fx_rates": {"USD": 7_000_000},
+        "tiers": {"standard": 1_000_000, "vip": 900_000},
+        "models": {"chat": {"base_cost": _rule(2_000_000, 8_000_000), "ratio_ppm": ratio_ppm}},
+        "channels": {"chan-a": {"model": "chat", "cost": _rule(250_000, 1_000_000, "USD")}},
+        "exclusive": {"org-1": {"chat": _rule(2_500_000, 10_000_000)}},
+    }
+
+
+@pytest.fixture
+def ops(idp: FakeIdP) -> dict[str, str]:
+    return idp.headers("ops-1", ["operations"])
+
+
+@pytest.fixture
+def fin(idp: FakeIdP) -> dict[str, str]:
+    return idp.headers("fin-1", ["finance"])
+
+
+async def _publish(
+    client: httpx.AsyncClient, maker: dict[str, str], checker: dict[str, str], content: Any
+) -> dict[str, Any]:
+    r = await client.post(
+        "/api/v1/price-books/publish-requests",
+        json={"content": content, "reason": "双周校准"},
+        headers=maker,
+    )
+    assert r.status_code == 201, r.text
+    r = await client.post(f"/api/v1/approvals/{r.json()['id']}/approve", json={}, headers=checker)
+    assert r.status_code == 200, r.text
+    approval: dict[str, Any] = r.json()
+    return approval
+
+
+async def test_publish_creates_immutable_versions(
+    client: httpx.AsyncClient,
+    ops: dict[str, str],
+    fin: dict[str, str],
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    assert (await client.get("/api/v1/price-books/current", headers=fin)).status_code == 404
+
+    first = await _publish(client, ops, fin, _content())
+    assert first["status"] == "applied" and first["current"] == {"version": None}
+    current = (await client.get("/api/v1/price-books/current", headers=fin)).json()
+    assert current["version"] == 1 and current["content"] == _content()
+    assert (current["maker"], current["checker"]) == ("ops-1", "fin-1")
+
+    second = await _publish(client, ops, fin, _content(2_000_000))
+    # 复核人看到的「现行版本」就是发起时的第 1 版
+    assert second["current"]["version"] == 1
+    versions = (await client.get("/api/v1/price-books", headers=fin)).json()
+    assert [v["version"] for v in versions] == [2, 1]
+    assert (await client.get("/api/v1/price-books/1", headers=fin)).json()["content"] == _content()
+
+    async with sessionmaker() as session:
+        actions = (
+            await session.scalars(
+                text("SELECT action FROM audit_log WHERE resource_type = 'price_book' ORDER BY id")
+            )
+        ).all()
+        assert actions == ["price_book_publish.apply", "price_book_publish.apply"]
+        applied = await session.scalar(
+            text(
+                "SELECT after FROM audit_log WHERE action = 'price_book_publish.apply' "
+                "ORDER BY id DESC LIMIT 1"
+            )
+        )
+        assert applied == {"version": 2}
+        assert await session.get(AuditLog, 1) is not None
+
+    # 已发布版本不可修改、不可删除
+    for sql in ("UPDATE price_book SET content = '{}'", "DELETE FROM price_book"):
+        async with sessionmaker() as session:
+            with pytest.raises(DBAPIError, match="immutable"):
+                await session.execute(text(sql))
+
+
+async def test_quote_uses_the_requested_version(
+    client: httpx.AsyncClient, ops: dict[str, str], fin: dict[str, str]
+) -> None:
+    await _publish(client, ops, fin, _content())
+    await _publish(client, ops, fin, _content(2_000_000))
+    usage = {"input_tokens": 1_000_000, "output_tokens": 500_000}
+
+    async def quote(version: str, **body: Any) -> dict[str, Any]:
+        r = await client.post(
+            f"/api/v1/price-books/{version}/quote", json={"usage": usage, **body}, headers=fin
+        )
+        assert r.status_code == 200, r.text
+        result: dict[str, Any] = r.json()
+        return result
+
+    # 售价：(2 + 8×0.5) 元 × 1.5 = 9 元；VIP 再 × 0.9
+    assert (await quote("1", model="chat"))["sell_micros"] == 9_000_000
+    assert (await quote("1", model="chat", tier="vip"))["sell_micros"] == 8_100_000
+    assert (await quote("current", model="chat")) == {
+        "version": 2,
+        "sell_micros": 12_000_000,
+        "cost_micros": None,
+    }
+    # 专属价整行覆盖；成本价按渠道、经汇率折算：(0.25 + 1×0.5) 美元 × 7 = 5.25 元
+    assert (await quote("1", model="chat", customer_org_id="org-1"))["sell_micros"] == 7_500_000
+    assert (await quote("1", channel="chan-a"))["cost_micros"] == 5_250_000
+
+    missing = await client.post(
+        "/api/v1/price-books/1/quote", json={"usage": usage, "model": "nope"}, headers=fin
+    )
+    assert missing.status_code == 404
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        {"tiers": {"vip": 900_000}},
+        {**_content(), "models": {"chat": {"base_cost": _rule(1, 1, "EUR"), "ratio_ppm": 1}}},
+        {**_content(), "fx_rates": {"USD": 7.1}},
+    ],
+)
+async def test_invalid_content_is_rejected_at_submit(
+    client: httpx.AsyncClient, ops: dict[str, str], content: dict[str, Any]
+) -> None:
+    r = await client.post(
+        "/api/v1/price-books/publish-requests",
+        json={"content": content, "reason": "x"},
+        headers=ops,
+    )
+    assert r.status_code == 422, r.text
+
+
+async def test_maker_checker_and_permissions(
+    client: httpx.AsyncClient, idp: FakeIdP, ops: dict[str, str], fin: dict[str, str]
+) -> None:
+    auditor = idp.headers("aud-1", ["auditor"])
+    nobody = idp.headers("someone")
+    body = {"content": _content(), "reason": "首版"}
+    for headers in (fin, auditor, nobody):
+        r = await client.post("/api/v1/price-books/publish-requests", json=body, headers=headers)
+        assert r.status_code == 403
+    r = await client.post("/api/v1/price-books/publish-requests", json=body, headers=ops)
+    approval_id = r.json()["id"]
+
+    # 同一时刻只有一张待审的价目表发布单
+    again = await client.post("/api/v1/price-books/publish-requests", json=body, headers=ops)
+    assert again.status_code == 409
+    # 运营不能复核；发起人更不能复核自己
+    ops_admin = idp.headers("ops-1", ["operations", "platform_admin"])
+    assert (
+        await client.post(f"/api/v1/approvals/{approval_id}/approve", json={}, headers=ops)
+    ).status_code == 403
+    assert (
+        await client.post(f"/api/v1/approvals/{approval_id}/approve", json={}, headers=ops_admin)
+    ).status_code == 403
+    assert (
+        await client.post(f"/api/v1/approvals/{approval_id}/approve", json={}, headers=fin)
+    ).json()["status"] == "applied"
+
+    assert (await client.get("/api/v1/price-books/current", headers=auditor)).status_code == 200
+    assert (await client.get("/api/v1/price-books/current", headers=nobody)).status_code == 403
