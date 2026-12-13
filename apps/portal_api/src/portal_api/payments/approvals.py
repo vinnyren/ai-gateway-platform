@@ -9,10 +9,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from gw_contracts.litellm_admin import LiteLLMAdmin
-from gw_domain.payments import OrderStatus, check_amount
+from gw_domain.payments import Channel, OrderStatus, check_amount
 from portal_api import audit
 from portal_api.approvals import ApprovalError, ApprovalKind, register
-from portal_api.models import Approval, PaymentOrder, RefundOrder
+from portal_api.models import Approval, PaymentOrder, RefundOrder, StatementPayment
 from portal_api.payments import service
 
 
@@ -76,6 +76,10 @@ async def _credit(
                 PaymentOrder.id != order.id,
             )
         )
+        if taken is None and order.channel == Channel.BANK_TRANSFER.value:
+            taken = await session.scalar(
+                select(StatementPayment.id).where(StatementPayment.bank_reference == reference)
+            )
         if taken is not None:
             raise ApprovalError(409, "this bank reference is already credited to another order")
     try:

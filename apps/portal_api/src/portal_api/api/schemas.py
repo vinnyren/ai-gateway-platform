@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -201,6 +201,8 @@ class CustomerOrgOut(_Out):
     billing_mode: str
     price_tier: str
     credit_limit_micros: int
+    payment_terms_days: int
+    suspended_credit_limit_micros: int | None
     kyc_status: str
     litellm_team_id: str | None
     opened_at: datetime | None
@@ -423,6 +425,46 @@ class ReasonIn(BaseModel):
 
 class ReferenceIn(BaseModel):
     bank_reference: str = Field(min_length=1, max_length=128)
+
+
+class CreditSetIn(ReasonIn):
+    credit_limit_micros: int = Field(ge=0)
+    payment_terms_days: int = Field(default=15, ge=0, le=180)
+
+
+class StatementOut(_Out):
+    id: uuid.UUID
+    customer_org_id: uuid.UUID
+    period: str
+    period_start: datetime
+    period_end: datetime
+    charges_micros: int
+    total_micros: int
+    amount_due_micros: int
+    paid_micros: int
+    issue_date: date
+    due_date: date
+    status: str
+    waived_until: date | None
+    created_at: datetime
+    settled_at: datetime | None
+
+
+class StatementSettleIn(ReasonIn):
+    received_micros: int = Field(gt=0)
+    bank_reference: str = Field(min_length=1, max_length=128)
+
+
+class WaiverIn(ReasonIn):
+    waived_until: date
+
+
+class GraceDaysIn(NoteIn):
+    days: int = Field(ge=0, le=90)
+
+
+class GraceDaysOut(BaseModel):
+    days: int
 
 
 MeOut.model_rebuild()

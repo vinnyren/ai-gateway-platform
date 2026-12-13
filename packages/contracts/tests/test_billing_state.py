@@ -61,6 +61,11 @@ async def test_reserve_order_and_rejections(state: BillingState) -> None:
     assert await state.reserve(_req(org, 1)) is ReserveResult.NO_ACCOUNT
     await state.resync(org, _acct(gifted=30, paid=100, status="frozen"))
     assert await state.reserve(_req(org, 1)) is ReserveResult.INACTIVE
+    # 逾期停用：授信已降为零，余额照常可用
+    overdue = _org()
+    await state.resync(overdue, _acct(gifted=0, paid=100, status="overdue_suspended"))
+    assert await state.reserve(_req(overdue, 101)) is ReserveResult.INSUFFICIENT
+    assert await state.reserve(_req(overdue, 100)) is ReserveResult.OK
     await state.resync(org, _acct(gifted=30, paid=100, room=50, limit=50))
     assert await state.reserve(_req(org, 181)) is ReserveResult.INSUFFICIENT
 

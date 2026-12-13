@@ -1,0 +1,260 @@
+"""授信、月结账单与逾期 API（方案 5.9、7.4）。
+
+授信设置、账单核销、逾期豁免都走通用审批（/api/v1/approvals/{id}/approve）。
+"""
+
+import io
+import uuid
+from datetime import UTC
+
+from fastapi import APIRouter, HTTPException, Request, Response, status
+from openpyxl import Workbook
+from sqlalchemy import func, select
+
+from portal_api import approvals
+from portal_api.api.deps import ActorDep, PrincipalDep, SessionDep, require, require_org
+from portal_api.api.schemas import (
+    ApprovalOut,
+    CreditSetIn,
+    GraceDaysIn,
+    GraceDaysOut,
+    StatementOut,
+    StatementSettleIn,
+    WaiverIn,
+)
+from portal_api.credit import (
+    CREDIT_SET,
+    OVERDUE_WAIVER,
+    STATEMENT_SETTLE,
+    grace_days,
+    load_statement,
+    set_grace_days,
+)
+from portal_api.customer import load_org
+from portal_api.models import (
+    Approval,
+    CustomerOrg,
+    MonthlyStatement,
+    StatementPayment,
+    UsageRecord,
+)
+
+router = APIRouter(prefix="/api/v1", tags=["credit"])
+
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+async def _submit(
+    session: SessionDep,
+    actor: ActorDep,
+    kind: approvals.ApprovalKind,
+    target_id: str,
+    raw: dict[str, object],
+    reason: str,
+) -> Approval:
+    try:
+        payload = approvals.parse_payload(kind, raw)
+        approval = await approvals.submit(session, actor, kind, target_id, payload, reason)
+    except approvals.ApprovalError as exc:
+        raise HTTPException(exc.code, str(exc)) from exc
+    await session.commit()
+    return approval
+
+
+@router.post(
+    "/customer-orgs/{org_id}/credit-requests",
+    response_model=ApprovalOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def request_credit(
+    org_id: uuid.UUID,
+    body: CreditSetIn,
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    actor: ActorDep,
+) -> Approval:
+    await require(request, session, principal, None, *CREDIT_SET.submit_permission)
+    return await _submit(
+        session,
+        actor,
+        CREDIT_SET,
+        str(org_id),
+        {
+            "credit_limit_micros": body.credit_limit_micros,
+            "payment_terms_days": body.payment_terms_days,
+        },
+        body.reason,
+    )
+
+
+@router.get("/customer-orgs/{org_id}/statements", response_model=list[StatementOut])
+async def list_org_statements(
+    org_id: uuid.UUID, request: Request, session: SessionDep, principal: PrincipalDep
+) -> list[MonthlyStatement]:
+    await load_org(session, org_id)
+    await require_org(request, session, principal, org_id, "statement", "read")
+    return list(
+        await session.scalars(
+            select(MonthlyStatement)
+            .where(MonthlyStatement.customer_org_id == org_id)
+            .order_by(MonthlyStatement.period.desc())
+        )
+    )
+
+
+@router.get("/statements", response_model=list[StatementOut])
+async def list_statements(
+    request: Request, session: SessionDep, principal: PrincipalDep
+) -> list[MonthlyStatement]:
+    await require(request, session, principal, None, "statement", "read")
+    query = select(MonthlyStatement).order_by(
+        MonthlyStatement.period.desc(), MonthlyStatement.due_date
+    )
+    for name in ("status", "period"):
+        wanted = request.query_params.get(name)
+        if wanted:
+            query = query.where(getattr(MonthlyStatement, name) == wanted)
+    return list(await session.scalars(query.limit(1000)))
+
+
+@router.get("/statements/{statement_id}/export")
+async def export_statement(
+    statement_id: uuid.UUID, request: Request, session: SessionDep, principal: PrincipalDep
+) -> Response:
+    """账单 Excel：账单信息、按模型的调用汇总、核销记录。开票线下人工处理。"""
+    statement = await load_statement(session, statement_id)
+    await require_org(request, session, principal, statement.customer_org_id, "statement", "read")
+    org = await session.get(CustomerOrg, statement.customer_org_id)
+    assert org is not None
+    usage = await session.execute(
+        select(
+            UsageRecord.model,
+            func.count(),
+            func.coalesce(func.sum(UsageRecord.bill_micros), 0),
+        )
+        .where(
+            UsageRecord.customer_org_id == statement.customer_org_id,
+            UsageRecord.occurred_at >= statement.period_start,
+            UsageRecord.occurred_at < statement.period_end,
+        )
+        .group_by(UsageRecord.model)
+        .order_by(UsageRecord.model)
+    )
+    payments = await session.scalars(
+        select(StatementPayment)
+        .where(StatementPayment.statement_id == statement.id)
+        .order_by(StatementPayment.created_at)
+    )
+    book = Workbook()
+    sheet = book.active
+    assert sheet is not None
+    sheet.title = "账单"
+
+    def yuan(micros: int) -> float:
+        return micros / 1_000_000
+
+    for row in (
+        ("客户组织", org.name),
+        ("账期", statement.period),
+        ("出账日", statement.issue_date.isoformat()),
+        ("付款期限", statement.due_date.isoformat()),
+        ("本期新增应收（元）", yuan(statement.charges_micros)),
+        ("本期合计（含上期零头，元）", yuan(statement.total_micros)),
+        ("应付（元）", yuan(statement.amount_due_micros)),
+        ("已核销（元）", yuan(statement.paid_micros)),
+        ("状态", "已结清" if statement.status == "settled" else "未结清"),
+    ):
+        sheet.append(row)
+    detail = book.create_sheet("调用汇总")
+    detail.append(("模型", "调用次数", "消费金额（元，含余额与套餐支付部分）"))
+    for model, calls, bill in usage:
+        detail.append((model, int(calls), yuan(int(bill))))
+    paid = book.create_sheet("核销记录")
+    paid.append(("时间", "金额（元）", "银行流水号"))
+    for payment in payments:
+        paid.append(
+            (
+                payment.created_at.astimezone(UTC).isoformat(),
+                yuan(payment.amount_micros),
+                payment.bank_reference,
+            )
+        )
+    buffer = io.BytesIO()
+    book.save(buffer)
+    name = f"statement-{statement.period}-{statement.customer_org_id}.xlsx"
+    return Response(
+        buffer.getvalue(),
+        media_type=XLSX,
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    )
+
+
+@router.post(
+    "/statements/{statement_id}/settle-requests",
+    response_model=ApprovalOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def request_settle(
+    statement_id: uuid.UUID,
+    body: StatementSettleIn,
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    actor: ActorDep,
+) -> Approval:
+    await require(request, session, principal, None, *STATEMENT_SETTLE.submit_permission)
+    return await _submit(
+        session,
+        actor,
+        STATEMENT_SETTLE,
+        str(statement_id),
+        {"received_micros": body.received_micros, "bank_reference": body.bank_reference},
+        body.reason,
+    )
+
+
+@router.post(
+    "/statements/{statement_id}/waiver-requests",
+    response_model=ApprovalOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def request_waiver(
+    statement_id: uuid.UUID,
+    body: WaiverIn,
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    actor: ActorDep,
+) -> Approval:
+    await require(request, session, principal, None, *OVERDUE_WAIVER.submit_permission)
+    return await _submit(
+        session,
+        actor,
+        OVERDUE_WAIVER,
+        str(statement_id),
+        {"waived_until": body.waived_until.isoformat()},
+        body.reason,
+    )
+
+
+@router.get("/billing-settings/overdue-grace-days", response_model=GraceDaysOut)
+async def get_grace_days(
+    request: Request, session: SessionDep, principal: PrincipalDep
+) -> GraceDaysOut:
+    await require(request, session, principal, None, "statement", "read")
+    return GraceDaysOut(days=await grace_days(session))
+
+
+@router.put("/billing-settings/overdue-grace-days", response_model=GraceDaysOut)
+async def put_grace_days(
+    body: GraceDaysIn,
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    actor: ActorDep,
+) -> GraceDaysOut:
+    await require(request, session, principal, None, "statement", "configure")
+    setting = await set_grace_days(session, actor, body.days, body.note)
+    await session.commit()
+    return GraceDaysOut(days=setting.value)

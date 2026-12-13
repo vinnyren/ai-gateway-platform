@@ -70,7 +70,8 @@ _RESERVE = (
 if redis.call('EXISTS', KEYS[2]) == 1 then return 'DUPLICATE' end
 local a = redis.call('HMGET', KEYS[1], 'status', 'gifted', 'paid', 'credit')
 if not a[1] then return 'NO_ACCOUNT' end
-if a[1] ~= 'active' then return 'INACTIVE' end
+-- 逾期停用只把授信降为零（由门户同步），余额仍可用；冻结、关闭等一律拒绝
+if a[1] ~= 'active' and a[1] ~= 'overdue_suspended' then return 'INACTIVE' end
 local amount, now = tonumber(ARGV[2]), tonumber(ARGV[8])
 local base = {'org', ARGV[3], 'call_id', ARGV[4], 'token', ARGV[5], 'v', ARGV[6],
   'tier', ARGV[7], 'at', ARGV[8], 'due', ARGV[9]}

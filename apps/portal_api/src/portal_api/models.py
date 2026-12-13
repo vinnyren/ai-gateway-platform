@@ -18,6 +18,7 @@ from sqlalchemy import (
     Enum,
     ForeignKey,
     Index,
+    Integer,
     String,
     Text,
     UniqueConstraint,
@@ -139,6 +140,7 @@ class CustomerOrg(Timestamped, Base):
     __tablename__ = "customer_org"
     __table_args__ = (
         CheckConstraint("credit_limit_micros >= 0", name="credit_limit_non_negative"),
+        CheckConstraint("payment_terms_days BETWEEN 0 AND 180", name="payment_terms_valid"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
@@ -159,6 +161,9 @@ class CustomerOrg(Timestamped, Base):
     price_tier: Mapped[str] = mapped_column(String(50), default="standard")
     # 授信额度：余额可透支到的下限（微元）；预付费为 0，只能经审批修改（方案 5.9）
     credit_limit_micros: Mapped[int] = mapped_column(BigInteger, default=0)
+    # 月结账单出账后多少天内付款；逾期停用时把授信额度记在 suspended_credit_limit_micros，核销后恢复
+    payment_terms_days: Mapped[int] = mapped_column(Integer, default=15, server_default="15")
+    suspended_credit_limit_micros: Mapped[int | None] = mapped_column(BigInteger)
     kyc_status: Mapped[KycStatus] = mapped_column(
         Enum(KycStatus, name="kyc_status", values_callable=lambda e: [m.value for m in e]),
         default=KycStatus.NONE,
@@ -370,6 +375,7 @@ class LedgerTxnKind(enum.StrEnum):
     ADJUSTMENT = "adjustment"  # 手工调账，经审批
     PLAN_PURCHASE = "plan_purchase"  # 购买套餐（P2-5），不可退
     REFUND = "refund"  # 退款的冻结、驳回释放与退回（P2-6）
+    STATEMENT_SETTLE = "statement_settle"  # 核销月结账单（P2-7）
 
 
 class LedgerAccount(Base):
@@ -691,3 +697,81 @@ class RefundOrder(Base):
     )
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class PlatformSetting(Base):
+    """平台级可调参数（整数），如逾期宽限天数；修改入审计。"""
+
+    __tablename__ = "platform_setting"
+
+    name: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[int] = mapped_column(Integer)
+    updated_by: Mapped[str] = mapped_column(String(255))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class MonthlyStatement(Base):
+    """月结账单（方案 5.9、7.4）。金额按累计应收推出，见 gw_domain.statements。"""
+
+    __tablename__ = "monthly_statement"
+    __table_args__ = (
+        CheckConstraint(
+            "amount_due_micros >= 0 AND amount_due_micros % 10000 = 0",
+            name="monthly_statement_due_valid",
+        ),
+        CheckConstraint(
+            "paid_micros >= 0 AND paid_micros <= amount_due_micros",
+            name="monthly_statement_paid_bounded",
+        ),
+        CheckConstraint("status IN ('issued', 'settled')", name="monthly_statement_status_valid"),
+        CheckConstraint(
+            "(status = 'settled') = (paid_micros = amount_due_micros)",
+            name="monthly_statement_settled_when_paid",
+        ),
+        UniqueConstraint("customer_org_id", "period", name="monthly_statement_org_period"),
+        Index("ix_monthly_statement_status_due", "status", "due_date"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    customer_org_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("customer_org.id"))
+    period: Mapped[str] = mapped_column(String(7))
+    period_start: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    period_end: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    charges_micros: Mapped[int] = mapped_column(BigInteger)  # 本期新增应收
+    cumulative_micros: Mapped[int] = mapped_column(BigInteger)  # 截至期末的累计应收
+    total_micros: Mapped[int] = mapped_column(BigInteger)  # 累计应收 − 此前各期应付
+    amount_due_micros: Mapped[int] = mapped_column(BigInteger)
+    paid_micros: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    issue_date: Mapped[date] = mapped_column(Date)
+    due_date: Mapped[date] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(20))
+    waived_until: Mapped[date | None] = mapped_column(Date)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    settled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class StatementPayment(Base):
+    """一笔账单核销：对公转账到账，经财务复核冲减应收。"""
+
+    __tablename__ = "statement_payment"
+    __table_args__ = (
+        CheckConstraint(
+            "amount_micros > 0 AND amount_micros % 10000 = 0",
+            name="statement_payment_amount_valid",
+        ),
+        Index("ix_statement_payment_statement", "statement_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    statement_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("monthly_statement.id"))
+    amount_micros: Mapped[int] = mapped_column(BigInteger)
+    bank_reference: Mapped[str] = mapped_column(String(128), unique=True)
+    ledger_txn_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("ledger_txn.id"), unique=True)
+    approval_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("approval.id"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )

@@ -160,6 +160,10 @@ portal:
     # 三方对账（渠道账单 × 支付单 × 账本），对北京时间昨日；渠道账单一般 T+1 上午 9 点后可下载。
     # CronJob 按 UTC 调度：02:37 UTC = 北京 10:37
     reconcilePaymentsSchedule: "37 2 * * *"
+    # 月结出账：上一个北京时间自然月；UTC 每月 1 日 02:17 = 北京 1 日 10:17
+    issueStatementsSchedule: "17 2 1 * *"
+    # 逾期停用与恢复（逾期宽限天数由财务在门户配置）；有新停用即 Job 失败告警
+    overdueGuardSchedule: "29 * * * *"
   # 资金入口（方案 5.8、7.3）。回调地址 = notifyBaseUrl + /api/v1/payments/<渠道>/notify，须公网可达。
   # 渠道私钥与微信 APIv3 密钥放在 secrets.payments；不填 appId / mchid 即不启用该渠道。
   # 沙箱渠道在生产（PORTAL_ENV=prod）一律不启用

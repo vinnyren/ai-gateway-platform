@@ -209,3 +209,18 @@ def refund_payout(customer_org_id: uuid.UUID, amount_micros: int, clearing: Acco
             Posting(clearing, -amount_micros),
         )
     )
+
+
+def statement_settle(
+    customer_org_id: uuid.UUID, amount_micros: int, clearing: Account
+) -> Transaction:
+    """核销月结账单：客户付款（待清算借方）冲减应收。"""
+    _positive(amount_micros)
+    if clearing not in CLEARING_ACCOUNTS or clearing is Account.CLEARING_REDEEM_CODE:
+        raise LedgerError(f"{clearing} cannot settle a statement")
+    return Transaction(
+        (
+            Posting(clearing, amount_micros),
+            Posting(Account.ORG_RECEIVABLE, -amount_micros, customer_org_id),
+        )
+    )
