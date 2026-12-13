@@ -12,8 +12,14 @@ import shlex
 import sys
 from typing import Any
 
-# 压测 Job 需要的 LiteLLM 环境变量；顺序要保留：GATEWAY_VALKEY_URL 里的 $(VALKEY_PASSWORD) 引用前者
-COPIED_ENV = ("LITELLM_MASTER_KEY", "VALKEY_PASSWORD", "GATEWAY_VALKEY_URL")
+# 压测 Job 需要的 LiteLLM 环境变量；顺序要保留：GATEWAY_VALKEY_URL 里的 $(VALKEY_PASSWORD)、
+# $(VALKEY_SENTINEL_PASSWORD)（Sentinel 模式）引用前者
+COPIED_ENV = (
+    "LITELLM_MASTER_KEY",
+    "VALKEY_PASSWORD",
+    "VALKEY_SENTINEL_PASSWORD",
+    "GATEWAY_VALKEY_URL",
+)
 LABELS = {"app.kubernetes.io/part-of": "gateway-loadtest"}
 
 

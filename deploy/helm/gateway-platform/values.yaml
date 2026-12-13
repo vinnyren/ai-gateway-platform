@@ -39,10 +39,12 @@ secrets:
   dbLitellm: gateway-db-litellm
   dbPortal: gateway-db-portal
   dbKeycloak: gateway-db-keycloak
-  # Valkey 口令（键 password）
+  # Valkey 口令（键 password）。内置 sentinel 模式下哨兵也用这个口令。
+  # 外部 Sentinel 的哨兵若另设了口令，在同一 Secret 中加一个键并填到 sentinelPasswordKey
   valkey:
     name: gateway-valkey
     passwordKey: password
+    sentinelPasswordKey: ""
   # ClickHouse 用户 gateway 的口令（键 password）
   clickhouse:
     name: gateway-clickhouse
@@ -135,10 +137,32 @@ contentStore:
 # Valkey：P1 为单主＋AOF 持久化；Sentinel 高可用待客户端支持 Sentinel 后启用（见方案 11.2）
 # ---------------------------------------------------------------------------
 valkey:
-  mode: bundled                   # bundled | external
+  # bundled：单实例＋AOF，宕机期间限流与事件入队不可用（Pod 重建前）
+  # sentinel：3 节点主从＋Sentinel，主库故障约 10 s 内自动切换（生产推荐，方案 11.2）
+  # external：外部实例；配置 external.sentinel 时经 Sentinel 访问
+  mode: bundled                   # bundled | sentinel | external
   external:
     host: ""
     port: 6379
+    sentinel:
+      nodes: []                   # ["s1.example:26379", "s2.example:26379", ...]
+      masterName: ""
+  sentinel:
+    replicas: 3                   # 数据节点与哨兵同 Pod 部署，须为奇数且 ≥ 3
+    masterName: gateway
+    quorum: 2
+    downAfterMs: 5000
+    failoverTimeoutMs: 60000
+    # 主库至少有几个从库在 minReplicasMaxLag 秒内回过 ACK 才接受写入。网络分区时孤立的
+    # 旧主库因此拒写，切换后被覆盖的写入最多只有这几秒；0 关闭
+    minReplicasToWrite: 1
+    minReplicasMaxLag: 10
+    sentinelResources:
+      requests: { cpu: 50m, memory: 32Mi }
+      limits: { memory: 64Mi }
+  # 插件发布事件后等几个从库确认（WAIT）。auto：sentinel 模式与外部 Sentinel 为 1，否则 0
+  publisherMinReplicas: auto
+  # 数据节点规格，bundled 与 sentinel 模式共用（sentinel 模式每个 Pod 一份）
   bundled:
     storage:
       size: 10Gi

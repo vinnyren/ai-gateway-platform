@@ -90,7 +90,13 @@ class StreamPublisher:
         pipe = client.pipeline(transaction=False)
         pipe.xadd(self._stream, payload, maxlen=self._maxlen, approximate=True)  # type: ignore[arg-type]
         pipe.execute_command("WAIT", self._min_replicas, WAIT_TIMEOUT_MS)
-        _, acked = await pipe.execute()
+        try:
+            _, acked = await pipe.execute()
+        except redis.ResponseError as exc:
+            # 主库配置了 min-replicas-to-write：刚切换完、从库尚未重连时拒写，按未确认处理并重发
+            if "NOREPLICAS" in str(exc):  # 管道里的错误文本带 "Command # n ... caused error:" 前缀
+                return 0
+            raise
         return int(acked)
 
 

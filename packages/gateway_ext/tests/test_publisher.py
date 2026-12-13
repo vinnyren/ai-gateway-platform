@@ -72,3 +72,22 @@ async def test_publish_waits_for_replicas_and_reports_unreplicated(
     finally:
         await client.delete(stream)
         await client.aclose()
+
+
+async def test_publish_retries_when_master_refuses_without_replicas(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """主库 min-replicas-to-write 拒写（NOREPLICAS）时重发，而不是直接丢弃事件。"""
+    monkeypatch.setattr(publisher, "REPLICATION_RETRY_DELAYS_S", (0.0,))
+    monkeypatch.setattr(publisher, "WAIT_TIMEOUT_MS", 10)
+    client = await _client()
+    stream = f"test_pub_{uuid.uuid4().hex[:8]}"
+    await client.config_set("min-replicas-to-write", 1)
+    try:
+        assert await UsagePublisher(client, stream, min_replicas=1).publish(_event()) is False
+        assert await client.xlen(stream) == 0
+        assert "0/1 replicas acknowledged" in caplog.text
+    finally:
+        await client.config_set("min-replicas-to-write", 0)
+        await client.delete(stream)
+        await client.aclose()

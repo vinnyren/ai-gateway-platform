@@ -1,0 +1,9 @@
+# 叠加在 ci/external-values.yaml 之上：外部 Valkey 经 Sentinel 访问，哨兵另设口令
+valkey:
+  external:
+    sentinel:
+      nodes: ["s1.example.internal:26379", "s2.example.internal:26379", "s3.example.internal:26379"]
+      masterName: gateway
+secrets:
+  valkey:
+    sentinelPasswordKey: sentinel-password

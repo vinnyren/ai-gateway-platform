@@ -76,10 +76,62 @@ app.kubernetes.io/component: {{ index . 1 }}
 {{- if eq .Values.valkey.mode "bundled" -}}6379{{- else -}}{{ .Values.valkey.external.port }}{{- end -}}
 {{- end -}}
 
-{{/* Valkey 连接串；口令取自同一容器内先定义的环境变量 VALKEY_PASSWORD */}}
+{{/* 是否经 Sentinel 访问：内置 sentinel 模式，或外部实例配置了哨兵地址 */}}
+{{- define "gw.valkeySentinel" -}}
+{{- if or (eq .Values.valkey.mode "sentinel") (and (eq .Values.valkey.mode "external") .Values.valkey.external.sentinel.nodes) -}}true{{- end -}}
+{{- end -}}
+
+{{- define "gw.valkeyHeadless" -}}{{ include "gw.fullname" . }}-valkey-headless{{- end -}}
+
+{{/* 内置 sentinel 模式下第 i 个 Pod 的稳定域名（带命名空间，不依赖集群域名后缀） */}}
+{{- define "gw.valkeyPodHost" -}}
+{{- $ctx := index . 0 -}}
+{{- printf "%s-valkey-%v.%s.%s.svc" (include "gw.fullname" $ctx) (index . 1) (include "gw.valkeyHeadless" $ctx) $ctx.Release.Namespace -}}
+{{- end -}}
+
+{{/* 哨兵地址列表（JSON 数组，元素为 [主机, 端口]） */}}
+{{- define "gw.valkeySentinelNodes" -}}
+{{- $nodes := list -}}
+{{- if eq .Values.valkey.mode "sentinel" -}}
+{{- range $i := until (int .Values.valkey.sentinel.replicas) -}}
+{{- $nodes = append $nodes (list (include "gw.valkeyPodHost" (list $ $i)) 26379) -}}
+{{- end -}}
+{{- else -}}
+{{- range .Values.valkey.external.sentinel.nodes -}}
+{{- $parts := splitList ":" . -}}
+{{- $nodes = append $nodes (list (first $parts) (int (last $parts))) -}}
+{{- end -}}
+{{- end -}}
+{{- toJson $nodes -}}
+{{- end -}}
+
+{{- define "gw.valkeyMasterName" -}}
+{{- if eq .Values.valkey.mode "sentinel" -}}{{ .Values.valkey.sentinel.masterName }}{{- else -}}{{ required "valkey.external.sentinel.masterName 必填" .Values.valkey.external.sentinel.masterName }}{{- end -}}
+{{- end -}}
+
+{{/* 哨兵自身是否设了口令：内置模式与数据节点同一口令；外部模式由 secrets.valkey.sentinelPasswordKey 决定 */}}
+{{- define "gw.valkeySentinelAuth" -}}
+{{- if or (eq .Values.valkey.mode "sentinel") .Values.secrets.valkey.sentinelPasswordKey -}}true{{- end -}}
+{{- end -}}
+
+{{- define "gw.publisherMinReplicas" -}}
+{{- $n := .Values.valkey.publisherMinReplicas -}}
+{{- if eq (toString $n) "auto" -}}{{- if include "gw.valkeySentinel" . -}}1{{- else -}}0{{- end -}}{{- else -}}{{ int $n }}{{- end -}}
+{{- end -}}
+
+{{/* Valkey 连接串（gw_contracts.valkey 格式）；口令取自同一容器内先定义的环境变量 */}}
 {{- define "gw.valkeyUrl" -}}
 {{- $ctx := index . 0 -}}
+{{- if include "gw.valkeySentinel" $ctx -}}
+{{- $hosts := list -}}
+{{- range (include "gw.valkeySentinelNodes" $ctx | fromJsonArray) -}}
+{{- $hosts = append $hosts (printf "%v:%v" (index . 0) (index . 1)) -}}
+{{- end -}}
+{{- printf "redis+sentinel://:$(VALKEY_PASSWORD)@%s/%s/%v" (join "," $hosts) (include "gw.valkeyMasterName" $ctx) (index . 1) -}}
+{{- if include "gw.valkeySentinelAuth" $ctx -}}?sentinel_password=$(VALKEY_SENTINEL_PASSWORD){{- end -}}
+{{- else -}}
 {{- printf "redis://:$(VALKEY_PASSWORD)@%s:%s/%v" (include "gw.valkeyHost" $ctx) (include "gw.valkeyPort" $ctx) (index . 1) -}}
+{{- end -}}
 {{- end -}}
 
 {{- define "gw.chiName" -}}{{ include "gw.fullname" . }}-ch{{- end -}}
@@ -128,6 +180,13 @@ app.kubernetes.io/component: {{ index . 1 }}
 - name: VALKEY_PASSWORD
   valueFrom:
     secretKeyRef: { name: {{ .Values.secrets.valkey.name }}, key: {{ .Values.secrets.valkey.passwordKey }} }
+{{- if and (include "gw.valkeySentinel" .) (include "gw.valkeySentinelAuth" .) }}
+- name: VALKEY_SENTINEL_PASSWORD
+  valueFrom:
+    secretKeyRef:
+      name: {{ .Values.secrets.valkey.name }}
+      key: {{ eq .Values.valkey.mode "sentinel" | ternary .Values.secrets.valkey.passwordKey .Values.secrets.valkey.sentinelPasswordKey }}
+{{- end }}
 {{- end -}}
 
 {{/* 门户 asyncpg 连接串（asyncpg 用 ssl= 而不是 sslmode=） */}}

@@ -28,7 +28,7 @@ docker build -f deploy/portal/Dockerfile  -t <registry>/gateway-portal:<tag> .
 | `gateway-db-portal` | `username`=`portal`、`password` | 门户库账号（basic-auth 类型） |
 | `gateway-db-litellm` | `username`=`litellm`、`password` | LiteLLM 库账号 |
 | `gateway-db-keycloak` | `username`=`keycloak`、`password` | Keycloak 库账号（`keycloak.enabled` 时） |
-| `gateway-valkey` | `password` | Valkey 口令 |
+| `gateway-valkey` | `password` | Valkey 口令（内置 Sentinel 模式下哨兵也用它）；外部 Sentinel 的哨兵另有口令时再加一个键，填到 `secrets.valkey.sentinelPasswordKey` |
 | `gateway-clickhouse` | `password` | ClickHouse 用户 `gateway` 的口令 |
 | `gateway-content-kek` | `kek` | 内容留存主密钥环 `id:base64(32 字节)`（ADR-0016） |
 | `gateway-content-s3` | `access-key`、`secret-key` | 内容留存对象存储 |
@@ -53,6 +53,25 @@ helm test gw -n gateway
 迁移任务按 release 修订号命名，每次 `helm upgrade` 都会重跑（alembic 与 ClickHouse 迁移都幂等）；
 portal-api 与 portal-worker 的 init 容器等门户库迁移到最新版本后才启动。
 
+### Valkey 高可用
+
+`valkey.mode`：
+
+- `bundled`（默认）：单实例＋AOF，适合开发测试。Pod 重建期间限流协调与事件入队不可用。
+- `sentinel`（生产推荐）：3 个 Pod，各含数据节点与哨兵；主库故障约 10 s 内自动切换。
+- `external`：外部实例；配置 `valkey.external.sentinel.nodes` 与 `masterName` 时经 Sentinel 访问。
+
+Sentinel 模式下所有客户端经哨兵发现主库，切换期间请求会变慢但不报错（客户端退避重试）；插件发布
+事件后等 1 个从库确认（`valkey.publisherMinReplicas`），因此主库宕机不丢已确认的事件。须知：
+
+- 新主库刚选出、从库尚未重连的约 1 s 内，`min-replicas-to-write` 会拒写；插件会重发，LiteLLM 的
+  限流计数在这段时间可能各副本各自计数。设 `valkey.sentinel.minReplicasToWrite: 0` 可关闭，代价是
+  网络分区时孤立的旧主库仍接受写入，切换后这些写入丢失。
+- 主动切换请删除主库 Pod（优雅关闭会先等从库追平），不要用 `SENTINEL FAILOVER`：它不暂停旧主库写入，
+  切换窗口内的写入会丢。
+- 所有 Pod 同时重启时（如整个节点池重建），0 号 Pod 成为主库；若它之前是落后的从库，未复制到它的少量
+  写入会丢失。
+
 ## 5. 验证
 
 `deploy/k8s/e2e/run.sh` 在 kind 上完整走一遍：装 Operator → 构建并加载镜像 → 部署 → `helm test` →
@@ -75,7 +94,6 @@ deploy/k8s/loadtest/run.sh -n gateway-loadtest -r lt -o results.jsonl
 
 ## 已知限制（P1）
 
-- Valkey 为单主＋AOF；Sentinel 需要各客户端支持 Sentinel 发现。
 - ClickHouse 为单副本；多副本需 `Replicated*` 引擎＋Keeper。
 - Keycloak 到 PostgreSQL 的连接未强制 TLS（集群内流量）。
 - 门户前端（portal_web）镜像尚未纳入 chart。
