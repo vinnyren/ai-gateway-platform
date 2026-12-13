@@ -147,6 +147,8 @@ portal:
     syncStaffSchedule: "41 * * * *"
     # 审计链尾锚定（每日，UTC 日期为锚点名）
     anchorAuditSchedule: "47 0 * * *"
+    # 账本自洽对账：有差异即 Job 失败告警
+    reconcileLedgerSchedule: "53 * * * *"
   # 审计链尾锚点（方案 5.11）：写入 contentStore 同一对象存储的单独桶，桶须开启对象锁定
   # （锚定任务首次运行时自动以对象锁定模式建桶；已存在的桶必须事先开启）。
   # retentionDays 为 COMPLIANCE 保留期，与审计日志留存 3 年一致

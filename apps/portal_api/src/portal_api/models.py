@@ -1,7 +1,7 @@
 """门户库 ORM 模型。术语见仓库根目录 CONTEXT.md。
 
 P1：内控侧主体（部门、员工、项目、令牌）、审计、角色绑定与审批。
-P2：价目表；客户组织、成员，令牌归属扩展为「部门＋员工」或「客户组织＋成员」。
+P2：价目表；客户组织、成员，令牌归属扩展为「部门＋员工」或「客户组织＋成员」；账本。
 """
 
 import enum
@@ -349,5 +349,79 @@ class PriceBookVersion(Base):
     maker: Mapped[str] = mapped_column(String(255))
     checker: Mapped[str] = mapped_column(String(255))
     published_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class LedgerTxnKind(enum.StrEnum):
+    TOP_UP = "top_up"  # 真实付款入账（P2-6）
+    GIFT = "gift"  # 发放赠送余额（P2-6）
+    CONSUMPTION = "consumption"  # 调用结算（P2-4）
+    ADJUSTMENT = "adjustment"  # 手工调账，经审批
+
+
+class LedgerAccount(Base):
+    """账本科目（方案 5.8）。客户组织科目每个组织一行，平台科目 customer_org_id 为空。
+
+    balance_micros 是分录合计的缓存（借方为正），只由分录插入触发器更新；
+    reconcile-ledger 定期核对它与分录合计。
+    """
+
+    __tablename__ = "ledger_account"
+    __table_args__ = (
+        UniqueConstraint(
+            "code",
+            "customer_org_id",
+            name="ledger_account_code_org",
+            postgresql_nulls_not_distinct=True,
+        ),
+        CheckConstraint(
+            "(code IN ('org_paid', 'org_gifted', 'org_receivable'))"
+            " = (customer_org_id IS NOT NULL)",
+            name="ledger_account_org_scope",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    code: Mapped[str] = mapped_column(String(40))
+    customer_org_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("customer_org.id"))
+    balance_micros: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
+
+
+class LedgerTxn(Base):
+    """一笔借贷平衡的交易。只增不改（触发器兜底），分录合计为零在提交时由约束触发器校验。
+
+    idempotency_key 唯一：同一业务事件（一次调用、一张支付单、一张审批单）只入账一次。
+    """
+
+    __tablename__ = "ledger_txn"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    kind: Mapped[LedgerTxnKind] = mapped_column(
+        Enum(LedgerTxnKind, name="ledger_txn_kind", values_callable=lambda e: [m.value for m in e])
+    )
+    idempotency_key: Mapped[str] = mapped_column(String(200), unique=True)
+    customer_org_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("customer_org.id"), index=True
+    )
+    approval_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("approval.id"))
+    actor: Mapped[str] = mapped_column(String(255))
+    memo: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class LedgerEntry(Base):
+    """分录：借方为正、贷方为负（微元）。只增不改。"""
+
+    __tablename__ = "ledger_entry"
+    __table_args__ = (CheckConstraint("amount_micros <> 0", name="ledger_entry_nonzero"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    txn_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("ledger_txn.id"), index=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("ledger_account.id"), index=True)
+    amount_micros: Mapped[int] = mapped_column(BigInteger)
+    created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

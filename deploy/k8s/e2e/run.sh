@@ -139,6 +139,12 @@ kubectl -n "$NS" wait --for=condition=complete job/e2e-anchor-audit --timeout=30
 kubectl -n "$NS" logs job/e2e-anchor-audit | tail -2
 kubectl -n "$NS" exec -i "$api" -- python - < "$HERE/audit_anchor_probe.py"
 
+step "账本自洽对账：reconcile-ledger 余额缓存与分录一致、借贷平衡"
+kubectl -n "$NS" create job --from="cronjob/$RELEASE-gateway-platform-reconcile-ledger" e2e-reconcile-ledger
+kubectl -n "$NS" wait --for=condition=complete job/e2e-reconcile-ledger --timeout=300s \
+  || { kubectl -n "$NS" logs job/e2e-reconcile-ledger; exit 1; }
+kubectl -n "$NS" logs job/e2e-reconcile-ledger | tail -1
+
 step "内容加密销毁演练：真实调用留存 → 可解密 → shred-content 演练 → 密钥销毁、对象删除、入审计"
 kubectl -n "$NS" exec -i "$api" -- python - < "$HERE/content_shred_drill.py"
 

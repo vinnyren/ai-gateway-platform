@@ -261,3 +261,32 @@ class IssuedCustomerTokenOut(CustomerTokenOut):
 
 
 MeOut.model_rebuild()
+
+
+class BalanceOut(BaseModel):
+    """客户视角的余额（微元）。available = 实付 + 赠送 + 授信额度 − 已透支，可以为负。"""
+
+    paid_micros: int
+    gifted_micros: int
+    receivable_micros: int
+    credit_limit_micros: int
+    available_micros: int
+
+
+class LedgerEntryOut(BaseModel):
+    """客户组织科目上的一条分录。delta_micros 是客户视角的变动：余额增加、应收增加为正。"""
+
+    entry_id: int
+    txn_id: uuid.UUID
+    kind: str
+    account: Literal["paid", "gifted", "receivable"]
+    delta_micros: int
+    memo: str
+    created_at: datetime
+
+
+class LedgerAdjustIn(BaseModel):
+    account: Literal["paid", "gifted"]
+    delta_micros: int = Field(description="客户视角，正数为增加余额")
+    memo: str = Field(min_length=1, max_length=500, description="调账原因，记入分录")
+    reason: str = Field(min_length=1, max_length=2000, description="审批说明")

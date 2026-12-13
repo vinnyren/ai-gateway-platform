@@ -5,6 +5,7 @@
     python -m portal_api.maintenance budget-guard
     python -m portal_api.maintenance sync-staff
     python -m portal_api.maintenance anchor-audit
+    python -m portal_api.maintenance reconcile-ledger
 
 reconcile：
 - 收尾超时仍为 pending 的令牌（删除 LiteLLM 中的孤儿 key，标记 failed）
@@ -20,6 +21,9 @@ sync-staff（每小时执行）：Keycloak 中已禁用或删除的员工 → �
 
 anchor-audit（每日执行）：校验审计链与历史锚点，再把链尾写入开启对象锁定的桶（方案 5.11，
 见 audit_anchor.py）。校验不通过时不写入并非零退出告警。
+
+reconcile-ledger（每小时执行）：账本自洽对账，余额缓存 = 分录合计、每笔交易借贷平衡、
+全账本合计为零（方案 5.8，见 ledger.py）。有任何差异即非零退出告警，只报告、不自动修正。
 
 都幂等，可安全重复执行。portal_worker 按分层约束不能依赖 portal_api，
 待持久化模型抽成共享包后再迁入 worker。
@@ -37,11 +41,13 @@ from gw_contracts.content_archive import ObjectStore
 from gw_contracts.litellm_admin import LiteLLMAdmin
 from portal_api.approvals import reapply_approved
 from portal_api.audit_anchor import anchor_store, anchor_tail
-from portal_api.budget import DEPARTMENT_BUDGET  # noqa: F401  注册审批类型
+from portal_api.budget import DEPARTMENT_BUDGET  # noqa: F401  注册审批类型（reconcile 重放要用）
 from portal_api.budget_guard import enforce, local_today
 from portal_api.content import shred_expired
 from portal_api.db import make_engine, make_sessionmaker
+from portal_api.ledger import reconcile as reconcile_ledger_check
 from portal_api.offboarding import DirectoryError, KeycloakDirectory, sync_staff
+from portal_api.price_book import PRICE_BOOK_PUBLISH  # noqa: F401  注册审批类型
 from portal_api.projection import reconcile_pending_tokens
 from portal_api.settings import Settings
 
@@ -195,6 +201,27 @@ async def anchor_audit(settings: Settings) -> int:
     return 0
 
 
+async def reconcile_ledger(settings: Settings) -> int:
+    engine = make_engine(settings.database_url)
+    try:
+        async with make_sessionmaker(engine)() as session:
+            check = await reconcile_ledger_check(session)
+    finally:
+        await engine.dispose()
+    if not check.ok:
+        logger.error(
+            "reconcile-ledger: differences found: drifted_accounts=%s unbalanced_txns=%s total=%d",
+            check.drifted_accounts,
+            check.unbalanced_txns,
+            check.total_micros,
+        )
+        return 1
+    logger.info(
+        "reconcile-ledger: zero difference, accounts=%d txns=%d", check.accounts, check.txns
+    )
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="portal_api.maintenance")
     # 加密销毁演练：把「今天」设到未来让指定部门的内容提前到期；必须同时指定部门，避免误销毁全部内容
@@ -203,7 +230,15 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--department", type=uuid.UUID, help="shred-content 演练：只销毁该部门")
     parser.add_argument(
-        "task", choices=["reconcile", "shred-content", "budget-guard", "sync-staff", "anchor-audit"]
+        "task",
+        choices=[
+            "reconcile",
+            "shred-content",
+            "budget-guard",
+            "sync-staff",
+            "anchor-audit",
+            "reconcile-ledger",
+        ],
     )
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO)
@@ -219,6 +254,8 @@ def main(argv: list[str] | None = None) -> int:
         return asyncio.run(sync_staff_task(Settings()))
     if args.task == "anchor-audit":
         return asyncio.run(anchor_audit(Settings()))
+    if args.task == "reconcile-ledger":
+        return asyncio.run(reconcile_ledger(Settings()))
     return asyncio.run(reconcile(Settings()))
 
 

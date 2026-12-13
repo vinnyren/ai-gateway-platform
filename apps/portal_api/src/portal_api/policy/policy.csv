@@ -66,3 +66,11 @@ p, org_admin, token, revoke_own
 p, org_member, customer_org, read
 p, org_member, token, issue_own
 p, org_member, token, revoke_own
+p, platform_admin, ledger, read
+p, operations, ledger, read
+p, finance, ledger, read
+p, auditor, ledger, read
+p, org_admin, ledger, read
+p, finance, ledger, adjust_request
+p, finance, ledger, adjust_approve
+p, platform_admin, ledger, adjust_approve
