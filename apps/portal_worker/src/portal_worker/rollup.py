@@ -47,11 +47,14 @@ SETTINGS async_insert = 0
 
 # 重算后删掉区间内更早一次计算留下的行：其中可能有本次已不存在的分组（例如更改报表时区后，
 # 同一调用落到了另一天），只靠 ReplacingMergeTree 覆盖去不掉它们。先写后删，读者不会看到空档。
+# 多副本时只等当前副本完成删除（=1）：删除会经 Keeper 复制到其他副本，若等全部副本（=2），
+# 一个副本宕机就会让每一轮重算都卡住直至超时。其他副本短暂多出的旧行只是已消失的分组，
+# 同一分组的新旧两行由 FINAL 取最新。
 _PRUNE_SQL = """
 DELETE FROM usage_daily
 WHERE day >= {since:Date} AND day < {until:Date}
   AND computed_at < {run_at:DateTime64(3, 'UTC')}
-SETTINGS lightweight_deletes_sync = 2
+SETTINGS lightweight_deletes_sync = 1
 """
 
 

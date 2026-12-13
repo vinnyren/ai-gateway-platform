@@ -3,6 +3,8 @@
 地址取自 WORKER_TEST_VALKEY_URL / WORKER_TEST_CLICKHOUSE_URL / WORKER_TEST_POSTGRES_URL
 （缺省用 PORTAL_TEST_ADMIN_URL）/ TEST_S3_URL；连不上时跳过，
 设置 WORKER_REQUIRE_SERVICES=1（CI）时改为失败。每个测试用独立的 stream、数据库与 bucket。
+另设 WORKER_TEST_CLICKHOUSE_CLUSTER（集群名）时，ClickHouse 库按多副本（Replicated 库）建，
+用于在多副本 ClickHouse 上跑同一套测试。
 """
 
 import os
@@ -22,6 +24,7 @@ from gw_contracts.content_archive import ObjectStore, metadata
 
 VALKEY_URL = os.environ.get("WORKER_TEST_VALKEY_URL", "redis://localhost:6379/15")
 CLICKHOUSE_URL = os.environ.get("WORKER_TEST_CLICKHOUSE_URL", "http://localhost:8123")
+CLICKHOUSE_CLUSTER = os.environ.get("WORKER_TEST_CLICKHOUSE_CLUSTER", "")
 POSTGRES_URL = os.environ.get(
     "WORKER_TEST_POSTGRES_URL",
     os.environ.get("PORTAL_TEST_ADMIN_URL", "postgresql://postgres@localhost:5432/postgres"),
@@ -62,9 +65,10 @@ async def ch() -> AsyncIterator[ClickHouse]:
     except httpx.HTTPError as exc:
         await client.aclose()
         _unavailable("ClickHouse", exc)
-    await migrate(client)
+    await migrate(client, CLICKHOUSE_CLUSTER)
     yield client
-    await client.command(f"DROP DATABASE IF EXISTS {client.database}", use_db=False)
+    on_cluster = f" ON CLUSTER '{CLICKHOUSE_CLUSTER}' SYNC" if CLICKHOUSE_CLUSTER else ""
+    await client.command(f"DROP DATABASE IF EXISTS {client.database}{on_cluster}", use_db=False)
     await client.aclose()
 
 

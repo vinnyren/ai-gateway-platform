@@ -43,9 +43,11 @@ class ClickHouse:
         *,
         use_db: bool = True,
         params: Mapping[str, Any] | None = None,
+        settings: Mapping[str, Any] | None = None,
     ) -> str:
         query_params: dict[str, str] = {"query": sql} if body is not None else {}
         query_params.update({f"param_{k}": str(v) for k, v in (params or {}).items()})
+        query_params.update({k: str(v) for k, v in (settings or {}).items()})
         # 64 位整数按 JSON 数字输出（默认值随版本变过），金额是 Int64，必须稳定
         query_params["output_format_json_quote_64bit_integers"] = "0"
         if use_db:
@@ -58,14 +60,22 @@ class ClickHouse:
         return response.text
 
     async def command(
-        self, sql: str, *, use_db: bool = True, params: Mapping[str, Any] | None = None
+        self,
+        sql: str,
+        *,
+        use_db: bool = True,
+        params: Mapping[str, Any] | None = None,
+        settings: Mapping[str, Any] | None = None,
     ) -> None:
-        await self._post(sql, use_db=use_db, params=params)
+        """执行语句；settings 为本次查询的 ClickHouse 设置（经 URL 参数传递）。"""
+        await self._post(sql, use_db=use_db, params=params, settings=settings)
 
     async def query(
-        self, sql: str, params: Mapping[str, Any] | None = None
+        self, sql: str, params: Mapping[str, Any] | None = None, *, use_db: bool = True
     ) -> list[dict[str, Any]]:
-        text = await self._post(sql.rstrip().rstrip(";") + " FORMAT JSONEachRow", params=params)
+        text = await self._post(
+            sql.rstrip().rstrip(";") + " FORMAT JSONEachRow", params=params, use_db=use_db
+        )
         return [json.loads(line) for line in text.splitlines() if line]
 
     async def insert(self, table: str, rows: Iterable[Mapping[str, Any]]) -> int:
