@@ -101,3 +101,29 @@ async def test_replicated_migration_reaches_every_replica() -> None:
         )
         await first.aclose()
         await second.aclose()
+
+
+@pytest.mark.skipif(
+    len(CLUSTER_URLS) < 2 or not CLUSTER,
+    reason="需要 CLICKHOUSE_TEST_REPLICA_URLS（两个副本）与 CLICKHOUSE_TEST_CLUSTER",
+)
+async def test_refuses_when_another_replica_has_single_node_database() -> None:
+    """经还没有库的新副本迁移时，也要发现旧副本上的单机库（否则用量数据分裂到两种库）。"""
+    database = f"mig_s_{uuid.uuid4().hex[:8]}"
+    old = await _client(CLUSTER_URLS[0], database)
+    new = await _client(CLUSTER_URLS[1], database)
+    try:
+        await migrate(old)
+        with pytest.raises(ClickHouseTopologyError, match="Atomic"):
+            await migrate(new, CLUSTER)
+        rows = await new.query(
+            "SELECT count() AS n FROM system.databases WHERE name = {db:String}",
+            {"db": database},
+            use_db=False,
+        )
+        assert rows[0]["n"] == 0  # 拒绝时不在新副本上建库
+    finally:
+        await old.command(f"DROP DATABASE IF EXISTS {database} SYNC", use_db=False)
+        await new.command(f"DROP DATABASE IF EXISTS {database} SYNC", use_db=False)
+        await old.aclose()
+        await new.aclose()

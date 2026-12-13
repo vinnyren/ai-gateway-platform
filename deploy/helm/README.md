@@ -89,18 +89,22 @@ Keeper（`clickhouse.operator.keeper`，默认 3 节点，奇数），并把集�
 - 外部实例（`clickhouse.mode=external`）为复制集群时，把 `clickhouse.external.cluster` 设为
   `remote_servers` 中的集群名，并提供 `{shard}`、`{replica}` 宏。
 
-迁移任务会拒绝库引擎与配置不一致的情况（例如已有单副本数据后直接把 `replicas` 改为 2），不会把数据写进
-非复制表。已有数据的单副本实例改多副本：
+迁移任务检查集群里每个副本上 usage 库的引擎，与配置不一致（例如已有单副本数据后直接把 `replicas` 改为 2）
+即拒绝，不会把数据写进非复制表；因此它要求全部副本在线，有副本下线时 `helm upgrade` 的迁移任务会重试到
+副本恢复。
 
-1. `helm upgrade` 设 `clickhouse.operator.replicas: 2`，等 Keeper 与新副本就绪（迁移任务会报拓扑不一致并
-   持续重试，属预期）。
-2. 停写：`kubectl scale deploy <release>-gateway-platform-portal-worker --replicas=0`（插件仍正常发事件，事件
-   在 Valkey 流中积压）。
+已有数据的单副本实例改多副本（停写期间插件照常发事件，事件在 Valkey 流中积压，不丢）。ClickHouse 只有
+worker 写入，必须**先停 worker 再加副本**：新副本一进 Service，运行中的 worker 就可能把事件写进新副本上的
+非复制表并确认，这些数据会在第 3 步随库删除而丢失。
+
+1. 停写：`helm upgrade` 只设 `portal.worker.replicas: 0`（`--wait`），确认 worker Pod 已全部退出。
+2. 再 `helm upgrade`，保持 worker 为 0 并设 `clickhouse.operator.replicas: 2`，等 Keeper 与新副本就绪
+   （迁移任务会报拓扑不一致并持续重试，属预期）。
 3. 在原副本（`chi-<chi>-default-0-0-0`）执行 `RENAME DATABASE usage TO usage_p1`；在其他副本执行
-   `DROP DATABASE IF EXISTS usage`（这些副本上只可能有 Operator 同步过来的空表结构）。
-4. 迁移任务下次重试即建好复制库表；确认任务完成后在任一副本执行
+   `DROP DATABASE IF EXISTS usage`（worker 已停，这些副本上至多有 Operator 同步过来的空表结构）。
+4. 迁移任务下次重试即在全部副本建好复制库表；确认任务完成后在任一副本执行
    `INSERT INTO usage.usage_event SELECT * FROM usage_p1.usage_event` 与 `usage_daily` 的同样语句。
-5. 恢复 worker 副本数，等流积压清零后 `DROP DATABASE usage_p1`。
+5. `helm upgrade` 恢复 `portal.worker.replicas`，等流积压清零后在原副本 `DROP DATABASE usage_p1`。
 
 ## 5. 验证
 
