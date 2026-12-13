@@ -1,7 +1,7 @@
 """portal_worker 入口。
 
 python -m portal_worker run                 # 消费结算事件写 ClickHouse 并定期重算日汇总；
-                                            # 消费内容加密写对象存储
+                                            # 消费内容加密写对象存储；复制审计日志到 ClickHouse
 python -m portal_worker migrate-clickhouse  # 执行 ClickHouse schema 迁移
 python -m portal_worker rollup-usage --since 2026-12-01 [--until 2027-01-01]
                                             # 手工回补日汇总（迟到事件、更改报表时区后）
@@ -23,6 +23,7 @@ from gw_contracts.clickhouse import ClickHouse
 from gw_contracts.clickhouse_migrate import migrate
 from gw_contracts.content_archive import ContentKeyStore, KeyRing, ObjectStore
 from gw_contracts.valkey import connect
+from portal_worker import audit_mirror
 from portal_worker.content_sink import ContentSink
 from portal_worker.rollup import rollup, run_periodic
 from portal_worker.settings import WorkerSettings
@@ -97,6 +98,11 @@ async def run(settings: WorkerSettings, stop: asyncio.Event | None = None) -> No
                     tz=settings.report_timezone,
                     days=settings.rollup_days,
                     interval=settings.rollup_interval_s,
+                )
+            )
+            group.create_task(
+                audit_mirror.run_periodic(
+                    engine, ch, stop, interval=settings.audit_mirror_interval_s
                 )
             )
     finally:

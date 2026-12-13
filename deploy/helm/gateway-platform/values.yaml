@@ -20,6 +20,11 @@ images:
     repository: gateway-portal
     tag: ""
     pullPolicy: IfNotPresent
+  # 门户前端镜像（deploy/portal-web/Dockerfile）：nginx 提供的静态站点
+  portalWeb:
+    repository: gateway-portal-web
+    tag: ""
+    pullPolicy: IfNotPresent
   valkey:
     repository: valkey/valkey
     tag: "8.1"
@@ -53,6 +58,11 @@ secrets:
   contentKek:
     name: gateway-content-kek
     key: kek
+  # 离职断权同步用的 Keycloak 服务账号客户端口令（staff realm 的 portal-sync 客户端）。
+  # 内置 Keycloak 导入 realm 时以此作为客户端口令；外部 IdP 时填该 IdP 上同名客户端的口令
+  idpSync:
+    name: gateway-idp-sync
+    key: client-secret
   # 内容留存对象存储的访问密钥
   contentS3:
     name: gateway-content-s3
@@ -106,6 +116,13 @@ langfuse:
 # 门户
 # ---------------------------------------------------------------------------
 portal:
+  # 门户前端：与 portal-api 同域，Ingress 按路径分流（/api → portal-api，其余 → 前端）
+  web:
+    enabled: true
+    replicas: 2
+    resources:
+      requests: { cpu: 10m, memory: 32Mi }
+      limits: { memory: 128Mi }
   api:
     replicas: 2
     resources:
@@ -124,6 +141,23 @@ portal:
   maintenance:
     reconcileSchedule: "*/5 * * * *"
     shredContentSchedule: "17 3 * * *"
+    # 部门配额第二层：按用量日汇总核对本周期花费，超额停用 team（失败退出即告警）
+    budgetGuardSchedule: "23 * * * *"
+    # 离职断权：Keycloak 中禁用/删除的员工 → 停用并吊销其全部令牌
+    syncStaffSchedule: "41 * * * *"
+    # 审计链尾锚定（每日，UTC 日期为锚点名）
+    anchorAuditSchedule: "47 0 * * *"
+  # 审计链尾锚点（方案 5.11）：写入 contentStore 同一对象存储的单独桶，桶须开启对象锁定
+  # （锚定任务首次运行时自动以对象锁定模式建桶；已存在的桶必须事先开启）。
+  # retentionDays 为 COMPLIANCE 保留期，与审计日志留存 3 年一致
+  auditAnchor:
+    bucket: audit-anchor
+    retentionDays: 1095
+  # 离职断权同步（方案 5.10）。adminUrl 为空且 keycloak.enabled 时用集群内 Keycloak 服务
+  idpSync:
+    enabled: true
+    adminUrl: ""
+    clientId: portal-sync
   oidc:
     # 为空时由 keycloak.hostname 推出 {hostname}/realms/staff
     issuer: ""

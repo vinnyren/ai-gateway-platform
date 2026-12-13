@@ -1,0 +1,6 @@
+# 构建上下文是仓库根目录；本地环境与前端依赖不进上下文（镜像里各自重新安装）
+.git
+.venv
+**/__pycache__
+**/node_modules
+apps/portal_web/dist

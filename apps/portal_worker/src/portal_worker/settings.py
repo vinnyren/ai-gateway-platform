@@ -31,6 +31,8 @@ class WorkerSettings(BaseSettings):
     # 报表按此时区切日；更改后须用 rollup-usage --since 重算全部历史
     report_timezone: str = "Asia/Shanghai"
     rollup_days: int = 3
+    # 审计日志从门户 PostgreSQL 复制到 ClickHouse 的间隔（秒）
+    audit_mirror_interval_s: float = 60
     rollup_interval_s: float = 600.0
 
     # ---- 内容留存（方案 5.13）----

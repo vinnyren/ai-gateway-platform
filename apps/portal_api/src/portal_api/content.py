@@ -279,8 +279,13 @@ async def shred_expired(
     objects: ObjectStore,
     today: date | None = None,
     months: int = RETENTION_MONTHS,
+    *,
+    principal_id: str | None = None,
+    note: str | None = None,
 ) -> ShredReport:
     """先销毁过期数据密钥（每个「主体 × 日」一个事务并入审计），再删除对应对象。
+
+    principal_id 只销毁该主体的密钥（演练用，配合把 today 设到未来）；note 写入审计。
 
     两步都幂等：删除对象失败的日期 purged_at 仍为空，下次运行继续删除；
     销毁后 REPURGE_WINDOW 内的日期每次运行都复查，清掉销毁前后迟到写入的对象。
@@ -290,7 +295,11 @@ async def shred_expired(
         expired = (
             await session.execute(
                 select(content_key.c.principal_kind, content_key.c.principal_id, content_key.c.day)
-                .where(content_key.c.day < cutoff, content_key.c.destroyed_at.is_(None))
+                .where(
+                    content_key.c.day < cutoff,
+                    content_key.c.destroyed_at.is_(None),
+                    *([content_key.c.principal_id == principal_id] if principal_id else []),
+                )
                 .order_by(content_key.c.day)
             )
         ).all()
@@ -322,6 +331,7 @@ async def shred_expired(
                 "content_key",
                 day_prefix(kind, principal_id, day).rstrip("/"),
                 after={"retention_months": months, "cutoff": cutoff.isoformat()},
+                note=note,
             )
             destroyed += 1
 
@@ -373,6 +383,7 @@ async def shred_expired(
                 "content_key",
                 prefix.rstrip("/"),
                 after={"objects_deleted": count},
+                note=note,
             )
         purged_objects += count
         purged_days += 1

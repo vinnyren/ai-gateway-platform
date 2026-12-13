@@ -20,6 +20,7 @@ class DepartmentOut(_Out):
     budget_micros: int | None
     budget_period: str | None
     retain_content: bool
+    budget_suspended: bool  # 门户对账发现本周期超额而停用
 
 
 class EmployeeIn(BaseModel):
@@ -88,11 +89,20 @@ class MeOut(BaseModel):
     employee: EmployeeOut | None
 
 
-class ChainReportOut(BaseModel):
+class AnchorReportOut(BaseModel):
     ok: bool
+    checked: int  # 核对过的锚点个数
+    latest_key: str | None
+    latest_tail_id: int | None
+    problems: list[str]
+
+
+class ChainReportOut(BaseModel):
+    ok: bool  # 链本身完整，且（配置了锚点存储时）所有锚点都对得上
     checked: int
     first_bad_id: int | None
     tail_hash: str
+    anchors: AnchorReportOut | None = None  # 未配置锚点存储时为空
 
 
 class BudgetRequestIn(BaseModel):

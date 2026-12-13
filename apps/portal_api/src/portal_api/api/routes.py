@@ -11,7 +11,6 @@ from gw_contracts.litellm_admin import LiteLLMAdminError
 from portal_api import audit
 from portal_api.api.deps import ActorDep, LiteLLMDep, PrincipalDep, SessionDep, require
 from portal_api.api.schemas import (
-    ChainReportOut,
     DepartmentIn,
     DepartmentOut,
     EmployeeIn,
@@ -30,6 +29,7 @@ from portal_api.models import (
     ApiToken,
     Department,
     Employee,
+    EmployeeStatus,
     Project,
     RoleBinding,
     TokenStatus,
@@ -286,13 +286,25 @@ async def issue_token(
     else:
         await require(request, session, principal, department_id, "token", "manage")
         holder_or_none = await session.get(Employee, body.employee_id)
-        if holder_or_none is None or holder_or_none.department_id != department_id:
+        if (
+            holder_or_none is None
+            or holder_or_none.department_id != department_id
+            or holder_or_none.status != EmployeeStatus.ACTIVE  # 已离职的员工不能再持有令牌
+        ):
             raise HTTPException(status.HTTP_404_NOT_FOUND, "employee not found in department")
         holder = holder_or_none
     if body.project_id is not None:
         project = await session.get(Project, body.project_id)
         if project is None or project.department_id != department_id:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "project not found in department")
+
+    # 与离职断权串行：持员工行共享锁复核在职后再落 pending。offboard_employee 对同一行加排他锁，
+    # 所以它要么等这条 pending 提交后将其吊销，要么先停用员工让这里拒绝
+    holder_now = await session.get(
+        Employee, holder.id, with_for_update={"read": True}, populate_existing=True
+    )
+    if holder_now is None or holder_now.status != EmployeeStatus.ACTIVE:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "employee not found in department")
 
     # 第 1 步：落库 pending 并提交，使中途失败可被对账任务发现
     token = ApiToken(
@@ -406,20 +418,3 @@ async def revoke_token(
     )
     await session.commit()
     return token
-
-
-# ---- 审计 ----
-
-
-@router.get("/audit/verify", response_model=ChainReportOut)
-async def verify_audit_chain(
-    request: Request, session: SessionDep, principal: PrincipalDep
-) -> ChainReportOut:
-    await require(request, session, principal, None, "audit", "read")
-    report = await audit.verify_chain(session)
-    return ChainReportOut(
-        ok=report.ok,
-        checked=report.checked,
-        first_bad_id=report.first_bad_id,
-        tail_hash=report.tail_hash,
-    )

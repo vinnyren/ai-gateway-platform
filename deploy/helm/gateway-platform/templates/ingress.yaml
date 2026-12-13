@@ -48,6 +48,15 @@ spec:
               service:
                 name: {{ $fullname }}-portal-api
                 port: { name: http }
+          {{- if $.Values.portal.web.enabled }}
+          # 其余路径是前端（最长前缀优先，/api 仍归 portal-api）
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ $fullname }}-portal-web
+                port: { name: http }
+          {{- end }}
     {{- end }}
     {{- if and $ing.ssoHost $.Values.keycloak.enabled }}
     - host: {{ $ing.ssoHost }}

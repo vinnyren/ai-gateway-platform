@@ -59,7 +59,8 @@ jobs:
             "actions":["Admin","Read","Write","List","Tagging"]}]}
           JSON
           docker run -d --name seaweedfs -p 8333:8333 -v "$RUNNER_TEMP/s3.json:/etc/s3.json:ro" \
-            chrislusf/seaweedfs:4.57 server -dir=/data -s3 -s3.port=8333 -s3.config=/etc/s3.json
+            chrislusf/seaweedfs:4.57 server -dir=/data -s3 -s3.port=8333 -s3.config=/etc/s3.json \
+            -volume.max=50 -master.volumeSizeLimitMB=64
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: ${{ matrix.python }}
@@ -175,6 +176,10 @@ jobs:
               > /dev/null 2>&1; then echo "偶数个 Sentinel 节点却渲染成功"; exit 1; fi
           if helm template gw "$CHART" -f deploy/k8s/e2e/values-e2e.yaml --set clickhouse.operator.keeper.replicas=2 \
               > /dev/null 2>&1; then echo "偶数个 Keeper 节点却渲染成功"; exit 1; fi
+          # 外部 IdP 开启离职同步却未给管理端地址须渲染失败
+          if helm template gw "$CHART" -f "$CHART/ci/external-values.yaml" --set portal.idpSync.adminUrl= \
+              > /dev/null 2>&1; then echo "外部 IdP 缺少 adminUrl 却渲染成功"; exit 1; fi
+          grep -A1 PORTAL_IDP_ADMIN_URL rendered-external.yaml | grep -q 'https://sso.example.com'
           # 单副本不部署 Keeper、不传集群名；多副本传 default
           helm template gw "$CHART" -f deploy/k8s/e2e/values-e2e.yaml --set clickhouse.operator.replicas=1 \
             | grep -q ClickHouseKeeperInstallation && { echo "单副本却渲染了 Keeper"; exit 1; }
@@ -186,6 +191,8 @@ jobs:
           kc --set postgres.external.caSecret.name=pg-ca | grep -q 'sslmode=verify-full'
           kc --set postgres.external.caSecret.name=pg-ca | grep -q 'secretName: pg-ca'
           grep -q 'hostnossl all all all reject' rendered-sentinel.yaml
+          # 部门硬预算超限须返回 429（LiteLLM 新版默认 422）
+          grep -q 'budget_exceeded_status_code: 429' rendered-sentinel.yaml
       - name: 压测清单（假上游与压测 Job，由 LiteLLM Deployment 派生）
         run: |
           helm template gw "$CHART" -f deploy/k8s/e2e/values-e2e.yaml --show-only templates/litellm.yaml \

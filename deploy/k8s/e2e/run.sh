@@ -49,11 +49,12 @@ if [ "${SKIP_BUILD:-0}" != "1" ]; then
   (cd "$REPO" && uv build --all-packages -o dist/ -q)
   docker build -q -f "$REPO/deploy/litellm/Dockerfile" -t gateway-litellm:e2e "$REPO"
   docker build -q -f "$REPO/deploy/portal/Dockerfile" -t gateway-portal:e2e "$REPO"
+  docker build -q -f "$REPO/deploy/portal-web/Dockerfile" -t gateway-portal-web:e2e "$REPO"
 fi
-kind load docker-image --name "$CLUSTER" gateway-litellm:e2e gateway-portal:e2e
+kind load docker-image --name "$CLUSTER" gateway-litellm:e2e gateway-portal:e2e gateway-portal-web:e2e
 # 镜像已在 kind 节点里，删掉宿主机上的副本与构建缓存，给有状态组件的卷留出磁盘
 if [ "${SKIP_BUILD:-0}" != "1" ]; then
-  docker image rm gateway-litellm:e2e gateway-portal:e2e >/dev/null
+  docker image rm gateway-litellm:e2e gateway-portal:e2e gateway-portal-web:e2e >/dev/null
   docker builder prune -af >/dev/null
 fi
 
@@ -76,6 +77,7 @@ db_secret gateway-db-keycloak keycloak
 secret gateway-valkey --from-literal=password="$(rand)"
 secret gateway-clickhouse --from-literal=password="$(rand)"
 secret gateway-content-kek --from-literal=kek="e2e:$(openssl rand -base64 32)"
+secret gateway-idp-sync --from-literal=client-secret="$(rand)"
 for name in gateway-content-s3 gateway-pg-backup-s3; do
   secret "$name" --from-literal=access-key=e2e-access --from-literal=secret-key=e2e-secret-key
 done
@@ -100,6 +102,36 @@ kubectl -n "$NS" wait --for=condition=Done "keycloakrealmimport/$RELEASE-gateway
 
 step "helm test"
 helm test "$RELEASE" -n "$NS" --logs --timeout 5m
+
+step "员工强制 2FA：仅凭口令拿不到授权码，必须绑定并输入 TOTP"
+KC="$RELEASE-gateway-platform-kc"
+kc_admin_user=$(kubectl -n "$NS" get secret "$KC-initial-admin" -o jsonpath='{.data.username}' | base64 -d)
+kc_admin_password=$(kubectl -n "$NS" get secret "$KC-initial-admin" -o jsonpath='{.data.password}' | base64 -d)
+# 在门户 API 的 Pod 里跑（镜像自带 httpx，网络上本就要访问 Keycloak 取 JWKS）
+kubectl -n "$NS" exec -i "deploy/$RELEASE-gateway-platform-portal-api" -- python - \
+  "http://$KC-service:8080" "$kc_admin_user" "$kc_admin_password" "http://portal.e2e.local/callback" \
+  < "$HERE/staff_2fa_probe.py"
+
+step "离职断权：Keycloak 禁用员工 → sync-staff 停用员工、吊销令牌、删除 LiteLLM key"
+api="deploy/$RELEASE-gateway-platform-portal-api"
+leaver=$(kubectl -n "$NS" exec -i "$api" -- python - setup \
+  "http://$KC-service:8080" "$kc_admin_user" "$kc_admin_password" < "$HERE/offboarding_probe.py")
+kubectl -n "$NS" create job --from="cronjob/$RELEASE-gateway-platform-sync-staff" e2e-sync-staff
+kubectl -n "$NS" wait --for=condition=complete job/e2e-sync-staff --timeout=300s \
+  || { kubectl -n "$NS" logs job/e2e-sync-staff; exit 1; }
+kubectl -n "$NS" logs job/e2e-sync-staff | tail -3
+# shellcheck disable=SC2086  # 「员工 id key」两个参数
+kubectl -n "$NS" exec -i "$api" -- python - check $leaver < "$HERE/offboarding_probe.py"
+
+step "审计链尾锚定：anchor-audit 校验审计链后把链尾写入对象锁定桶，锁定期内删不掉"
+kubectl -n "$NS" create job --from="cronjob/$RELEASE-gateway-platform-anchor-audit" e2e-anchor-audit
+kubectl -n "$NS" wait --for=condition=complete job/e2e-anchor-audit --timeout=300s \
+  || { kubectl -n "$NS" logs job/e2e-anchor-audit; exit 1; }
+kubectl -n "$NS" logs job/e2e-anchor-audit | tail -2
+kubectl -n "$NS" exec -i "$api" -- python - < "$HERE/audit_anchor_probe.py"
+
+step "内容加密销毁演练：真实调用留存 → 可解密 → shred-content 演练 → 密钥销毁、对象删除、入审计"
+kubectl -n "$NS" exec -i "$api" -- python - < "$HERE/content_shred_drill.py"
 
 step "PostgreSQL 强制 TLS：Keycloak 以 verify-full 连接，未加密连接被服务端拒绝"
 PG="$RELEASE-gateway-platform-pg"
@@ -210,7 +242,7 @@ daily=$(chq "$CH0" "SELECT count() FROM usage.usage_daily FINAL")
 kubectl -n "$NS" scale statefulset "$CH1_STS" --replicas=1
 kubectl -n "$NS" wait --for=condition=Ready "pod/$CH1_STS-0" --timeout=300s
 # worker 的日汇总会周期性重写 usage_daily，单次比对可能撞上写入，故重试几轮
-for table in usage_event usage_daily; do
+for table in usage_event usage_daily audit_log; do
   same=false
   for i in $(seq 1 10); do
     chq "$CH1_STS-0" "SYSTEM SYNC REPLICA usage.$table"
@@ -224,5 +256,18 @@ for table in usage_event usage_daily; do
   done
   $same || { echo "$table 两副本不一致"; exit 1; }
 done
+
+step "审计日志复制到 ClickHouse：门户 PostgreSQL 的链尾行已在 ClickHouse 且哈希一致"
+pg_tail=$(kubectl -n "$NS" exec "$primary" -c postgres -- psql -At -F ' ' -d portal -c \
+  "SELECT id, hash FROM audit_log ORDER BY id DESC LIMIT 1")
+[ -n "$pg_tail" ] || { echo "门户没有审计记录"; exit 1; }
+ch_hash=""
+for i in $(seq 1 40); do  # worker 每 60 秒复制一次；之后新增的行不影响这一行的比对
+  ch_hash=$(chq "$CH0" "SELECT hash FROM usage.audit_log FINAL WHERE id = ${pg_tail%% *}")
+  [ "$ch_hash" = "${pg_tail#* }" ] && break
+  sleep 3
+done
+echo "PG 链尾 [$pg_tail]，ClickHouse 同 id 的哈希 [$ch_hash]"
+[ "$ch_hash" = "${pg_tail#* }" ] || { echo "审计日志未复制到 ClickHouse"; exit 1; }
 
 step "通过"

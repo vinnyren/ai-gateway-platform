@@ -8,6 +8,8 @@ model_list:
       mock_response: "pong"
 
 litellm_settings:
+  # 部门硬预算超限返回 429（LiteLLM 新版默认 422；客户端按 429 退避，方案 5.4）
+  budget_exceeded_status_code: 429
   # 结算事件 → Valkey Stream；Langfuse 只收元数据（见 gateway_ext.observability）
   callbacks:
     - gateway_ext.hooks.proxy_handler_instance

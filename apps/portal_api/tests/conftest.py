@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from gw_contracts.clickhouse import ClickHouse
 from gw_contracts.clickhouse_migrate import migrate
 from gw_contracts.content_archive import ContentKeyStore, KeyRing, ObjectStore
+from portal_api.audit_anchor import AnchorStore
 from portal_api.content import ContentArchive
 from portal_api.db import make_engine, make_sessionmaker
 from portal_api.main import create_app
@@ -111,6 +112,25 @@ async def objects() -> AsyncIterator[ObjectStore]:
 
 
 @pytest.fixture
+async def anchors(objects: ObjectStore) -> AnchorStore:
+    """审计锚点：共用一个开启对象锁定的测试桶（短保留期），每个测试一个根前缀。"""
+    store = AnchorStore(objects.client, "gw-test-anchor", 1, root=objects.root)
+    await store.ensure_bucket()
+    return store
+
+
+@pytest.fixture
+async def anchor_client(
+    sessionmaker: async_sessionmaker[AsyncSession],
+    idp: FakeIdP,
+    litellm: FakeLiteLLM,
+    anchors: AnchorStore,
+) -> AsyncIterator[httpx.AsyncClient]:
+    async with _app_client(sessionmaker, idp, litellm, anchors=anchors) as c:
+        yield c
+
+
+@pytest.fixture
 async def archive(database_url: str, objects: ObjectStore) -> AsyncIterator[ContentArchive]:
     engine = make_engine(database_url)
     yield ContentArchive(ContentKeyStore(engine, KeyRing.parse(f"k1:{'A' * 43}=")), objects)
@@ -139,6 +159,7 @@ def _app_client(
     litellm: FakeLiteLLM,
     content: ContentArchive | None = None,
     clickhouse: ClickHouse | None = None,
+    anchors: AnchorStore | None = None,
 ) -> httpx.AsyncClient:
     app = create_app(
         sessionmaker=sessionmaker,
@@ -146,6 +167,7 @@ def _app_client(
         litellm=litellm.admin(),
         content=content,
         clickhouse=clickhouse,
+        anchors=anchors,
     )
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://portal")
 

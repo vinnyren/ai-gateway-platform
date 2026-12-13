@@ -68,12 +68,45 @@ metadata:
   labels: {{- include "gw.labels" . | nindent 4 }}
 spec:
   keycloakCRName: {{ $name }}
+  {{- if .Values.portal.idpSync.enabled }}
+  # 离职断权同步的客户端口令从 Secret 注入，不进 chart 渲染结果
+  placeholders:
+    PORTAL_SYNC_CLIENT_SECRET:
+      secret: { name: {{ .Values.secrets.idpSync.name }}, key: {{ .Values.secrets.idpSync.key }} }
+  {{- end }}
   realm:
     realm: staff
     enabled: true
     sslRequired: external
     bruteForceProtected: true
     accessTokenLifespan: 300
+    # 员工强制 2FA（方案 5.10）：浏览器登录改用 browser-2fa 流程，口令之后必须过 TOTP；
+    # 尚未绑定 TOTP 的账号（含新建、联邦导入的）登录时被要求先完成绑定，不能跳过。
+    # 门户客户端未开启 direct grant，口令直换令牌的通道不可用。
+    browserFlow: browser-2fa
+    otpPolicyType: totp
+    otpPolicyAlgorithm: HmacSHA1
+    otpPolicyDigits: 6
+    otpPolicyPeriod: 30
+    otpPolicyLookAheadWindow: 1
+    authenticationFlows:
+      - alias: browser-2fa
+        description: 浏览器登录：已有会话直接通过，否则口令＋TOTP 都必须通过
+        providerId: basic-flow
+        topLevel: true
+        builtIn: false
+        authenticationExecutions:
+          - { authenticator: auth-cookie, requirement: ALTERNATIVE, priority: 10, authenticatorFlow: false, userSetupAllowed: false }
+          - { authenticator: identity-provider-redirector, requirement: ALTERNATIVE, priority: 25, authenticatorFlow: false, userSetupAllowed: false }
+          - { flowAlias: browser-2fa-forms, requirement: ALTERNATIVE, priority: 30, authenticatorFlow: true, userSetupAllowed: false }
+      - alias: browser-2fa-forms
+        description: 口令与 TOTP 均为必需
+        providerId: basic-flow
+        topLevel: false
+        builtIn: false
+        authenticationExecutions:
+          - { authenticator: auth-username-password-form, requirement: REQUIRED, priority: 10, authenticatorFlow: false, userSetupAllowed: false }
+          - { authenticator: auth-otp-form, requirement: REQUIRED, priority: 20, authenticatorFlow: false, userSetupAllowed: false }
     roles:
       realm:
         - { name: platform_admin, description: 平台超管 }
@@ -101,5 +134,27 @@ spec:
               included.custom.audience: {{ .Values.portal.oidc.audience | quote }}
               access.token.claim: "true"
               id.token.claim: "false"
+      {{- if .Values.portal.idpSync.enabled }}
+      # 离职断权同步（portal_api.maintenance sync-staff）：服务账号只读用户目录
+      - clientId: {{ .Values.portal.idpSync.clientId }}
+        name: 门户离职断权同步
+        publicClient: false
+        clientAuthenticatorType: client-secret
+        secret: ${PORTAL_SYNC_CLIENT_SECRET}
+        serviceAccountsEnabled: true
+        # Keycloak 26.8 起 Admin API 校验令牌受众：须带 kc-admin-api 客户端作用域（AdminApiAudienceMapper）；
+        # roles 作用域带出 realm-management 的 view-users
+        defaultClientScopes: [basic, roles, kc-admin-api]
+        optionalClientScopes: []
+        standardFlowEnabled: false
+        directAccessGrantsEnabled: false
+        implicitFlowEnabled: false
+    users:
+      - username: service-account-{{ .Values.portal.idpSync.clientId }}
+        enabled: true
+        serviceAccountClientId: {{ .Values.portal.idpSync.clientId }}
+        clientRoles:
+          realm-management: [view-users]
+      {{- end }}
 {{- end }}
 {{- end }}

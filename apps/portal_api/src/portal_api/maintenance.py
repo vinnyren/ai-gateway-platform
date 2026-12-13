@@ -2,12 +2,24 @@
 
     python -m portal_api.maintenance reconcile
     python -m portal_api.maintenance shred-content
+    python -m portal_api.maintenance budget-guard
+    python -m portal_api.maintenance sync-staff
+    python -m portal_api.maintenance anchor-audit
 
 reconcile：
 - 收尾超时仍为 pending 的令牌（删除 LiteLLM 中的孤儿 key，标记 failed）
 - 重放停在 approved 的审批单（把已生效的门户变更再投影到 LiteLLM）
 
 shred-content（每日执行）：留存期满的调用内容先销毁数据密钥，再删除对象（方案 5.13）。
+
+budget-guard（每小时执行）：按门户用量汇总核对部门本周期花费，超额停用 team 并以非零退出告警，
+进入新周期或预算调高后恢复（方案 5.4，见 budget_guard.py）。
+
+sync-staff（每小时执行）：Keycloak 中已禁用或删除的员工 → 门户停用并吊销其全部令牌 → 审计
+（方案 5.10，见 offboarding.py）。
+
+anchor-audit（每日执行）：校验审计链与历史锚点，再把链尾写入开启对象锁定的桶（方案 5.11，
+见 audit_anchor.py）。校验不通过时不写入并非零退出告警。
 
 都幂等，可安全重复执行。portal_worker 按分层约束不能依赖 portal_api，
 待持久化模型抽成共享包后再迁入 worker。
@@ -17,13 +29,19 @@ import argparse
 import asyncio
 import logging
 import sys
+import uuid
+from datetime import UTC, date, datetime
 
+from gw_contracts.clickhouse import ClickHouse
 from gw_contracts.content_archive import ObjectStore
 from gw_contracts.litellm_admin import LiteLLMAdmin
 from portal_api.approvals import reapply_approved
+from portal_api.audit_anchor import anchor_store, anchor_tail
 from portal_api.budget import DEPARTMENT_BUDGET  # noqa: F401  注册审批类型
+from portal_api.budget_guard import enforce, local_today
 from portal_api.content import shred_expired
 from portal_api.db import make_engine, make_sessionmaker
+from portal_api.offboarding import DirectoryError, KeycloakDirectory, sync_staff
 from portal_api.projection import reconcile_pending_tokens
 from portal_api.settings import Settings
 
@@ -52,7 +70,9 @@ async def reconcile(settings: Settings) -> int:
     return 1 if still_failing else 0
 
 
-async def shred_content(settings: Settings) -> int:
+async def shred_content(
+    settings: Settings, as_of: date | None = None, department: uuid.UUID | None = None
+) -> int:
     engine = make_engine(settings.database_url)
     objects = ObjectStore.create(
         settings.s3_endpoint,
@@ -63,7 +83,12 @@ async def shred_content(settings: Settings) -> int:
     )
     try:
         report = await shred_expired(
-            make_sessionmaker(engine), objects, months=settings.content_retention_months
+            make_sessionmaker(engine),
+            objects,
+            today=as_of,
+            months=settings.content_retention_months,
+            principal_id=str(department) if department else None,
+            note=f"drill: as of {as_of}" if as_of else None,
         )
     finally:
         await engine.dispose()
@@ -76,13 +101,124 @@ async def shred_content(settings: Settings) -> int:
     return 0
 
 
+async def budget_guard(settings: Settings) -> int:
+    engine = make_engine(settings.database_url)
+    litellm = LiteLLMAdmin.create(
+        settings.litellm_base_url, settings.litellm_master_key.get_secret_value()
+    )
+    ch = ClickHouse.create(
+        settings.clickhouse_url,
+        settings.clickhouse_database,
+        settings.clickhouse_user,
+        settings.clickhouse_password.get_secret_value(),
+    )
+    try:
+        report = await enforce(
+            make_sessionmaker(engine), litellm, ch, local_today(settings.report_timezone)
+        )
+    finally:
+        await ch.aclose()
+        await litellm.aclose()
+        await engine.dispose()
+    logger.info(
+        "budget-guard done: checked=%d suspended=%d resumed=%d still_suspended=%d "
+        "manually_blocked=%d failed=%d",
+        report.checked,
+        len(report.suspended),
+        len(report.resumed),
+        len(report.still_suspended),
+        len(report.manually_blocked),
+        len(report.failed),
+    )
+    # 新停用或网关调用失败时非零退出，让 CronJob 告警
+    return 1 if report.alert else 0
+
+
+async def sync_staff_task(settings: Settings) -> int:
+    engine = make_engine(settings.database_url)
+    litellm = LiteLLMAdmin.create(
+        settings.litellm_base_url, settings.litellm_master_key.get_secret_value()
+    )
+    directory = KeycloakDirectory.create(
+        settings.idp_admin_url,
+        settings.idp_realm,
+        settings.idp_sync_client_id,
+        settings.idp_sync_client_secret.get_secret_value(),
+    )
+    try:
+        report = await sync_staff(make_sessionmaker(engine), litellm, directory)
+    except DirectoryError as exc:
+        logger.error("sync-staff: directory unavailable, nothing changed: %s", exc)
+        return 1
+    finally:
+        await directory.aclose()
+        await litellm.aclose()
+        await engine.dispose()
+    logger.info(
+        "sync-staff done: checked=%d offboarded=%d tokens_revoked=%d failed=%d",
+        report.checked,
+        len(report.offboarded),
+        report.tokens_revoked,
+        len(report.failed),
+    )
+    return 1 if report.failed else 0
+
+
+async def anchor_audit(settings: Settings) -> int:
+    if not settings.audit_anchor_bucket:
+        logger.error("anchor-audit: PORTAL_AUDIT_ANCHOR_BUCKET not set")
+        return 1
+    engine = make_engine(settings.database_url)
+    store = anchor_store(settings)
+    try:
+        await store.ensure_bucket()
+        async with make_sessionmaker(engine)() as session:
+            result = await anchor_tail(session, store, datetime.now(UTC).date())
+    finally:
+        await engine.dispose()
+    if not result.anchors.ok or not result.chain.ok:
+        logger.error(
+            "anchor-audit: verification failed, nothing written: anchors=%s first_bad_id=%s",
+            result.anchors.problems,
+            result.chain.first_bad_id,
+        )
+        return 1
+    if result.written is None:
+        logger.info("anchor-audit: today's anchor already exists, chain verified")
+    else:
+        logger.info(
+            "anchor-audit done: %s tail_id=%d checked=%d",
+            result.written.key,
+            result.written.tail_id,
+            result.written.checked,
+        )
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="portal_api.maintenance")
-    parser.add_argument("task", choices=["reconcile", "shred-content"])
+    # 加密销毁演练：把「今天」设到未来让指定部门的内容提前到期；必须同时指定部门，避免误销毁全部内容
+    parser.add_argument(
+        "--as-of", type=date.fromisoformat, help="shred-content 演练：按该日期判断到期"
+    )
+    parser.add_argument("--department", type=uuid.UUID, help="shred-content 演练：只销毁该部门")
+    parser.add_argument(
+        "task", choices=["reconcile", "shred-content", "budget-guard", "sync-staff", "anchor-audit"]
+    )
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO)
+    if (args.as_of or args.department) and (
+        args.task != "shred-content" or not (args.as_of and args.department)
+    ):
+        parser.error("--as-of 与 --department 只用于 shred-content 演练，且必须同时给出")
     if args.task == "shred-content":
-        return asyncio.run(shred_content(Settings()))
+        return asyncio.run(shred_content(Settings(), args.as_of, args.department))
+    if args.task == "budget-guard":
+        return asyncio.run(budget_guard(Settings()))
+    if args.task == "sync-staff":
+        return asyncio.run(sync_staff_task(Settings()))
+    if args.task == "anchor-audit":
+        return asyncio.run(anchor_audit(Settings()))
     return asyncio.run(reconcile(Settings()))
 
 

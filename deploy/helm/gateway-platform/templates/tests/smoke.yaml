@@ -35,6 +35,10 @@ spec:
           value: {{ .Values.clickhouse.database }}
         - name: MOCK_MODEL
           value: {{ .Values.litellm.mockModel | quote }}
+        {{- if .Values.portal.web.enabled }}
+        - name: PORTAL_WEB_URL
+          value: {{ printf "http://%s-portal-web:8080" $fullname }}
+        {{- end }}
         {{- if .Values.keycloak.enabled }}
         - name: KEYCLOAK_URL
           value: {{ printf "http://%s-service:8080" (include "gw.keycloakName" .) }}
@@ -65,6 +69,12 @@ spec:
           check("portal-api healthz", r.status_code == 200, r.text)
           r = httpx.get(env["PORTAL_URL"] + "/api/v1/departments", timeout=10)
           check("portal-api requires auth", r.status_code == 401, str(r.status_code))
+          if "PORTAL_WEB_URL" in env:
+              r = httpx.get(env["PORTAL_WEB_URL"] + "/", timeout=10)
+              check("portal-web index", r.status_code == 200 and 'id="app"' in r.text, str(r.status_code))
+              r = httpx.get(env["PORTAL_WEB_URL"] + "/ops/departments", timeout=10)
+              check("portal-web history fallback", r.status_code == 200 and 'id="app"' in r.text, str(r.status_code))
+              check("portal-web csp", "script-src 'self'" in r.headers.get("content-security-policy", ""))
           r = httpx.post(
               env["CLICKHOUSE_URL"],
               params={"database": env["CLICKHOUSE_DATABASE"]},

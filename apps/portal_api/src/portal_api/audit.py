@@ -100,11 +100,18 @@ class ChainReport:
     tail_hash: str
 
 
-async def verify_chain(session: AsyncSession, batch: int = 1000) -> ChainReport:
-    """按 id 顺序复算整条链。"""
-    expected_prev = GENESIS_HASH
+async def verify_chain(
+    session: AsyncSession,
+    batch: int = 1000,
+    *,
+    after_id: int = 0,
+    after_hash: str = GENESIS_HASH,
+) -> ChainReport:
+    """按 id 顺序复算链。默认从头开始；给出 after_id / after_hash（如已锚定的链尾）时
+    只复算其后的部分，调用方须另行确认 after_id 那一行的哈希就是 after_hash。"""
+    expected_prev = after_hash
     checked = 0
-    last_id = 0
+    last_id = after_id
     while True:
         rows = (
             await session.scalars(
