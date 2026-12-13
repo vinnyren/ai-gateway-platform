@@ -49,3 +49,27 @@ class Settings(BaseSettings):
     clickhouse_database: str = "usage"
     # 仅用于在报表中标注；切日由 portal_worker 的 WORKER_REPORT_TIMEZONE 决定，两者须一致
     report_timezone: str = "Asia/Shanghai"
+
+    # 资金入口（方案 5.8、7.3）。回调地址 = payment_notify_base_url + /api/v1/payments/<渠道>/notify
+    payment_notify_base_url: str = ""
+    payment_query_after_s: int = 300  # 回调未到多久后主动查单
+    payment_close_after_s: int = 86_400  # 未付款多久后本地关单
+    # 支付宝（RSA2）：应用私钥、支付宝公钥；app_id 为空表示不启用
+    alipay_app_id: str = ""
+    alipay_private_key: SecretStr = SecretStr("")
+    alipay_public_key: str = ""
+    alipay_gateway_url: str = "https://openapi.alipay.com/gateway.do"
+    # 微信支付 v3：商户私钥与证书序列号、微信支付公钥及其编号、APIv3 密钥；mchid 为空表示不启用
+    wechat_mchid: str = ""
+    wechat_appid: str = ""
+    wechat_serial_no: str = ""
+    wechat_private_key: SecretStr = SecretStr("")
+    wechat_platform_public_key: str = ""
+    wechat_platform_serial: str = ""
+    wechat_apiv3_key: SecretStr = SecretStr("")
+    wechat_base_url: str = "https://api.mch.weixin.qq.com"
+    # 模拟渠道：仅 env 不是 prod 时可用，密钥为空表示不启用
+    payment_sandbox_secret: SecretStr = SecretStr("")
+    # 对公转账凭证：同一对象存储里单独一个桶
+    voucher_bucket: str = "payment-vouchers"
+    voucher_max_bytes: int = 5 * 1024 * 1024

@@ -68,6 +68,12 @@ secrets:
     name: gateway-content-s3
     accessKeyKey: access-key
     secretKeyKey: secret-key
+  # 支付渠道私钥（启用对应渠道时需要对应的键）
+  payments:
+    name: gateway-payments
+    alipayPrivateKeyKey: alipay-private-key
+    wechatPrivateKeyKey: wechat-private-key
+    wechatApiv3KeyKey: wechat-apiv3-key
   # Langfuse 项目密钥（langfuse.host 非空时需要）
   langfuse:
     name: gateway-langfuse
@@ -149,6 +155,32 @@ portal:
     anchorAuditSchedule: "47 0 * * *"
     # 账本自洽对账：有差异即 Job 失败告警
     reconcileLedgerSchedule: "53 * * * *"
+    # 支付：回调迟到的订单主动查单、超时关单、执行已批准的原路退款；有挂起单或退款失败即 Job 失败告警
+    pollPaymentsSchedule: "*/2 * * * *"
+    # 三方对账（渠道账单 × 支付单 × 账本），对北京时间昨日；渠道账单一般 T+1 上午 9 点后可下载。
+    # CronJob 按 UTC 调度：02:37 UTC = 北京 10:37
+    reconcilePaymentsSchedule: "37 2 * * *"
+  # 资金入口（方案 5.8、7.3）。回调地址 = notifyBaseUrl + /api/v1/payments/<渠道>/notify，须公网可达。
+  # 渠道私钥与微信 APIv3 密钥放在 secrets.payments；不填 appId / mchid 即不启用该渠道。
+  # 沙箱渠道在生产（PORTAL_ENV=prod）一律不启用
+  payments:
+    notifyBaseUrl: ""
+    # 对公转账回单：存入 contentStore 同一对象存储的单独桶
+    voucherBucket: payment-vouchers
+    alipay:
+      appId: ""
+      # 支付宝公钥（公钥模式）：Base64 或 PEM
+      publicKey: ""
+      gatewayUrl: https://openapi.alipay.com/gateway.do
+    wechat:
+      mchid: ""
+      appid: ""
+      # 商户 API 证书序列号
+      serialNo: ""
+      # 微信支付公钥 ID 与公钥（用于验回调与应答签名）
+      platformSerial: ""
+      platformPublicKey: ""
+      baseUrl: https://api.mch.weixin.qq.com
   # 审计链尾锚点（方案 5.11）：写入 contentStore 同一对象存储的单独桶，桶须开启对象锁定
   # （锚定任务首次运行时自动以对象锁定模式建桶；已存在的桶必须事先开启）。
   # retentionDays 为 COMPLIANCE 保留期，与审计日志留存 3 年一致

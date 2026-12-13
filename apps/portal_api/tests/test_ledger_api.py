@@ -93,6 +93,7 @@ async def test_adjustment_maker_checker_and_reads(client: httpx.AsyncClient, idp
         "paid_micros": 100_000_000,
         "gifted_micros": 30_000_000,
         "receivable_micros": 0,
+        "refunding_micros": 0,
         "credit_limit_micros": 0,
         "available_micros": 130_000_000,
     }

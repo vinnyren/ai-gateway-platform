@@ -88,6 +88,7 @@ def balances_state(current: Balances) -> dict[str, int]:
         "paid_micros": current.paid_micros,
         "gifted_micros": current.gifted_micros,
         "receivable_micros": current.receivable_micros,
+        "refunding_micros": current.refunding_micros,
     }
 
 

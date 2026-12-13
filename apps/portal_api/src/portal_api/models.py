@@ -369,6 +369,7 @@ class LedgerTxnKind(enum.StrEnum):
     CONSUMPTION = "consumption"  # 调用结算（P2-4）
     ADJUSTMENT = "adjustment"  # 手工调账，经审批
     PLAN_PURCHASE = "plan_purchase"  # 购买套餐（P2-5），不可退
+    REFUND = "refund"  # 退款的冻结、驳回释放与退回（P2-6）
 
 
 class LedgerAccount(Base):
@@ -387,7 +388,7 @@ class LedgerAccount(Base):
             postgresql_nulls_not_distinct=True,
         ),
         CheckConstraint(
-            "(code IN ('org_paid', 'org_gifted', 'org_receivable'))"
+            "(code IN ('org_paid', 'org_gifted', 'org_receivable', 'org_refunding'))"
             " = (customer_org_id IS NOT NULL)",
             name="ledger_account_org_scope",
         ),
@@ -546,3 +547,147 @@ class EntitlementBucket(Base):
     unit: Mapped[str] = mapped_column(String(20))
     limit_value: Mapped[int] = mapped_column(BigInteger)
     window: Mapped[str] = mapped_column(String(20))
+
+
+class PaymentOrder(Base):
+    """支付单（方案 5.8、7.3）：线上支付与对公转账共用，状态单向前进（gw_domain.payments）。
+
+    out_trade_no 唯一保证同一笔钱只入账一次；ledger_txn_id 与 credited 状态互为充要（数据库约束）。
+    """
+
+    __tablename__ = "payment_order"
+    __table_args__ = (
+        CheckConstraint(
+            "amount_micros > 0 AND amount_micros % 10000 = 0", name="payment_order_amount_valid"
+        ),
+        CheckConstraint(
+            "channel IN ('alipay', 'wechat', 'bank_transfer', 'sandbox')",
+            name="payment_order_channel_valid",
+        ),
+        CheckConstraint(
+            "status IN ('created', 'submitted', 'paid', 'credited', 'suspended', 'closed',"
+            " 'rejected')",
+            name="payment_order_status_valid",
+        ),
+        CheckConstraint(
+            "refunded_micros >= 0 AND refunded_micros <= amount_micros",
+            name="payment_order_refund_bounded",
+        ),
+        CheckConstraint(
+            "(status = 'credited') = (ledger_txn_id IS NOT NULL)",
+            name="payment_order_credited_has_txn",
+        ),
+        UniqueConstraint("channel", "provider_trade_no", name="payment_order_provider_trade"),
+        Index("ix_payment_order_status_created", "status", "created_at"),
+        Index("ix_payment_order_org_created", "customer_org_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    out_trade_no: Mapped[str] = mapped_column(String(64), unique=True)
+    customer_org_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("customer_org.id"))
+    channel: Mapped[str] = mapped_column(String(20))
+    amount_micros: Mapped[int] = mapped_column(BigInteger)
+    status: Mapped[str] = mapped_column(String(20))
+    provider_trade_no: Mapped[str | None] = mapped_column(String(128))
+    paid_amount_micros: Mapped[int | None] = mapped_column(BigInteger)
+    refunded_micros: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
+    voucher_key: Mapped[str | None] = mapped_column(String(300))
+    payer_note: Mapped[str | None] = mapped_column(Text)
+    ledger_txn_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("ledger_txn.id"), unique=True
+    )
+    approval_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("approval.id"))
+    created_by: Mapped[str] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    credited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_queried_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class RedeemBatch(Base):
+    """兑换码批次：资金性质（paid 售卖 → 实付余额；gifted 活动 → 赠送余额）、面额、数量、有效期。
+
+    码在首次（也是唯一一次）导出时生成，库里只存哈希。
+    """
+
+    __tablename__ = "redeem_batch"
+    __table_args__ = (
+        CheckConstraint("fund_nature IN ('paid', 'gifted')", name="redeem_batch_nature_valid"),
+        CheckConstraint("face_value_micros > 0", name="redeem_batch_face_positive"),
+        CheckConstraint("quantity BETWEEN 1 AND 10000", name="redeem_batch_quantity_valid"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    fund_nature: Mapped[str] = mapped_column(String(10))
+    face_value_micros: Mapped[int] = mapped_column(BigInteger)
+    quantity: Mapped[int] = mapped_column()
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    memo: Mapped[str] = mapped_column(String(500))
+    approval_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("approval.id"))
+    exported_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    exported_by: Mapped[str | None] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class RedeemCode(Base):
+    __tablename__ = "redeem_code"
+    __table_args__ = (
+        CheckConstraint(
+            "(used_at IS NULL) = (used_by_org IS NULL)"
+            " AND (used_at IS NULL) = (ledger_txn_id IS NULL)",
+            name="redeem_code_use_consistent",
+        ),
+        Index("ix_redeem_code_batch", "batch_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    batch_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("redeem_batch.id"))
+    code_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    used_by_org: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("customer_org.id"))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ledger_txn_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("ledger_txn.id"))
+
+
+class RefundOrder(Base):
+    """退款单（方案 5.8）：申请时即从实付余额冻结（org_refunding），批准后退回、驳回则释放。"""
+
+    __tablename__ = "refund_order"
+    __table_args__ = (
+        CheckConstraint(
+            "amount_micros > 0 AND amount_micros % 10000 = 0", name="refund_order_amount_valid"
+        ),
+        CheckConstraint("route IN ('original', 'bank_transfer')", name="refund_order_route_valid"),
+        CheckConstraint(
+            "(route = 'original') = (payment_order_id IS NOT NULL)",
+            name="refund_order_original_has_order",
+        ),
+        CheckConstraint(
+            "status IN ('requested', 'approved', 'refunded', 'rejected')",
+            name="refund_order_status_valid",
+        ),
+        Index("ix_refund_order_status", "status", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    customer_org_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("customer_org.id"))
+    amount_micros: Mapped[int] = mapped_column(BigInteger)
+    route: Mapped[str] = mapped_column(String(20))
+    payment_order_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("payment_order.id"))
+    bank_account: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    reason: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(20))
+    requested_by: Mapped[str] = mapped_column(String(200))
+    freeze_txn_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("ledger_txn.id"))
+    settle_txn_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("ledger_txn.id"))
+    approval_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("approval.id"))
+    provider_refund_no: Mapped[str | None] = mapped_column(String(128))
+    note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

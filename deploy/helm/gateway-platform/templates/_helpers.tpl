@@ -307,6 +307,48 @@ app.kubernetes.io/component: {{ index . 1 }}
   value: {{ .Values.portal.auditAnchor.bucket | quote }}
 - name: PORTAL_AUDIT_ANCHOR_RETENTION_DAYS
   value: {{ .Values.portal.auditAnchor.retentionDays | quote }}
+{{ include "gw.paymentEnv" . }}
+{{- end -}}
+
+{{/* 资金入口（方案 5.8）：未填 appId / mchid 的渠道不启用；私钥与 APIv3 密钥只从 Secret 取 */}}
+{{- define "gw.paymentEnv" -}}
+{{- $p := .Values.portal.payments -}}
+{{- $s := .Values.secrets.payments -}}
+- name: PORTAL_PAYMENT_NOTIFY_BASE_URL
+  value: {{ $p.notifyBaseUrl | quote }}
+- name: PORTAL_VOUCHER_BUCKET
+  value: {{ $p.voucherBucket | quote }}
+{{- if $p.alipay.appId }}
+- name: PORTAL_ALIPAY_APP_ID
+  value: {{ $p.alipay.appId | quote }}
+- name: PORTAL_ALIPAY_PUBLIC_KEY
+  value: {{ required "portal.payments.alipay.publicKey is required when appId is set" $p.alipay.publicKey | quote }}
+- name: PORTAL_ALIPAY_GATEWAY_URL
+  value: {{ $p.alipay.gatewayUrl | quote }}
+- name: PORTAL_ALIPAY_PRIVATE_KEY
+  valueFrom:
+    secretKeyRef: { name: {{ $s.name }}, key: {{ $s.alipayPrivateKeyKey }} }
+{{- end }}
+{{- if $p.wechat.mchid }}
+- name: PORTAL_WECHAT_MCHID
+  value: {{ $p.wechat.mchid | quote }}
+- name: PORTAL_WECHAT_APPID
+  value: {{ required "portal.payments.wechat.appid is required when mchid is set" $p.wechat.appid | quote }}
+- name: PORTAL_WECHAT_SERIAL_NO
+  value: {{ required "portal.payments.wechat.serialNo is required when mchid is set" $p.wechat.serialNo | quote }}
+- name: PORTAL_WECHAT_PLATFORM_SERIAL
+  value: {{ required "portal.payments.wechat.platformSerial is required when mchid is set" $p.wechat.platformSerial | quote }}
+- name: PORTAL_WECHAT_PLATFORM_PUBLIC_KEY
+  value: {{ required "portal.payments.wechat.platformPublicKey is required when mchid is set" $p.wechat.platformPublicKey | quote }}
+- name: PORTAL_WECHAT_BASE_URL
+  value: {{ $p.wechat.baseUrl | quote }}
+- name: PORTAL_WECHAT_PRIVATE_KEY
+  valueFrom:
+    secretKeyRef: { name: {{ $s.name }}, key: {{ $s.wechatPrivateKeyKey }} }
+- name: PORTAL_WECHAT_APIV3_KEY
+  valueFrom:
+    secretKeyRef: { name: {{ $s.name }}, key: {{ $s.wechatApiv3KeyKey }} }
+{{- end }}
 {{- end -}}
 
 {{/* worker 与 ClickHouse 迁移任务共用 */}}

@@ -123,6 +123,7 @@ async def balances(db: Db, org_id: uuid.UUID, *, lock: bool = False) -> Balances
         paid_micros=customer_view(Account.ORG_PAID, raw.get(Account.ORG_PAID, 0)),
         gifted_micros=customer_view(Account.ORG_GIFTED, raw.get(Account.ORG_GIFTED, 0)),
         receivable_micros=customer_view(Account.ORG_RECEIVABLE, raw.get(Account.ORG_RECEIVABLE, 0)),
+        refunding_micros=customer_view(Account.ORG_REFUNDING, raw.get(Account.ORG_REFUNDING, 0)),
     )
 
 

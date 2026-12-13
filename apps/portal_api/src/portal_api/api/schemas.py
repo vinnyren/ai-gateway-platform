@@ -309,6 +309,122 @@ class TokenLimitsIn(BaseModel):
     note: str = Field(min_length=1, max_length=2000)
 
 
+class PaymentOrderIn(BaseModel):
+    channel: Literal["alipay", "wechat", "sandbox"]
+    amount_micros: int = Field(gt=0)
+
+
+class VoucherIn(BaseModel):
+    filename: str = Field(min_length=1, max_length=200)
+    content_type: Literal["image/png", "image/jpeg", "application/pdf"]
+    data_base64: str = Field(min_length=1)
+
+
+class BankTransferIn(BaseModel):
+    amount_micros: int = Field(gt=0)
+    payer_note: str = Field(min_length=1, max_length=500)  # 付款户名、账号尾号、汇款附言等
+    voucher: VoucherIn
+
+
+class PaymentOrderOut(_Out):
+    id: uuid.UUID
+    out_trade_no: str
+    customer_org_id: uuid.UUID
+    channel: str
+    amount_micros: int
+    status: str
+    provider_trade_no: str | None
+    paid_amount_micros: int | None
+    refunded_micros: int
+    payer_note: str | None
+    created_at: datetime
+    paid_at: datetime | None
+    credited_at: datetime | None
+
+
+class CheckoutOut(BaseModel):
+    order: PaymentOrderOut
+    code_url: str | None
+    pay_url: str | None
+
+
+class SandboxPayIn(BaseModel):
+    amount_micros: int | None = Field(default=None, gt=0)  # 演练金额不符时用；默认按下单金额
+
+
+class PaymentCreditIn(BaseModel):
+    received_micros: int = Field(gt=0)
+    bank_reference: str = Field(min_length=1, max_length=128)
+    reason: str = Field(min_length=1, max_length=2000)
+
+
+class RedeemIn(BaseModel):
+    code: str = Field(min_length=10, max_length=64)
+
+
+class RedemptionOut(BaseModel):
+    fund_nature: str
+    amount_micros: int
+
+
+class RedeemBatchRequestIn(BaseModel):
+    fund_nature: Literal["paid", "gifted"]
+    face_value_micros: int = Field(gt=0)
+    quantity: int = Field(ge=1, le=10_000)
+    expires_at: datetime
+    memo: str = Field(min_length=1, max_length=500)
+    reason: str = Field(min_length=1, max_length=2000)
+
+
+class RedeemBatchOut(_Out):
+    id: uuid.UUID
+    fund_nature: str
+    face_value_micros: int
+    quantity: int
+    expires_at: datetime
+    memo: str
+    exported_at: datetime | None
+    exported_by: str | None
+    created_at: datetime
+
+
+class BankAccountIn(BaseModel):
+    account_name: str = Field(min_length=1, max_length=200)
+    account_no: str = Field(min_length=4, max_length=64)
+    bank_name: str = Field(min_length=1, max_length=200)
+
+
+class RefundRequestIn(BaseModel):
+    amount_micros: int = Field(gt=0)
+    route: Literal["original", "bank_transfer"]
+    payment_order_id: uuid.UUID | None = None
+    bank_account: BankAccountIn | None = None
+    reason: str = Field(min_length=1, max_length=2000)
+
+
+class RefundOut(_Out):
+    id: uuid.UUID
+    customer_org_id: uuid.UUID
+    amount_micros: int
+    route: str
+    payment_order_id: uuid.UUID | None
+    status: str
+    reason: str
+    provider_refund_no: str | None
+    note: str | None
+    created_at: datetime
+    decided_at: datetime | None
+    completed_at: datetime | None
+
+
+class ReasonIn(BaseModel):
+    reason: str = Field(min_length=1, max_length=2000)
+
+
+class ReferenceIn(BaseModel):
+    bank_reference: str = Field(min_length=1, max_length=128)
+
+
 MeOut.model_rebuild()
 
 
@@ -318,6 +434,7 @@ class BalanceOut(BaseModel):
     paid_micros: int
     gifted_micros: int
     receivable_micros: int
+    refunding_micros: int = 0
     credit_limit_micros: int
     available_micros: int
 
@@ -328,7 +445,7 @@ class LedgerEntryOut(BaseModel):
     entry_id: int
     txn_id: uuid.UUID
     kind: str
-    account: Literal["paid", "gifted", "receivable"]
+    account: Literal["paid", "gifted", "receivable", "refunding"]
     delta_micros: int
     memo: str
     created_at: datetime

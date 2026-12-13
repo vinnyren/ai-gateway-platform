@@ -21,6 +21,7 @@ _NAMES = {
     Account.ORG_PAID: "paid",
     Account.ORG_GIFTED: "gifted",
     Account.ORG_RECEIVABLE: "receivable",
+    Account.ORG_REFUNDING: "refunding",
 }
 
 

@@ -1,3 +1,4 @@
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -7,12 +8,14 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from gw_contracts.clickhouse import ClickHouse
 from gw_contracts.content_archive import ContentKeyStore, KeyRing, ObjectStore
 from gw_contracts.litellm_admin import LiteLLMAdmin
+from gw_domain.payments import Channel
 from portal_api.api import (
     approval_routes,
     audit_routes,
     content_routes,
     customer_routes,
     ledger_routes,
+    payment_routes,
     plan_routes,
     price_routes,
     report_routes,
@@ -30,7 +33,11 @@ from portal_api.auth import (
 from portal_api.authz import load_enforcer
 from portal_api.content import ContentArchive
 from portal_api.db import make_engine, make_sessionmaker
+from portal_api.payments.base import PaymentGateway
+from portal_api.payments.gateways import build_gateways
 from portal_api.settings import Settings
+
+logger = logging.getLogger("portal_api.main")
 
 
 def _verifier(settings: Settings) -> MultiRealmVerifier:
@@ -64,6 +71,8 @@ def create_app(
     content: ContentArchive | None = None,
     clickhouse: ClickHouse | None = None,
     anchors: AnchorStore | None = None,
+    payment_gateways: dict[Channel, PaymentGateway] | None = None,
+    vouchers: ObjectStore | None = None,
 ) -> FastAPI:
     """依赖可注入，便于测试；未注入的按 settings 在启动时创建。"""
     settings = settings or Settings()
@@ -96,6 +105,22 @@ def create_app(
             )
         if anchors is None and settings.audit_anchor_bucket:
             app.state.anchors = anchor_store(settings)
+        owned_gateways: list[PaymentGateway] = []
+        if payment_gateways is None:
+            app.state.payment_gateways = build_gateways(settings)
+            owned_gateways = list(app.state.payment_gateways.values())
+        if vouchers is None and settings.voucher_bucket and settings.s3_access_key:
+            app.state.vouchers = ObjectStore.create(
+                settings.s3_endpoint,
+                settings.voucher_bucket,
+                settings.s3_access_key,
+                settings.s3_secret_key.get_secret_value(),
+                settings.s3_region,
+            )
+            try:
+                await app.state.vouchers.ensure_bucket()
+            except Exception:
+                logger.exception("voucher bucket unavailable; bank transfer uploads will fail")
         owned_clickhouse = None
         if clickhouse is None:
             owned_clickhouse = ClickHouse.create(
@@ -108,6 +133,8 @@ def create_app(
         try:
             yield
         finally:
+            for gateway in owned_gateways:
+                await gateway.aclose()
             if owned_clickhouse is not None:
                 await owned_clickhouse.aclose()
             if owned_litellm is not None:
@@ -125,6 +152,8 @@ def create_app(
     app.state.content = content
     app.state.clickhouse = clickhouse
     app.state.anchors = anchors
+    app.state.payment_gateways = payment_gateways if payment_gateways is not None else {}
+    app.state.vouchers = vouchers
     app.state.token_verifier = token_verifier or _verifier(settings)
     app.include_router(router)
     app.include_router(approval_routes.router)
@@ -135,6 +164,7 @@ def create_app(
     app.include_router(customer_routes.router)
     app.include_router(ledger_routes.router)
     app.include_router(plan_routes.router)
+    app.include_router(payment_routes.router)
 
     @app.get("/healthz", tags=["ops"])
     async def healthz() -> dict[str, str]:
