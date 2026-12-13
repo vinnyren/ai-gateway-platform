@@ -242,7 +242,7 @@ daily=$(chq "$CH0" "SELECT count() FROM usage.usage_daily FINAL")
 kubectl -n "$NS" scale statefulset "$CH1_STS" --replicas=1
 kubectl -n "$NS" wait --for=condition=Ready "pod/$CH1_STS-0" --timeout=300s
 # worker 的日汇总会周期性重写 usage_daily，单次比对可能撞上写入，故重试几轮
-for table in usage_event usage_daily; do
+for table in usage_event usage_daily audit_log; do
   same=false
   for i in $(seq 1 10); do
     chq "$CH1_STS-0" "SYSTEM SYNC REPLICA usage.$table"
@@ -256,5 +256,18 @@ for table in usage_event usage_daily; do
   done
   $same || { echo "$table 两副本不一致"; exit 1; }
 done
+
+step "审计日志复制到 ClickHouse：门户 PostgreSQL 的链尾行已在 ClickHouse 且哈希一致"
+pg_tail=$(kubectl -n "$NS" exec "$primary" -c postgres -- psql -At -F ' ' -d portal -c \
+  "SELECT id, hash FROM audit_log ORDER BY id DESC LIMIT 1")
+[ -n "$pg_tail" ] || { echo "门户没有审计记录"; exit 1; }
+ch_hash=""
+for i in $(seq 1 40); do  # worker 每 60 秒复制一次；之后新增的行不影响这一行的比对
+  ch_hash=$(chq "$CH0" "SELECT hash FROM usage.audit_log FINAL WHERE id = ${pg_tail%% *}")
+  [ "$ch_hash" = "${pg_tail#* }" ] && break
+  sleep 3
+done
+echo "PG 链尾 [$pg_tail]，ClickHouse 同 id 的哈希 [$ch_hash]"
+[ "$ch_hash" = "${pg_tail#* }" ] || { echo "审计日志未复制到 ClickHouse"; exit 1; }
 
 step "通过"
