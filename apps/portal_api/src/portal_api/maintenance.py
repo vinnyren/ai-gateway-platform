@@ -4,6 +4,7 @@
     python -m portal_api.maintenance shred-content
     python -m portal_api.maintenance budget-guard
     python -m portal_api.maintenance sync-staff
+    python -m portal_api.maintenance anchor-audit
 
 reconcile：
 - 收尾超时仍为 pending 的令牌（删除 LiteLLM 中的孤儿 key，标记 failed）
@@ -17,6 +18,9 @@ budget-guard（每小时执行）：按门户用量汇总核对部门本周期�
 sync-staff（每小时执行）：Keycloak 中已禁用或删除的员工 → 门户停用并吊销其全部令牌 → 审计
 （方案 5.10，见 offboarding.py）。
 
+anchor-audit（每日执行）：校验审计链与历史锚点，再把链尾写入开启对象锁定的桶（方案 5.11，
+见 audit_anchor.py）。校验不通过时不写入并非零退出告警。
+
 都幂等，可安全重复执行。portal_worker 按分层约束不能依赖 portal_api，
 待持久化模型抽成共享包后再迁入 worker。
 """
@@ -25,11 +29,13 @@ import argparse
 import asyncio
 import logging
 import sys
+from datetime import UTC, datetime
 
 from gw_contracts.clickhouse import ClickHouse
 from gw_contracts.content_archive import ObjectStore
 from gw_contracts.litellm_admin import LiteLLMAdmin
 from portal_api.approvals import reapply_approved
+from portal_api.audit_anchor import anchor_store, anchor_tail
 from portal_api.budget import DEPARTMENT_BUDGET  # noqa: F401  注册审批类型
 from portal_api.budget_guard import enforce, local_today
 from portal_api.content import shred_expired
@@ -148,10 +154,41 @@ async def sync_staff_task(settings: Settings) -> int:
     return 1 if report.failed else 0
 
 
+async def anchor_audit(settings: Settings) -> int:
+    if not settings.audit_anchor_bucket:
+        logger.error("anchor-audit: PORTAL_AUDIT_ANCHOR_BUCKET not set")
+        return 1
+    engine = make_engine(settings.database_url)
+    store = anchor_store(settings)
+    try:
+        await store.ensure_bucket()
+        async with make_sessionmaker(engine)() as session:
+            result = await anchor_tail(session, store, datetime.now(UTC).date())
+    finally:
+        await engine.dispose()
+    if not result.anchors.ok or not result.chain.ok:
+        logger.error(
+            "anchor-audit: verification failed, nothing written: anchors=%s first_bad_id=%s",
+            result.anchors.problems,
+            result.chain.first_bad_id,
+        )
+        return 1
+    if result.written is None:
+        logger.info("anchor-audit: today's anchor already exists, chain verified")
+    else:
+        logger.info(
+            "anchor-audit done: %s tail_id=%d checked=%d",
+            result.written.key,
+            result.written.tail_id,
+            result.written.checked,
+        )
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="portal_api.maintenance")
     parser.add_argument(
-        "task", choices=["reconcile", "shred-content", "budget-guard", "sync-staff"]
+        "task", choices=["reconcile", "shred-content", "budget-guard", "sync-staff", "anchor-audit"]
     )
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO)
@@ -161,6 +198,8 @@ def main(argv: list[str] | None = None) -> int:
         return asyncio.run(budget_guard(Settings()))
     if args.task == "sync-staff":
         return asyncio.run(sync_staff_task(Settings()))
+    if args.task == "anchor-audit":
+        return asyncio.run(anchor_audit(Settings()))
     return asyncio.run(reconcile(Settings()))
 
 

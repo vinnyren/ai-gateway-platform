@@ -32,6 +32,11 @@ class Settings(BaseSettings):
     content_kek: SecretStr = SecretStr("")
     content_retention_months: int = 6
 
+    # 审计链尾锚点（方案 5.11）：同一对象存储里单独一个开启对象锁定的桶；为空则不锚定
+    audit_anchor_bucket: str = ""
+    # 锚点的 COMPLIANCE 保留期（天），与审计日志留存 3 年一致；0 表示不加锁（仅限测试）
+    audit_anchor_retention_days: int = 1095
+
     # 成本分摊报表（方案 5.15）：读 portal_worker 写入的 ClickHouse 日汇总
     clickhouse_url: str = "http://localhost:8123"
     clickhouse_user: str = "default"

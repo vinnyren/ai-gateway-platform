@@ -277,6 +277,10 @@ app.kubernetes.io/component: {{ index . 1 }}
   value: {{ .Values.clickhouse.database | quote }}
 - name: PORTAL_REPORT_TIMEZONE
   value: {{ .Values.portal.reportTimezone | quote }}
+- name: PORTAL_AUDIT_ANCHOR_BUCKET
+  value: {{ .Values.portal.auditAnchor.bucket | quote }}
+- name: PORTAL_AUDIT_ANCHOR_RETENTION_DAYS
+  value: {{ .Values.portal.auditAnchor.retentionDays | quote }}
 {{- end -}}
 
 {{/* worker 与 ClickHouse 迁移任务共用 */}}

@@ -123,6 +123,13 @@ kubectl -n "$NS" logs job/e2e-sync-staff | tail -3
 # shellcheck disable=SC2086  # 「员工 id key」两个参数
 kubectl -n "$NS" exec -i "$api" -- python - check $leaver < "$HERE/offboarding_probe.py"
 
+step "审计链尾锚定：anchor-audit 校验审计链后把链尾写入对象锁定桶，锁定期内删不掉"
+kubectl -n "$NS" create job --from="cronjob/$RELEASE-gateway-platform-anchor-audit" e2e-anchor-audit
+kubectl -n "$NS" wait --for=condition=complete job/e2e-anchor-audit --timeout=300s \
+  || { kubectl -n "$NS" logs job/e2e-anchor-audit; exit 1; }
+kubectl -n "$NS" logs job/e2e-anchor-audit | tail -2
+kubectl -n "$NS" exec -i "$api" -- python - < "$HERE/audit_anchor_probe.py"
+
 step "PostgreSQL 强制 TLS：Keycloak 以 verify-full 连接，未加密连接被服务端拒绝"
 PG="$RELEASE-gateway-platform-pg"
 primary=$(kubectl -n "$NS" get cluster "$PG" -o jsonpath='{.status.currentPrimary}')

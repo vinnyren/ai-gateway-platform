@@ -145,6 +145,14 @@ portal:
     budgetGuardSchedule: "23 * * * *"
     # 离职断权：Keycloak 中禁用/删除的员工 → 停用并吊销其全部令牌
     syncStaffSchedule: "41 * * * *"
+    # 审计链尾锚定（每日，UTC 日期为锚点名）
+    anchorAuditSchedule: "47 0 * * *"
+  # 审计链尾锚点（方案 5.11）：写入 contentStore 同一对象存储的单独桶，桶须开启对象锁定
+  # （锚定任务首次运行时自动以对象锁定模式建桶；已存在的桶必须事先开启）。
+  # retentionDays 为 COMPLIANCE 保留期，与审计日志留存 3 年一致
+  auditAnchor:
+    bucket: audit-anchor
+    retentionDays: 1095
   # 离职断权同步（方案 5.10）。adminUrl 为空且 keycloak.enabled 时用集群内 Keycloak 服务
   idpSync:
     enabled: true

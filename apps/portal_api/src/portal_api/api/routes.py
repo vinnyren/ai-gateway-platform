@@ -11,7 +11,6 @@ from gw_contracts.litellm_admin import LiteLLMAdminError
 from portal_api import audit
 from portal_api.api.deps import ActorDep, LiteLLMDep, PrincipalDep, SessionDep, require
 from portal_api.api.schemas import (
-    ChainReportOut,
     DepartmentIn,
     DepartmentOut,
     EmployeeIn,
@@ -411,20 +410,3 @@ async def revoke_token(
     )
     await session.commit()
     return token
-
-
-# ---- 审计 ----
-
-
-@router.get("/audit/verify", response_model=ChainReportOut)
-async def verify_audit_chain(
-    request: Request, session: SessionDep, principal: PrincipalDep
-) -> ChainReportOut:
-    await require(request, session, principal, None, "audit", "read")
-    report = await audit.verify_chain(session)
-    return ChainReportOut(
-        ok=report.ok,
-        checked=report.checked,
-        first_bad_id=report.first_bad_id,
-        tail_hash=report.tail_hash,
-    )

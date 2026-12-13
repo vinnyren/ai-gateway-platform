@@ -15,6 +15,9 @@ litellm:
     limits: { memory: 1536Mi }
 
 portal:
+  # 锚点保留期缩短到 1 天：e2e 的 SeaweedFS 用完即删
+  auditAnchor:
+    retentionDays: 1
   api:
     replicas: 1
     resources: { requests: { cpu: 10m, memory: 128Mi } }
