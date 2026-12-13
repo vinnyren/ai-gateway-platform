@@ -19,6 +19,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
@@ -29,6 +30,8 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+from gw_domain.identity import SubjectType
 
 
 class Base(DeclarativeBase):
@@ -215,6 +218,90 @@ class PlatformFlag(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
     )
+
+
+class ComplianceSignoff(Base):
+    """合规确认单的一项签字（方案 13.2）。没有行表示未签；撤销即删除，历史在审计里。
+
+    确认项清单在 portal_api.compliance 里写死；全部签字后合规才能打开开户开关。
+    """
+
+    __tablename__ = "compliance_signoff"
+
+    item: Mapped[str] = mapped_column(String(50), primary_key=True)
+    # 证照编号、备案号、协议版本或合同编号
+    reference: Mapped[str] = mapped_column(String(200))
+    # 数值型确认项（留存期限，月）
+    value: Mapped[int | None] = mapped_column(Integer)
+    note: Mapped[str] = mapped_column(Text, default="", server_default="")
+    signed_by: Mapped[str] = mapped_column(String(255))
+    signed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class KycSubmissionStatus(enum.StrEnum):
+    PENDING = "pending"  # 核验接口不可用或未接入，等合规人工审核
+    VERIFIED = "verified"
+    REJECTED = "rejected"
+
+
+class KycSubmission(Base):
+    """一次实名提交（方案 5.10、7.1）。证件号只存脱敏、HMAC 摘要与主密钥加密的密文。
+
+    同一证件只能为一个客户组织实名（摘要在已通过的提交里唯一）：防止一人多开组织套取赠送余额。
+    """
+
+    __tablename__ = "kyc_submission"
+    __table_args__ = (
+        Index(
+            "uq_kyc_submission_verified_digest",
+            "id_digest",
+            unique=True,
+            postgresql_where=text("status = 'verified'"),
+        ),
+        Index(
+            "uq_kyc_submission_org_pending",
+            "customer_org_id",
+            unique=True,
+            postgresql_where=text("status = 'pending'"),
+        ),
+        Index("ix_kyc_submission_org_created", "customer_org_id", "created_at"),
+        Index("ix_kyc_submission_status_created", "status", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    customer_org_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("customer_org.id"))
+    subject_type: Mapped[SubjectType] = mapped_column(
+        Enum(
+            SubjectType,
+            name="kyc_subject_type",
+            values_callable=lambda e: [m.value for m in e],
+        )
+    )
+    # 个人姓名或企业名称；企业另填法定代表人姓名
+    subject_name: Mapped[str] = mapped_column(String(100))
+    legal_rep_name: Mapped[str | None] = mapped_column(String(50))
+    id_masked: Mapped[str] = mapped_column(String(32))
+    id_digest: Mapped[str] = mapped_column(String(64))
+    id_kek: Mapped[str] = mapped_column(String(32))
+    id_sealed: Mapped[bytes] = mapped_column(LargeBinary)
+    status: Mapped[KycSubmissionStatus] = mapped_column(
+        Enum(
+            KycSubmissionStatus,
+            name="kyc_submission_status",
+            values_callable=lambda e: [m.value for m in e],
+        )
+    )
+    provider: Mapped[str] = mapped_column(String(32))
+    provider_ref: Mapped[str] = mapped_column(String(100), default="", server_default="")
+    reason: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    submitted_by: Mapped[str] = mapped_column(String(255))
+    decided_by: Mapped[str | None] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class TokenStatus(enum.StrEnum):

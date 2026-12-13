@@ -66,7 +66,13 @@ async def set_onboarding(
     actor: ActorDep,
 ) -> OnboardingOut:
     await require(request, session, principal, None, "onboarding", "manage")
-    flag = await customer.set_onboarding(session, actor, body.enabled, body.note)
+    flag = await customer.set_onboarding(
+        session,
+        actor,
+        body.enabled,
+        body.note,
+        request.app.state.settings.content_retention_months,
+    )
     await session.commit()
     return OnboardingOut(enabled=flag.enabled)
 

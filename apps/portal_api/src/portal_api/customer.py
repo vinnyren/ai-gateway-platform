@@ -19,7 +19,7 @@ from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from gw_contracts.litellm_admin import LiteLLMAdmin
-from portal_api import audit
+from portal_api import audit, compliance
 from portal_api.models import (
     ApiToken,
     BillingMode,
@@ -33,7 +33,7 @@ from portal_api.models import (
 from portal_api.offboarding import revoke_all_tokens
 from portal_api.projection import project_customer_org, team_id_for_org
 
-ONBOARDING_FLAG = "customer_onboarding"
+ONBOARDING_FLAG = compliance.ONBOARDING_FLAG
 
 
 def org_state(org: CustomerOrg) -> dict[str, Any]:
@@ -63,8 +63,11 @@ async def onboarding_enabled(session: AsyncSession) -> bool:
 
 
 async def set_onboarding(
-    session: AsyncSession, actor: audit.Actor, enabled: bool, note: str
+    session: AsyncSession, actor: audit.Actor, enabled: bool, note: str, retention_months: int
 ) -> PlatformFlag:
+    """打开前要求合规确认单签齐（compliance.ensure_ready）；关闭随时可以。"""
+    if enabled:
+        await compliance.ensure_ready(session, retention_months)
     flag = await session.get(PlatformFlag, ONBOARDING_FLAG, with_for_update=True)
     before = {"enabled": flag.enabled if flag else False}
     if flag is None:

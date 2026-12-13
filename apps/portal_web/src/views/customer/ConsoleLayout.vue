@@ -20,7 +20,8 @@ const nav = computed(() => [
   ...(isAdmin.value
     ? [
         { to: '/console/billing', label: '充值与账单' },
-        { to: '/console/members', label: '成员' }
+        { to: '/console/members', label: '成员' },
+        { to: '/console/kyc', label: '实名认证' }
       ]
     : [])
 ])

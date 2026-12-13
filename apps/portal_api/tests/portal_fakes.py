@@ -159,3 +159,22 @@ class FakeIdP:
     def customer_headers(self, sub: str, **overrides: Any) -> dict[str, str]:
         """customer realm 的令牌（成员）。"""
         return self.headers(sub, iss=CUSTOMER_ISSUER, **overrides)
+
+
+async def sign_checklist(
+    client: httpx.AsyncClient, headers: dict[str, str], retention_months: int = 6
+) -> None:
+    """合规签齐确认单（开户开关的前提）。"""
+    from portal_api.compliance import ITEMS
+
+    for item in ITEMS:
+        r = await client.put(
+            f"/api/v1/compliance/checklist/{item.key}",
+            json={
+                "reference": f"REF-{item.key}",
+                "value": retention_months if item.numeric else None,
+                "note": "测试签字",
+            },
+            headers=headers,
+        )
+        assert r.status_code == 200, r.text

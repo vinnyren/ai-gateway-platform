@@ -77,6 +77,7 @@ db_secret gateway-db-keycloak keycloak
 secret gateway-valkey --from-literal=password="$(rand)"
 secret gateway-clickhouse --from-literal=password="$(rand)"
 secret gateway-content-kek --from-literal=kek="e2e:$(openssl rand -base64 32)"
+secret gateway-kyc --from-literal=kek="e2e:$(openssl rand -base64 32)" --from-literal=digest-key="$(rand)$(rand)"
 secret gateway-idp-sync --from-literal=client-secret="$(rand)"
 for name in gateway-content-s3 gateway-pg-backup-s3; do
   secret "$name" --from-literal=access-key=e2e-access --from-literal=secret-key=e2e-secret-key

@@ -58,6 +58,12 @@ secrets:
   contentKek:
     name: gateway-content-kek
     key: kek
+  # 实名证件号的加密主密钥环（格式同 contentKek）与去重摘要密钥（≥32 字节，一经使用不可更换，
+  # 否则同一证件在新旧摘要下各算一个，一证一组织的约束失效）
+  kyc:
+    name: gateway-kyc
+    kekKey: kek
+    digestKeyKey: digest-key
   # 离职断权同步用的 Keycloak 服务账号客户端口令（staff realm 的 portal-sync 客户端）。
   # 内置 Keycloak 导入 realm 时以此作为客户端口令；外部 IdP 时填该 IdP 上同名客户端的口令
   idpSync:
@@ -205,6 +211,11 @@ portal:
     enabled: true
     adminUrl: ""
     clientId: portal-sync
+  # 实名核验（方案 5.10）：manual＝全部由合规人工审核（云厂商接口签约前）。
+  # 模拟核验（sandbox）只用于本地开发与测试：chart 固定 PORTAL_ENV=prod，门户会拒绝以 sandbox 启动
+  kyc:
+    provider: manual
+    dailyAttempts: 5
   # 客户调用网关的公开地址（控制台「接入」示例用）；为空时由 ingress.apiHost 推出 https://<apiHost>/v1
   publicGatewayUrl: ""
   oidc:

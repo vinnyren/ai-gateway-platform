@@ -586,6 +586,139 @@
         "title": "ChainReportOut",
         "type": "object"
       },
+      "ChecklistItemOut": {
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "numeric": {
+            "title": "Numeric",
+            "type": "boolean"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference"
+          },
+          "reference_hint": {
+            "title": "Reference Hint",
+            "type": "string"
+          },
+          "signed": {
+            "title": "Signed",
+            "type": "boolean"
+          },
+          "signed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signed At"
+          },
+          "signed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signed By"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "key",
+          "title",
+          "reference_hint",
+          "numeric",
+          "signed"
+        ],
+        "title": "ChecklistItemOut",
+        "type": "object"
+      },
+      "ChecklistOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ChecklistItemOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "onboarding_enabled": {
+            "title": "Onboarding Enabled",
+            "type": "boolean"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "retention_mismatch": {
+            "title": "Retention Mismatch",
+            "type": "boolean"
+          },
+          "retention_months": {
+            "title": "Retention Months",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "ready",
+          "missing",
+          "retention_mismatch",
+          "retention_months",
+          "onboarding_enabled"
+        ],
+        "title": "ChecklistOut",
+        "type": "object"
+      },
       "CheckoutOut": {
         "properties": {
           "code_url": {
@@ -1455,6 +1588,209 @@
           "key"
         ],
         "title": "IssuedTokenOut",
+        "type": "object"
+      },
+      "KycDecisionIn": {
+        "properties": {
+          "approve": {
+            "title": "Approve",
+            "type": "boolean"
+          },
+          "note": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Note",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "note",
+          "approve"
+        ],
+        "title": "KycDecisionIn",
+        "type": "object"
+      },
+      "KycRevealOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "id_number": {
+            "title": "Id Number",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "id_number"
+        ],
+        "title": "KycRevealOut",
+        "type": "object"
+      },
+      "KycStatusOut": {
+        "properties": {
+          "accepting": {
+            "title": "Accepting",
+            "type": "boolean"
+          },
+          "kyc_status": {
+            "enum": [
+              "none",
+              "pending",
+              "verified",
+              "rejected"
+            ],
+            "title": "Kyc Status",
+            "type": "string"
+          },
+          "latest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/KycSubmissionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "kyc_status",
+          "accepting",
+          "latest"
+        ],
+        "title": "KycStatusOut",
+        "type": "object"
+      },
+      "KycSubmissionOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "customer_org_id": {
+            "format": "uuid",
+            "title": "Customer Org Id",
+            "type": "string"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "id_masked": {
+            "title": "Id Masked",
+            "type": "string"
+          },
+          "legal_rep_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Legal Rep Name"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "verified",
+              "rejected"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "subject_name": {
+            "title": "Subject Name",
+            "type": "string"
+          },
+          "subject_type": {
+            "$ref": "#/components/schemas/SubjectType"
+          }
+        },
+        "required": [
+          "id",
+          "customer_org_id",
+          "subject_type",
+          "subject_name",
+          "legal_rep_name",
+          "id_masked",
+          "status",
+          "provider",
+          "reason",
+          "created_at",
+          "decided_at"
+        ],
+        "title": "KycSubmissionOut",
+        "type": "object"
+      },
+      "KycSubmitIn": {
+        "properties": {
+          "id_number": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Id Number",
+            "type": "string"
+          },
+          "legal_rep_name": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Legal Rep Name"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "subject_type": {
+            "$ref": "#/components/schemas/SubjectType"
+          }
+        },
+        "required": [
+          "subject_type",
+          "name",
+          "id_number"
+        ],
+        "title": "KycSubmitIn",
         "type": "object"
       },
       "LedgerAdjustIn": {
@@ -3089,6 +3425,19 @@
         "title": "RetentionRequestIn",
         "type": "object"
       },
+      "RevokeOut": {
+        "properties": {
+          "onboarding_closed": {
+            "title": "Onboarding Closed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "onboarding_closed"
+        ],
+        "title": "RevokeOut",
+        "type": "object"
+      },
       "RoleBindingIn": {
         "properties": {
           "employee_id": {
@@ -3224,6 +3573,41 @@
           "per_request"
         ],
         "title": "SellPriceOut",
+        "type": "object"
+      },
+      "SignoffIn": {
+        "properties": {
+          "note": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Note",
+            "type": "string"
+          },
+          "reference": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Reference",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "maximum": 120.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "note",
+          "reference"
+        ],
+        "title": "SignoffIn",
         "type": "object"
       },
       "SignupIn": {
@@ -3381,6 +3765,14 @@
         ],
         "title": "StatementSettleIn",
         "type": "object"
+      },
+      "SubjectType": {
+        "enum": [
+          "individual",
+          "enterprise"
+        ],
+        "title": "SubjectType",
+        "type": "string"
       },
       "TokenIn": {
         "properties": {
@@ -4327,6 +4719,123 @@
         ]
       }
     },
+    "/api/v1/compliance/checklist": {
+      "get": {
+        "operationId": "get_checklist_api_v1_compliance_checklist_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChecklistOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Checklist"
+      }
+    },
+    "/api/v1/compliance/checklist/{item}": {
+      "put": {
+        "operationId": "sign_item_api_v1_compliance_checklist__item__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item",
+            "required": true,
+            "schema": {
+              "title": "Item",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignoffIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChecklistOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sign Item"
+      }
+    },
+    "/api/v1/compliance/checklist/{item}/revoke": {
+      "post": {
+        "description": "撤销签字；开户开关若开着会同时关闭。",
+        "operationId": "revoke_item_api_v1_compliance_checklist__item__revoke_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item",
+            "required": true,
+            "schema": {
+              "title": "Item",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoteIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevokeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke Item"
+      }
+    },
     "/api/v1/content-access-requests": {
       "post": {
         "operationId": "request_content_access_api_v1_content_access_requests_post",
@@ -4700,6 +5209,95 @@
         "tags": [
           "moderation"
         ]
+      }
+    },
+    "/api/v1/customer-orgs/{org_id}/kyc": {
+      "get": {
+        "operationId": "kyc_status_api_v1_customer_orgs__org_id__kyc_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KycStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Kyc Status"
+      },
+      "post": {
+        "description": "组织管理员提交实名。有核验接口时同步返回结果，否则为「待审核」。",
+        "operationId": "submit_kyc_api_v1_customer_orgs__org_id__kyc_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KycSubmitIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KycSubmissionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Submit Kyc"
       }
     },
     "/api/v1/customer-orgs/{org_id}/ledger": {
@@ -6294,6 +6892,192 @@
           }
         },
         "summary": "Issue Token"
+      }
+    },
+    "/api/v1/kyc-submissions": {
+      "get": {
+        "operationId": "list_submissions_api_v1_kyc_submissions_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "pending",
+                    "verified",
+                    "rejected"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "customer_org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Customer Org Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/KycSubmissionOut"
+                  },
+                  "title": "Response List Submissions Api V1 Kyc Submissions Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Submissions"
+      }
+    },
+    "/api/v1/kyc-submissions/{submission_id}/decision": {
+      "post": {
+        "description": "合规人工审核待审核的提交（核验接口未接入或故障时）。",
+        "operationId": "decide_submission_api_v1_kyc_submissions__submission_id__decision_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "submission_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Submission Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KycDecisionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KycSubmissionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Decide Submission"
+      }
+    },
+    "/api/v1/kyc-submissions/{submission_id}/reveal": {
+      "post": {
+        "description": "解密证件号，须写明事由，入审计。",
+        "operationId": "reveal_submission_api_v1_kyc_submissions__submission_id__reveal_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "submission_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Submission Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoteIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KycRevealOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reveal Submission"
       }
     },
     "/api/v1/marketplace": {

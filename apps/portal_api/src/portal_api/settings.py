@@ -54,6 +54,14 @@ class Settings(BaseSettings):
     # 仅用于在报表中标注；切日由 portal_worker 的 WORKER_REPORT_TIMEZONE 决定，两者须一致
     report_timezone: str = "Asia/Shanghai"
 
+    # 实名核验（方案 5.10）：manual＝全部人工审核；sandbox＝模拟核验，仅非生产环境
+    kyc_provider: str = "manual"
+    # 证件号加密主密钥（格式同 content_kek）与去重摘要密钥（≥32 字节）；任一为空则不接受实名提交
+    kyc_kek: SecretStr = SecretStr("")
+    kyc_digest_key: SecretStr = SecretStr("")
+    kyc_daily_attempts: int = 5
+    kyc_timeout_s: float = 10.0
+
     # 资金入口（方案 5.8、7.3）。回调地址 = payment_notify_base_url + /api/v1/payments/<渠道>/notify
     payment_notify_base_url: str = ""
     payment_query_after_s: int = 300  # 回调未到多久后主动查单

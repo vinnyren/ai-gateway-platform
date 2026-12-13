@@ -144,6 +144,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/compliance/checklist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Checklist */
+        get: operations["get_checklist_api_v1_compliance_checklist_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/compliance/checklist/{item}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Sign Item */
+        put: operations["sign_item_api_v1_compliance_checklist__item__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/compliance/checklist/{item}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revoke Item
+         * @description 撤销签字；开户开关若开着会同时关闭。
+         */
+        post: operations["revoke_item_api_v1_compliance_checklist__item__revoke_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/content-access-requests": {
         parameters: {
             query?: never;
@@ -278,6 +332,27 @@ export interface paths {
         put?: never;
         /** Freeze Org */
         post: operations["freeze_org_api_v1_customer_orgs__org_id__freeze_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/customer-orgs/{org_id}/kyc": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Kyc Status */
+        get: operations["kyc_status_api_v1_customer_orgs__org_id__kyc_get"];
+        put?: never;
+        /**
+         * Submit Kyc
+         * @description 组织管理员提交实名。有核验接口时同步返回结果，否则为「待审核」。
+         */
+        post: operations["submit_kyc_api_v1_customer_orgs__org_id__kyc_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -716,6 +791,63 @@ export interface paths {
         put?: never;
         /** Issue Token */
         post: operations["issue_token_api_v1_departments__department_id__tokens_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kyc-submissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Submissions */
+        get: operations["list_submissions_api_v1_kyc_submissions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kyc-submissions/{submission_id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide Submission
+         * @description 合规人工审核待审核的提交（核验接口未接入或故障时）。
+         */
+        post: operations["decide_submission_api_v1_kyc_submissions__submission_id__decision_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/kyc-submissions/{submission_id}/reveal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reveal Submission
+         * @description 解密证件号，须写明事由，入审计。
+         */
+        post: operations["reveal_submission_api_v1_kyc_submissions__submission_id__reveal_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1590,6 +1722,44 @@ export interface components {
             /** Tail Hash */
             tail_hash: string;
         };
+        /** ChecklistItemOut */
+        ChecklistItemOut: {
+            /** Key */
+            key: string;
+            /** Note */
+            note?: string | null;
+            /** Numeric */
+            numeric: boolean;
+            /** Reference */
+            reference?: string | null;
+            /** Reference Hint */
+            reference_hint: string;
+            /** Signed */
+            signed: boolean;
+            /** Signed At */
+            signed_at?: string | null;
+            /** Signed By */
+            signed_by?: string | null;
+            /** Title */
+            title: string;
+            /** Value */
+            value?: number | null;
+        };
+        /** ChecklistOut */
+        ChecklistOut: {
+            /** Items */
+            items: components["schemas"]["ChecklistItemOut"][];
+            /** Missing */
+            missing: string[];
+            /** Onboarding Enabled */
+            onboarding_enabled: boolean;
+            /** Ready */
+            ready: boolean;
+            /** Retention Mismatch */
+            retention_mismatch: boolean;
+            /** Retention Months */
+            retention_months: number;
+        };
         /** CheckoutOut */
         CheckoutOut: {
             /** Code Url */
@@ -1893,6 +2063,85 @@ export interface components {
             revoked_at: string | null;
             /** Status */
             status: string;
+        };
+        /** KycDecisionIn */
+        KycDecisionIn: {
+            /** Approve */
+            approve: boolean;
+            /** Note */
+            note: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+        };
+        /** KycRevealOut */
+        KycRevealOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Id Number */
+            id_number: string;
+        };
+        /** KycStatusOut */
+        KycStatusOut: {
+            /** Accepting */
+            accepting: boolean;
+            /**
+             * Kyc Status
+             * @enum {string}
+             */
+            kyc_status: "none" | "pending" | "verified" | "rejected";
+            latest: components["schemas"]["KycSubmissionOut"] | null;
+        };
+        /** KycSubmissionOut */
+        KycSubmissionOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Customer Org Id
+             * Format: uuid
+             */
+            customer_org_id: string;
+            /** Decided At */
+            decided_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Id Masked */
+            id_masked: string;
+            /** Legal Rep Name */
+            legal_rep_name: string | null;
+            /** Provider */
+            provider: string;
+            /** Reason */
+            reason: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "verified" | "rejected";
+            /** Subject Name */
+            subject_name: string;
+            subject_type: components["schemas"]["SubjectType"];
+        };
+        /** KycSubmitIn */
+        KycSubmitIn: {
+            /** Id Number */
+            id_number: string;
+            /** Legal Rep Name */
+            legal_rep_name?: string | null;
+            /** Name */
+            name: string;
+            subject_type: components["schemas"]["SubjectType"];
         };
         /** LedgerAdjustIn */
         LedgerAdjustIn: {
@@ -2535,6 +2784,11 @@ export interface components {
             /** Retain */
             retain: boolean;
         };
+        /** RevokeOut */
+        RevokeOut: {
+            /** Onboarding Closed */
+            onboarding_closed: boolean;
+        };
         /** RoleBindingIn */
         RoleBindingIn: {
             /**
@@ -2589,6 +2843,15 @@ export interface components {
             reasoning: number | null;
             /** Tiers */
             tiers: components["schemas"]["PriceTierOut"][];
+        };
+        /** SignoffIn */
+        SignoffIn: {
+            /** Note */
+            note: string;
+            /** Reference */
+            reference: string;
+            /** Value */
+            value?: number | null;
         };
         /** SignupIn */
         SignupIn: {
@@ -2660,6 +2923,11 @@ export interface components {
             /** Received Micros */
             received_micros: number;
         };
+        /**
+         * SubjectType
+         * @enum {string}
+         */
+        SubjectType: "individual" | "enterprise";
         /** TokenIn */
         TokenIn: {
             /** Alias */
@@ -3113,6 +3381,96 @@ export interface operations {
             };
         };
     };
+    get_checklist_api_v1_compliance_checklist_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChecklistOut"];
+                };
+            };
+        };
+    };
+    sign_item_api_v1_compliance_checklist__item__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignoffIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChecklistOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revoke_item_api_v1_compliance_checklist__item__revoke_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevokeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     request_content_access_api_v1_content_access_requests_post: {
         parameters: {
             query?: never;
@@ -3386,6 +3744,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CustomerOrgOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    kyc_status_api_v1_customer_orgs__org_id__kyc_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KycStatusOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    submit_kyc_api_v1_customer_orgs__org_id__kyc_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KycSubmitIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KycSubmissionOut"];
                 };
             };
             /** @description Validation Error */
@@ -4451,6 +4875,109 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IssuedTokenOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_submissions_api_v1_kyc_submissions_get: {
+        parameters: {
+            query?: {
+                status?: ("pending" | "verified" | "rejected") | null;
+                customer_org_id?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KycSubmissionOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decide_submission_api_v1_kyc_submissions__submission_id__decision_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                submission_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KycDecisionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KycSubmissionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reveal_submission_api_v1_kyc_submissions__submission_id__reveal_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                submission_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KycRevealOut"];
                 };
             };
             /** @description Validation Error */

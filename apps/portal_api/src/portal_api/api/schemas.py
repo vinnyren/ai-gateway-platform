@@ -4,6 +4,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from gw_domain.identity import SubjectType
+
 
 class _Out(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -623,3 +625,79 @@ class UsageRecordOut(_Out):
     plan_units: int
     plan_field: str | None
     occurred_at: datetime
+
+
+# ---- 合规确认单与实名（P2-10） ----
+
+
+class ChecklistItemOut(BaseModel):
+    key: str
+    title: str
+    reference_hint: str
+    numeric: bool
+    signed: bool
+    reference: str | None = None
+    value: int | None = None
+    note: str | None = None
+    signed_by: str | None = None
+    signed_at: datetime | None = None
+
+
+class ChecklistOut(BaseModel):
+    items: list[ChecklistItemOut]
+    ready: bool
+    missing: list[str]
+    retention_mismatch: bool
+    # 部署实际执行的调用内容留存期限（月），留存期限一项须签这个值
+    retention_months: int
+    onboarding_enabled: bool
+
+
+class SignoffIn(NoteIn):
+    reference: str = Field(min_length=1, max_length=200)
+    value: int | None = Field(default=None, ge=1, le=120)
+
+
+class RevokeOut(BaseModel):
+    onboarding_closed: bool
+
+
+class KycSubmitIn(BaseModel):
+    subject_type: SubjectType
+    # 个人姓名或企业名称（与营业执照一致）
+    name: str = Field(min_length=1, max_length=100)
+    id_number: str = Field(min_length=1, max_length=40)
+    legal_rep_name: str | None = Field(default=None, max_length=50)
+
+
+class KycSubmissionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    customer_org_id: uuid.UUID
+    subject_type: SubjectType
+    subject_name: str
+    legal_rep_name: str | None
+    id_masked: str
+    status: Literal["pending", "verified", "rejected"]
+    provider: str
+    reason: str
+    created_at: datetime
+    decided_at: datetime | None
+
+
+class KycStatusOut(BaseModel):
+    kyc_status: Literal["none", "pending", "verified", "rejected"]
+    # 未配置主密钥时不接受提交
+    accepting: bool
+    latest: KycSubmissionOut | None
+
+
+class KycDecisionIn(NoteIn):
+    approve: bool
+    reason: str = Field(default="", max_length=200)
+
+
+class KycRevealOut(BaseModel):
+    id: uuid.UUID
+    id_number: str

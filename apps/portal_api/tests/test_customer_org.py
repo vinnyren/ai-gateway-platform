@@ -5,7 +5,7 @@ from typing import Any
 
 import httpx
 import pytest
-from portal_fakes import FakeIdP, FakeLiteLLM
+from portal_fakes import FakeIdP, FakeLiteLLM, sign_checklist
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -44,6 +44,7 @@ async def _verify_kyc(sessionmaker: async_sessionmaker[AsyncSession], org_id: st
 
 
 async def _enable_onboarding(client: httpx.AsyncClient, staff: dict[str, dict[str, str]]) -> None:
+    await sign_checklist(client, staff["compliance"])
     r = await client.put(
         "/api/v1/onboarding",
         json={"enabled": True, "note": "合规确认单已签"},

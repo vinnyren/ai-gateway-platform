@@ -310,6 +310,16 @@ app.kubernetes.io/component: {{ index . 1 }}
 - name: PORTAL_CONTENT_KEK
   valueFrom:
     secretKeyRef: { name: {{ .Values.secrets.contentKek.name }}, key: {{ .Values.secrets.contentKek.key }} }
+- name: PORTAL_KYC_PROVIDER
+  value: {{ .Values.portal.kyc.provider | quote }}
+- name: PORTAL_KYC_DAILY_ATTEMPTS
+  value: {{ .Values.portal.kyc.dailyAttempts | quote }}
+- name: PORTAL_KYC_KEK
+  valueFrom:
+    secretKeyRef: { name: {{ .Values.secrets.kyc.name }}, key: {{ .Values.secrets.kyc.kekKey }} }
+- name: PORTAL_KYC_DIGEST_KEY
+  valueFrom:
+    secretKeyRef: { name: {{ .Values.secrets.kyc.name }}, key: {{ .Values.secrets.kyc.digestKeyKey }} }
 - name: PORTAL_CONTENT_RETENTION_MONTHS
   value: {{ .Values.portal.contentRetentionMonths | quote }}
 - name: PORTAL_CLICKHOUSE_URL

@@ -142,3 +142,15 @@ p, finance, catalog, read
 p, auditor, catalog, read
 p, platform_admin, catalog, manage
 p, operations, catalog, manage
+p, compliance, kyc, read
+p, platform_admin, kyc, read
+p, operations, kyc, read
+p, auditor, kyc, read
+p, compliance, kyc, review
+p, compliance, kyc, reveal
+p, org_admin, kyc, submit
+p, org_admin, kyc, read_own
+p, compliance, kyc, read_own
+p, platform_admin, kyc, read_own
+p, operations, kyc, read_own
+p, auditor, kyc, read_own
