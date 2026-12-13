@@ -9,6 +9,7 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from gateway_ext.billing import Reserver
 from gateway_ext.content import OPT_OUT_FIELD
 from gateway_ext.hooks import GatewayHooks
 from gateway_ext.publisher import StreamPublisher
@@ -27,9 +28,17 @@ class _Recorder(StreamPublisher):
         return True
 
 
+class _NoReserve(Reserver):
+    """预扣另有 test_billing 覆盖；这里只验证留存与结算事件。"""
+
+    async def reserve(self, user_api_key_dict: Any, data: dict[str, Any]) -> None:
+        return None
+
+
 def _hooks() -> tuple[GatewayHooks, _Recorder, _Recorder]:
     usage, content = _Recorder(), _Recorder()
-    return GatewayHooks(publisher=usage, content_publisher=content), usage, content  # type: ignore[arg-type]
+    hooks = GatewayHooks(publisher=usage, content_publisher=content, reserver=_NoReserve())  # type: ignore[arg-type]
+    return hooks, usage, content
 
 
 def _kwargs(

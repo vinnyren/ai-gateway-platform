@@ -11,6 +11,7 @@
 from datetime import UTC, datetime
 from typing import Any
 
+from gateway_ext.billing import billing_stash
 from gw_contracts.events import PrincipalKind, UsageEvent, UsageTokens
 
 
@@ -78,6 +79,8 @@ def build_usage_event(kwargs: dict[str, Any]) -> UsageEvent | None:
         else datetime.now(UTC)
     )
     cost = payload.get("response_cost")
+    stash = billing_stash(kwargs) if principal_kind is PrincipalKind.CUSTOMER_ORG else {}
+    version = stash.get("price_version")
     return UsageEvent(
         call_id=str(kwargs.get("litellm_call_id") or payload["id"]),
         principal_kind=principal_kind,
@@ -91,4 +94,6 @@ def build_usage_event(kwargs: dict[str, Any]) -> UsageEvent | None:
         response_cost=float(cost) if isinstance(cost, int | float) else None,
         succeeded=payload.get("status") == "success",
         occurred_at=occurred_at,
+        hold_id=str(stash["hold_id"]) if stash.get("hold_id") else None,
+        price_version=version if isinstance(version, int) else None,
     )

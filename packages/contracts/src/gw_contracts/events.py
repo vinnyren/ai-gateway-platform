@@ -60,6 +60,9 @@ class UsageEvent(BaseModel):
     occurred_at: datetime
     usage_source: UsageSource = UsageSource.UPSTREAM
     employee_id: str | None = Field(default=None, description="部门令牌的持有员工")
+    hold_id: str | None = Field(
+        default=None, description="客户组织调用的预扣 id（网关生成），结算幂等键"
+    )
 
 
 CONTENT_STREAM = "content_events"
