@@ -60,6 +60,19 @@ app.kubernetes.io/component: {{ index . 1 }}
 {{- end -}}
 {{- end -}}
 
+{{/* 校验 PostgreSQL 服务端证书的 CA：CNPG 用 Operator 生成的 <cluster>-ca；外部实例可选配置 */}}
+{{- define "gw.pgCaSecret" -}}
+{{- if eq .Values.postgres.mode "cnpg" -}}
+{{- printf "%s-ca" (include "gw.pgCluster" .) -}}
+{{- else -}}
+{{- .Values.postgres.external.caSecret.name -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "gw.pgCaKey" -}}
+{{- if eq .Values.postgres.mode "cnpg" }}ca.crt{{ else }}{{ .Values.postgres.external.caSecret.key }}{{ end -}}
+{{- end -}}
+
 {{- define "gw.pgPort" -}}
 {{- if eq .Values.postgres.mode "cnpg" -}}5432{{- else -}}{{ .Values.postgres.external.port }}{{- end -}}
 {{- end -}}

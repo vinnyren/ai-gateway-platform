@@ -1,6 +1,7 @@
 {{- if .Values.keycloak.enabled }}
 {{- $kc := .Values.keycloak -}}
 {{- $name := include "gw.keycloakName" . -}}
+{{- $caSecret := include "gw.pgCaSecret" . -}}
 # 官方 Keycloak Operator（ADR-0011）。Service：{{ $name }}-service:8080；TLS 在 Ingress 终止。
 # 首个管理员口令由 Operator 生成在 Secret {{ $name }}-initial-admin，登录后应改为企业 IdP 账号管理。
 apiVersion: k8s.keycloak.org/v2beta1
@@ -20,6 +21,33 @@ spec:
     database: keycloak
     usernameSecret: { name: {{ .Values.secrets.dbKeycloak }}, key: username }
     passwordSecret: { name: {{ .Values.secrets.dbKeycloak }}, key: password }
+  # 到 PostgreSQL 的 JDBC 连接走 TLS：有 CA 时 verify-full（校验证书链与主机名），否则按 sslmode 只加密
+  additionalOptions:
+    - name: db-url-properties
+      {{- if $caSecret }}
+      value: "?sslmode=verify-full&sslrootcert=/opt/keycloak/conf/pg-ca/ca.crt"
+      {{- else }}
+      value: {{ printf "?sslmode=%s" .Values.postgres.sslmode | quote }}
+      {{- end }}
+  {{- if $caSecret }}
+  # Keycloak CR 没有挂载任意 Secret 的正式字段，CA 文件经 podTemplate 挂入
+  unsupported:
+    podTemplate:
+      spec:
+        containers:
+          - volumeMounts:
+              - name: pg-ca
+                mountPath: /opt/keycloak/conf/pg-ca
+                readOnly: true
+        volumes:
+          - name: pg-ca
+            secret:
+              secretName: {{ $caSecret }}
+              # CA Secret 里可能还有私钥（CNPG 的就有），只挂出证书
+              items:
+                - key: {{ include "gw.pgCaKey" . }}
+                  path: ca.crt
+  {{- end }}
   http:
     httpEnabled: true
   hostname:

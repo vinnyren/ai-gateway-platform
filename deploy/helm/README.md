@@ -53,6 +53,15 @@ helm test gw -n gateway
 迁移任务按 release 修订号命名，每次 `helm upgrade` 都会重跑（alembic 与 ClickHouse 迁移都幂等）；
 portal-api 与 portal-worker 的 init 容器等门户库迁移到最新版本后才启动。
 
+### PostgreSQL 连接加密
+
+- CNPG 模式下服务端拒绝一切未加密的 TCP 连接（`pg_hba` 首条用户规则 `hostnossl all all all reject`）。
+- Keycloak 以 `sslmode=verify-full` 连接，用 CNPG 生成的 CA（Secret `<release>-gateway-platform-pg-ca`，
+  只挂出 `ca.crt`）校验证书链与主机名；证书不对时 Keycloak 连不上库、无法就绪。
+- LiteLLM 与门户按 `postgres.sslmode`（默认 `require`）加密，不校验证书。
+- 外部 PostgreSQL：把服务端证书的 CA 放进 Secret 并配置 `postgres.external.caSecret`，Keycloak 即改用
+  `verify-full`；未配置时按 `postgres.sslmode` 只加密。服务端是否拒绝明文连接由外部实例自己配置。
+
 ### Valkey 高可用
 
 `valkey.mode`：
@@ -110,7 +119,8 @@ worker 写入，必须**先停 worker 再加副本**：新副本一进 Service�
 ## 5. 验证
 
 `deploy/k8s/e2e/run.sh` 在 kind 上完整走一遍：装 Operator → 构建并加载镜像 → 部署（ClickHouse 2 副本＋
-Keeper、Valkey Sentinel）→ `helm test` → 触发一次 PG 全量备份到对象存储 → Valkey 主库切换 → 下线一个
+Keeper、Valkey Sentinel）→ `helm test` → 确认 PG 强制 TLS（Keycloak verify-full、明文连接被拒）→
+触发一次 PG 全量备份到对象存储 → Valkey 主库切换 → 下线一个
 ClickHouse 副本跑压测冒烟 → 副本恢复后比对两副本数据一致。CI 的「K8s 端到端（kind）」任务执行它。
 
 ## 6. 容量与压测
@@ -131,5 +141,5 @@ deploy/k8s/loadtest/run.sh -n gateway-loadtest -r lt -o results.jsonl
 ## 已知限制（P1）
 
 - ClickHouse 为单分片（多副本见上），容量按单机规划；分片需要分布式表，未实现。
-- Keycloak 到 PostgreSQL 的连接未强制 TLS（集群内流量）。
+- LiteLLM 与门户到 PostgreSQL 只加密、不校验服务端证书（`sslmode=require`）。
 - 门户前端（portal_web）镜像尚未纳入 chart。
