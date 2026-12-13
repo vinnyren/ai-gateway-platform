@@ -1,0 +1,4 @@
+[
+  {"label": "冒烟-非流式", "args": ["--rate", "5", "--duration", "15", "--warmup", "5"]},
+  {"label": "冒烟-流式", "args": ["--concurrency", "4", "--stream", "--duration", "15", "--warmup", "5"]}
+]

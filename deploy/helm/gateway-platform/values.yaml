@@ -66,13 +66,21 @@ secrets:
 # 数据面：LiteLLM
 # ---------------------------------------------------------------------------
 litellm:
-  replicas: 3                     # 可用性目标 99.9%：≥3 副本跨可用区（方案 11.1）
+  replicas: 3                     # 可用性目标 99.9%：≥3 副本跨可用区（方案 11.1）；开启 HPA 时为最小副本数
   port: 4000
+  # 每个 pod 单进程（单 uvicorn worker），一个 worker 吃满一个核即饱和（docs/perf/P1-loadtest-report.md），
+  # 所以 CPU request 取 1 核、不设 CPU limit（避免 CFS 限流放大尾延迟），扩容靠加 pod
   resources:
-    requests: { cpu: 500m, memory: 1Gi }
+    requests: { cpu: "1", memory: 1Gi }
     limits: { memory: 2Gi }
+  # 按 CPU 利用率水平扩缩（需集群装有 metrics-server）。容量公式见压测报告
+  autoscaling:
+    enabled: true
+    maxReplicas: 30
+    targetCPUUtilizationPercentage: 60
   pdb:
     minAvailable: 2
+  terminationGracePeriodSeconds: 120
   # 按可用区打散；单可用区集群（如 kind）用 ScheduleAnyway 即可
   topologySpread:
     enabled: true

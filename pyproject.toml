@@ -69,8 +69,8 @@ strict = true
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-testpaths = ["packages", "apps/portal_api", "apps/portal_worker", "tools/license_gate"]
-pythonpath = ["tools/license_gate", "apps/portal_api/tests"]
+testpaths = ["packages", "apps/portal_api", "apps/portal_worker", "tools/license_gate", "tools/loadtest"]
+pythonpath = ["tools/license_gate", "tools/loadtest", "apps/portal_api/tests"]
 addopts = "--import-mode=importlib"
 
 # ---------- import-linter ----------

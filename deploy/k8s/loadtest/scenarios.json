@@ -1,0 +1,10 @@
+[
+  {"label": "饱和-非流式", "args": ["--concurrency", "400", "--procs", "4", "--duration", "60", "--warmup", "15"]},
+  {"label": "饱和-流式", "args": ["--concurrency", "400", "--procs", "4", "--stream", "--duration", "60", "--warmup", "15"]},
+  {"label": "200QPS-非流式", "args": ["--rate", "200", "--procs", "4", "--duration", "120", "--warmup", "15"]},
+  {"label": "500QPS-非流式", "args": ["--rate", "500", "--procs", "4", "--duration", "120", "--warmup", "15"]},
+  {"label": "1000QPS-非流式", "args": ["--rate", "1000", "--procs", "4", "--duration", "120", "--warmup", "15"]},
+  {"label": "2000QPS-非流式", "args": ["--rate", "2000", "--procs", "4", "--duration", "120", "--warmup", "15"]},
+  {"label": "200QPS-流式", "args": ["--rate", "200", "--procs", "4", "--stream", "--duration", "120", "--warmup", "15"]},
+  {"label": "500QPS-流式", "args": ["--rate", "500", "--procs", "4", "--stream", "--duration", "120", "--warmup", "15"]}
+]

@@ -58,6 +58,21 @@ portal-api 与 portal-worker 的 init 容器等门户库迁移到最新版本后
 `deploy/k8s/e2e/run.sh` 在 kind 上完整走一遍：装 Operator → 构建并加载镜像 → 部署 → `helm test` →
 触发一次 PG 全量备份到对象存储。CI 的「K8s 端到端（kind）」任务执行它。
 
+## 6. 容量与压测
+
+LiteLLM 每个 pod 单 worker，吃满一个核即饱和，CPU request 为 1 核、按 CPU 利用率 HPA 扩缩
+（`litellm.autoscaling`，需要 metrics-server）。所需核数按压测报告的容量公式估算
+（[`docs/perf/P1-loadtest-report.md`](../../docs/perf/P1-loadtest-report.md)）。
+
+生产硬件上校准：用同一 chart 在**独立 namespace** 装一套压测 release，再运行
+
+```bash
+deploy/k8s/loadtest/run.sh -n gateway-loadtest -r lt -o results.jsonl
+```
+
+它部署假上游并运行 `tools/loadtest/suite.py`（场景表 `deploy/k8s/loadtest/scenarios.json`），输出各场景吞吐与时延、
+多副本限流一致性、事件流积压。不要对生产 release 运行：压测产生的结算事件与调用内容会写进成本报表与内容留存。
+
 ## 已知限制（P1）
 
 - Valkey 为单主＋AOF；Sentinel 需要各客户端支持 Sentinel 发现。

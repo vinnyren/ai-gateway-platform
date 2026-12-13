@@ -1,0 +1,11 @@
+# 压测用 LiteLLM 配置：与 Helm chart 渲染出的生产配置一致（插件回调、DB 投影渠道），
+# 不挂 Langfuse（压测不向观测后端写数据）。渠道与令牌由 setup_litellm.py 经管理 API 写入，
+# 与门户投影的路径相同。
+litellm_settings:
+  callbacks:
+    - gateway_ext.hooks.proxy_handler_instance
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+  database_url: os.environ/DATABASE_URL
+  store_model_in_db: true
