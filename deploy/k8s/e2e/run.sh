@@ -23,6 +23,12 @@ diagnose() {
     echo "---- $pod"
     kubectl -n "$NS" logs "$pod" --all-containers --tail=40 || true
   done
+  # 协调库（Valkey）相关的完整日志：熔断、切换期间的报错常在 40 行之外
+  for pod in $(kubectl -n "$NS" get pods -l app.kubernetes.io/component=litellm -o name 2>/dev/null); do
+    echo "---- $pod（Redis/Sentinel 相关）"
+    kubectl -n "$NS" logs "$pod" | grep -iE "redis|sentinel|breaker|valkey" | grep -v "^ " | cut -c1-240 \
+      | uniq -c | tail -60 || true
+  done
   kubectl -n cnpg-system logs deploy/barman-cloud --tail=40 || true
 }
 

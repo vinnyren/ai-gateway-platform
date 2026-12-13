@@ -83,6 +83,10 @@ litellm:
   pdb:
     minAvailable: 2
   terminationGracePeriodSeconds: 120
+  # LiteLLM 协调库熔断：连续失败后熔断，期间限流与花费计数退回各副本本地（放大 N 倍），
+  # 过了恢复时间才重新探测。默认 60 s 会让一次 Valkey 主库切换之后整整一分钟限流不准；
+  # 切换本身约 10 s，所以缩短到 10 s（REDIS_CIRCUIT_BREAKER_RECOVERY_TIMEOUT）
+  redisBreakerRecoverySeconds: 10
   # 按可用区打散；单可用区集群（如 kind）用 ScheduleAnyway 即可
   topologySpread:
     enabled: true

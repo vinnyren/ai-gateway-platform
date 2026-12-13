@@ -108,6 +108,8 @@ spec:
               value: {{ include "gw.valkeyUrl" (list . 0) | quote }}
             - name: GATEWAY_VALKEY_MIN_REPLICAS
               value: {{ include "gw.publisherMinReplicas" . | quote }}
+            - name: REDIS_CIRCUIT_BREAKER_RECOVERY_TIMEOUT
+              value: {{ .Values.litellm.redisBreakerRecoverySeconds | quote }}
             {{- if .Values.langfuse.host }}
             - name: LANGFUSE_OTEL_HOST
               value: {{ .Values.langfuse.host | quote }}
