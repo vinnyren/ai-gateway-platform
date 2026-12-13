@@ -282,6 +282,33 @@ async def test_shred_destroys_expired_keys_then_purges_objects(
     assert verify.json()["ok"]
 
 
+async def test_shred_drill_only_touches_given_department(
+    archive: ContentArchive, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    """演练：把日期设到未来、只销毁指定部门；其他部门同日内容不受影响，审计带演练标注。"""
+    drill, other = str(uuid.uuid4()), str(uuid.uuid4())
+    await _archive_call(archive, drill, "d-1")
+    await _archive_call(archive, other, "o-1")
+    report = await shred_expired(
+        sessionmaker,
+        archive.objects,
+        today=date(2027, 12, 31),
+        principal_id=drill,
+        note="drill: as of 2027-12-31",
+    )
+    assert (report.destroyed, report.purged_objects) == (1, 1)
+    assert await archive.keys.data_key(PrincipalKind.DEPARTMENT, drill, DAY, create=False) is None
+    assert await archive.keys.data_key(PrincipalKind.DEPARTMENT, other, DAY, create=False)
+    assert await archive.objects.keys(f"department/{other}/")
+    async with sessionmaker() as session:
+        notes = (
+            await session.scalars(
+                select(AuditLog.note).where(AuditLog.resource_type == "content_key")
+            )
+        ).all()
+    assert notes == ["drill: as of 2027-12-31"] * 2
+
+
 async def test_content_key_table_matches_shared_definition(database_url: str) -> None:
     """content_key 的 DDL 在 Alembic 迁移里，Table 定义在 gw_contracts，两者必须一致。"""
     engine = make_engine(database_url)

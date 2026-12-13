@@ -29,7 +29,8 @@ import argparse
 import asyncio
 import logging
 import sys
-from datetime import UTC, datetime
+import uuid
+from datetime import UTC, date, datetime
 
 from gw_contracts.clickhouse import ClickHouse
 from gw_contracts.content_archive import ObjectStore
@@ -69,7 +70,9 @@ async def reconcile(settings: Settings) -> int:
     return 1 if still_failing else 0
 
 
-async def shred_content(settings: Settings) -> int:
+async def shred_content(
+    settings: Settings, as_of: date | None = None, department: uuid.UUID | None = None
+) -> int:
     engine = make_engine(settings.database_url)
     objects = ObjectStore.create(
         settings.s3_endpoint,
@@ -80,7 +83,12 @@ async def shred_content(settings: Settings) -> int:
     )
     try:
         report = await shred_expired(
-            make_sessionmaker(engine), objects, months=settings.content_retention_months
+            make_sessionmaker(engine),
+            objects,
+            today=as_of,
+            months=settings.content_retention_months,
+            principal_id=str(department) if department else None,
+            note=f"drill: as of {as_of}" if as_of else None,
         )
     finally:
         await engine.dispose()
@@ -187,13 +195,22 @@ async def anchor_audit(settings: Settings) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="portal_api.maintenance")
+    # 加密销毁演练：把「今天」设到未来让指定部门的内容提前到期；必须同时指定部门，避免误销毁全部内容
+    parser.add_argument(
+        "--as-of", type=date.fromisoformat, help="shred-content 演练：按该日期判断到期"
+    )
+    parser.add_argument("--department", type=uuid.UUID, help="shred-content 演练：只销毁该部门")
     parser.add_argument(
         "task", choices=["reconcile", "shred-content", "budget-guard", "sync-staff", "anchor-audit"]
     )
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO)
+    if (args.as_of or args.department) and (
+        args.task != "shred-content" or not (args.as_of and args.department)
+    ):
+        parser.error("--as-of 与 --department 只用于 shred-content 演练，且必须同时给出")
     if args.task == "shred-content":
-        return asyncio.run(shred_content(Settings()))
+        return asyncio.run(shred_content(Settings(), args.as_of, args.department))
     if args.task == "budget-guard":
         return asyncio.run(budget_guard(Settings()))
     if args.task == "sync-staff":

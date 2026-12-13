@@ -130,6 +130,9 @@ kubectl -n "$NS" wait --for=condition=complete job/e2e-anchor-audit --timeout=30
 kubectl -n "$NS" logs job/e2e-anchor-audit | tail -2
 kubectl -n "$NS" exec -i "$api" -- python - < "$HERE/audit_anchor_probe.py"
 
+step "内容加密销毁演练：真实调用留存 → 可解密 → shred-content 演练 → 密钥销毁、对象删除、入审计"
+kubectl -n "$NS" exec -i "$api" -- python - < "$HERE/content_shred_drill.py"
+
 step "PostgreSQL 强制 TLS：Keycloak 以 verify-full 连接，未加密连接被服务端拒绝"
 PG="$RELEASE-gateway-platform-pg"
 primary=$(kubectl -n "$NS" get cluster "$PG" -o jsonpath='{.status.currentPrimary}')
