@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -67,9 +68,13 @@ class TokenIn(BaseModel):
 
 
 class TokenOut(_Out):
+    """部门令牌带 department_id / employee_id，客户组织令牌带 customer_org_id / member_id。"""
+
     id: uuid.UUID
-    department_id: uuid.UUID
-    employee_id: uuid.UUID
+    department_id: uuid.UUID | None
+    employee_id: uuid.UUID | None
+    customer_org_id: uuid.UUID | None = None
+    member_id: uuid.UUID | None = None
     project_id: uuid.UUID | None
     alias: str
     models: list[str]
@@ -87,6 +92,7 @@ class MeOut(BaseModel):
     realm: str
     platform_roles: list[str]
     employee: EmployeeOut | None
+    member: "MemberOut | None" = None
 
 
 class AnchorReportOut(BaseModel):
@@ -178,3 +184,80 @@ class QuoteOut(BaseModel):
     version: int
     sell_micros: int | None
     cost_micros: int | None
+
+
+# ---- 客户组织 ----
+
+
+class SignupIn(BaseModel):
+    org_name: str = Field(min_length=1, max_length=100)
+    display_name: str = Field(min_length=1, max_length=100)
+
+
+class CustomerOrgOut(_Out):
+    id: uuid.UUID
+    name: str
+    status: str
+    billing_mode: str
+    price_tier: str
+    credit_limit_micros: int
+    kyc_status: str
+    litellm_team_id: str | None
+    opened_at: datetime | None
+    created_at: datetime
+
+
+class MemberIn(BaseModel):
+    idp_subject: str = Field(min_length=1, max_length=255)
+    display_name: str = Field(min_length=1, max_length=100)
+    role: Literal["org_admin", "org_member"] = "org_member"
+
+
+class MemberOut(_Out):
+    id: uuid.UUID
+    customer_org_id: uuid.UUID
+    idp_subject: str
+    display_name: str
+    role: str
+    status: str
+
+
+class NoteIn(BaseModel):
+    note: str = Field(min_length=1, max_length=2000)
+
+
+class OnboardingIn(NoteIn):
+    enabled: bool
+
+
+class OnboardingOut(BaseModel):
+    enabled: bool
+
+
+class PriceTierIn(NoteIn):
+    tier: str = Field(min_length=1, max_length=50)
+
+
+class CustomerTokenIn(BaseModel):
+    alias: str = Field(min_length=1, max_length=100)
+    models: list[str] = Field(default_factory=list, max_length=50)
+    # 为空表示给自己签发；给其他成员签发需要 token:manage
+    member_id: uuid.UUID | None = None
+
+
+class CustomerTokenOut(_Out):
+    id: uuid.UUID
+    customer_org_id: uuid.UUID
+    member_id: uuid.UUID
+    alias: str
+    models: list[str]
+    status: str
+    created_at: datetime
+    revoked_at: datetime | None
+
+
+class IssuedCustomerTokenOut(CustomerTokenOut):
+    key: str  # 明文只在签发时返回一次
+
+
+MeOut.model_rebuild()

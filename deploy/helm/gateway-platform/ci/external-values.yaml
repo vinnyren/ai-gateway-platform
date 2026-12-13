@@ -21,6 +21,8 @@ keycloak:
 portal:
   oidc:
     issuer: https://sso.example.com/realms/staff
+    customer:
+      issuer: https://sso.example.com/realms/customer
   idpSync:
     adminUrl: https://sso.example.com
 ingress:

@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from gw_contracts.litellm_admin import LiteLLMAdmin
 from portal_api import audit
 from portal_api.auth import Principal, current_principal
-from portal_api.authz import allowed, roles_in
+from portal_api.authz import allowed, roles_in, roles_in_org
 
 
 async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
@@ -49,6 +49,22 @@ async def require(
     """校验权限，返回主体在该部门内的角色集合；无权限时 403。"""
     enforcer: casbin.Enforcer = request.app.state.enforcer
     roles = await roles_in(session, principal, department_id)
+    if not allowed(enforcer, roles, obj, act):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "forbidden")
+    return roles
+
+
+async def require_org(
+    request: Request,
+    session: AsyncSession,
+    principal: Principal,
+    customer_org_id: uuid.UUID,
+    obj: str,
+    act: str,
+) -> set[str]:
+    """在客户组织域内校验权限，返回主体在该组织内的角色集合；无权限时 403。"""
+    enforcer: casbin.Enforcer = request.app.state.enforcer
+    roles = await roles_in_org(session, principal, customer_org_id)
     if not allowed(enforcer, roles, obj, act):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "forbidden")
     return roles

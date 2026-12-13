@@ -124,12 +124,19 @@ class LiteLLMAdmin:
         *,
         models: list[str],
         metadata: dict[str, Any],
+        budget: TeamBudget | None = None,
     ) -> IssuedKey:
-        data = await self._call(
-            "POST",
-            "/key/generate",
-            json={"key_alias": alias, "team_id": team_id, "models": models, "metadata": metadata},
-        )
+        """budget 为 key 自身的花费上限（如日熔断），与 team 预算独立。"""
+        payload: dict[str, Any] = {
+            "key_alias": alias,
+            "team_id": team_id,
+            "models": models,
+            "metadata": metadata,
+        }
+        if budget is not None:
+            payload["max_budget"] = budget.max_budget
+            payload["budget_duration"] = budget.budget_duration
+        data = await self._call("POST", "/key/generate", json=payload)
         plaintext = str(data["key"])
         key_hash = data.get("token_id") or hash_key(plaintext)
         return IssuedKey(plaintext=plaintext, key_hash=str(key_hash))

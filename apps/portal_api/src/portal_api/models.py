@@ -1,7 +1,7 @@
 """门户库 ORM 模型。术语见仓库根目录 CONTEXT.md。
 
 P1：内控侧主体（部门、员工、项目、令牌）、审计、角色绑定与审批。
-P2：价目表。
+P2：价目表；客户组织、成员，令牌归属扩展为「部门＋员工」或「客户组织＋成员」。
 """
 
 import enum
@@ -111,6 +111,103 @@ class Project(Timestamped, Base):
     name: Mapped[str] = mapped_column(String(100))
 
 
+class CustomerOrgStatus(enum.StrEnum):
+    PENDING = "pending"  # 已注册，尚未开户（实名未通过或开户开关关闭）
+    ACTIVE = "active"
+    FROZEN = "frozen"  # 内容违规冻结，解冻须审批（方案 5.12）
+    OVERDUE_SUSPENDED = "overdue_suspended"  # 月结逾期（方案 5.9）
+    CLOSED = "closed"
+
+
+class BillingMode(enum.StrEnum):
+    PREPAID = "prepaid"
+    POSTPAID = "postpaid"
+
+
+class KycStatus(enum.StrEnum):
+    NONE = "none"
+    PENDING = "pending"
+    VERIFIED = "verified"
+    REJECTED = "rejected"
+
+
+class CustomerOrg(Timestamped, Base):
+    """客户组织（方案 5.1）：外部付费方。个人开发者是只有一名成员的客户组织。"""
+
+    __tablename__ = "customer_org"
+    __table_args__ = (
+        CheckConstraint("credit_limit_micros >= 0", name="credit_limit_non_negative"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    name: Mapped[str] = mapped_column(String(100))
+    status: Mapped[CustomerOrgStatus] = mapped_column(
+        Enum(
+            CustomerOrgStatus,
+            name="customer_org_status",
+            values_callable=lambda e: [m.value for m in e],
+        ),
+        default=CustomerOrgStatus.PENDING,
+    )
+    billing_mode: Mapped[BillingMode] = mapped_column(
+        Enum(BillingMode, name="billing_mode", values_callable=lambda e: [m.value for m in e]),
+        default=BillingMode.PREPAID,
+    )
+    # 价格等级名，须存在于当前价目表的 tiers 中；投影为 team metadata.price_tier
+    price_tier: Mapped[str] = mapped_column(String(50), default="standard")
+    # 授信额度：余额可透支到的下限（微元）；预付费为 0，只能经审批修改（方案 5.9）
+    credit_limit_micros: Mapped[int] = mapped_column(BigInteger, default=0)
+    kyc_status: Mapped[KycStatus] = mapped_column(
+        Enum(KycStatus, name="kyc_status", values_callable=lambda e: [m.value for m in e]),
+        default=KycStatus.NONE,
+    )
+    # LiteLLM team 投影：org-<uuid>，开户时建立
+    litellm_team_id: Mapped[str | None] = mapped_column(String(64), unique=True)
+    opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class MemberRole(enum.StrEnum):
+    ORG_ADMIN = "org_admin"
+    ORG_MEMBER = "org_member"
+
+
+class MemberStatus(enum.StrEnum):
+    ACTIVE = "active"
+    DISABLED = "disabled"
+
+
+class Member(Timestamped, Base):
+    """客户组织的成员，身份来自 customer realm。一个 customer realm 账号只属于一个客户组织。"""
+
+    __tablename__ = "member"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    customer_org_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("customer_org.id"), index=True)
+    idp_subject: Mapped[str] = mapped_column(String(255), unique=True)
+    display_name: Mapped[str] = mapped_column(String(100))
+    role: Mapped[MemberRole] = mapped_column(
+        Enum(MemberRole, name="member_role", values_callable=lambda e: [m.value for m in e]),
+        default=MemberRole.ORG_MEMBER,
+    )
+    status: Mapped[MemberStatus] = mapped_column(
+        Enum(MemberStatus, name="member_status", values_callable=lambda e: [m.value for m in e]),
+        default=MemberStatus.ACTIVE,
+    )
+
+
+class PlatformFlag(Base):
+    """平台级开关。customer_onboarding：客户组织开户开关，由合规角色持有（方案 13.2）。"""
+
+    __tablename__ = "platform_flag"
+
+    name: Mapped[str] = mapped_column(String(50), primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    updated_by: Mapped[str] = mapped_column(String(255))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+
 class TokenStatus(enum.StrEnum):
     PENDING = "pending"  # 已落库，尚未投影到 LiteLLM
     ACTIVE = "active"
@@ -119,13 +216,29 @@ class TokenStatus(enum.StrEnum):
 
 
 class ApiToken(Timestamped, Base):
-    """令牌。只保存 LiteLLM 的 key 哈希，从不保存明文。"""
+    """令牌。只保存 LiteLLM 的 key 哈希，从不保存明文。
+
+    归属二选一：部门＋员工（可挂项目），或客户组织＋成员（不挂项目），由数据库约束保证。
+    """
 
     __tablename__ = "api_token"
+    __table_args__ = (
+        CheckConstraint(
+            "(department_id IS NOT NULL AND employee_id IS NOT NULL"
+            " AND customer_org_id IS NULL AND member_id IS NULL)"
+            " OR (department_id IS NULL AND employee_id IS NULL AND project_id IS NULL"
+            " AND customer_org_id IS NOT NULL AND member_id IS NOT NULL)",
+            name="api_token_one_owner",
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
-    department_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("department.id"), index=True)
-    employee_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("employee.id"), index=True)
+    department_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("department.id"), index=True)
+    employee_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("employee.id"), index=True)
+    customer_org_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("customer_org.id"), index=True
+    )
+    member_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("member.id"), index=True)
     project_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("project.id"))
     alias: Mapped[str] = mapped_column(String(100))
     models: Mapped[list[str]] = mapped_column(ARRAY(String(200)), default=list)

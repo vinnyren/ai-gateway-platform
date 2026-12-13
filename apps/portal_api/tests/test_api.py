@@ -43,7 +43,11 @@ async def test_requires_valid_token(client: httpx.AsyncClient, idp: FakeIdP) -> 
         "realm": "staff",
         "platform_roles": ["auditor"],
         "employee": None,
+        "member": None,
     }
+    # 不受信的 issuer（即便签名密钥相同）一律拒绝
+    other_realm = idp.headers("x", iss="http://idp.test/realms/other")
+    assert (await client.get("/api/v1/me", headers=other_realm)).status_code == 401
 
 
 async def test_department_projected_to_team(

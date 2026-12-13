@@ -12,9 +12,16 @@ import jwt
 from cryptography.hazmat.primitives.asymmetric import rsa
 
 from gw_contracts.litellm_admin import LiteLLMAdmin, hash_key
-from portal_api.auth import JwksCache, TokenVerifier
+from portal_api.auth import (
+    CUSTOMER_REALM,
+    STAFF_REALM,
+    JwksCache,
+    MultiRealmVerifier,
+    TokenVerifier,
+)
 
 ISSUER = "http://idp.test/realms/staff"
+CUSTOMER_ISSUER = "http://idp.test/realms/customer"
 AUDIENCE = "portal"
 
 
@@ -100,13 +107,39 @@ class FakeIdP:
         self._key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         self.kid = uuid.uuid4().hex
         jwk = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(self._key.public_key()))
-        self.jwks = {"keys": [jwk | {"kid": self.kid, "alg": "RS256", "use": "sig"}]}
+        # 与 Keycloak 一样，JWKS 里除签名密钥外还有一把加密用的 RSA-OAEP 密钥（use=enc）
+        enc_key = rsa.generate_private_key(public_exponent=65537, key_size=2048).public_key()
+        enc = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(enc_key))
+        self.jwks = {
+            "keys": [
+                enc | {"kid": uuid.uuid4().hex, "alg": "RSA-OAEP", "use": "enc"},
+                jwk | {"kid": self.kid, "alg": "RS256", "use": "sig"},
+            ]
+        }
 
-    def verifier(self) -> TokenVerifier:
+    def verifier(self) -> MultiRealmVerifier:
+        """staff 与 customer 两个 realm，用同一把测试签名密钥。"""
+
         async def fetch() -> dict[str, Any]:
             return self.jwks
 
-        return TokenVerifier(JwksCache(fetch, min_refresh=0), issuer=ISSUER, audience=AUDIENCE)
+        return MultiRealmVerifier(
+            [
+                TokenVerifier(
+                    JwksCache(fetch, min_refresh=0),
+                    issuer=ISSUER,
+                    audience=AUDIENCE,
+                    realm=STAFF_REALM,
+                ),
+                TokenVerifier(
+                    JwksCache(fetch, min_refresh=0),
+                    issuer=CUSTOMER_ISSUER,
+                    audience=AUDIENCE,
+                    trust_roles=False,
+                    realm=CUSTOMER_REALM,
+                ),
+            ]
+        )
 
     def token(self, sub: str, roles: list[str] | None = None, **overrides: Any) -> str:
         now = int(time.time())
@@ -122,3 +155,7 @@ class FakeIdP:
 
     def headers(self, sub: str, roles: list[str] | None = None, **overrides: Any) -> dict[str, str]:
         return {"Authorization": f"Bearer {self.token(sub, roles, **overrides)}"}
+
+    def customer_headers(self, sub: str, **overrides: Any) -> dict[str, str]:
+        """customer realm 的令牌（成员）。"""
+        return self.headers(sub, iss=CUSTOMER_ISSUER, **overrides)

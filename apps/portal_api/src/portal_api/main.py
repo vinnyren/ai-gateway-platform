@@ -11,23 +11,53 @@ from portal_api.api import (
     approval_routes,
     audit_routes,
     content_routes,
+    customer_routes,
     price_routes,
     report_routes,
 )
 from portal_api.api.routes import router
 from portal_api.audit_anchor import AnchorStore, anchor_store
-from portal_api.auth import JwksCache, TokenVerifier, http_jwks_fetcher
+from portal_api.auth import (
+    CUSTOMER_REALM,
+    STAFF_REALM,
+    JwksCache,
+    MultiRealmVerifier,
+    TokenVerifier,
+    http_jwks_fetcher,
+)
 from portal_api.authz import load_enforcer
 from portal_api.content import ContentArchive
 from portal_api.db import make_engine, make_sessionmaker
 from portal_api.settings import Settings
 
 
+def _verifier(settings: Settings) -> MultiRealmVerifier:
+    verifiers = [
+        TokenVerifier(
+            JwksCache(http_jwks_fetcher(settings.oidc_jwks_url)),
+            issuer=settings.oidc_issuer,
+            audience=settings.oidc_audience,
+            realm=STAFF_REALM,
+        )
+    ]
+    if settings.oidc_customer_issuer:
+        verifiers.append(
+            TokenVerifier(
+                JwksCache(http_jwks_fetcher(settings.oidc_customer_jwks_url)),
+                issuer=settings.oidc_customer_issuer,
+                audience=settings.oidc_audience,
+                trust_roles=False,
+                realm=CUSTOMER_REALM,
+            )
+        )
+    return MultiRealmVerifier(verifiers)
+
+
 def create_app(
     settings: Settings | None = None,
     *,
     sessionmaker: async_sessionmaker[AsyncSession] | None = None,
-    token_verifier: TokenVerifier | None = None,
+    token_verifier: TokenVerifier | MultiRealmVerifier | None = None,
     litellm: LiteLLMAdmin | None = None,
     content: ContentArchive | None = None,
     clickhouse: ClickHouse | None = None,
@@ -93,17 +123,14 @@ def create_app(
     app.state.content = content
     app.state.clickhouse = clickhouse
     app.state.anchors = anchors
-    app.state.token_verifier = token_verifier or TokenVerifier(
-        JwksCache(http_jwks_fetcher(settings.oidc_jwks_url)),
-        issuer=settings.oidc_issuer,
-        audience=settings.oidc_audience,
-    )
+    app.state.token_verifier = token_verifier or _verifier(settings)
     app.include_router(router)
     app.include_router(approval_routes.router)
     app.include_router(content_routes.router)
     app.include_router(report_routes.router)
     app.include_router(audit_routes.router)
     app.include_router(price_routes.router)
+    app.include_router(customer_routes.router)
 
     @app.get("/healthz", tags=["ops"])
     async def healthz() -> dict[str, str]:

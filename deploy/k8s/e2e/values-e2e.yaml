@@ -71,6 +71,9 @@ keycloak:
   staffRealm:
     portalRedirectUris: ["http://portal.e2e.local/*"]
     portalWebOrigins: ["http://portal.e2e.local"]
+  customerRealm:
+    portalRedirectUris: ["http://portal.e2e.local/*"]
+    portalWebOrigins: ["http://portal.e2e.local"]
 
 ingress:
   enabled: true

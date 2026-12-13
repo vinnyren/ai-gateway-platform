@@ -69,7 +69,7 @@ async def _version(
     elif version.isdigit():
         book = await session.get(PriceBookVersion, int(version))
     else:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "version must be a number")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "version must be a number")
     if book is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "price book version not found")
     return book

@@ -188,6 +188,26 @@ app.kubernetes.io/component: {{ index . 1 }}
 {{- end -}}
 {{- end -}}
 
+{{- define "gw.oidcCustomerIssuer" -}}
+{{- if .Values.portal.oidc.customer.issuer -}}
+{{- .Values.portal.oidc.customer.issuer -}}
+{{- else if .Values.keycloak.enabled -}}
+{{- printf "%s/realms/customer" (trimSuffix "/" (required "keycloak.hostname 必填" .Values.keycloak.hostname)) -}}
+{{- else -}}
+{{- fail "portal.oidc.customer.enabled 时须设置 portal.oidc.customer.issuer（未启用内置 Keycloak）" -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "gw.oidcCustomerJwksUrl" -}}
+{{- if .Values.portal.oidc.customer.jwksUrl -}}
+{{- .Values.portal.oidc.customer.jwksUrl -}}
+{{- else if .Values.keycloak.enabled -}}
+{{- printf "http://%s-service:8080/realms/customer/protocol/openid-connect/certs" (include "gw.keycloakName" .) -}}
+{{- else -}}
+{{- printf "%s/protocol/openid-connect/certs" (include "gw.oidcCustomerIssuer" .) -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "gw.oidcJwksUrl" -}}
 {{- if .Values.portal.oidc.jwksUrl -}}
 {{- .Values.portal.oidc.jwksUrl -}}
@@ -249,6 +269,12 @@ app.kubernetes.io/component: {{ index . 1 }}
   value: {{ .Values.portal.oidc.audience | quote }}
 - name: PORTAL_OIDC_JWKS_URL
   value: {{ include "gw.oidcJwksUrl" . | quote }}
+{{- if .Values.portal.oidc.customer.enabled }}
+- name: PORTAL_OIDC_CUSTOMER_ISSUER
+  value: {{ include "gw.oidcCustomerIssuer" . | quote }}
+- name: PORTAL_OIDC_CUSTOMER_JWKS_URL
+  value: {{ include "gw.oidcCustomerJwksUrl" . | quote }}
+{{- end }}
 - name: PORTAL_S3_ENDPOINT
   value: {{ .Values.contentStore.endpoint | quote }}
 - name: PORTAL_S3_BUCKET

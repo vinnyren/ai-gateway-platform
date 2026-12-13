@@ -164,6 +164,12 @@ portal:
     audience: portal
     # 为空且 keycloak.enabled 时走集群内 Keycloak 服务取 JWKS
     jwksUrl: ""
+    # customer realm（客户组织成员，开放注册）；门户不信任该 realm 令牌中的任何角色
+    customer:
+      enabled: true
+      # 为空时由 keycloak.hostname 推出 {hostname}/realms/customer；外部 IdP 时必填
+      issuer: ""
+      jwksUrl: ""
 
 # 内容留存对象存储（ADR-0004：复用现有 S3 兼容存储，或自建 SeaweedFS）
 contentStore:
@@ -304,6 +310,19 @@ keycloak:
     # 门户前端（SPA，授权码＋PKCE）允许的回调地址
     portalRedirectUris: []
     portalWebOrigins: []
+  # 客户 realm：开放注册（方案 5.10）。配置了 SMTP 才开启邮箱验证，否则新账号无法完成验证
+  customerRealm:
+    import: true
+    portalRedirectUris: []
+    portalWebOrigins: []
+    smtp:
+      host: ""
+      port: 465
+      from: ""
+      ssl: true
+      user: ""
+      # 口令放在 Secret 中，经 RealmImport placeholders 注入
+      passwordSecret: { name: "", key: password }
 
 # ---------------------------------------------------------------------------
 # 入口（TLS 在 Ingress 终止）

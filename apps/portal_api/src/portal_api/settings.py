@@ -16,6 +16,11 @@ class Settings(BaseSettings):
     oidc_issuer: str = "http://localhost:8080/realms/staff"
     oidc_audience: str = "portal"
     oidc_jwks_url: str = "http://localhost:8080/realms/staff/protocol/openid-connect/certs"
+    # Keycloak customer realm（客户组织成员）；issuer 为空表示不接受客户登录
+    oidc_customer_issuer: str = ""
+    oidc_customer_jwks_url: str = ""
+    # 客户组织令牌在 LiteLLM 上的日熔断上限（方案 5.4 第二道闸，微元）：预扣失效时的兜底
+    customer_key_daily_fuse_micros: int = 5_000_000_000
     # 离职断权同步（sync-staff）：Keycloak 根地址与 staff realm 内的只读服务账号客户端
     idp_admin_url: str = "http://localhost:8080"
     idp_realm: str = "staff"
