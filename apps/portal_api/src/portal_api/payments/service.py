@@ -13,7 +13,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from gw_contracts import ledger_store
@@ -312,7 +312,8 @@ async def poll_pending(
                     PaymentOrder.channel.in_([c.value for c in gateways]),
                     PaymentOrder.created_at <= now - timedelta(seconds=query_after_s),
                 )
-                .order_by(PaymentOrder.created_at)
+                # 最久没查过的先查：积压超过 limit 时轮流覆盖，查单持续失败的单不会饿死后面的单
+                .order_by(PaymentOrder.last_queried_at.asc().nulls_first(), PaymentOrder.created_at)
                 .limit(limit)
             )
         )
@@ -323,6 +324,15 @@ async def poll_pending(
         except PaymentChannelError as exc:
             logger.warning("query %s failed: %s", order.out_trade_no, exc)
             result.failed += 1
+            async with sessionmaker() as session, session.begin():
+                await session.execute(
+                    update(PaymentOrder)
+                    .where(
+                        PaymentOrder.id == order.id,
+                        PaymentOrder.status == OrderStatus.CREATED.value,
+                    )
+                    .values(last_queried_at=now)
+                )
             continue
         async with sessionmaker() as session, session.begin():
             if trade.state is TradeState.PAID:

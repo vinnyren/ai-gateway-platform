@@ -24,7 +24,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from gw_domain.ledger import Account, statement_settle
-from gw_domain.payments import Channel, check_amount
+from gw_domain.payments import check_amount
 from gw_domain.plans import BILLING_TZ
 from gw_domain.statements import (
     DEFAULT_OVERDUE_GRACE_DAYS,
@@ -34,7 +34,7 @@ from gw_domain.statements import (
     due_date,
     is_overdue,
 )
-from portal_api import audit, platform_settings
+from portal_api import audit, bank_reference, platform_settings
 from portal_api.approvals import ApprovalError, ApprovalKind, register
 from portal_api.ledger import post
 from portal_api.models import (
@@ -47,7 +47,6 @@ from portal_api.models import (
     LedgerTxn,
     LedgerTxnKind,
     MonthlyStatement,
-    PaymentOrder,
     StatementPayment,
 )
 
@@ -422,23 +421,6 @@ async def _statement_snapshot(session: AsyncSession, target_id: str) -> dict[str
     return statement_state(statement)
 
 
-async def reference_used(session: AsyncSession, reference: str) -> bool:
-    """银行流水号是否已用于对公转账入账或账单核销。"""
-    used = await session.scalar(
-        select(PaymentOrder.id).where(
-            PaymentOrder.channel == Channel.BANK_TRANSFER.value,
-            PaymentOrder.provider_trade_no == reference,
-        )
-    )
-    if used is not None:
-        return True
-    return (
-        await session.scalar(
-            select(StatementPayment.id).where(StatementPayment.bank_reference == reference)
-        )
-    ) is not None
-
-
 async def _settle(
     session: AsyncSession, approval: Approval, payload: BaseModel
 ) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -451,7 +433,7 @@ async def _settle(
     outstanding = statement.amount_due_micros - statement.paid_micros
     if payload.received_micros > outstanding:
         raise ApprovalError(422, f"received exceeds the outstanding amount ({outstanding} micros)")
-    if await reference_used(session, payload.bank_reference):
+    if not await bank_reference.claim(session, payload.bank_reference):
         raise ApprovalError(409, "this bank reference is already used")
     before = statement_state(statement)
     posted = await post(

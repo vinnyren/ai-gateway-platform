@@ -176,13 +176,20 @@ async def _settle(
     new_status: KycSubmissionStatus,
     reason: str,
 ) -> None:
-    """写结果；同一证件被另一组织抢先实名（唯一索引冲突）时改为驳回。"""
-    row.status = new_status
-    row.reason = reason
+    """写结果；同一证件被另一组织抢先实名（唯一索引冲突）时改为驳回。
+
+    先把此前的改动写出去，再开保存点、在保存点内改状态：begin_nested 进入时会先 flush，
+    若在进入前改状态，唯一索引冲突会发生在保存点之外，整个事务作废。
+    """
+    await session.flush()
     try:
         async with session.begin_nested():
+            row.status = new_status
+            row.reason = reason
             await session.flush()
     except IntegrityError:
+        # 回滚保存点会让本行过期；异步会话里不能懒加载，先显式刷新
+        await session.refresh(row)
         row.status = KycSubmissionStatus.REJECTED
         row.reason = DUPLICATE_REASON
         await session.flush()

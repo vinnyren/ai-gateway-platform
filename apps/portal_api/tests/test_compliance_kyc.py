@@ -335,6 +335,40 @@ async def test_manual_review_then_open(
     assert actions == ["kyc.submit", "kyc.reveal", "kyc.decide"]
 
 
+async def test_manual_approval_of_an_already_verified_certificate_rejects(
+    app_client: tuple[Any, httpx.AsyncClient],
+    idp: FakeIdP,
+    staff: dict[str, dict[str, str]],
+) -> None:
+    """两个组织用同一证件都在待审核：先批的通过，后批的记为驳回，而不是报错留在待审。"""
+    app, client = app_client
+    app.state.kyc_verifier = None
+    pending = []
+    for sub in ("alice", "alice2"):
+        org_id = await _signup(client, idp, sub)
+        r = await _submit(client, idp, sub, org_id)
+        assert r.json()["status"] == "pending"
+        pending.append((org_id, r.json()["id"]))
+    approve = {"approve": True, "note": "已核对"}
+    first = await client.post(
+        f"/api/v1/kyc-submissions/{pending[0][1]}/decision",
+        json=approve,
+        headers=staff["compliance"],
+    )
+    assert first.json()["status"] == "verified"
+    second = await client.post(
+        f"/api/v1/kyc-submissions/{pending[1][1]}/decision",
+        json=approve,
+        headers=staff["compliance"],
+    )
+    assert second.status_code == 200, second.text
+    assert (second.json()["status"], second.json()["reason"]) == ("rejected", kyc.DUPLICATE_REASON)
+    got = await client.get(
+        f"/api/v1/customer-orgs/{pending[1][0]}/kyc", headers=idp.customer_headers("alice2")
+    )
+    assert got.json()["kyc_status"] == "rejected"
+
+
 async def test_verifier_outage_goes_to_review(
     app_client: tuple[Any, httpx.AsyncClient], idp: FakeIdP
 ) -> None:

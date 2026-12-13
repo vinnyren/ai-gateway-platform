@@ -10,9 +10,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from gw_contracts.litellm_admin import LiteLLMAdmin
 from gw_domain.payments import Channel, OrderStatus, check_amount
-from portal_api import audit
+from portal_api import audit, bank_reference
 from portal_api.approvals import ApprovalError, ApprovalKind, register
-from portal_api.models import Approval, PaymentOrder, RefundOrder, StatementPayment
+from portal_api.models import Approval, PaymentOrder, RefundOrder
 from portal_api.payments import service
 
 
@@ -69,18 +69,20 @@ async def _credit(
         else order.provider_trade_no or payload.bank_reference
     )
     if reference:
-        taken = await session.scalar(
-            select(PaymentOrder.id).where(
-                PaymentOrder.channel == order.channel,
-                PaymentOrder.provider_trade_no == reference,
-                PaymentOrder.id != order.id,
-            )
-        )
-        if taken is None and order.channel == Channel.BANK_TRANSFER.value:
-            taken = await session.scalar(
-                select(StatementPayment.id).where(StatementPayment.bank_reference == reference)
-            )
-        if taken is not None:
+        if order.channel == Channel.BANK_TRANSFER.value:
+            # 与账单核销共用流水号锁（bank_reference 模块）：一笔到账只能入账一次
+            available = await bank_reference.claim(session, reference, except_order=order.id)
+        else:
+            available = (
+                await session.scalar(
+                    select(PaymentOrder.id).where(
+                        PaymentOrder.channel == order.channel,
+                        PaymentOrder.provider_trade_no == reference,
+                        PaymentOrder.id != order.id,
+                    )
+                )
+            ) is None
+        if not available:
             raise ApprovalError(409, "this bank reference is already credited to another order")
     try:
         await service.credit(

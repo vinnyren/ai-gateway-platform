@@ -25,6 +25,7 @@ from portal_api.payments.base import (
     BillRow,
     Checkout,
     Notice,
+    PaymentChannelError,
     RefundOutcome,
     TradeQuery,
     TradeState,
@@ -41,6 +42,7 @@ class FakeChannel:
 
     def __init__(self) -> None:
         self.trades: dict[str, TradeQuery] = {}
+        self.failing: set[str] = set()
         self.bills: dict[date, list[BillRow]] = {}
         self.refunds: list[tuple[str, str, int]] = []
 
@@ -57,6 +59,8 @@ class FakeChannel:
         return Ack(200, "text/plain", "success")
 
     async def query(self, out_trade_no: str) -> TradeQuery:
+        if out_trade_no in self.failing:
+            raise PaymentChannelError("channel down")
         return self.trades.get(out_trade_no, TradeQuery(TradeState.PENDING))
 
     async def bill(self, day: date) -> list[BillRow]:
@@ -276,6 +280,44 @@ async def test_poll_pending_credits_and_closes(
     fake.bills[today] = []
     report = await service.reconcile(sessionmaker, channels, today)
     assert [d["kind"] for d in report.differences] == ["order_only"]
+
+
+async def test_poll_rotates_through_backlog_past_failing_orders(
+    pay: httpx.AsyncClient,
+    idp: FakeIdP,
+    sessionmaker: async_sessionmaker[AsyncSession],
+    channels: dict[Channel, Any],
+) -> None:
+    """积压超过一批时轮流查：最老的单查单一直失败，也不会挡住后面已付的单。"""
+    org = await _org(pay, idp, sessionmaker, "bob")
+    bob = idp.customer_headers("bob")
+    orders = []
+    for minutes in (30, 20):
+        r = await pay.post(
+            f"/api/v1/customer-orgs/{org}/payment-orders",
+            json={"channel": "alipay", "amount_micros": 10_000_000},
+            headers=bob,
+        )
+        order = r.json()["order"]
+        async with sessionmaker() as session, session.begin():
+            await session.execute(
+                text(
+                    "UPDATE payment_order SET created_at = now() - make_interval(mins => :m)"
+                    " WHERE out_trade_no = :n"
+                ),
+                {"m": minutes, "n": order["out_trade_no"]},
+            )
+        orders.append(order)
+    broken, paid = orders
+    fake: FakeChannel = channels[Channel.ALIPAY]
+    fake.failing.add(broken["out_trade_no"])
+    fake.trades[paid["out_trade_no"]] = TradeQuery(TradeState.PAID, 10_000_000, "ALI-7")
+
+    first = await service.poll_pending(sessionmaker, channels, limit=1)
+    assert (first.failed, first.credited) == (1, 0)
+    second = await service.poll_pending(sessionmaker, channels, limit=1)
+    assert (second.failed, second.credited) == (0, 1)
+    assert (await _balance(pay, idp, org))["paid_micros"] == 10_000_000
 
 
 async def test_bank_transfer_with_voucher(
