@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# kind 端到端：装 Operator → 构建并加载镜像 → 部署平台 chart → helm test → PG 备份到对象存储 → Valkey 主库切换
+# kind 端到端：装 Operator → 构建并加载镜像 → 部署平台 chart → helm test → PG 强制 TLS → PG 备份到对象存储 → Valkey 主库切换
 # → ClickHouse 副本下线时的压测冒烟 → 副本追平。
 # 需要 docker、kind、kubectl、helm、uv；在仓库根目录执行：deploy/k8s/e2e/run.sh
 # 环境变量：KEEP_CLUSTER=1 结束后保留集群；SKIP_BUILD=1 跳过镜像构建（镜像已存在时）。
@@ -100,6 +100,23 @@ kubectl -n "$NS" wait --for=condition=Done "keycloakrealmimport/$RELEASE-gateway
 
 step "helm test"
 helm test "$RELEASE" -n "$NS" --logs --timeout 5m
+
+step "PostgreSQL 强制 TLS：Keycloak 以 verify-full 连接，未加密连接被服务端拒绝"
+PG="$RELEASE-gateway-platform-pg"
+primary=$(kubectl -n "$NS" get cluster "$PG" -o jsonpath='{.status.currentPrimary}')
+# Keycloak 已就绪且配置为 verify-full，说明证书链与主机名校验通过（校验失败它连不上库、起不来）
+kubectl -n "$NS" get pod "$RELEASE-gateway-platform-kc-0" -o jsonpath='{.spec.containers[0].env}' \
+  | grep -q 'sslmode=verify-full' || { echo "Keycloak 未配置 verify-full"; exit 1; }
+sessions=$(kubectl -n "$NS" exec "$primary" -c postgres -- psql -At -c \
+  "SELECT count(*) FILTER (WHERE s.ssl) || '/' || count(*) FROM pg_stat_activity a
+   JOIN pg_stat_ssl s USING (pid) WHERE a.usename = 'keycloak'")
+echo "Keycloak 会话（TLS/全部）：$sessions"
+case "$sessions" in 0/*|*/0) echo "Keycloak 没有走 TLS 的会话"; exit 1 ;; esac
+[ "${sessions%/*}" = "${sessions#*/}" ] || { echo "Keycloak 有未加密会话"; exit 1; }
+plain=$(kubectl -n "$NS" exec "$primary" -c postgres -- \
+  psql -w "host=$PG-rw user=keycloak dbname=keycloak sslmode=disable" -c "SELECT 1" 2>&1 || true)
+echo "$plain" | grep -q "no encryption" || { echo "未加密连接没有被拒绝：$plain"; exit 1; }
+echo "未加密连接被拒绝"
 
 step "PG 全量备份到对象存储（Barman Cloud 插件）"
 kubectl -n "$NS" apply -f - <<YAML

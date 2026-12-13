@@ -18,6 +18,10 @@ spec:
   primaryUpdateStrategy: unsupervised
   postgresql:
     parameters: {{- toYaml $pg.parameters | nindent 6 }}
+    # 服务端强制 TLS：拒绝一切未加密的 TCP 连接（排在 Operator 固定规则之后、默认放行规则之前；
+    # 实例内部走本地套接字，复制走 hostssl 证书认证，不受影响）
+    pg_hba:
+      - hostnossl all all all reject
     {{- if and (gt (int $pg.instances) 1) (gt (int $pg.synchronousReplicas) 0) }}
     synchronous:
       method: any

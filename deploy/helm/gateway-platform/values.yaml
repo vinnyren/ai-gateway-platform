@@ -186,6 +186,11 @@ postgres:
   external:
     host: ""
     port: 5432
+    # 服务端证书的 CA（PEM）。配置后 Keycloak 以 verify-full 校验证书与主机名；
+    # 为空时 Keycloak 按 sslmode 加密但不校验证书
+    caSecret:
+      name: ""
+      key: ca.crt
   cnpg:
     instances: 3
     # 同步复制：至少 1 个副本确认后才提交（RPO≈0）
