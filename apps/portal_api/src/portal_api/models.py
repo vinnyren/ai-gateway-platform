@@ -1,17 +1,19 @@
 """门户库 ORM 模型。术语见仓库根目录 CONTEXT.md。
 
 P1：内控侧主体（部门、员工、项目、令牌）、审计、角色绑定与审批。
-P2：价目表；客户组织、成员，令牌归属扩展为「部门＋员工」或「客户组织＋成员」；账本。
+P2：价目表；客户组织、成员，令牌归属扩展为「部门＋员工」或「客户组织＋成员」；账本；套餐。
 """
 
 import enum
 import uuid
-from datetime import datetime
+from datetime import date, datetime
+from typing import Any
 
 from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     Enum,
     ForeignKey,
@@ -230,6 +232,10 @@ class ApiToken(Timestamped, Base):
             " AND customer_org_id IS NOT NULL AND member_id IS NOT NULL)",
             name="api_token_one_owner",
         ),
+        *(
+            CheckConstraint(f"{c} > 0", name=f"api_token_{c}_positive")
+            for c in ("limit_daily_micros", "limit_monthly_micros", "limit_total_micros")
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
@@ -247,6 +253,10 @@ class ApiToken(Timestamped, Base):
     )
     litellm_key_hash: Mapped[str | None] = mapped_column(String(128), unique=True)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # 令牌限额（方案 5.7，仅客户令牌）：日、月、累计消费上限，微元，空为不限
+    limit_daily_micros: Mapped[int | None] = mapped_column(BigInteger)
+    limit_monthly_micros: Mapped[int | None] = mapped_column(BigInteger)
+    limit_total_micros: Mapped[int | None] = mapped_column(BigInteger)
 
 
 class RoleBinding(Timestamped, Base):
@@ -358,6 +368,7 @@ class LedgerTxnKind(enum.StrEnum):
     GIFT = "gift"  # 发放赠送余额（P2-6）
     CONSUMPTION = "consumption"  # 调用结算（P2-4）
     ADJUSTMENT = "adjustment"  # 手工调账，经审批
+    PLAN_PURCHASE = "plan_purchase"  # 购买套餐（P2-5），不可退
 
 
 class LedgerAccount(Base):
@@ -439,6 +450,8 @@ class UsageRecord(Base):
     __table_args__ = (
         CheckConstraint("bill_micros >= 0", name="usage_record_bill_non_negative"),
         Index("ix_usage_record_org_occurred", "customer_org_id", "occurred_at"),
+        Index("ix_usage_record_plan_bucket", "plan_bucket_id", "plan_field"),
+        Index("ix_usage_record_token_day", "token_id", "spend_day"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
@@ -459,7 +472,77 @@ class UsageRecord(Base):
     cost_micros: Mapped[int | None] = mapped_column(BigInteger)
     response_cost_micros: Mapped[int | None] = mapped_column(BigInteger)
     ledger_txn_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("ledger_txn.id"))
+    # 套餐覆盖的调用：bill_micros 为 0，用量记在额度桶的窗口字段上
+    plan_bucket_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("entitlement_bucket.id"))
+    plan_field: Mapped[str | None] = mapped_column(String(20))
+    plan_units: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
+    spend_day: Mapped[date | None] = mapped_column(Date)  # 令牌限额计数所属的自然日（北京时间）
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+
+
+class Plan(Base):
+    """套餐定义（方案 5.7）：经审批发布，发布后内容不可改，只能下架；下架不影响已购订阅。"""
+
+    __tablename__ = "plan"
+    __table_args__ = (
+        CheckConstraint("price_micros >= 0", name="plan_price_non_negative"),
+        CheckConstraint("duration_days > 0", name="plan_duration_positive"),
+        CheckConstraint("status IN ('active', 'retired')", name="plan_status_valid"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    code: Mapped[str] = mapped_column(String(64), unique=True)
+    name: Mapped[str] = mapped_column(String(200))
+    price_micros: Mapped[int] = mapped_column(BigInteger)
+    duration_days: Mapped[int] = mapped_column()
+    buckets: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+    status: Mapped[str] = mapped_column(String(20), server_default="active")
+    approval_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("approval.id"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class PlanSubscription(Base):
+    """客户组织购买的一份套餐：有效期 [starts_at, expires_at)，额度桶复制自购买时的套餐定义。"""
+
+    __tablename__ = "plan_subscription"
+    __table_args__ = (
+        CheckConstraint("expires_at > starts_at", name="plan_subscription_period_valid"),
+        Index("ix_plan_subscription_org_expires", "customer_org_id", "expires_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    customer_org_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("customer_org.id"))
+    plan_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("plan.id"))
+    price_micros: Mapped[int] = mapped_column(BigInteger)
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ledger_txn_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("ledger_txn.id"))
+    created_by: Mapped[str] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class EntitlementBucket(Base):
+    """订阅里的一个额度桶。"""
+
+    __tablename__ = "entitlement_bucket"
+    __table_args__ = (
+        CheckConstraint("limit_value > 0", name="entitlement_bucket_limit_positive"),
+        UniqueConstraint("subscription_id", "position"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    subscription_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("plan_subscription.id"))
+    customer_org_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("customer_org.id"))
+    position: Mapped[int] = mapped_column()
+    models: Mapped[list[str]] = mapped_column(ARRAY(String(200)))
+    unit: Mapped[str] = mapped_column(String(20))
+    limit_value: Mapped[int] = mapped_column(BigInteger)
+    window: Mapped[str] = mapped_column(String(20))

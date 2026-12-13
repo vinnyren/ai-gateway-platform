@@ -7,7 +7,7 @@ from typing import Any
 import redis.asyncio as redis
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
-from worker_billing import T0, _event, _hold, _org, _paid, _publish_book
+from worker_billing import T0, _event, _hold, _org, _paid, _publish_book, _token
 
 from gw_contracts.billing_state import DUE_KEY, BillingState, HoldRequest, ReserveResult
 from gw_contracts.events import UsageEvent
@@ -27,26 +27,6 @@ class FakeLiteLLM:
         if self.fail:
             raise LiteLLMAdminError(0, "ConnectError")
         return self.logs
-
-
-async def _token(pg: AsyncEngine, org: str) -> str:
-    member, token = uuid.uuid4(), uuid.uuid4()
-    async with pg.begin() as conn:
-        await conn.execute(
-            text(
-                "INSERT INTO member (id, customer_org_id, idp_subject, display_name, role, status)"
-                " VALUES (:m, :o, :s, 'm', 'org_admin', 'active')"
-            ),
-            {"m": member, "o": uuid.UUID(org), "s": f"sub-{member}"},
-        )
-        await conn.execute(
-            text(
-                "INSERT INTO api_token (id, customer_org_id, member_id, alias, models, status,"
-                " litellm_key_hash) VALUES (:t, :o, :m, 'a', '{}', 'ACTIVE', :h)"
-            ),
-            {"t": token, "o": uuid.UUID(org), "m": member, "h": f"hash-{token}"},
-        )
-    return str(token)
 
 
 async def _hold_for(state: BillingState, org: str, token: str, amount: int, now_ms: int) -> str:

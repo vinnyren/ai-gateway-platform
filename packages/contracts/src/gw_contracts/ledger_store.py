@@ -135,8 +135,9 @@ async def consume(
     idempotency_key: str,
     actor: str,
     memo: str = "",
+    kind: str = "consumption",
 ) -> Posted:
-    """按「赠送 → 实付 → 授信」顺序扣减一笔消费并记营业收入。"""
+    """按「赠送 → 实付 → 授信」顺序扣减一笔消费（或购买套餐）并记营业收入。"""
     existing = await db.scalar(
         text("SELECT id FROM ledger_txn WHERE idempotency_key = :key"), {"key": idempotency_key}
     )
@@ -147,7 +148,7 @@ async def consume(
     return await post(
         db,
         consumption(org_id, split),
-        kind="consumption",
+        kind=kind,
         idempotency_key=idempotency_key,
         actor=actor,
         customer_org_id=org_id,

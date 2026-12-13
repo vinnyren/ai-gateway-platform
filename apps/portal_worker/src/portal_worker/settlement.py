@@ -4,8 +4,11 @@
 1. 价目：优先用预扣时记下的价目版本与价格等级（Valkey 中的预扣记录，网关写入、客户端无法伪造）；
    预扣已不在（到期被兜底释放后回调才到）时，用该组织当前的价格等级与调用发生时已发布的最新版本
 2. 售价按 gw_domain 复算；成本价按渠道成本价复算，渠道未定价时退回 LiteLLM 的 response_cost
-3. 同一 PG 事务：账本消费（幂等键 usage:<预扣 id>）＋ usage_record（同一幂等键唯一）
-4. 提交后 Valkey settle：退回预扣、扣实际金额（以 usage_record 中已入账的金额为准）
+3. 预扣记在套餐桶上：按桶的计量单位记实际用量，不从余额扣（bill_micros 为 0）
+4. 同一 PG 事务：账本消费（幂等键 usage:<预扣 id>）＋ usage_record（同一幂等键唯一），
+   记下套餐桶用量与令牌限额计数所属的自然日（预扣发生的那天）
+5. 提交后 Valkey settle：退回预扣、扣实际金额、修正套餐桶与令牌消费计数
+   （以 usage_record 中已入账的值为准）
 
 任何一步失败都抛出，整批消息不确认、稍后重投；PG 与 Valkey 两侧都幂等，重放安全。
 模型在结算时未上架（不应发生，预扣时已拒绝）：不计费、记 unpriced 并告警，预扣照常释放。
@@ -23,9 +26,10 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from gw_contracts import ledger_store
-from gw_contracts.billing_state import BillingState
+from gw_contracts.billing_state import BillingState, Hold
 from gw_contracts.events import PrincipalKind, UsageEvent
 from gw_domain.money import MICRO_PER_YUAN
+from gw_domain.plans import Unit, actual_units, billing_date, from_ms
 from gw_domain.price_book import PriceBook
 from gw_domain.pricing import Usage, compute_amount
 
@@ -41,9 +45,10 @@ def settle_key(event: UsageEvent) -> str:
 
 @dataclass(frozen=True, slots=True)
 class Settled:
-    bill_micros: int
+    bill_micros: int  # 从余额扣的金额；套餐覆盖的调用为 0
     cost_micros: int | None
     price_version: int | None
+    plan_units: int = 0
 
 
 class Settler:
@@ -100,22 +105,26 @@ class Settler:
             done = (
                 await conn.execute(
                     text(
-                        "SELECT bill_micros, cost_micros, price_version FROM usage_record"
-                        " WHERE settle_key = :key"
+                        "SELECT bill_micros, cost_micros, price_version, plan_units"
+                        " FROM usage_record WHERE settle_key = :key"
                     ),
                     {"key": key},
                 )
             ).first()
             if done is not None:  # 重投：已结算，只需补做 Valkey 退差
-                settled = Settled(done.bill_micros, done.cost_micros, done.price_version)
+                settled = Settled(
+                    done.bill_micros, done.cost_micros, done.price_version, done.plan_units
+                )
             else:
                 settled = await self._settle_in_pg(conn, event, key, org, hold)
         if event.hold_id and not foreign:
-            await self.state.settle(event.principal_id, event.hold_id, settled.bill_micros)
+            await self.state.settle(
+                event.principal_id, event.hold_id, settled.bill_micros, settled.plan_units
+            )
         return settled
 
     async def _settle_in_pg(
-        self, conn: AsyncConnection, event: UsageEvent, key: str, org: Any, hold: Any
+        self, conn: AsyncConnection, event: UsageEvent, key: str, org: Any, hold: Hold | None
     ) -> Settled:
         if hold is not None:
             version: int | None = hold.price_version
@@ -138,6 +147,17 @@ class Settler:
                 version,
                 event.call_id,
             )
+        plan_unit = await self._plan_unit(conn, hold)
+        plan_units = 0
+        bucket_id = field = None
+        if plan_unit is not None and hold is not None:
+            bucket_id, field = (
+                uuid.UUID(str(hold.plan_bucket_id)),
+                hold.plan_field,
+            )  # 预扣记在套餐桶上：按桶的计量单位记用量，不从余额扣
+            plan_units = actual_units(plan_unit, list_micros=bill, usage=usage)
+            bill = 0
+        spend_day = billing_date(from_ms(hold.created_ms) if hold else event.occurred_at)
         txn_id = None
         if bill > 0:
             posted = await ledger_store.consume(
@@ -155,10 +175,10 @@ class Settler:
                 "INSERT INTO usage_record (settle_key, call_id, hold_id, customer_org_id,"
                 " token_id, model, channel_id, usage, usage_source, succeeded, price_version,"
                 " price_tier, unpriced, bill_micros, cost_micros, response_cost_micros,"
-                " ledger_txn_id, occurred_at)"
+                " ledger_txn_id, plan_bucket_id, plan_field, plan_units, spend_day, occurred_at)"
                 " VALUES (:key, :call, :hold, :org, :token, :model, :channel,"
                 " CAST(:usage AS jsonb), :source, :ok, :version, :tier, :unpriced, :bill, :cost,"
-                " :response_cost, :txn, :at)"
+                " :response_cost, :txn, :bucket, :field, :units, :day, :at)"
             ),
             {
                 "key": key,
@@ -178,10 +198,31 @@ class Settler:
                 "cost": cost,
                 "response_cost": response_cost,
                 "txn": txn_id,
+                "bucket": bucket_id,
+                "field": field,
+                "units": plan_units,
+                "day": spend_day,
                 "at": event.occurred_at,
             },
         )
-        return Settled(bill, cost, version)
+        return Settled(bill, cost, version, plan_units)
+
+    @staticmethod
+    async def _plan_unit(conn: AsyncConnection, hold: Hold | None) -> Unit | None:
+        """预扣记在套餐桶上时返回桶的计量单位；桶不在 PG（不应发生）时按余额结算。"""
+        if hold is None or hold.plan_bucket_id is None:
+            return None
+        try:
+            bucket_id = uuid.UUID(hold.plan_bucket_id)
+        except ValueError:
+            return None
+        unit = await conn.scalar(
+            text("SELECT unit FROM entitlement_bucket WHERE id = :id"), {"id": bucket_id}
+        )
+        if unit is None:
+            logger.error("hold %s names unknown plan bucket %s", hold.hold_id, bucket_id)
+            return None
+        return Unit(unit)
 
 
 def cost_micros(response_cost: float | None) -> int:

@@ -74,3 +74,12 @@ p, org_admin, ledger, read
 p, finance, ledger, adjust_request
 p, finance, ledger, adjust_approve
 p, platform_admin, ledger, adjust_approve
+p, operations, plan, request
+p, platform_admin, plan, request
+p, finance, plan, approve
+p, platform_admin, plan, approve
+p, operations, plan, retire
+p, platform_admin, plan, retire
+p, org_admin, plan, purchase
+p, org_admin, token, set_limits
+p, platform_admin, token, set_limits

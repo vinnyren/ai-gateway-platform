@@ -47,6 +47,7 @@ from portal_api.content import shred_expired
 from portal_api.db import make_engine, make_sessionmaker
 from portal_api.ledger import reconcile as reconcile_ledger_check
 from portal_api.offboarding import DirectoryError, KeycloakDirectory, sync_staff
+from portal_api.plans import PLAN_PUBLISH  # noqa: F401  注册审批类型
 from portal_api.price_book import PRICE_BOOK_PUBLISH  # noqa: F401  注册审批类型
 from portal_api.projection import reconcile_pending_tokens
 from portal_api.settings import Settings

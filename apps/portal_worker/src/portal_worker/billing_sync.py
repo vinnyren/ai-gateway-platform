@@ -1,6 +1,8 @@
 """预扣副本的兜底（方案 5.5「异常兜底」）：PG 账本为权威，重算 Valkey 副本、补结算丢失的回调。
 
 resync（每 balance_sync_interval_s 秒，全部客户组织）：
+    同一快照里还读有效的套餐桶与窗口内的已结算用量、有限额的令牌与当日/当月/累计已结算消费，
+    脚本据此整体重建计数（再叠加仍未结的预扣）；套餐购买、过期、限额变化也由它带到网关。
     先列出 Valkey 中各组织未结的预扣，再在一个 REPEATABLE READ 快照里读 PG 余额与其中已结算的预扣，
     交给 resync 脚本：副本 = PG 余额 − 仍未结的预扣，已结算的预扣一并收掉。
     PG 余额与「哪些预扣已入账」取自同一快照，所以不会把同一笔消费扣两次；与结算交错时最多让
@@ -19,13 +21,14 @@ import contextlib
 import logging
 import time
 import uuid
-from dataclasses import dataclass
+from collections import defaultdict
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
 import redis.asyncio as redis
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from gw_contracts.billing_state import DUE_KEY, AccountState, BillingState, Hold
 from gw_contracts.events import (
@@ -36,6 +39,7 @@ from gw_contracts.events import (
     normalize_usage,
 )
 from gw_contracts.litellm_admin import LiteLLMAdmin
+from gw_domain.plans import Window, spend_fields, window_fields
 
 logger = logging.getLogger("portal_worker.billing_sync")
 
@@ -47,6 +51,92 @@ _BALANCES = text(
     " FROM customer_org o LEFT JOIN ledger_account a ON a.customer_org_id = o.id"
     " GROUP BY o.id"
 )
+
+
+_PLAN_BUCKETS = text(
+    "SELECT b.id, b.customer_org_id, b.models, b.unit, b.limit_value, b.window, s.expires_at"
+    " FROM entitlement_bucket b JOIN plan_subscription s ON s.id = b.subscription_id"
+    " WHERE s.starts_at <= :now AND s.expires_at > :now"
+    " ORDER BY s.expires_at, s.created_at, b.position"
+)
+_PLAN_USAGE = text(
+    "SELECT plan_bucket_id, plan_field, sum(plan_units) AS units FROM usage_record"
+    " WHERE plan_bucket_id = ANY(:ids) GROUP BY plan_bucket_id, plan_field"
+)
+_TOKEN_LIMITS = text(
+    "SELECT id, customer_org_id, limit_daily_micros, limit_monthly_micros, limit_total_micros"
+    " FROM api_token WHERE customer_org_id IS NOT NULL AND status = 'ACTIVE'"
+    " AND (limit_daily_micros IS NOT NULL OR limit_monthly_micros IS NOT NULL"
+    " OR limit_total_micros IS NOT NULL)"
+)
+_TOKEN_SPEND = text(
+    "SELECT token_id, spend_day, sum(bill_micros) AS spent FROM usage_record"
+    " WHERE token_id = ANY(:ids) AND bill_micros > 0 GROUP BY token_id, spend_day"
+)
+
+
+@dataclass(slots=True)
+class _OrgQuota:
+    plans: list[dict[str, Any]] = field(default_factory=list)
+    plan_usage: dict[str, dict[str, int]] = field(default_factory=dict)
+    token_limits: dict[str, dict[str, int]] = field(default_factory=dict)
+    token_spend: dict[str, dict[str, int]] = field(default_factory=dict)
+
+
+async def _quotas(conn: AsyncConnection, now: datetime) -> dict[str, _OrgQuota]:
+    """各组织有效的套餐桶与其窗口内的已结算用量、有限额的令牌与其已结算消费（PG 视角）。"""
+    out: dict[str, _OrgQuota] = defaultdict(_OrgQuota)
+    windows: dict[str, set[str]] = {}
+    for b in await conn.execute(_PLAN_BUCKETS, {"now": now}):
+        bucket_id, org = str(b.id), str(b.customer_org_id)
+        out[org].plans.append(
+            {
+                "id": bucket_id,
+                "models": list(b.models),
+                "unit": b.unit,
+                "limit": int(b.limit_value),
+                "window": b.window,
+                "exp": int(b.expires_at.timestamp() * 1000),
+            }
+        )
+        out[org].plan_usage[bucket_id] = {}
+        windows[bucket_id] = set(window_fields(Window(b.window), now)[1])
+    owner = {b["id"]: org for org, q in out.items() for b in q.plans}
+    if windows:
+        for u in await conn.execute(_PLAN_USAGE, {"ids": [uuid.UUID(i) for i in windows]}):
+            bucket_id = str(u.plan_bucket_id)
+            if u.plan_field in windows[bucket_id]:  # 窗口外的时间片不再计入
+                out[owner[bucket_id]].plan_usage[bucket_id][u.plan_field] = int(u.units)
+
+    token_org: dict[str, str] = {}
+    for t in await conn.execute(_TOKEN_LIMITS):
+        token, org = str(t.id), str(t.customer_org_id)
+        limits = {
+            name: int(value)
+            for name, value in (
+                ("daily", t.limit_daily_micros),
+                ("monthly", t.limit_monthly_micros),
+                ("total", t.limit_total_micros),
+            )
+            if value is not None
+        }
+        out[org].token_limits[token] = limits
+        out[org].token_spend[token] = {}
+        token_org[token] = org
+    if token_org:
+        today, this_month, _ = spend_fields(now)
+        for r in await conn.execute(_TOKEN_SPEND, {"ids": list(token_org)}):
+            spend = out[token_org[r.token_id]].token_spend[r.token_id]
+            spent = int(r.spent)
+            spend["all"] = spend.get("all", 0) + spent
+            if r.spend_day is None:
+                continue
+            day, month, _ = spend_fields(r.spend_day)
+            if day == today:
+                spend[day] = spend.get(day, 0) + spent
+            if month == this_month:
+                spend[month] = spend.get(month, 0) + spent
+    return out
 
 
 @dataclass(slots=True)
@@ -74,8 +164,9 @@ class BillingSync:
         self.stream = stream
         self.retry_s = retry_s
 
-    async def resync_all(self) -> int:
-        """用 PG 余额重建所有客户组织的 Valkey 副本，返回组织数。"""
+    async def resync_all(self, now: datetime | None = None) -> int:
+        """用 PG 重建所有客户组织的 Valkey 副本（余额、套餐桶、令牌限额与计数），返回组织数。"""
+        now = now or datetime.now(UTC)
         async with self.engine.connect() as conn:
             org_ids = [str(i) for i in await conn.scalars(text("SELECT id FROM customer_org"))]
         open_holds = {org: await self.state.open_holds(org) for org in org_ids}
@@ -91,6 +182,7 @@ class BillingSync:
                         {"ids": listed},
                     )
                 )
+                quotas = await _quotas(conn_ro, now)
         finally:
             await conn_ro.close()
         for row in rows:
@@ -103,7 +195,16 @@ class BillingSync:
                 credit_limit_micros=int(row.credit_limit_micros),
             )
             done = [h for h in open_holds.get(org, []) if h in settled]
-            await self.state.resync(org, state, done)
+            q = quotas.get(org, _OrgQuota())
+            await self.state.resync(
+                org,
+                state,
+                done,
+                plans=q.plans,
+                plan_usage=q.plan_usage,
+                token_limits=q.token_limits,
+                token_spend=q.token_spend,
+            )
         return len(rows)
 
     async def sweep_due(self, now_ms: int | None = None, limit: int = 100) -> SweepResult:
@@ -121,18 +222,22 @@ class BillingSync:
 
     async def _sweep_one(self, hold: Hold, now_ms: int, result: SweepResult) -> None:
         async with self.engine.connect() as conn:
-            bill = await conn.scalar(
-                text("SELECT bill_micros FROM usage_record WHERE hold_id = :h"),
-                {"h": hold.hold_id},
-            )
+            recorded = (
+                await conn.execute(
+                    text("SELECT bill_micros, plan_units FROM usage_record WHERE hold_id = :h"),
+                    {"h": hold.hold_id},
+                )
+            ).first()
             key_hash = None
             with contextlib.suppress(ValueError):
                 key_hash = await conn.scalar(
                     text("SELECT litellm_key_hash FROM api_token WHERE id = :t"),
                     {"t": uuid.UUID(hold.token_id)},
                 )
-        if bill is not None:
-            await self.state.settle(hold.org_id, hold.hold_id, int(bill))
+        if recorded is not None:
+            await self.state.settle(
+                hold.org_id, hold.hold_id, int(recorded.bill_micros), int(recorded.plan_units)
+            )
             result.refunded += 1
             return
         logs: list[dict[str, Any]] = []

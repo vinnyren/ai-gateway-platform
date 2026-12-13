@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -254,10 +254,59 @@ class CustomerTokenOut(_Out):
     status: str
     created_at: datetime
     revoked_at: datetime | None
+    limit_daily_micros: int | None = None
+    limit_monthly_micros: int | None = None
+    limit_total_micros: int | None = None
 
 
 class IssuedCustomerTokenOut(CustomerTokenOut):
     key: str  # 明文只在签发时返回一次
+
+
+class PlanRequestIn(BaseModel):
+    plan: dict[str, Any]
+    reason: str = Field(min_length=1, max_length=2000)
+
+
+class PlanOut(_Out):
+    code: str
+    name: str
+    price_micros: int
+    duration_days: int
+    buckets: list[dict[str, Any]]
+    status: str
+    created_at: datetime
+
+
+class PlanPurchaseIn(BaseModel):
+    plan_code: str = Field(min_length=1, max_length=64)
+
+
+class BucketOut(_Out):
+    id: uuid.UUID
+    models: list[str]
+    unit: str
+    limit_value: int
+    window: str
+
+
+class PlanSubscriptionOut(BaseModel):
+    id: uuid.UUID
+    plan_code: str
+    plan_name: str
+    price_micros: int
+    starts_at: datetime
+    expires_at: datetime
+    buckets: list[BucketOut]
+
+
+class TokenLimitsIn(BaseModel):
+    """令牌限额（微元）；null 表示不限。"""
+
+    daily_micros: int | None = Field(default=None, gt=0)
+    monthly_micros: int | None = Field(default=None, gt=0)
+    total_micros: int | None = Field(default=None, gt=0)
+    note: str = Field(min_length=1, max_length=2000)
 
 
 MeOut.model_rebuild()

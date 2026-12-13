@@ -48,9 +48,9 @@ async def valkey() -> AsyncIterator["redis.Redis"]:
     await client.aclose()
 
 
-def _auth(org: str, tier: str = "standard") -> SimpleNamespace:
+def _auth(org: str, tier: str = "standard", token: str = "tok-1") -> SimpleNamespace:
     return SimpleNamespace(
-        metadata={"kind": "customer", "token_id": "tok-1", "customer_org_id": org},
+        metadata={"kind": "customer", "token_id": token, "customer_org_id": org},
         team_metadata={"price_tier": tier},
     )
 
@@ -209,3 +209,40 @@ async def test_failed_call_without_usage_releases_hold(valkey: "redis.Redis") ->
     assert await state.hold(hold_id) is None
     account = await state.account(org)
     assert account is not None and account["paid"] == 10_000
+
+
+async def test_plan_bucket_and_token_limit(valkey: "redis.Redis") -> None:
+    reserver = Reserver(valkey, refresh_s=0)
+    org, token = str(uuid.uuid4()), uuid.uuid4().hex
+    bucket = {
+        "id": uuid.uuid4().hex,
+        "models": ["chat"],
+        "unit": "requests",
+        "limit": 1,
+        "window": "lifetime",
+        "exp": 4_102_444_800_000,  # 2100 年
+    }
+    state = BillingState(valkey)
+    await state.resync(
+        org,
+        AccountState("active", 0, 3_000, 0, 0),
+        plans=[bucket],
+        token_limits={token: {"daily": 10_000_000}},
+    )
+    # 第一笔记在套餐上：余额不动，即使余额不够预扣
+    first = _data()
+    await reserver.reserve(_auth(org, token=token), first)
+    hold = await state.hold(first["metadata"][BILLING_FIELD]["hold_id"])
+    assert hold is not None and hold.plan_bucket_id == bucket["id"]
+    # 次数用完：走余额，不够即 402
+    assert (
+        await _rejected(reserver, _auth(org, token=token), _data())
+    ).type == "insufficient_quota"
+    # 令牌限额不够：402 token_limit_exceeded
+    await state.resync(
+        org,
+        AccountState("active", 0, 1_000_000, 0, 0),
+        token_limits={token: {"total": 1_000}},
+    )
+    limited = await _rejected(reserver, _auth(org, token=token), _data())
+    assert (limited.code, limited.type) == ("402", "token_limit_exceeded")

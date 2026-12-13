@@ -121,3 +121,23 @@ async def _records(pg: AsyncEngine, org: str) -> list[Any]:
 async def _paid(pg: AsyncEngine, org: str) -> int:
     async with pg.connect() as conn:
         return (await ledger_store.balances(conn, uuid.UUID(org))).paid_micros
+
+
+async def _token(pg: AsyncEngine, org: str) -> str:
+    member, token = uuid.uuid4(), uuid.uuid4()
+    async with pg.begin() as conn:
+        await conn.execute(
+            text(
+                "INSERT INTO member (id, customer_org_id, idp_subject, display_name, role, status)"
+                " VALUES (:m, :o, :s, 'm', 'org_admin', 'active')"
+            ),
+            {"m": member, "o": uuid.UUID(org), "s": f"sub-{member}"},
+        )
+        await conn.execute(
+            text(
+                "INSERT INTO api_token (id, customer_org_id, member_id, alias, models, status,"
+                " litellm_key_hash) VALUES (:t, :o, :m, 'a', '{}', 'ACTIVE', :h)"
+            ),
+            {"t": token, "o": uuid.UUID(org), "m": member, "h": f"hash-{token}"},
+        )
+    return str(token)

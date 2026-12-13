@@ -4,7 +4,8 @@
 → 把网关生成的预扣 id 写进请求 metadata，日志回调把它带进结算事件，worker 以它为幂等键结算。
 
 拒绝时抛 ProxyException（PoC #1：type 与 code 原样返回给客户端，流式请求在发出任何 SSE 之前被拒）：
-- 402 insufficient_quota：可用金额不足以覆盖预扣
+- 402 insufficient_quota：没有余量够的套餐桶，可用金额也不足以覆盖预扣
+- 402 token_limit_exceeded：超出令牌限额（日、月或累计，组织管理员设置）
 - 403 account_inactive：组织未开户、被冻结、逾期停用或尚未同步到网关
 - 404 model_not_found：模型未在当前价目表上架
 - 503 billing_unavailable：Valkey 不可用、价目快照缺失或结算积压超过阈值（计费熔断）。
@@ -132,7 +133,8 @@ class Reserver:
         if rule is None:
             raise _reject(404, "model_not_found", f"模型 {model} 未上架")
 
-        amount = reserve_amount(rule, _prompt_bytes(data), self._max_output(data))
+        prompt_bytes, max_output = _prompt_bytes(data), self._max_output(data)
+        amount = reserve_amount(rule, prompt_bytes, max_output)
         hold_id = uuid.uuid4().hex
         request = HoldRequest(
             hold_id=hold_id,
@@ -143,6 +145,8 @@ class Reserver:
             tier=tier,
             amount_micros=amount,
             timeout_s=self.hold_timeout_s,
+            model=model,
+            est_tokens=prompt_bytes + max_output,
         )
         try:
             result = await self._billing().reserve(request)
@@ -151,9 +155,11 @@ class Reserver:
             raise _reject(503, "billing_unavailable", "计费系统暂不可用") from exc
         if result is ReserveResult.INSUFFICIENT:
             raise _reject(402, "insufficient_quota", "余额不足")
+        if result is ReserveResult.TOKEN_LIMIT:
+            raise _reject(402, "token_limit_exceeded", "已达令牌的消费限额")
         if result in (ReserveResult.INACTIVE, ReserveResult.NO_ACCOUNT):
             raise _reject(403, "account_inactive", "客户组织未开通或已停用")
-        if result is not ReserveResult.OK:
+        if result not in (ReserveResult.OK, ReserveResult.PLAN):
             raise _reject(503, "billing_unavailable", "预扣失败，请重试")
         stash = {"hold_id": hold_id, "price_version": snapshot.version}
         data.setdefault("metadata", {})[BILLING_FIELD] = stash
