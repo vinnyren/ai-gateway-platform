@@ -121,11 +121,13 @@ async def budget_guard(settings: Settings) -> int:
         await litellm.aclose()
         await engine.dispose()
     logger.info(
-        "budget-guard done: checked=%d suspended=%d resumed=%d still_suspended=%d failed=%d",
+        "budget-guard done: checked=%d suspended=%d resumed=%d still_suspended=%d "
+        "manually_blocked=%d failed=%d",
         report.checked,
         len(report.suspended),
         len(report.resumed),
         len(report.still_suspended),
+        len(report.manually_blocked),
         len(report.failed),
     )
     # 新停用或网关调用失败时非零退出，让 CronJob 告警

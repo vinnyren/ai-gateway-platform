@@ -298,6 +298,14 @@ async def issue_token(
         if project is None or project.department_id != department_id:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "project not found in department")
 
+    # 与离职断权串行：持员工行共享锁复核在职后再落 pending。offboard_employee 对同一行加排他锁，
+    # 所以它要么等这条 pending 提交后将其吊销，要么先停用员工让这里拒绝
+    holder_now = await session.get(
+        Employee, holder.id, with_for_update={"read": True}, populate_existing=True
+    )
+    if holder_now is None or holder_now.status != EmployeeStatus.ACTIVE:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "employee not found in department")
+
     # 第 1 步：落库 pending 并提交，使中途失败可被对账任务发现
     token = ApiToken(
         id=uuid.uuid4(),

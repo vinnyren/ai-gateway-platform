@@ -80,6 +80,8 @@ class GuardReport:
     suspended: list[uuid.UUID] = field(default_factory=list)  # 本次新停用
     resumed: list[uuid.UUID] = field(default_factory=list)  # 本次恢复
     still_suspended: list[uuid.UUID] = field(default_factory=list)
+    # 超额但 team 已被人工封禁：不接管这次封禁，免得日后自动解封把人工封禁一并解掉
+    manually_blocked: list[uuid.UUID] = field(default_factory=list)
     failed: list[uuid.UUID] = field(default_factory=list)  # 网关调用失败，下次重试
 
     @property
@@ -139,9 +141,20 @@ async def enforce(
                     report.still_suspended.append(department_id)
                 continue
             before = _state(department, used, start)
+            team_id = team_id_for(department_id)
             try:
-                # 先改网关再提交：网关成功而提交失败时，下次运行会重复同一个幂等调用
-                await litellm.set_team_blocked(team_id_for(department_id), over)
+                if over and (await litellm.team_info(team_id)).get("blocked"):
+                    # 已被封禁而不是本任务停用的：留给人工处理。代价是若上次运行网关成功而
+                    # 提交失败，本次也会当成人工封禁跳过——team 保持封禁，偏安全
+                    logger.warning(
+                        "budget guard: department %s over budget but team already blocked "
+                        "outside the guard; leaving it to manual handling",
+                        department_id,
+                    )
+                    report.manually_blocked.append(department_id)
+                    continue
+                # 先改网关再提交：网关成功而提交失败时，解封会在下次运行时重复同一个幂等调用
+                await litellm.set_team_blocked(team_id, over)
             except LiteLLMAdminError as exc:
                 logger.error(
                     "budget guard: department %s gateway call failed: %s", department_id, exc

@@ -9,6 +9,7 @@ from portal_fakes import FakeIdP, FakeLiteLLM
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from portal_api.api import deps, routes
 from portal_api.models import ApiToken, AuditLog, Employee, EmployeeStatus, TokenStatus
 from portal_api.offboarding import DirectoryError, KeycloakDirectory, sync_staff
 
@@ -218,3 +219,40 @@ async def test_keycloak_directory_error_on_unconfirmed_missing() -> None:
     directory = _keycloak([{"id": "u1", "enabled": True}], {"u9": 503})
     with pytest.raises(DirectoryError):
         await directory.gone(["u1", "u9"])
+
+
+async def test_offboarding_during_self_issue_does_not_leak_token(
+    client: httpx.AsyncClient,
+    idp: FakeIdP,
+    litellm: FakeLiteLLM,
+    sessionmaker: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """自助签发已读到员工在职，落 pending 之前离职同步完成：签发须被拒，不得留下可用 key。"""
+    world = await _world(client, idp)
+    original = deps.require
+
+    async def require_then_offboard(*args: Any, **kwargs: Any) -> Any:
+        roles = await original(*args, **kwargs)
+        if args[-1] == "issue_own":
+            report = await sync_staff(
+                sessionmaker, litellm.admin(), FakeDirectory({"alice": "disabled"})
+            )
+            assert report.offboarded == [uuid.UUID(world["alice"])]
+        return roles
+
+    monkeypatch.setattr(routes, "require", require_then_offboard)
+    r = await client.post(
+        f"/api/v1/departments/{world['dept']}/tokens",
+        json={"alias": "late"},
+        headers=idp.headers("alice"),
+    )
+    assert r.status_code == 404, r.text
+    tokens = await _tokens(sessionmaker, world["alice"])
+    assert tokens and all(t.status == TokenStatus.REVOKED for t in tokens)
+    assert not [k for k in litellm.keys.values() if k["key_alias"] == "late"]
+    assert not [
+        k
+        for k in litellm.keys.values()
+        if k.get("metadata", {}).get("employee_id") == world["alice"]
+    ]

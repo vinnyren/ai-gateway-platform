@@ -201,3 +201,31 @@ async def test_manual_block_is_left_alone(
     report = await enforce(sessionmaker, litellm.admin(), ch, TODAY)
     assert report.resumed == [] and not report.alert
     assert litellm.teams[team_id_for(department_id)]["blocked"] is True
+
+
+async def test_over_budget_manual_block_is_not_claimed(
+    client: httpx.AsyncClient,
+    sessionmaker: async_sessionmaker[AsyncSession],
+    litellm: FakeLiteLLM,
+    ch: ClickHouse,
+) -> None:
+    """超额时 team 已被人工封禁：不记为本任务停用，之后预算调高也不会自动解封。"""
+    department_id = await _department(client, sessionmaker, "研发部", 1_000_000, BudgetPeriod.DAILY)
+    team = litellm.teams[team_id_for(department_id)]
+    team["blocked"] = True
+    await _usage(ch, department_id, TODAY, 2_000_000)
+
+    report = await enforce(sessionmaker, litellm.admin(), ch, TODAY)
+    assert report.manually_blocked == [department_id]
+    assert report.suspended == [] and not report.alert
+    async with sessionmaker() as session:
+        department = await session.get(Department, department_id)
+        assert department is not None and department.budget_suspended is False
+    assert await _actions(sessionmaker, department_id) == []
+
+    async with sessionmaker() as session, session.begin():
+        await session.execute(
+            update(Department).where(Department.id == department_id).values(budget_micros=5_000_000)
+        )
+    report = await enforce(sessionmaker, litellm.admin(), ch, TODAY)
+    assert report.resumed == [] and team["blocked"] is True
