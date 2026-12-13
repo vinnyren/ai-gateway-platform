@@ -26,7 +26,7 @@ from litellm.proxy._types import ProxyException
 
 from gateway_ext.publisher import _shared_client
 from gw_contracts.billing_state import BillingState, HoldRequest, ReserveResult, billing_lag
-from gw_contracts.events import USAGE_STREAM
+from gw_contracts.events import CUSTOMER_ORG_FIELD, USAGE_STREAM
 from gw_contracts.price_snapshot import PriceSnapshot, current_version, load
 from gw_domain.billing import reserve_amount, snapshot_rule
 
@@ -110,7 +110,7 @@ class Reserver:
         key_meta = getattr(user_api_key_dict, "metadata", None) or {}
         if key_meta.get("kind") != "customer":
             return
-        org_id = str(key_meta.get("customer_org_id") or "")
+        org_id = str(key_meta.get(CUSTOMER_ORG_FIELD) or "")
         token_id = str(key_meta.get("token_id") or "")
         if not org_id or not token_id:
             raise _reject(403, "account_inactive", "令牌未绑定客户组织")
@@ -175,7 +175,7 @@ class Reserver:
         metadata = payload.get("metadata") if isinstance(payload, dict) else None
         key_meta = (metadata or {}).get("user_api_key_auth_metadata") or {}
         hold_id = billing_stash(kwargs).get("hold_id")
-        org_id = key_meta.get("customer_org_id")
+        org_id = key_meta.get(CUSTOMER_ORG_FIELD)
         if key_meta.get("kind") != "customer" or not hold_id or not org_id:
             return
         try:

@@ -50,7 +50,7 @@ async def valkey() -> AsyncIterator["redis.Redis"]:
 
 def _auth(org: str, tier: str = "standard", token: str = "tok-1") -> SimpleNamespace:
     return SimpleNamespace(
-        metadata={"kind": "customer", "token_id": token, "customer_org_id": org},
+        metadata={"kind": "customer", "token_id": token, "gw_customer_org_id": org},
         team_metadata={"price_tier": tier},
     )
 

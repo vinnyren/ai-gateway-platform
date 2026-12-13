@@ -17,6 +17,13 @@ class PrincipalKind(StrEnum):
     DEPARTMENT = "department"
 
 
+CUSTOMER_ORG_FIELD = "gw_customer_org_id"
+"""门户签发的客户 key / team metadata 里记客户组织 id 的字段名。
+
+不能叫 customer_org_id：LiteLLM 1.113 起把 key metadata 中的 customer_org_id / customer_team_id /
+customer_member_id 当作它自带的「客户用量」层级绑定，要求在它自己的客户组织表里存在，否则 403。
+"""
+
 USAGE_STREAM = "usage_events"
 """结算事件所在的 Valkey Stream（ADR-0012）。"""
 

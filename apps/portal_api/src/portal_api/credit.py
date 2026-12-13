@@ -34,7 +34,7 @@ from gw_domain.statements import (
     due_date,
     is_overdue,
 )
-from portal_api import audit
+from portal_api import audit, platform_settings
 from portal_api.approvals import ApprovalError, ApprovalKind, register
 from portal_api.ledger import post
 from portal_api.models import (
@@ -48,7 +48,6 @@ from portal_api.models import (
     LedgerTxnKind,
     MonthlyStatement,
     PaymentOrder,
-    PlatformSetting,
     StatementPayment,
 )
 
@@ -104,34 +103,13 @@ async def _noop(*_args: object) -> None:
 
 
 async def grace_days(session: AsyncSession) -> int:
-    setting = await session.get(PlatformSetting, OVERDUE_GRACE_DAYS)
-    return setting.value if setting else DEFAULT_OVERDUE_GRACE_DAYS
+    return await platform_settings.get_int(session, OVERDUE_GRACE_DAYS, DEFAULT_OVERDUE_GRACE_DAYS)
 
 
-async def set_grace_days(
-    session: AsyncSession, actor: audit.Actor, days: int, note: str
-) -> PlatformSetting:
-    setting = await session.get(PlatformSetting, OVERDUE_GRACE_DAYS, with_for_update=True)
-    before = {"value": setting.value if setting else DEFAULT_OVERDUE_GRACE_DAYS}
-    if setting is None:
-        setting = PlatformSetting(name=OVERDUE_GRACE_DAYS, value=days, updated_by=actor.subject)
-        session.add(setting)
-    else:
-        setting.value = days
-        setting.updated_by = actor.subject
-        setting.updated_at = datetime.now(UTC)
-    await session.flush()
-    await audit.append(
-        session,
-        actor,
-        "platform_setting.set",
-        "platform_setting",
-        OVERDUE_GRACE_DAYS,
-        before=before,
-        after={"value": days},
-        note=note,
+async def set_grace_days(session: AsyncSession, actor: audit.Actor, days: int, note: str) -> int:
+    return await platform_settings.set_int(
+        session, actor, OVERDUE_GRACE_DAYS, days, DEFAULT_OVERDUE_GRACE_DAYS, note
     )
-    return setting
 
 
 # ---- 逾期判定与恢复 ----

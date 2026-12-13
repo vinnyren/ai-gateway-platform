@@ -158,7 +158,7 @@ async def test_open_requires_onboarding_flag_and_kyc(
     team_id = team_id_for_org(uuid.UUID(org["id"]))
     assert opened["status"] == "active" and opened["litellm_team_id"] == team_id
     assert litellm.teams[team_id]["metadata"] == {
-        "customer_org_id": org["id"],
+        "gw_customer_org_id": org["id"],
         "kind": "customer",
         "price_tier": "standard",
     }
@@ -191,7 +191,7 @@ async def test_tokens_members_and_revocation(
     assert key["team_id"] == team_id_for_org(uuid.UUID(org["id"]))
     assert key["metadata"] == {
         "token_id": alice_token["id"],
-        "customer_org_id": org["id"],
+        "gw_customer_org_id": org["id"],
         "member_id": alice_token["member_id"],
         "kind": "customer",
     }

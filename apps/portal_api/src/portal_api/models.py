@@ -164,6 +164,8 @@ class CustomerOrg(Timestamped, Base):
     # 月结账单出账后多少天内付款；逾期停用时把授信额度记在 suspended_credit_limit_micros，核销后恢复
     payment_terms_days: Mapped[int] = mapped_column(Integer, default=15, server_default="15")
     suspended_credit_limit_micros: Mapped[int | None] = mapped_column(BigInteger)
+    # 最近一次解除冻结的时间：之前的内容安全命中不再计入自动冻结
+    moderation_cleared_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     kyc_status: Mapped[KycStatus] = mapped_column(
         Enum(KycStatus, name="kyc_status", values_callable=lambda e: [m.value for m in e]),
         default=KycStatus.NONE,
@@ -772,6 +774,43 @@ class StatementPayment(Base):
     bank_reference: Mapped[str] = mapped_column(String(128), unique=True)
     ledger_txn_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("ledger_txn.id"), unique=True)
     approval_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("approval.id"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class ModerationEvent(Base):
+    """内容安全命中（方案 5.12）：网关发出、worker 落库，不含正文。门户据此计数与自动冻结。"""
+
+    __tablename__ = "moderation_event"
+    __table_args__ = (
+        CheckConstraint("stage IN ('input', 'output')", name="moderation_event_stage_valid"),
+        Index("ix_moderation_event_org_occurred", "customer_org_id", "occurred_at"),
+    )
+
+    event_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    call_id: Mapped[str] = mapped_column(String(128))
+    customer_org_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("customer_org.id"))
+    token_id: Mapped[str] = mapped_column(String(64))
+    model: Mapped[str] = mapped_column(String(200))
+    stage: Mapped[str] = mapped_column(String(10))
+    labels: Mapped[list[str]] = mapped_column(ARRAY(String(64)))
+    provider: Mapped[str] = mapped_column(String(32))
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class ModerationTerm(Base):
+    """运营维护的内容安全关键词（补充厂商审核）；worker 同步到 Valkey 供网关读取。"""
+
+    __tablename__ = "moderation_term"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    term: Mapped[str] = mapped_column(String(200), unique=True)
+    label: Mapped[str] = mapped_column(String(64))
+    created_by: Mapped[str] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

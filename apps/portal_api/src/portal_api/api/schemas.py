@@ -203,6 +203,7 @@ class CustomerOrgOut(_Out):
     credit_limit_micros: int
     payment_terms_days: int
     suspended_credit_limit_micros: int | None
+    moderation_cleared_at: datetime | None = None
     kyc_status: str
     litellm_team_id: str | None
     opened_at: datetime | None
@@ -465,6 +466,39 @@ class GraceDaysIn(NoteIn):
 
 class GraceDaysOut(BaseModel):
     days: int
+
+
+class ModerationTermIn(NoteIn):
+    term: str = Field(min_length=1, max_length=200)
+    label: str = Field(min_length=1, max_length=64)
+
+
+class ModerationTermOut(_Out):
+    id: uuid.UUID
+    term: str
+    label: str
+    created_by: str
+    created_at: datetime
+
+
+class ModerationSettingsIn(NoteIn):
+    freeze_threshold: int = Field(ge=1, le=1000)
+
+
+class ModerationSettingsOut(BaseModel):
+    freeze_threshold: int
+
+
+class ModerationEventOut(_Out):
+    event_id: str
+    call_id: str
+    customer_org_id: uuid.UUID
+    token_id: str
+    model: str
+    stage: str
+    labels: list[str]
+    provider: str
+    occurred_at: datetime
 
 
 MeOut.model_rebuild()

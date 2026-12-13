@@ -16,6 +16,7 @@ from portal_api.api import (
     credit_routes,
     customer_routes,
     ledger_routes,
+    moderation_routes,
     payment_routes,
     plan_routes,
     price_routes,
@@ -167,6 +168,7 @@ def create_app(
     app.include_router(plan_routes.router)
     app.include_router(payment_routes.router)
     app.include_router(credit_routes.router)
+    app.include_router(moderation_routes.router)
 
     @app.get("/healthz", tags=["ops"])
     async def healthz() -> dict[str, str]:

@@ -4,6 +4,7 @@ python -m portal_worker run                 # 消费结算事件：客户组织�
                                             # 定期重算日汇总；
                                             # 消费内容加密写对象存储；复制审计日志到 ClickHouse；
                                             # 把最新价目表同步为 Valkey 售价快照；
+                                            # 内容安全命中落库、关键词表同步到 Valkey；
                                             # 重建客户组织余额副本、兜底到期预扣
 python -m portal_worker migrate-clickhouse  # 执行 ClickHouse schema 迁移
 python -m portal_worker rollup-usage --since 2026-12-01 [--until 2027-01-01]
@@ -27,7 +28,7 @@ from gw_contracts.clickhouse_migrate import migrate
 from gw_contracts.content_archive import ContentKeyStore, KeyRing, ObjectStore
 from gw_contracts.litellm_admin import LiteLLMAdmin
 from gw_contracts.valkey import connect
-from portal_worker import audit_mirror, billing_sync, price_sync
+from portal_worker import audit_mirror, billing_sync, moderation_sink, price_sync
 from portal_worker.content_sink import ContentSink
 from portal_worker.rollup import rollup, run_periodic
 from portal_worker.settings import WorkerSettings
@@ -72,14 +73,15 @@ async def run(settings: WorkerSettings, stop: asyncio.Event | None = None) -> No
     if litellm is None:
         logger.warning("WORKER_LITELLM_BASE_URL not set: expired holds are released, not recovered")
     try:
-        sinks: list[UsageSink | ContentSink] = [
+        sinks: list[UsageSink | ContentSink | moderation_sink.ModerationSink] = [
             UsageSink(
                 valkey,
                 ch,
                 settler=Settler(engine, valkey),
                 batch_size=settings.batch_size,
                 **common,
-            )
+            ),
+            moderation_sink.ModerationSink(valkey, engine, **common),
         ]
         if settings.content_archive:
             # 主密钥缺失时启动即失败，不能静默地不留存
@@ -127,6 +129,11 @@ async def run(settings: WorkerSettings, stop: asyncio.Event | None = None) -> No
             )
             group.create_task(
                 price_sync.run_periodic(
+                    engine, valkey, stop, interval=settings.price_sync_interval_s
+                )
+            )
+            group.create_task(
+                moderation_sink.run_periodic(
                     engine, valkey, stop, interval=settings.price_sync_interval_s
                 )
             )

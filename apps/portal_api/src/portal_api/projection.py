@@ -18,6 +18,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from gw_contracts.events import CUSTOMER_ORG_FIELD
 from gw_contracts.litellm_admin import IssuedKey, LiteLLMAdmin, TeamBudget
 from gw_domain.money import MICRO_PER_YUAN
 from portal_api import audit
@@ -62,7 +63,11 @@ async def project_customer_org(admin: LiteLLMAdmin, org: CustomerOrg) -> None:
     await admin.ensure_team(
         team_id_for_org(org.id),
         org.name,
-        metadata={"customer_org_id": str(org.id), "kind": "customer", "price_tier": org.price_tier},
+        metadata={
+            CUSTOMER_ORG_FIELD: str(org.id),
+            "kind": "customer",
+            "price_tier": org.price_tier,
+        },
     )
 
 
@@ -97,7 +102,7 @@ async def issue_key(
             models=list(token.models),
             metadata={
                 "token_id": str(token.id),
-                "customer_org_id": str(token.customer_org_id),
+                CUSTOMER_ORG_FIELD: str(token.customer_org_id),
                 "member_id": str(token.member_id),
                 "kind": "customer",
             },

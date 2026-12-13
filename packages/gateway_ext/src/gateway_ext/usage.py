@@ -12,7 +12,13 @@ from datetime import UTC, datetime
 from typing import Any
 
 from gateway_ext.billing import billing_stash
-from gw_contracts.events import PrincipalKind, UsageEvent, has_usage, normalize_usage
+from gw_contracts.events import (
+    CUSTOMER_ORG_FIELD,
+    PrincipalKind,
+    UsageEvent,
+    has_usage,
+    normalize_usage,
+)
 
 __all__ = ["build_usage_event", "normalize_usage", "token_principal"]
 
@@ -25,7 +31,7 @@ def token_principal(key_meta: dict[str, Any]) -> tuple[PrincipalKind, str] | Non
         principal_id = key_meta.get("department_id")
         kind = PrincipalKind.DEPARTMENT
     else:
-        principal_id = key_meta.get("customer_org_id")
+        principal_id = key_meta.get(CUSTOMER_ORG_FIELD)
         kind = PrincipalKind.CUSTOMER_ORG
     return (kind, str(principal_id)) if principal_id else None
 

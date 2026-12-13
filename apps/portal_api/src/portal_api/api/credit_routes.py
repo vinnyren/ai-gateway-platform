@@ -255,6 +255,6 @@ async def put_grace_days(
     actor: ActorDep,
 ) -> GraceDaysOut:
     await require(request, session, principal, None, "statement", "configure")
-    setting = await set_grace_days(session, actor, body.days, body.note)
+    days = await set_grace_days(session, actor, body.days, body.note)
     await session.commit()
-    return GraceDaysOut(days=setting.value)
+    return GraceDaysOut(days=days)

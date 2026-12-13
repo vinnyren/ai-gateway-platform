@@ -125,3 +125,14 @@ p, finance, statement, waive_request
 p, finance, statement, waive_approve
 p, platform_admin, statement, waive_approve
 p, finance, statement, configure
+p, operations, moderation, read
+p, compliance, moderation, read
+p, platform_admin, moderation, read
+p, auditor, moderation, read
+p, org_admin, moderation, read_own
+p, operations, moderation, manage_terms
+p, operations, moderation, configure
+p, operations, moderation, freeze
+p, operations, moderation, unfreeze_request
+p, compliance, moderation, unfreeze_approve
+p, platform_admin, moderation, unfreeze_approve

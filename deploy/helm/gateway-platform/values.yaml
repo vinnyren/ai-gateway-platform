@@ -98,6 +98,13 @@ litellm:
     targetCPUUtilizationPercentage: 60
   pdb:
     minAvailable: 2
+  # 内容安全（方案 5.12）：客户令牌的输入审核与输出按句送审截断，关键词表由门户维护。
+  # 审核不可用时默认 fail-closed（输入 503、流式输出截断）；只有监管允许时才设 failOpen
+  moderation:
+    enabled: true
+    failOpen: false
+    # 未遇句末标点时最多积攒的字符数，超过即强制送审（截断粒度上限）
+    maxSentenceChars: 200
   terminationGracePeriodSeconds: 120
   # LiteLLM 协调库熔断：连续失败后熔断，期间限流与花费计数退回各副本本地（放大 N 倍），
   # 过了恢复时间才重新探测。默认 60 s 会让一次 Valkey 主库切换之后整整一分钟限流不准；
@@ -164,6 +171,8 @@ portal:
     issueStatementsSchedule: "17 2 1 * *"
     # 逾期停用与恢复（逾期宽限天数由财务在门户配置）；有新停用即 Job 失败告警
     overdueGuardSchedule: "29 * * * *"
+    # 违规冻结：24 小时内违规次数达到阈值（门户配置）的客户组织冻结；有新冻结即 Job 失败告警
+    moderationGuardSchedule: "* * * * *"
   # 资金入口（方案 5.8、7.3）。回调地址 = notifyBaseUrl + /api/v1/payments/<渠道>/notify，须公网可达。
   # 渠道私钥与微信 APIv3 密钥放在 secrets.payments；不填 appId / mchid 即不启用该渠道。
   # 沙箱渠道在生产（PORTAL_ENV=prod）一律不启用

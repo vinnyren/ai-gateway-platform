@@ -10,6 +10,7 @@
     python -m portal_api.maintenance reconcile-payments [--date YYYY-MM-DD]
     python -m portal_api.maintenance issue-statements [--period YYYY-MM]
     python -m portal_api.maintenance overdue-guard
+    python -m portal_api.maintenance moderation-guard
 
 reconcile：
 - 收尾超时仍为 pending 的令牌（删除 LiteLLM 中的孤儿 key，标记 failed）
@@ -41,6 +42,9 @@ issue-statements（每月 1 日执行，默认上一个北京时间自然月）�
 overdue-guard（每小时执行）：逾期未结清（过付款期限再宽限 N 天、不在豁免期）的组织逾期停用、
 授信降为零；结清、豁免或宽限天数调大后恢复。本次有新停用即非零退出告警。
 
+moderation-guard（每分钟执行）：24 小时内内容安全命中达到阈值的客户组织自动冻结（方案 5.12，
+见 moderation.py）。本次有新冻结即非零退出，通知运营复核。
+
 都幂等，可安全重复执行。portal_worker 按分层约束不能依赖 portal_api，
 待持久化模型抽成共享包后再迁入 worker。
 """
@@ -71,6 +75,7 @@ from portal_api.credit import (  # noqa: F401  注册审批类型
 )
 from portal_api.db import make_engine, make_sessionmaker
 from portal_api.ledger import reconcile as reconcile_ledger_check
+from portal_api.moderation import ORG_UNFREEZE, moderation_guard  # noqa: F401  注册审批类型
 from portal_api.offboarding import DirectoryError, KeycloakDirectory, sync_staff
 from portal_api.payments import service as payments
 from portal_api.payments.approvals import (  # noqa: F401  注册审批类型
@@ -320,6 +325,19 @@ async def overdue_guard_task(settings: Settings) -> int:
     return 1 if run.suspended else 0
 
 
+async def moderation_guard_task(settings: Settings) -> int:
+    engine = make_engine(settings.database_url)
+    try:
+        run = await moderation_guard(make_sessionmaker(engine))
+    finally:
+        await engine.dispose()
+    if run.frozen:
+        logger.error("moderation-guard: frozen %s, operations review required", run.frozen)
+        return 1
+    logger.info("moderation-guard: nothing to freeze")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="portal_api.maintenance")
     # 加密销毁演练：把「今天」设到未来让指定部门的内容提前到期；必须同时指定部门，避免误销毁全部内容
@@ -340,6 +358,7 @@ def main(argv: list[str] | None = None) -> int:
             "reconcile-payments",
             "issue-statements",
             "overdue-guard",
+            "moderation-guard",
         ],
     )
     parser.add_argument("--period", type=Period.parse, help="issue-statements：账期 YYYY-MM")
@@ -370,6 +389,8 @@ def main(argv: list[str] | None = None) -> int:
         return asyncio.run(issue_statements_task(Settings(), args.period))
     if args.task == "overdue-guard":
         return asyncio.run(overdue_guard_task(Settings()))
+    if args.task == "moderation-guard":
+        return asyncio.run(moderation_guard_task(Settings()))
     return asyncio.run(reconcile(Settings()))
 
 

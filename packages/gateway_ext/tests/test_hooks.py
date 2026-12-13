@@ -109,7 +109,7 @@ async def test_client_cannot_forge_opt_out() -> None:
 
 async def test_customer_keys_ignore_retention_flag() -> None:
     hooks, _, content = _hooks()
-    customer = {"kind": "customer", "token_id": "t", "customer_org_id": "org-1"}
+    customer = {"kind": "customer", "token_id": "t", "gw_customer_org_id": "org-1"}
     auth = SimpleNamespace(metadata=customer, team_metadata={"retain_content": False})
     data = await hooks.async_pre_call_hook(auth, None, {"metadata": {}}, "completion")
     assert OPT_OUT_FIELD not in data["metadata"]
