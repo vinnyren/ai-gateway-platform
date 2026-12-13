@@ -34,6 +34,9 @@ class _NoReserve(Reserver):
     async def reserve(self, user_api_key_dict: Any, data: dict[str, Any]) -> None:
         return None
 
+    async def release_unused(self, kwargs: dict[str, Any]) -> None:
+        return None
+
 
 def _hooks() -> tuple[GatewayHooks, _Recorder, _Recorder]:
     usage, content = _Recorder(), _Recorder()

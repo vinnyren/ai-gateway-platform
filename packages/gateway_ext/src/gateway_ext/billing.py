@@ -160,6 +160,23 @@ class Reserver:
         if isinstance(data.get("litellm_metadata"), dict):
             data["litellm_metadata"][BILLING_FIELD] = stash
 
+    async def release_unused(self, kwargs: dict[str, Any]) -> None:
+        """调用结束却没有任何用量（上游报错、被拒）：不会有结算事件，直接释放预扣。
+
+        在日志回调里执行，失败只记日志：预扣到期后 worker 会兜底释放。
+        """
+        payload = kwargs.get("standard_logging_object")
+        metadata = payload.get("metadata") if isinstance(payload, dict) else None
+        key_meta = (metadata or {}).get("user_api_key_auth_metadata") or {}
+        hold_id = billing_stash(kwargs).get("hold_id")
+        org_id = key_meta.get("customer_org_id")
+        if key_meta.get("kind") != "customer" or not hold_id or not org_id:
+            return
+        try:
+            await self._billing().release(str(org_id), str(hold_id))
+        except Exception:
+            logger.exception("failed to release hold %s; the worker will release it later", hold_id)
+
     def _max_output(self, data: dict[str, Any]) -> int:
         for name in ("max_completion_tokens", "max_tokens", "max_output_tokens"):
             value = data.get(name)

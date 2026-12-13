@@ -34,6 +34,8 @@ class GatewayHooks(CustomLogger):
         event = build_usage_event(kwargs)
         if event is not None:
             await self.publisher.publish(event)
+        else:
+            await self.reserver.release_unused(kwargs)
         record = build_content_record(kwargs)
         if record is not None:
             await self.content_publisher.publish(record)

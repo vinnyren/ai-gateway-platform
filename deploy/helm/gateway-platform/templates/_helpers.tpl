@@ -354,6 +354,12 @@ app.kubernetes.io/component: {{ index . 1 }}
 - name: WORKER_CONTENT_KEK
   valueFrom:
     secretKeyRef: { name: {{ .Values.secrets.contentKek.name }}, key: {{ .Values.secrets.contentKek.key }} }
+{{- /* 回调丢失的预扣按 SpendLogs 补结算 */}}
+- name: WORKER_LITELLM_BASE_URL
+  value: {{ printf "http://%s-litellm:%v" (include "gw.fullname" .) .Values.litellm.port | quote }}
+- name: WORKER_LITELLM_MASTER_KEY
+  valueFrom:
+    secretKeyRef: { name: {{ .Values.secrets.litellm.name }}, key: {{ .Values.secrets.litellm.masterKeyKey }} }
 {{- end -}}
 
 {{/* 等待门户库迁移到最新版本（alembic current 输出带 (head)） */}}

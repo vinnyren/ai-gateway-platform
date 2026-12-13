@@ -150,6 +150,17 @@ class LiteLLMAdmin:
                 return str(key["token"])
         return None
 
+    async def spend_logs_for_call(self, key_hash: str, call_id: str) -> list[dict[str, Any]]:
+        """该 key 下 request_id 或 litellm_call_id 等于 call_id 的 SpendLogs 记录。
+
+        LiteLLM 1.113 起 request_id 参数同时匹配 litellm_call_id 列（PoC #6 时只匹配上游响应 id）；
+        按 key 限定范围：call_id 来自客户端可指定的请求头，跨租户并不唯一。
+        """
+        data = await self._call(
+            "GET", "/spend/logs", params={"api_key": key_hash, "request_id": call_id}
+        )
+        return [row for row in data or [] if isinstance(row, dict)]
+
     async def delete_keys(self, key_hashes: list[str]) -> None:
         if not key_hashes:
             return

@@ -188,3 +188,24 @@ async def test_no_price_snapshot(valkey: "redis.Redis") -> None:
     org = await _funded(valkey, 10_000)
     error = await _rejected(Reserver(valkey, refresh_s=0), _auth(org), _data())
     assert error.code == "503"
+
+
+async def test_failed_call_without_usage_releases_hold(valkey: "redis.Redis") -> None:
+    org = await _funded(valkey, 10_000)
+    reserver = Reserver(valkey, refresh_s=0)
+    data = _data()
+    await reserver.reserve(_auth(org), data)
+    hold_id = data["metadata"][BILLING_FIELD]["hold_id"]
+    kwargs = {
+        "litellm_params": {"metadata": data["metadata"]},
+        "standard_logging_object": {
+            "status": "failure",
+            "metadata": {"user_api_key_auth_metadata": _auth(org).metadata, "usage_object": {}},
+        },
+    }
+    assert build_usage_event(kwargs) is None  # 没有用量就没有结算事件
+    await reserver.release_unused(kwargs)
+    state = BillingState(valkey)
+    assert await state.hold(hold_id) is None
+    account = await state.account(org)
+    assert account is not None and account["paid"] == 10_000

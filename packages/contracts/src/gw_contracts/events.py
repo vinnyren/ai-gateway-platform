@@ -38,6 +38,37 @@ class UsageTokens(BaseModel):
     reasoning_tokens: int = Field(default=0, ge=0)
 
 
+def _positive_int(value: object) -> int:
+    return value if isinstance(value, int) and value > 0 else 0
+
+
+def normalize_usage(usage: dict[str, Any]) -> UsageTokens:
+    """把 OpenAI 形状的 usage（LiteLLM usage_object）归一化为互不重叠的字段。
+
+    prompt_tokens 含缓存读写，completion_tokens 含推理 token（见 gw_domain.pricing.Usage）。
+    """
+    prompt_details = usage.get("prompt_tokens_details") or {}
+    completion_details = usage.get("completion_tokens_details") or {}
+    cache_read = _positive_int(prompt_details.get("cached_tokens")) or _positive_int(
+        usage.get("cache_read_input_tokens")
+    )
+    cache_write = _positive_int(usage.get("cache_creation_input_tokens")) or _positive_int(
+        prompt_details.get("cache_creation_tokens")
+    )
+    reasoning = _positive_int(completion_details.get("reasoning_tokens"))
+    return UsageTokens(
+        input_tokens=max(_positive_int(usage.get("prompt_tokens")) - cache_read - cache_write, 0),
+        cache_read_tokens=cache_read,
+        cache_write_tokens=cache_write,
+        output_tokens=max(_positive_int(usage.get("completion_tokens")) - reasoning, 0),
+        reasoning_tokens=reasoning,
+    )
+
+
+def has_usage(tokens: UsageTokens) -> bool:
+    return any(tokens.model_dump().values())
+
+
 class UsageEvent(BaseModel):
     """一次调用结束（成功、失败或被内容安全截断）后产生的结算事件。"""
 

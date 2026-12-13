@@ -3,7 +3,8 @@
 python -m portal_worker run                 # 消费结算事件：客户组织调用结算入账、写 ClickHouse，
                                             # 定期重算日汇总；
                                             # 消费内容加密写对象存储；复制审计日志到 ClickHouse；
-                                            # 把最新价目表同步为 Valkey 售价快照
+                                            # 把最新价目表同步为 Valkey 售价快照；
+                                            # 重建客户组织余额副本、兜底到期预扣
 python -m portal_worker migrate-clickhouse  # 执行 ClickHouse schema 迁移
 python -m portal_worker rollup-usage --since 2026-12-01 [--until 2027-01-01]
                                             # 手工回补日汇总（迟到事件、更改报表时区后）
@@ -24,8 +25,9 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from gw_contracts.clickhouse import ClickHouse
 from gw_contracts.clickhouse_migrate import migrate
 from gw_contracts.content_archive import ContentKeyStore, KeyRing, ObjectStore
+from gw_contracts.litellm_admin import LiteLLMAdmin
 from gw_contracts.valkey import connect
-from portal_worker import audit_mirror, price_sync
+from portal_worker import audit_mirror, billing_sync, price_sync
 from portal_worker.content_sink import ContentSink
 from portal_worker.rollup import rollup, run_periodic
 from portal_worker.settings import WorkerSettings
@@ -60,6 +62,15 @@ async def run(settings: WorkerSettings, stop: asyncio.Event | None = None) -> No
     valkey = connect(settings.valkey_url)
     ch = _clickhouse(settings)
     engine = create_async_engine(settings.database_url, pool_size=5)
+    litellm = (
+        LiteLLMAdmin.create(
+            settings.litellm_base_url, settings.litellm_master_key.get_secret_value()
+        )
+        if settings.litellm_base_url
+        else None
+    )
+    if litellm is None:
+        logger.warning("WORKER_LITELLM_BASE_URL not set: expired holds are released, not recovered")
     try:
         sinks: list[UsageSink | ContentSink] = [
             UsageSink(
@@ -119,7 +130,17 @@ async def run(settings: WorkerSettings, stop: asyncio.Event | None = None) -> No
                     engine, valkey, stop, interval=settings.price_sync_interval_s
                 )
             )
+            group.create_task(
+                billing_sync.run_periodic(
+                    billing_sync.BillingSync(engine, valkey, litellm),
+                    stop,
+                    resync_interval=settings.balance_sync_interval_s,
+                    sweep_interval=settings.hold_sweep_interval_s,
+                )
+            )
     finally:
+        if litellm is not None:
+            await litellm.aclose()
         await engine.dispose()
         await ch.aclose()
         await valkey.aclose()
