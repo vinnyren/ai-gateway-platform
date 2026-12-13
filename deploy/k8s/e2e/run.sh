@@ -185,6 +185,11 @@ step "ClickHouse 副本恢复后追平"
   || { echo "冒烟期间副本 1 被拉起，未覆盖副本下线"; exit 1; }
 written=$(chq "$CH0" "SELECT count() FROM usage.usage_event")
 [ "$written" -gt "$before" ] || { echo "副本下线期间无新用量写入：$before → $written"; exit 1; }
+# 副本 1 仍下线时重算日汇总，usage_daily 也有需要追平的写入
+kubectl -n "$NS" exec "deploy/$RELEASE-gateway-platform-portal-worker" -- \
+  python -m portal_worker rollup-usage --since "$(date -u -d '-2 days' +%F)"
+daily=$(chq "$CH0" "SELECT count() FROM usage.usage_daily FINAL")
+[ "$daily" -gt 0 ] || { echo "日汇总为空"; exit 1; }
 kubectl -n "$NS" scale statefulset "$CH1_STS" --replicas=1
 kubectl -n "$NS" wait --for=condition=Ready "pod/$CH1_STS-0" --timeout=300s
 # worker 的日汇总会周期性重写 usage_daily，单次比对可能撞上写入，故重试几轮
@@ -192,8 +197,10 @@ for table in usage_event usage_daily; do
   same=false
   for i in $(seq 1 10); do
     chq "$CH1_STS-0" "SYSTEM SYNC REPLICA usage.$table"
-    a=$(chq "$CH0" "SELECT count(), sum(cityHash64(*)) FROM usage.$table FINAL")
-    b=$(chq "$CH1_STS-0" "SELECT count(), sum(cityHash64(*)) FROM usage.$table FINAL")
+    # 整行转字符串再哈希：cityHash64(*) 遇到 NULL 列整行得 NULL，sum 会把这些行跳过
+    digest="SELECT count(), sum(cityHash64(toString(tuple(*)))) FROM usage.$table FINAL"
+    a=$(chq "$CH0" "$digest")
+    b=$(chq "$CH1_STS-0" "$digest")
     echo "$table：副本 0 [$a] 副本 1 [$b]"
     [ "$a" = "$b" ] && { same=true; break; }
     sleep 3
