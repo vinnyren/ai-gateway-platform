@@ -68,6 +68,12 @@ metadata:
   labels: {{- include "gw.labels" . | nindent 4 }}
 spec:
   keycloakCRName: {{ $name }}
+  {{- if .Values.portal.idpSync.enabled }}
+  # 离职断权同步的客户端口令从 Secret 注入，不进 chart 渲染结果
+  placeholders:
+    PORTAL_SYNC_CLIENT_SECRET:
+      secret: { name: {{ .Values.secrets.idpSync.name }}, key: {{ .Values.secrets.idpSync.key }} }
+  {{- end }}
   realm:
     realm: staff
     enabled: true
@@ -128,5 +134,27 @@ spec:
               included.custom.audience: {{ .Values.portal.oidc.audience | quote }}
               access.token.claim: "true"
               id.token.claim: "false"
+      {{- if .Values.portal.idpSync.enabled }}
+      # 离职断权同步（portal_api.maintenance sync-staff）：服务账号只读用户目录
+      - clientId: {{ .Values.portal.idpSync.clientId }}
+        name: 门户离职断权同步
+        publicClient: false
+        clientAuthenticatorType: client-secret
+        secret: ${PORTAL_SYNC_CLIENT_SECRET}
+        serviceAccountsEnabled: true
+        # Keycloak 26.8 起 Admin API 校验令牌受众：须带 kc-admin-api 客户端作用域（AdminApiAudienceMapper）；
+        # roles 作用域带出 realm-management 的 view-users
+        defaultClientScopes: [basic, roles, kc-admin-api]
+        optionalClientScopes: []
+        standardFlowEnabled: false
+        directAccessGrantsEnabled: false
+        implicitFlowEnabled: false
+    users:
+      - username: service-account-{{ .Values.portal.idpSync.clientId }}
+        enabled: true
+        serviceAccountClientId: {{ .Values.portal.idpSync.clientId }}
+        clientRoles:
+          realm-management: [view-users]
+      {{- end }}
 {{- end }}
 {{- end }}

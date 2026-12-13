@@ -58,6 +58,11 @@ secrets:
   contentKek:
     name: gateway-content-kek
     key: kek
+  # 离职断权同步用的 Keycloak 服务账号客户端口令（staff realm 的 portal-sync 客户端）。
+  # 内置 Keycloak 导入 realm 时以此作为客户端口令；外部 IdP 时填该 IdP 上同名客户端的口令
+  idpSync:
+    name: gateway-idp-sync
+    key: client-secret
   # 内容留存对象存储的访问密钥
   contentS3:
     name: gateway-content-s3
@@ -138,6 +143,13 @@ portal:
     shredContentSchedule: "17 3 * * *"
     # 部门配额第二层：按用量日汇总核对本周期花费，超额停用 team（失败退出即告警）
     budgetGuardSchedule: "23 * * * *"
+    # 离职断权：Keycloak 中禁用/删除的员工 → 停用并吊销其全部令牌
+    syncStaffSchedule: "41 * * * *"
+  # 离职断权同步（方案 5.10）。adminUrl 为空且 keycloak.enabled 时用集群内 Keycloak 服务
+  idpSync:
+    enabled: true
+    adminUrl: ""
+    clientId: portal-sync
   oidc:
     # 为空时由 keycloak.hostname 推出 {hostname}/realms/staff
     issuer: ""

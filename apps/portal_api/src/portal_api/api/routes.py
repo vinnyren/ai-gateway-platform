@@ -30,6 +30,7 @@ from portal_api.models import (
     ApiToken,
     Department,
     Employee,
+    EmployeeStatus,
     Project,
     RoleBinding,
     TokenStatus,
@@ -286,7 +287,11 @@ async def issue_token(
     else:
         await require(request, session, principal, department_id, "token", "manage")
         holder_or_none = await session.get(Employee, body.employee_id)
-        if holder_or_none is None or holder_or_none.department_id != department_id:
+        if (
+            holder_or_none is None
+            or holder_or_none.department_id != department_id
+            or holder_or_none.status != EmployeeStatus.ACTIVE  # 已离职的员工不能再持有令牌
+        ):
             raise HTTPException(status.HTTP_404_NOT_FOUND, "employee not found in department")
         holder = holder_or_none
     if body.project_id is not None:

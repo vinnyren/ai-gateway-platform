@@ -134,7 +134,8 @@ spec:
           env: {{- include "gw.workerEnv" . | nindent 12 }}
           resources: {{- toYaml .Values.portal.worker.resources | nindent 12 }}
           securityContext: {{- include "gw.containerSecurity" . | nindent 12 }}
-{{- range $task := list (dict "name" "reconcile" "schedule" .Values.portal.maintenance.reconcileSchedule) (dict "name" "shred-content" "schedule" .Values.portal.maintenance.shredContentSchedule) (dict "name" "budget-guard" "schedule" .Values.portal.maintenance.budgetGuardSchedule) }}
+{{- range $task := list (dict "name" "reconcile" "schedule" .Values.portal.maintenance.reconcileSchedule) (dict "name" "shred-content" "schedule" .Values.portal.maintenance.shredContentSchedule) (dict "name" "budget-guard" "schedule" .Values.portal.maintenance.budgetGuardSchedule) (dict "name" "sync-staff" "schedule" .Values.portal.maintenance.syncStaffSchedule) }}
+{{- if or (ne $task.name "sync-staff") $.Values.portal.idpSync.enabled }}
 ---
 apiVersion: batch/v1
 kind: CronJob
@@ -165,6 +166,17 @@ spec:
               image: {{ $image }}
               imagePullPolicy: {{ $.Values.images.portal.pullPolicy }}
               command: ["python", "-m", "portal_api.maintenance", {{ $task.name | quote }}]
-              env: {{- include "gw.portalEnv" $ | nindent 16 }}
+              env:
+                {{- include "gw.portalEnv" $ | nindent 16 }}
+                {{- if eq $task.name "sync-staff" }}
+                - name: PORTAL_IDP_ADMIN_URL
+                  value: {{ include "gw.idpAdminUrl" $ | quote }}
+                - name: PORTAL_IDP_SYNC_CLIENT_ID
+                  value: {{ $.Values.portal.idpSync.clientId | quote }}
+                - name: PORTAL_IDP_SYNC_CLIENT_SECRET
+                  valueFrom:
+                    secretKeyRef: { name: {{ $.Values.secrets.idpSync.name }}, key: {{ $.Values.secrets.idpSync.key }} }
+                {{- end }}
               securityContext: {{- include "gw.containerSecurity" $ | nindent 16 }}
+{{- end }}
 {{- end }}

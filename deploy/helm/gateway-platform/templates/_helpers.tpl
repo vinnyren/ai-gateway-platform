@@ -170,6 +170,16 @@ app.kubernetes.io/component: {{ index . 1 }}
 
 {{- define "gw.keycloakName" -}}{{ include "gw.fullname" . }}-kc{{- end -}}
 
+{{- define "gw.idpAdminUrl" -}}
+{{- if .Values.portal.idpSync.adminUrl -}}
+{{- .Values.portal.idpSync.adminUrl -}}
+{{- else if .Values.keycloak.enabled -}}
+{{- printf "http://%s-service:8080" (include "gw.keycloakName" .) -}}
+{{- else -}}
+{{- fail "portal.idpSync.enabled 时须设置 portal.idpSync.adminUrl（未启用内置 Keycloak）" -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "gw.oidcIssuer" -}}
 {{- if .Values.portal.oidc.issuer -}}
 {{- .Values.portal.oidc.issuer -}}

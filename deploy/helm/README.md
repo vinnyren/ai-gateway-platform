@@ -37,6 +37,7 @@ docker build -f deploy/portal-web/Dockerfile -t <registry>/gateway-portal-web:<t
 | `gateway-valkey` | `password` | Valkey 口令（内置 Sentinel 模式下哨兵也用它）；外部 Sentinel 的哨兵另有口令时再加一个键，填到 `secrets.valkey.sentinelPasswordKey` |
 | `gateway-clickhouse` | `password` | ClickHouse 用户 `gateway` 的口令 |
 | `gateway-content-kek` | `kek` | 内容留存主密钥环 `id:base64(32 字节)`（ADR-0016） |
+| `gateway-idp-sync` | `client-secret` | staff realm `portal-sync` 客户端口令（离职断权同步只读用户目录；内置 Keycloak 导入 realm 时用作该客户端口令）。`portal.idpSync.enabled=false` 时不需要 |
 | `gateway-content-s3` | `access-key`、`secret-key` | 内容留存对象存储 |
 | `gateway-pg-backup-s3` | `access-key`、`secret-key` | PG 备份对象存储（`postgres.cnpg.backup.enabled` 时） |
 | `gateway-langfuse` | `public-key`、`secret-key` | Langfuse 项目密钥（`langfuse.host` 非空时） |
@@ -125,7 +126,7 @@ worker 写入，必须**先停 worker 再加副本**：新副本一进 Service�
 ## 5. 验证
 
 `deploy/k8s/e2e/run.sh` 在 kind 上完整走一遍：装 Operator → 构建并加载镜像 → 部署（ClickHouse 2 副本＋
-Keeper、Valkey Sentinel）→ `helm test` → 员工强制 2FA（真实登录流程：仅凭口令拿不到授权码）→ 确认 PG 强制 TLS（Keycloak verify-full、明文连接被拒）→
+Keeper、Valkey Sentinel）→ `helm test` → 员工强制 2FA（真实登录流程：仅凭口令拿不到授权码）→ 离职断权（禁用 Keycloak 账号 → sync-staff 停用员工、吊销令牌、旧 key 被拒）→ 确认 PG 强制 TLS（Keycloak verify-full、明文连接被拒）→
 触发一次 PG 全量备份到对象存储 → Valkey 主库切换 → 下线一个
 ClickHouse 副本跑压测冒烟 → 副本恢复后比对两副本数据一致。CI 的「K8s 端到端（kind）」任务执行它。
 

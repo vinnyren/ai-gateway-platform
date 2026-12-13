@@ -16,6 +16,11 @@ class Settings(BaseSettings):
     oidc_issuer: str = "http://localhost:8080/realms/staff"
     oidc_audience: str = "portal"
     oidc_jwks_url: str = "http://localhost:8080/realms/staff/protocol/openid-connect/certs"
+    # 离职断权同步（sync-staff）：Keycloak 根地址与 staff realm 内的只读服务账号客户端
+    idp_admin_url: str = "http://localhost:8080"
+    idp_realm: str = "staff"
+    idp_sync_client_id: str = "portal-sync"
+    idp_sync_client_secret: SecretStr = SecretStr("")
 
     # 调用内容留存（方案 5.13）：调阅解密与加密销毁用，与 portal_worker 指向同一对象存储
     s3_endpoint: str = "http://localhost:8333"

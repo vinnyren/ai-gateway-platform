@@ -77,6 +77,7 @@ db_secret gateway-db-keycloak keycloak
 secret gateway-valkey --from-literal=password="$(rand)"
 secret gateway-clickhouse --from-literal=password="$(rand)"
 secret gateway-content-kek --from-literal=kek="e2e:$(openssl rand -base64 32)"
+secret gateway-idp-sync --from-literal=client-secret="$(rand)"
 for name in gateway-content-s3 gateway-pg-backup-s3; do
   secret "$name" --from-literal=access-key=e2e-access --from-literal=secret-key=e2e-secret-key
 done
@@ -110,6 +111,17 @@ kc_admin_password=$(kubectl -n "$NS" get secret "$KC-initial-admin" -o jsonpath=
 kubectl -n "$NS" exec -i "deploy/$RELEASE-gateway-platform-portal-api" -- python - \
   "http://$KC-service:8080" "$kc_admin_user" "$kc_admin_password" "http://portal.e2e.local/callback" \
   < "$HERE/staff_2fa_probe.py"
+
+step "离职断权：Keycloak 禁用员工 → sync-staff 停用员工、吊销令牌、删除 LiteLLM key"
+api="deploy/$RELEASE-gateway-platform-portal-api"
+leaver=$(kubectl -n "$NS" exec -i "$api" -- python - setup \
+  "http://$KC-service:8080" "$kc_admin_user" "$kc_admin_password" < "$HERE/offboarding_probe.py")
+kubectl -n "$NS" create job --from="cronjob/$RELEASE-gateway-platform-sync-staff" e2e-sync-staff
+kubectl -n "$NS" wait --for=condition=complete job/e2e-sync-staff --timeout=300s \
+  || { kubectl -n "$NS" logs job/e2e-sync-staff; exit 1; }
+kubectl -n "$NS" logs job/e2e-sync-staff | tail -3
+# shellcheck disable=SC2086  # 「员工 id key」两个参数
+kubectl -n "$NS" exec -i "$api" -- python - check $leaver < "$HERE/offboarding_probe.py"
 
 step "PostgreSQL 强制 TLS：Keycloak 以 verify-full 连接，未加密连接被服务端拒绝"
 PG="$RELEASE-gateway-platform-pg"
