@@ -108,7 +108,7 @@ async def run(settings: WorkerSettings, stop: asyncio.Event | None = None) -> No
 async def migrate_clickhouse(settings: WorkerSettings) -> list[str]:
     ch = _clickhouse(settings)
     try:
-        applied = await migrate(ch, settings.clickhouse_cluster)
+        applied = await migrate(ch, settings.clickhouse_cluster, settings.clickhouse_replicas)
     finally:
         await ch.aclose()
     logger.info("clickhouse migrations applied: %s", applied or "none")

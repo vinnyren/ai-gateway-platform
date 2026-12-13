@@ -61,11 +61,14 @@ async def _replica_engines(ch: ClickHouse, cluster: str) -> dict[str, str]:
     return {row["host"]: row["engine"] for row in rows}
 
 
-async def _ensure_replicated_database(ch: ClickHouse, cluster: str) -> None:
+async def _ensure_replicated_database(ch: ClickHouse, cluster: str, replicas: int) -> None:
     """在集群全部副本上确保用量库是 Replicated 库。
 
     检查的是每个副本而不只是当前连接的节点：负载均衡后连到的可能是新加入、还没有库的副本，
     而别的副本上仍是旧的单机库。因此要求全部副本在线，有副本连不上时报错，由迁移任务重试。
+
+    replicas 是部署配置的副本数：Operator 在副本就绪后才把它加进 remote_servers，首次部署时
+    迁移可能早于后面的副本运行，只看 remote_servers 会漏掉它们，所以副本没到齐前也报错重试。
     """
     # ON CLUSTER、clusterAllReplicas 不支持查询参数；名称来自部署配置，校验后内联
     if not _NAME.fullmatch(cluster):
@@ -78,6 +81,10 @@ async def _ensure_replicated_database(ch: ClickHouse, cluster: str) -> None:
     if not hosts or not hosts[0]["n"]:
         raise ClickHouseTopologyError(f"remote_servers 中没有集群 {cluster}")
     expected = int(hosts[0]["n"])
+    if expected < replicas:
+        raise ClickHouseTopologyError(
+            f"集群 {cluster} 目前有 {expected} 个副本，配置为 {replicas} 个；等副本就绪后重试"
+        )
     for attempt in range(2):
         engines = await _replica_engines(ch, cluster)
         for host, engine in engines.items():
@@ -98,10 +105,10 @@ async def _ensure_replicated_database(ch: ClickHouse, cluster: str) -> None:
     )
 
 
-async def _ensure_database(ch: ClickHouse, cluster: str) -> bool:
+async def _ensure_database(ch: ClickHouse, cluster: str, replicas: int) -> bool:
     """建库（若不存在）并返回是否为 Replicated 库；与配置不一致时报错。"""
     if cluster:
-        await _ensure_replicated_database(ch, cluster)
+        await _ensure_replicated_database(ch, cluster, replicas)
         return True
     rows = await ch.query(
         "SELECT engine FROM system.databases WHERE name = {db:String}",
@@ -116,9 +123,12 @@ async def _ensure_database(ch: ClickHouse, cluster: str) -> bool:
     return False
 
 
-async def migrate(ch: ClickHouse, cluster: str = "") -> list[str]:
-    """执行未执行过的迁移，返回本次执行的版本。cluster 非空时按多副本建库建表。"""
-    replicated = await _ensure_database(ch, cluster)
+async def migrate(ch: ClickHouse, cluster: str = "", replicas: int = 0) -> list[str]:
+    """执行未执行过的迁移，返回本次执行的版本。
+
+    cluster 非空时按多副本建库建表；replicas 为配置的副本数（0 表示以 remote_servers 为准）。
+    """
+    replicated = await _ensure_database(ch, cluster, replicas)
 
     def ddl(sql: str) -> str:
         return replicated_ddl(sql) if replicated else sql

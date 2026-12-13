@@ -276,6 +276,10 @@ app.kubernetes.io/component: {{ index . 1 }}
   value: {{ .Values.clickhouse.database | quote }}
 - name: WORKER_CLICKHOUSE_CLUSTER
   value: {{ include "gw.clickhouseCluster" . | quote }}
+{{- if and (eq .Values.clickhouse.mode "operator") (gt (int .Values.clickhouse.operator.replicas) 1) }}
+- name: WORKER_CLICKHOUSE_REPLICAS
+  value: {{ .Values.clickhouse.operator.replicas | quote }}
+{{- end }}
 - name: WORKER_REPORT_TIMEZONE
   value: {{ .Values.portal.reportTimezone | quote }}
 - name: WORKER_DATABASE_URL

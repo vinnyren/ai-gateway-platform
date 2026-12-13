@@ -94,7 +94,7 @@ done
 step "部署平台 chart"
 helm install "$RELEASE" "$CHART" -n "$NS" -f "$HERE/values-e2e.yaml" --wait --timeout 20m
 kubectl -n "$NS" wait --for=condition=Ready "cluster/$RELEASE-gateway-platform-pg" --timeout=600s
-kubectl -n "$NS" wait --for=condition=complete job -l app.kubernetes.io/component=migrate-clickhouse --timeout=300s
+kubectl -n "$NS" wait --for=condition=complete job -l app.kubernetes.io/component=migrate-clickhouse --timeout=600s
 kubectl -n "$NS" wait --for=condition=Ready "keycloak/$RELEASE-gateway-platform-kc" --timeout=600s
 kubectl -n "$NS" wait --for=condition=Done "keycloakrealmimport/$RELEASE-gateway-platform-kc-staff" --timeout=600s
 

@@ -127,3 +127,28 @@ async def test_refuses_when_another_replica_has_single_node_database() -> None:
         await new.command(f"DROP DATABASE IF EXISTS {database} SYNC", use_db=False)
         await old.aclose()
         await new.aclose()
+
+
+@pytest.mark.skipif(
+    len(CLUSTER_URLS) < 2 or not CLUSTER,
+    reason="需要 CLICKHOUSE_TEST_REPLICA_URLS（两个副本）与 CLICKHOUSE_TEST_CLUSTER",
+)
+async def test_waits_until_configured_replicas_join() -> None:
+    """配置的副本还没全部进入 remote_servers 时不建库（否则后到的副本上没有库）。"""
+    database = f"mig_w_{uuid.uuid4().hex[:8]}"
+    client = await _client(CLUSTER_URLS[0], database)
+    try:
+        with pytest.raises(ClickHouseTopologyError, match="配置为 3"):
+            await migrate(client, CLUSTER, replicas=3)
+        rows = await client.query(
+            "SELECT count() AS n FROM system.databases WHERE name = {db:String}",
+            {"db": database},
+            use_db=False,
+        )
+        assert rows[0]["n"] == 0
+        assert await migrate(client, CLUSTER, replicas=2)
+    finally:
+        await client.command(
+            f"DROP DATABASE IF EXISTS {database} ON CLUSTER '{CLUSTER}' SYNC", use_db=False
+        )
+        await client.aclose()
