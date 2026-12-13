@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# kind 端到端：装 Operator → 构建并加载镜像 → 部署平台 chart → helm test → PG 备份到对象存储 → 压测工具冒烟。
+# kind 端到端：装 Operator → 构建并加载镜像 → 部署平台 chart → helm test → PG 备份到对象存储 → Valkey 主库切换
+# → ClickHouse 副本下线时的压测冒烟 → 副本追平。
 # 需要 docker、kind、kubectl、helm、uv；在仓库根目录执行：deploy/k8s/e2e/run.sh
 # 环境变量：KEEP_CLUSTER=1 结束后保留集群；SKIP_BUILD=1 跳过镜像构建（镜像已存在时）。
 set -euo pipefail
@@ -18,7 +19,7 @@ diagnose() {
   kubectl get pods -A -o wide || true
   kubectl describe nodes | sed -n "/Allocated resources/,/Events/p" || true
   kubectl -n "$NS" get events --sort-by=.lastTimestamp | tail -60 || true
-  kubectl -n "$NS" get cluster,database,objectstore,backup,clickhouseinstallation,keycloak,keycloakrealmimport -o wide || true
+  kubectl -n "$NS" get cluster,database,objectstore,backup,clickhouseinstallation,clickhousekeeperinstallation,keycloak,keycloakrealmimport -o wide || true
   for pod in $(kubectl -n "$NS" get pods -o name 2>/dev/null); do
     echo "---- $pod"
     kubectl -n "$NS" logs "$pod" --all-containers --tail=40 || true
@@ -147,6 +148,20 @@ done
 echo "$old_master 已降为从库"
 # 切换后的冒烟即验证：LiteLLM 协调库（限流）、插件发布与 worker 消费都已跟随新主库
 
+step "ClickHouse 下线一个副本：随后的压测冒烟写入不中断"
+# 直接把副本 1 的 StatefulSet 缩到 0（删 Pod 会被立即重建）；Service 只剩副本 0
+CHI="$RELEASE-gateway-platform-ch"
+CH0="chi-$CHI-default-0-0-0"
+CH1_STS="chi-$CHI-default-0-1"
+chq() {  # chq <pod> <SQL>：Pod 内本地 default 用户
+  kubectl -n "$NS" exec "$1" -c clickhouse -- clickhouse-client -q "$2"
+}
+engine=$(chq "$CH0" "SELECT engine FROM system.tables WHERE database = 'usage' AND name = 'usage_event'")
+[ "$engine" = "ReplicatedReplacingMergeTree" ] || { echo "usage_event 不是复制表：$engine"; exit 1; }
+before=$(chq "$CH0" "SELECT count() FROM usage.usage_event")
+kubectl -n "$NS" scale statefulset "$CH1_STS" --replicas=0
+kubectl -n "$NS" wait --for=delete "pod/$CH1_STS-0" --timeout=180s
+
 step "压测工具冒烟：假上游 → LiteLLM → 插件 → 事件流 → worker，以及多副本限流一致性"
 # 2 vCPU 的 runner 上只验证压测链路可用，不看性能数字
 UPSTREAM_REPLICAS=1 UPSTREAM_WORKERS=1 UPSTREAM_CPU=10m LOADGEN_CPU=10m JOB_TIMEOUT=900 \
@@ -163,5 +178,27 @@ usage = [r for r in rows if r["kind"] == "backlog" and r["stream"] == "usage_eve
 assert usage and all(not r["lag_now"] and not r["pending_now"] for r in usage), usage  # worker 已消费完结算事件
 print("压测冒烟通过")
 PY
+
+step "ClickHouse 副本恢复后追平"
+# 冒烟期间副本 1 一直不在（Operator 不会自行拉起），写入全落在副本 0
+[ "$(kubectl -n "$NS" get statefulset "$CH1_STS" -o jsonpath='{.spec.replicas}')" = "0" ] \
+  || { echo "冒烟期间副本 1 被拉起，未覆盖副本下线"; exit 1; }
+written=$(chq "$CH0" "SELECT count() FROM usage.usage_event")
+[ "$written" -gt "$before" ] || { echo "副本下线期间无新用量写入：$before → $written"; exit 1; }
+kubectl -n "$NS" scale statefulset "$CH1_STS" --replicas=1
+kubectl -n "$NS" wait --for=condition=Ready "pod/$CH1_STS-0" --timeout=300s
+# worker 的日汇总会周期性重写 usage_daily，单次比对可能撞上写入，故重试几轮
+for table in usage_event usage_daily; do
+  same=false
+  for i in $(seq 1 10); do
+    chq "$CH1_STS-0" "SYSTEM SYNC REPLICA usage.$table"
+    a=$(chq "$CH0" "SELECT count(), sum(cityHash64(*)) FROM usage.$table FINAL")
+    b=$(chq "$CH1_STS-0" "SELECT count(), sum(cityHash64(*)) FROM usage.$table FINAL")
+    echo "$table：副本 0 [$a] 副本 1 [$b]"
+    [ "$a" = "$b" ] && { same=true; break; }
+    sleep 3
+  done
+  $same || { echo "$table 两副本不一致"; exit 1; }
+done
 
 step "通过"

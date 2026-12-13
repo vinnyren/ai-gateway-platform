@@ -136,6 +136,17 @@ app.kubernetes.io/component: {{ index . 1 }}
 
 {{- define "gw.chiName" -}}{{ include "gw.fullname" . }}-ch{{- end -}}
 
+{{- define "gw.chkName" -}}{{ include "gw.fullname" . }}-keeper{{- end -}}
+
+{{/* 复制集群名：非空时迁移以 ON CLUSTER 建 Replicated 库（Operator 的集群名固定为 default） */}}
+{{- define "gw.clickhouseCluster" -}}
+{{- if eq .Values.clickhouse.mode "operator" -}}
+{{- if gt (int .Values.clickhouse.operator.replicas) 1 }}default{{ end -}}
+{{- else -}}
+{{- .Values.clickhouse.external.cluster -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "gw.clickhouseUrl" -}}
 {{- if eq .Values.clickhouse.mode "operator" -}}
 {{- printf "http://clickhouse-%s:8123" (include "gw.chiName" .) -}}
@@ -263,6 +274,8 @@ app.kubernetes.io/component: {{ index . 1 }}
     secretKeyRef: { name: {{ .Values.secrets.clickhouse.name }}, key: {{ .Values.secrets.clickhouse.passwordKey }} }
 - name: WORKER_CLICKHOUSE_DATABASE
   value: {{ .Values.clickhouse.database | quote }}
+- name: WORKER_CLICKHOUSE_CLUSTER
+  value: {{ include "gw.clickhouseCluster" . | quote }}
 - name: WORKER_REPORT_TIMEZONE
   value: {{ .Values.portal.reportTimezone | quote }}
 - name: WORKER_DATABASE_URL

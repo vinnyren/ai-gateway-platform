@@ -161,7 +161,8 @@ jobs:
         run: |
           # e2e 值为内置 Sentinel 模式；另渲染内置单实例与外部 Sentinel
           helm template gw "$CHART" -f deploy/k8s/e2e/values-e2e.yaml > rendered-sentinel.yaml
-          helm template gw "$CHART" -f deploy/k8s/e2e/values-e2e.yaml --set valkey.mode=bundled > rendered-bundled.yaml
+          helm template gw "$CHART" -f deploy/k8s/e2e/values-e2e.yaml --set valkey.mode=bundled \
+            --set clickhouse.operator.replicas=1 > rendered-bundled.yaml
           helm template gw "$CHART" -f "$CHART/ci/external-values.yaml" > rendered-external.yaml
           helm template gw "$CHART" -f "$CHART/ci/external-values.yaml" \
             -f "$CHART/ci/external-sentinel-values.yaml" > rendered-external-sentinel.yaml
@@ -169,9 +170,15 @@ jobs:
             # Operator 自定义资源由 kind 端到端在真实 API Server 上校验
             kubeconform -strict -summary -ignore-missing-schemas -kubernetes-version 1.33.0 "$f"
           done
-          # 非法的 Sentinel 拓扑须渲染失败
+          # 非法的 Sentinel、Keeper 拓扑须渲染失败
           if helm template gw "$CHART" -f deploy/k8s/e2e/values-e2e.yaml --set valkey.sentinel.replicas=2 \
               > /dev/null 2>&1; then echo "偶数个 Sentinel 节点却渲染成功"; exit 1; fi
+          if helm template gw "$CHART" -f deploy/k8s/e2e/values-e2e.yaml --set clickhouse.operator.keeper.replicas=2 \
+              > /dev/null 2>&1; then echo "偶数个 Keeper 节点却渲染成功"; exit 1; fi
+          # 单副本不部署 Keeper、不传集群名；多副本传 default
+          helm template gw "$CHART" -f deploy/k8s/e2e/values-e2e.yaml --set clickhouse.operator.replicas=1 \
+            | grep -q ClickHouseKeeperInstallation && { echo "单副本却渲染了 Keeper"; exit 1; }
+          grep -A1 WORKER_CLICKHOUSE_CLUSTER rendered-sentinel.yaml | grep -q '"default"'
       - name: 压测清单（假上游与压测 Job，由 LiteLLM Deployment 派生）
         run: |
           helm template gw "$CHART" -f deploy/k8s/e2e/values-e2e.yaml --show-only templates/litellm.yaml \

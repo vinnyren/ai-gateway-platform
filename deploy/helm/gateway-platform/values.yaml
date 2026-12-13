@@ -225,15 +225,28 @@ clickhouse:
   mode: operator                  # operator | external
   external:
     url: ""                       # 如 http://clickhouse.example:8123
+    # 外部实例为复制集群时填 remote_servers 中的集群名（库须为 Replicated 引擎，见 README）
+    cluster: ""
   database: usage
   operator:
     image: clickhouse/clickhouse-server:25.8
+    # 副本数（单分片）。> 1 时部署下方 Keeper，库表改用复制引擎；生产建议 2
+    replicas: 1
     storage:
       size: 100Gi
       storageClass: ""
     resources:
       requests: { cpu: "1", memory: 4Gi }
       limits: { memory: 8Gi }
+    keeper:                       # 仅 replicas > 1 时部署
+      image: clickhouse/clickhouse-keeper:25.8
+      replicas: 3                 # 奇数；3 节点容忍 1 个故障
+      storage:
+        size: 10Gi
+        storageClass: ""
+      resources:
+        requests: { cpu: 250m, memory: 512Mi }
+        limits: { memory: 2Gi }
 
 # ---------------------------------------------------------------------------
 # Keycloak：官方 Keycloak Operator，staff realm（ADR-0011）

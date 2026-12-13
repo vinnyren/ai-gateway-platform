@@ -51,8 +51,12 @@ postgres:
 
 clickhouse:
   operator:
+    replicas: 2
     storage: { size: 2Gi }
     resources: { requests: { cpu: 10m, memory: 512Mi } }
+    keeper:
+      storage: { size: 1Gi }
+      resources: { requests: { cpu: 10m, memory: 128Mi } }
 
 keycloak:
   instances: 1
