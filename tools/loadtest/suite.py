@@ -68,9 +68,9 @@ async def stream_backlog(valkey_url: str, drain_timeout: float) -> list[dict[str
 
     清零耗时反映 worker 能否跟上压测期间的事件速率；对未清零的组报告超时时的积压。
     """
-    import redis.asyncio as redis
+    from gw_contracts.valkey import connect  # 单实例或 Sentinel 地址（压测 Job 用 LiteLLM 镜像）
 
-    client = redis.from_url(valkey_url, decode_responses=True)
+    client = connect(valkey_url, decode_responses=True)
     out: list[dict[str, Any]] = []
     try:
         start = time.monotonic()

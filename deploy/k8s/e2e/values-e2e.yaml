@@ -23,7 +23,11 @@ portal:
 contentStore:
   endpoint: http://seaweedfs:8333
 
+# 端到端跑 Sentinel 模式（生产推荐），并在压测冒烟前做一次主库切换；单实例模式由 helm lint 覆盖
 valkey:
+  mode: sentinel
+  sentinel:
+    sentinelResources: { requests: { cpu: 10m, memory: 16Mi } }
   bundled:
     storage: { size: 1Gi }
     resources: { requests: { cpu: 10m, memory: 64Mi } }

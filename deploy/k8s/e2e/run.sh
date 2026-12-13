@@ -23,6 +23,12 @@ diagnose() {
     echo "---- $pod"
     kubectl -n "$NS" logs "$pod" --all-containers --tail=40 || true
   done
+  # 协调库（Valkey）相关的完整日志：熔断、切换期间的报错常在 40 行之外
+  for pod in $(kubectl -n "$NS" get pods -l app.kubernetes.io/component=litellm -o name 2>/dev/null); do
+    echo "---- $pod（Redis/Sentinel 相关）"
+    kubectl -n "$NS" logs "$pod" | grep -iE "redis|sentinel|breaker|valkey" | grep -v "^ " | cut -c1-240 \
+      | uniq -c | tail -60 || true
+  done
   kubectl -n cnpg-system logs deploy/barman-cloud --tail=40 || true
 }
 
@@ -108,6 +114,38 @@ spec:
 YAML
 kubectl -n "$NS" wait --for=jsonpath='{.status.phase}'=completed backup/e2e-backup --timeout=600s
 kubectl -n "$NS" get backup e2e-backup -o jsonpath='{.status.phase} {.status.beginWal}..{.status.endWal}{"\n"}'
+
+step "Valkey 主库切换：主库失去响应 → Sentinel 选出新主库 → 旧主库恢复后被降为从库"
+# 用 CLIENT PAUSE 让主库对所有客户端（含哨兵的 PING）无响应，切换过程是确定的。
+# 删除 Pod 也会切换，但 Pod 若在 down-after 之内重建，会直接以原主库身份回来，不发生切换
+STS="$RELEASE-gateway-platform-valkey"
+vcli() {  # vcli <pod> <container> <valkey-cli 参数...>
+  pod=$1; container=$2; shift 2
+  kubectl -n "$NS" exec "$pod" -c "$container" -- sh -c 'REDISCLI_AUTH="$VALKEY_PASSWORD" valkey-cli "$@"' _ "$@"
+}
+valkey_master() { vcli "$1" sentinel -p 26379 --raw sentinel get-master-addr-by-name gateway | head -n 1 | cut -d. -f1; }
+old_master=$(valkey_master "$STS-0")
+echo "当前主库：$old_master"
+case "$old_master" in "$STS"-*) ;; *) echo "未取得主库"; exit 1 ;; esac
+witness="$STS-0"; [ "$old_master" = "$witness" ] && witness="$STS-1"
+vcli "$old_master" valkey client pause 30000 all
+new_master=""
+for i in $(seq 1 30); do
+  new_master=$(valkey_master "$witness" || true)
+  [ -n "$new_master" ] && [ "$new_master" != "$old_master" ] && break
+  sleep 2
+done
+[ -n "$new_master" ] && [ "$new_master" != "$old_master" ] || { echo "Sentinel 未选出新主库"; exit 1; }
+echo "新主库：$new_master"
+role=""
+for i in $(seq 1 60); do
+  role=$(vcli "$old_master" valkey info replication | tr -d '\r' | grep '^role:' || true)
+  [ "$role" = "role:slave" ] && break
+  sleep 2
+done
+[ "$role" = "role:slave" ] || { echo "$old_master 未被降为从库：$role"; exit 1; }
+echo "$old_master 已降为从库"
+# 切换后的冒烟即验证：LiteLLM 协调库（限流）、插件发布与 worker 消费都已跟随新主库
 
 step "压测工具冒烟：假上游 → LiteLLM → 插件 → 事件流 → worker，以及多副本限流一致性"
 # 2 vCPU 的 runner 上只验证压测链路可用，不看性能数字

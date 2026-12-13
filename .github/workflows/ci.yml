@@ -153,15 +153,25 @@ jobs:
       - name: lint
         run: |
           helm lint "$CHART" -f deploy/k8s/e2e/values-e2e.yaml
+          helm lint "$CHART" -f deploy/k8s/e2e/values-e2e.yaml --set valkey.mode=bundled
           helm lint "$CHART" -f "$CHART/ci/external-values.yaml"
+          helm lint "$CHART" -f "$CHART/ci/external-values.yaml" -f "$CHART/ci/external-sentinel-values.yaml"
           helm lint "$CHART" -f deploy/k8s/e2e/values-e2e.yaml -f deploy/k8s/loadtest/values-loadtest.yaml
       - name: 渲染并校验内置资源
         run: |
-          for values in deploy/k8s/e2e/values-e2e.yaml "$CHART/ci/external-values.yaml"; do
-            helm template gw "$CHART" -f "$values" > "rendered-$(basename "$values")"
+          # e2e 值为内置 Sentinel 模式；另渲染内置单实例与外部 Sentinel
+          helm template gw "$CHART" -f deploy/k8s/e2e/values-e2e.yaml > rendered-sentinel.yaml
+          helm template gw "$CHART" -f deploy/k8s/e2e/values-e2e.yaml --set valkey.mode=bundled > rendered-bundled.yaml
+          helm template gw "$CHART" -f "$CHART/ci/external-values.yaml" > rendered-external.yaml
+          helm template gw "$CHART" -f "$CHART/ci/external-values.yaml" \
+            -f "$CHART/ci/external-sentinel-values.yaml" > rendered-external-sentinel.yaml
+          for f in rendered-*.yaml; do
             # Operator 自定义资源由 kind 端到端在真实 API Server 上校验
-            kubeconform -strict -summary -ignore-missing-schemas -kubernetes-version 1.33.0 "rendered-$(basename "$values")"
+            kubeconform -strict -summary -ignore-missing-schemas -kubernetes-version 1.33.0 "$f"
           done
+          # 非法的 Sentinel 拓扑须渲染失败
+          if helm template gw "$CHART" -f deploy/k8s/e2e/values-e2e.yaml --set valkey.sentinel.replicas=2 \
+              > /dev/null 2>&1; then echo "偶数个 Sentinel 节点却渲染成功"; exit 1; fi
       - name: 压测清单（假上游与压测 Job，由 LiteLLM Deployment 派生）
         run: |
           helm template gw "$CHART" -f deploy/k8s/e2e/values-e2e.yaml --show-only templates/litellm.yaml \

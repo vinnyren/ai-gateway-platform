@@ -6,6 +6,8 @@ dependencies = [
     "gw-domain",
     "httpx>=0.27",
     "pydantic>=2.7",
+    # Valkey 客户端（gw_contracts.valkey）；LiteLLM 镜像自带
+    "redis>=5",
     # 内容归档（content_archive）用；LiteLLM 插件只用 events，不加载这些
     "cryptography>=43",
     "sqlalchemy[asyncio]>=2.0.30",

@@ -26,6 +26,20 @@ data:
       master_key: os.environ/LITELLM_MASTER_KEY
       database_url: os.environ/DATABASE_URL
       store_model_in_db: true
+      # 跨副本限流、预扣与花费计数的协调库。显式配置：连不上时启动失败，而不是像 REDIS_HOST
+      # 环境变量那样静默退化为各副本各自计数（限流放大 N 倍）
+      coordination_redis:
+        {{- if include "gw.valkeySentinel" . }}
+        sentinel_nodes: {{ include "gw.valkeySentinelNodes" . }}
+        service_name: {{ include "gw.valkeyMasterName" . | quote }}
+        {{- if include "gw.valkeySentinelAuth" . }}
+        sentinel_password: os.environ/VALKEY_SENTINEL_PASSWORD
+        {{- end }}
+        {{- else }}
+        host: {{ include "gw.valkeyHost" . | quote }}
+        port: {{ include "gw.valkeyPort" . }}
+        {{- end }}
+        password: os.environ/VALKEY_PASSWORD
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -46,7 +60,7 @@ spec:
     metadata:
       labels: {{- include "gw.selector" (list . "litellm") | nindent 8 }}
       annotations:
-        checksum/config: {{ .Values.litellm | toJson | cat .Values.langfuse.host | sha256sum }}
+        checksum/config: {{ list .Values.litellm .Values.langfuse.host .Values.valkey | toJson | sha256sum }}
     spec:
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets: {{- toYaml . | nindent 8 }}
@@ -89,15 +103,13 @@ spec:
                 secretKeyRef: { name: {{ .Values.secrets.litellm.name }}, key: {{ .Values.secrets.litellm.masterKeyKey }} }
             - name: DATABASE_URL
               value: {{ printf "postgresql://$(DB_USER):$(DB_PASSWORD)@%s:%s/litellm?sslmode=%s" (include "gw.pgHost" .) (include "gw.pgPort" .) .Values.postgres.sslmode | quote }}
-            - name: REDIS_HOST
-              value: {{ include "gw.valkeyHost" . | quote }}
-            - name: REDIS_PORT
-              value: {{ include "gw.valkeyPort" . | quote }}
-            - name: REDIS_PASSWORD
-              value: "$(VALKEY_PASSWORD)"
             # 结算事件与内容入队（gateway_ext.publisher），与 portal-worker 同一个库
             - name: GATEWAY_VALKEY_URL
               value: {{ include "gw.valkeyUrl" (list . 0) | quote }}
+            - name: GATEWAY_VALKEY_MIN_REPLICAS
+              value: {{ include "gw.publisherMinReplicas" . | quote }}
+            - name: REDIS_CIRCUIT_BREAKER_RECOVERY_TIMEOUT
+              value: {{ .Values.litellm.redisBreakerRecoverySeconds | quote }}
             {{- if .Values.langfuse.host }}
             - name: LANGFUSE_OTEL_HOST
               value: {{ .Values.langfuse.host | quote }}

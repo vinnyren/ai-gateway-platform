@@ -1,0 +1,204 @@
+{{- if eq .Values.valkey.mode "sentinel" }}
+{{- $fullname := include "gw.fullname" . -}}
+{{- $v := .Values.valkey.bundled -}}
+{{- $s := .Values.valkey.sentinel -}}
+{{- if or (lt (int $s.replicas) 3) (eq (mod (int $s.replicas) 2) 0) }}
+{{- fail "valkey.sentinel.replicas 须为 ≥ 3 的奇数" }}
+{{- end }}
+{{- if or (le (int $s.quorum) (div (int $s.replicas) 2)) (gt (int $s.quorum) (int $s.replicas)) }}
+{{- fail "valkey.sentinel.quorum 须过半且不超过 replicas" }}
+{{- end }}
+# Valkey 主从＋Sentinel（方案 11.2）。每个 Pod 一个数据节点（valkey）和一个哨兵（sentinel）。
+# 节点间一律用 Pod 稳定域名通信（无头 Service），Pod 重建换 IP 不影响拓扑。
+# 客户端经哨兵发现主库：LiteLLM 用 general_settings.coordination_redis，
+# 插件与 worker 用 redis+sentinel:// 地址（gw_contracts.valkey）。
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $fullname }}-valkey
+  labels: {{- include "gw.labels" . | nindent 4 }}
+data:
+  valkey.conf: |
+    dir /data
+    appendonly yes
+    appendfsync everysec
+    maxmemory {{ $v.maxmemory }}
+    # 事件流与预扣计数不能被逐出：内存满时写入报错，而不是静默丢数据
+    maxmemory-policy noeviction
+    protected-mode no
+    min-replicas-to-write {{ $s.minReplicasToWrite }}
+    min-replicas-max-lag {{ $s.minReplicasMaxLag }}
+  # 当前主库：先问哨兵；哨兵都不知道（首次部署、全部 Pod 同时重启）时以 0 号 Pod 为主。
+  # 全部重启时若 0 号并非切换前的主库，未复制到 0 号的少量写入会在它成为主库后丢失
+  find-master.sh: |
+    find_master() {
+      for i in $(seq 0 $((REPLICAS - 1))); do
+        host="${STS}-${i}.${DOMAIN}"
+        addr=$(REDISCLI_AUTH="$VALKEY_PASSWORD" timeout 3 valkey-cli -h "$host" -p 26379 --raw \
+          sentinel get-master-addr-by-name "$MASTER_NAME" 2>/dev/null | head -n 1)
+        case "$addr" in
+          ""|ERR*|*" "*) ;;
+          *) echo "$addr"; return ;;
+        esac
+      done
+      echo "${STS}-0.${DOMAIN}"
+    }
+  valkey.sh: |
+    set -eu
+    . /etc/valkey/find-master.sh
+    ME="$(hostname).${DOMAIN}"
+    MASTER=$(find_master)
+    set -- /etc/valkey/valkey.conf --requirepass "$VALKEY_PASSWORD" --masterauth "$VALKEY_PASSWORD" \
+      --replica-announce-ip "$ME"
+    if [ "$MASTER" != "$ME" ]; then
+      echo "starting as replica of $MASTER"
+      set -- "$@" --replicaof "$MASTER" 6379
+    else
+      echo "starting as master"
+    fi
+    exec valkey-server "$@"
+  sentinel.sh: |
+    set -eu
+    . /etc/valkey/find-master.sh
+    ME="$(hostname).${DOMAIN}"
+    MASTER=$(find_master)
+    echo "monitoring $MASTER_NAME at $MASTER"
+    # 哨兵会改写自己的配置文件，所以每次启动在可写的内存卷里重新生成
+    cat > /sentinel/sentinel.conf <<EOF
+    port 26379
+    dir /sentinel
+    sentinel resolve-hostnames yes
+    sentinel announce-hostnames yes
+    sentinel announce-ip $ME
+    requirepass "$VALKEY_PASSWORD"
+    sentinel monitor $MASTER_NAME $MASTER 6379 {{ $s.quorum }}
+    sentinel auth-pass $MASTER_NAME "$VALKEY_PASSWORD"
+    sentinel down-after-milliseconds $MASTER_NAME {{ $s.downAfterMs }}
+    sentinel failover-timeout $MASTER_NAME {{ $s.failoverTimeoutMs }}
+    sentinel parallel-syncs $MASTER_NAME 1
+    EOF
+    exec valkey-server /sentinel/sentinel.conf --sentinel
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $fullname }}-valkey
+  labels:
+    {{- include "gw.labels" . | nindent 4 }}
+    app.kubernetes.io/component: valkey
+spec:
+  serviceName: {{ include "gw.valkeyHeadless" . }}
+  replicas: {{ $s.replicas }}
+  # 并行启动：顺序启动时 0 号故障会卡住其余 Pod 的重建
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels: {{- include "gw.selector" (list . "valkey") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "gw.selector" (list . "valkey") | nindent 8 }}
+      annotations:
+        checksum/config: {{ toJson .Values.valkey | sha256sum }}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile: { type: RuntimeDefault }
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels: {{- include "gw.selector" (list . "valkey") | nindent 20 }}
+      {{- $env := list
+        (dict "name" "STS" "value" (printf "%s-valkey" $fullname))
+        (dict "name" "DOMAIN" "value" (printf "%s.%s.svc" (include "gw.valkeyHeadless" .) .Release.Namespace))
+        (dict "name" "REPLICAS" "value" (toString $s.replicas))
+        (dict "name" "MASTER_NAME" "value" $s.masterName) }}
+      containers:
+        - name: valkey
+          image: {{ printf "%s:%s" .Values.images.valkey.repository .Values.images.valkey.tag }}
+          imagePullPolicy: {{ .Values.images.valkey.pullPolicy }}
+          command: ["sh", "/etc/valkey/valkey.sh"]
+          env:
+            {{- include "gw.valkeyPasswordEnv" . | nindent 12 }}
+            {{- toYaml $env | nindent 12 }}
+          ports:
+            - { name: valkey, containerPort: 6379 }
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "REDISCLI_AUTH=\"$VALKEY_PASSWORD\" valkey-cli ping | grep -q PONG"]
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket: { port: valkey }
+            periodSeconds: 15
+          resources: {{- toYaml $v.resources | nindent 12 }}
+          securityContext: {{- include "gw.containerSecurity" . | nindent 12 }}
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: config, mountPath: /etc/valkey }
+        - name: sentinel
+          image: {{ printf "%s:%s" .Values.images.valkey.repository .Values.images.valkey.tag }}
+          imagePullPolicy: {{ .Values.images.valkey.pullPolicy }}
+          command: ["sh", "/etc/valkey/sentinel.sh"]
+          env:
+            {{- include "gw.valkeyPasswordEnv" . | nindent 12 }}
+            {{- toYaml $env | nindent 12 }}
+          ports:
+            - { name: sentinel, containerPort: 26379 }
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "REDISCLI_AUTH=\"$VALKEY_PASSWORD\" valkey-cli -p 26379 ping | grep -q PONG"]
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket: { port: sentinel }
+            periodSeconds: 15
+          resources: {{- toYaml $s.sentinelResources | nindent 12 }}
+          securityContext: {{- include "gw.containerSecurity" . | nindent 12 }}
+          volumeMounts:
+            - { name: sentinel, mountPath: /sentinel }
+            - { name: config, mountPath: /etc/valkey }
+      volumes:
+        - name: config
+          configMap: { name: {{ $fullname }}-valkey }
+        - name: sentinel
+          emptyDir: { medium: Memory, sizeLimit: 1Mi }
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- with $v.storage.storageClass }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ $v.storage.size }}
+---
+# 无头 Service：给每个 Pod 稳定域名。未就绪的 Pod 也要可解析，哨兵才能在启动阶段互相发现
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "gw.valkeyHeadless" . }}
+  labels: {{- include "gw.labels" . | nindent 4 }}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector: {{- include "gw.selector" (list . "valkey") | nindent 4 }}
+  ports:
+    - { name: valkey, port: 6379, targetPort: valkey }
+    - { name: sentinel, port: 26379, targetPort: sentinel }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $fullname }}-valkey
+  labels: {{- include "gw.labels" . | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels: {{- include "gw.selector" (list . "valkey") | nindent 6 }}
+{{- end }}
