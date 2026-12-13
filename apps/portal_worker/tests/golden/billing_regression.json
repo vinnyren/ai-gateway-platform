@@ -1,0 +1,134 @@
+{
+  "_doc": "计费回归金标准（方案第 10 章 P2 出口：≥20 笔人工核算零差）。expected 全部手算，过程见 docs/drills/P2-billing-regression.md；不得用被测代码生成或回填。金额单位微元，单价单位微元/百万 token。",
+  "orgs": {
+    "excl-a": "00000000-0000-4000-8000-0000000000e1",
+    "excl-b": "00000000-0000-4000-8000-0000000000e2",
+    "excl-c": "00000000-0000-4000-8000-0000000000e3"
+  },
+  "books": {
+    "1": {
+      "published_at": "2026-12-01T00:00:00+00:00",
+      "content": {
+        "fx_rates": {"USD": 7100000},
+        "tiers": {"standard": 1000000, "vip": 900000, "partner": 850000},
+        "models": {
+          "deepseek-chat": {"base_cost": {"currency": "CNY", "input": 2000000, "output": 8000000, "cache_read": 500000}, "ratio_ppm": 1200000},
+          "gpt-4o": {"base_cost": {"currency": "USD", "input": 2500000, "output": 10000000, "cache_read": 1250000}, "ratio_ppm": 1100000},
+          "qwen-long": {"base_cost": {"currency": "CNY", "input": 500000, "output": 2000000, "tiers": [{"when_input_tokens_gt": 32000, "input": 1000000, "output": 4000000}]}, "ratio_ppm": 1000000},
+          "o-reason": {"base_cost": {"currency": "CNY", "input": 3000000, "output": 12000000, "reasoning": 15000000, "per_request": 1000}, "ratio_ppm": 1300000},
+          "embed-x": {"base_cost": {"currency": "CNY", "input": 777777, "output": 0}, "ratio_ppm": 1500000}
+        },
+        "channels": {
+          "ds-official": {"model": "deepseek-chat", "cost": {"currency": "CNY", "input": 2000000, "output": 8000000, "cache_read": 500000}},
+          "ds-reseller": {"model": "deepseek-chat", "cost": {"currency": "CNY", "input": 1600000, "output": 6400000, "cache_read": 400000}},
+          "oa-azure": {"model": "gpt-4o", "cost": {"currency": "USD", "input": 2500000, "output": 10000000, "cache_read": 1250000}},
+          "qw-ali": {"model": "qwen-long", "cost": {"currency": "CNY", "input": 500000, "output": 2000000, "tiers": [{"when_input_tokens_gt": 32000, "input": 1000000, "output": 4000000}]}},
+          "or-1": {"model": "o-reason", "cost": {"currency": "CNY", "input": 3000000, "output": 12000000, "reasoning": 15000000}},
+          "em-1": {"model": "embed-x", "cost": {"currency": "CNY", "input": 777777, "output": 0}}
+        },
+        "exclusive": {
+          "00000000-0000-4000-8000-0000000000e1": {
+            "deepseek-chat": {"currency": "CNY", "input": 1500000, "output": 6000000, "cache_read": 300000},
+            "gpt-4o": {"currency": "CNY", "input": 15000000, "output": 60000000}
+          },
+          "00000000-0000-4000-8000-0000000000e2": {
+            "deepseek-chat": {"currency": "CNY", "input": 1500000, "output": 6000000, "cache_read": 300000},
+            "gpt-4o": {"currency": "CNY", "input": 15000000, "output": 60000000}
+          },
+          "00000000-0000-4000-8000-0000000000e3": {
+            "deepseek-chat": {"currency": "CNY", "input": 1500000, "output": 6000000, "cache_read": 300000},
+            "gpt-4o": {"currency": "CNY", "input": 15000000, "output": 60000000}
+          }
+        }
+      }
+    },
+    "2": {
+      "published_at": "2026-12-10T00:00:00+00:00",
+      "content": {
+        "fx_rates": {"USD": 7100000},
+        "tiers": {"standard": 1000000, "vip": 900000, "partner": 850000},
+        "models": {
+          "deepseek-chat": {"base_cost": {"currency": "CNY", "input": 2000000, "output": 8000000, "cache_read": 500000}, "ratio_ppm": 2000000}
+        },
+        "channels": {
+          "ds-official": {"model": "deepseek-chat", "cost": {"currency": "CNY", "input": 2000000, "output": 8000000, "cache_read": 500000}}
+        },
+        "exclusive": {}
+      }
+    }
+  },
+  "cases": [
+    {"id": "R01", "title": "标准等级、官方渠道", "org": {"tier": "standard", "paid": 1000000}, "hold": {"version": 1, "tier": "standard", "amount": 50000},
+     "model": "deepseek-chat", "channel": "ds-official", "usage": {"prompt_tokens": 1000, "completion_tokens": 500},
+     "expected": {"bill": 7200, "cost": 6000, "paid": 992800, "gifted": 0, "receivable": 0}},
+    {"id": "R02", "title": "换渠道：售价不变、成本按新渠道", "org": {"tier": "standard", "paid": 1000000}, "hold": {"version": 1, "tier": "standard", "amount": 50000},
+     "model": "deepseek-chat", "channel": "ds-reseller", "usage": {"prompt_tokens": 1000, "completion_tokens": 500},
+     "expected": {"bill": 7200, "cost": 4800, "paid": 992800, "gifted": 0, "receivable": 0}},
+    {"id": "R03", "title": "vip 等级＋缓存命中，非整微元向上取整", "org": {"tier": "vip", "paid": 1000000}, "hold": {"version": 1, "tier": "vip", "amount": 100000},
+     "model": "deepseek-chat", "channel": "ds-official", "usage": {"prompt_tokens": 12345, "completion_tokens": 678, "prompt_tokens_details": {"cached_tokens": 2000}},
+     "expected": {"bill": 29284, "cost": 27114, "paid": 970716, "gifted": 0, "receivable": 0}},
+    {"id": "R04", "title": "partner 等级、极小用量", "org": {"tier": "partner", "paid": 1000000}, "hold": {"version": 1, "tier": "partner", "amount": 1000},
+     "model": "deepseek-chat", "channel": "ds-official", "usage": {"prompt_tokens": 1, "completion_tokens": 1},
+     "expected": {"bill": 11, "cost": 10, "paid": 999989, "gifted": 0, "receivable": 0}},
+    {"id": "R05", "title": "专属价（含缓存价）", "org": {"key": "excl-a", "tier": "standard", "paid": 1000000}, "hold": {"version": 1, "tier": "standard", "amount": 50000},
+     "model": "deepseek-chat", "channel": "ds-official", "usage": {"prompt_tokens": 1000, "completion_tokens": 500, "prompt_tokens_details": {"cached_tokens": 200}},
+     "expected": {"bill": 4260, "cost": 5700, "paid": 995740, "gifted": 0, "receivable": 0}},
+    {"id": "R06", "title": "专属价优先于等级", "org": {"key": "excl-b", "tier": "vip", "paid": 1000000}, "hold": {"version": 1, "tier": "vip", "amount": 50000},
+     "model": "deepseek-chat", "channel": "ds-official", "usage": {"prompt_tokens": 1000, "completion_tokens": 500},
+     "expected": {"bill": 4500, "cost": 6000, "paid": 995500, "gifted": 0, "receivable": 0}},
+    {"id": "R07", "title": "美元基准成本按汇率折算", "org": {"tier": "standard", "paid": 1000000}, "hold": {"version": 1, "tier": "standard", "amount": 200000},
+     "model": "gpt-4o", "channel": "oa-azure", "usage": {"prompt_tokens": 3000, "completion_tokens": 1000},
+     "expected": {"bill": 136675, "cost": 124250, "paid": 863325, "gifted": 0, "receivable": 0}},
+    {"id": "R08", "title": "美元模型 vip＋缓存，三项都有小数", "org": {"tier": "vip", "paid": 1000000}, "hold": {"version": 1, "tier": "vip", "amount": 200000},
+     "model": "gpt-4o", "channel": "oa-azure", "usage": {"prompt_tokens": 5000, "completion_tokens": 321, "prompt_tokens_details": {"cached_tokens": 4096}},
+     "expected": {"bill": 74438, "cost": 75189, "paid": 925562, "gifted": 0, "receivable": 0}},
+    {"id": "R09", "title": "美元模型的人民币专属价", "org": {"key": "excl-c", "tier": "standard", "paid": 1000000}, "hold": {"version": 1, "tier": "standard", "amount": 50000},
+     "model": "gpt-4o", "channel": "oa-azure", "usage": {"prompt_tokens": 100, "completion_tokens": 100},
+     "expected": {"bill": 7500, "cost": 8875, "paid": 992500, "gifted": 0, "receivable": 0}},
+    {"id": "R10", "title": "partner 美元模型，售价与成本都向上取整", "org": {"tier": "partner", "paid": 1000000}, "hold": {"version": 1, "tier": "partner", "amount": 1000},
+     "model": "gpt-4o", "channel": "oa-azure", "usage": {"prompt_tokens": 7, "completion_tokens": 3},
+     "expected": {"bill": 316, "cost": 338, "paid": 999684, "gifted": 0, "receivable": 0}},
+    {"id": "R11", "title": "分档边界：恰好 32000 不进档", "org": {"tier": "standard", "paid": 1000000}, "hold": {"version": 1, "tier": "standard", "amount": 100000},
+     "model": "qwen-long", "channel": "qw-ali", "usage": {"prompt_tokens": 32000, "completion_tokens": 2000},
+     "expected": {"bill": 20000, "cost": 20000, "paid": 980000, "gifted": 0, "receivable": 0}},
+    {"id": "R12", "title": "分档边界：32001 进档", "org": {"tier": "standard", "paid": 1000000}, "hold": {"version": 1, "tier": "standard", "amount": 100000},
+     "model": "qwen-long", "channel": "qw-ali", "usage": {"prompt_tokens": 32001, "completion_tokens": 2000},
+     "expected": {"bill": 40001, "cost": 40001, "paid": 959999, "gifted": 0, "receivable": 0}},
+    {"id": "R13", "title": "分档按含缓存的全部输入判断，缓存价回落到档内输入价", "org": {"tier": "vip", "paid": 1000000}, "hold": {"version": 1, "tier": "vip", "amount": 100000},
+     "model": "qwen-long", "channel": "qw-ali", "usage": {"prompt_tokens": 40000, "completion_tokens": 1000, "prompt_tokens_details": {"cached_tokens": 10000}},
+     "expected": {"bill": 39600, "cost": 44000, "paid": 960400, "gifted": 0, "receivable": 0}},
+    {"id": "R14", "title": "推理 token 单独计价＋按次费用", "org": {"tier": "standard", "paid": 1000000}, "hold": {"version": 1, "tier": "standard", "amount": 200000},
+     "model": "o-reason", "channel": "or-1", "usage": {"prompt_tokens": 2000, "completion_tokens": 3000, "completion_tokens_details": {"reasoning_tokens": 2500}},
+     "expected": {"bill": 65650, "cost": 49500, "paid": 934350, "gifted": 0, "receivable": 0}},
+    {"id": "R15", "title": "失败调用：已用输入照常计费，按次费用按等级折算", "org": {"tier": "vip", "paid": 1000000}, "hold": {"version": 1, "tier": "vip", "amount": 10000},
+     "model": "o-reason", "channel": "or-1", "succeeded": false, "usage": {"prompt_tokens": 10, "completion_tokens": 0},
+     "expected": {"bill": 1206, "cost": 30, "paid": 998794, "gifted": 0, "receivable": 0}},
+    {"id": "R16", "title": "单价折算有半微元：单价向上取整", "org": {"tier": "standard", "paid": 2000000}, "hold": {"version": 1, "tier": "standard", "amount": 1500000},
+     "model": "embed-x", "channel": "em-1", "usage": {"prompt_tokens": 1000000, "completion_tokens": 0},
+     "expected": {"bill": 1166666, "cost": 777777, "paid": 833334, "gifted": 0, "receivable": 0}},
+    {"id": "R17", "title": "单价与金额两次向上取整", "org": {"tier": "partner", "paid": 1000000}, "hold": {"version": 1, "tier": "partner", "amount": 1000},
+     "model": "embed-x", "channel": "em-1", "usage": {"prompt_tokens": 3, "completion_tokens": 0},
+     "expected": {"bill": 3, "cost": 3, "paid": 999997, "gifted": 0, "receivable": 0}},
+    {"id": "R18", "title": "赠送余额先扣，不足部分扣实付", "org": {"tier": "standard", "paid": 100000, "gifted": 5000}, "hold": {"version": 1, "tier": "standard", "amount": 50000},
+     "model": "deepseek-chat", "channel": "ds-official", "usage": {"prompt_tokens": 1000, "completion_tokens": 500},
+     "expected": {"bill": 7200, "cost": 6000, "paid": 97800, "gifted": 0, "receivable": 0}},
+    {"id": "R19", "title": "赠送余额足够时实付不动", "org": {"tier": "standard", "paid": 0, "gifted": 10000}, "hold": {"version": 1, "tier": "standard", "amount": 8000},
+     "model": "deepseek-chat", "channel": "ds-official", "usage": {"prompt_tokens": 500, "completion_tokens": 250},
+     "expected": {"bill": 3600, "cost": 3000, "paid": 0, "gifted": 6400, "receivable": 0}},
+    {"id": "R20", "title": "后付费：余额用完记应收", "org": {"tier": "standard", "paid": 1000, "credit": 1000000}, "hold": {"version": 1, "tier": "standard", "amount": 200000},
+     "model": "gpt-4o", "channel": "oa-azure", "usage": {"prompt_tokens": 3000, "completion_tokens": 1000},
+     "expected": {"bill": 136675, "cost": 124250, "paid": 0, "gifted": 0, "receivable": 135675}},
+    {"id": "R21", "title": "预付费流式超出预扣：实付记负", "org": {"tier": "standard", "paid": 5000}, "hold": {"version": 1, "tier": "standard", "amount": 5000},
+     "model": "deepseek-chat", "channel": "ds-official", "usage": {"prompt_tokens": 1000, "completion_tokens": 500},
+     "expected": {"bill": 7200, "cost": 6000, "paid": -2200, "gifted": 0, "receivable": 0}},
+    {"id": "R22", "title": "按预扣时的版本与等级结算，不受此后调价、改等级影响", "org": {"tier": "standard", "paid": 1000000}, "hold": {"version": 1, "tier": "vip", "amount": 50000},
+     "model": "deepseek-chat", "channel": "ds-official", "occurred_at": "2026-12-11T00:00:00+00:00", "usage": {"prompt_tokens": 1000, "completion_tokens": 500},
+     "expected": {"bill": 6480, "cost": 6000, "paid": 993520, "gifted": 0, "receivable": 0}},
+    {"id": "R23", "title": "预扣已释放：按调用时已发布的版本与组织当前等级", "org": {"tier": "partner", "paid": 1000000}, "hold": null,
+     "model": "deepseek-chat", "channel": "ds-official", "occurred_at": "2026-12-11T00:00:00+00:00", "usage": {"prompt_tokens": 1000, "completion_tokens": 500},
+     "expected": {"bill": 10200, "cost": 6000, "paid": 989800, "gifted": 0, "receivable": 0}},
+    {"id": "R24", "title": "未上架模型不计费，成本取 LiteLLM response_cost", "org": {"tier": "standard", "paid": 1000000}, "hold": {"version": 1, "tier": "standard", "amount": 50000},
+     "model": "removed-model", "channel": "unknown", "response_cost": 0.0123, "usage": {"prompt_tokens": 1000, "completion_tokens": 500},
+     "expected": {"bill": 0, "cost": 12300, "paid": 1000000, "gifted": 0, "receivable": 0}}
+  ]
+}
