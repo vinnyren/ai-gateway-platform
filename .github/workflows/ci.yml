@@ -176,6 +176,10 @@ jobs:
               > /dev/null 2>&1; then echo "偶数个 Sentinel 节点却渲染成功"; exit 1; fi
           if helm template gw "$CHART" -f deploy/k8s/e2e/values-e2e.yaml --set clickhouse.operator.keeper.replicas=2 \
               > /dev/null 2>&1; then echo "偶数个 Keeper 节点却渲染成功"; exit 1; fi
+          # 外部 IdP 开启离职同步却未给管理端地址须渲染失败
+          if helm template gw "$CHART" -f "$CHART/ci/external-values.yaml" --set portal.idpSync.adminUrl= \
+              > /dev/null 2>&1; then echo "外部 IdP 缺少 adminUrl 却渲染成功"; exit 1; fi
+          grep -A1 PORTAL_IDP_ADMIN_URL rendered-external.yaml | grep -q 'https://sso.example.com'
           # 单副本不部署 Keeper、不传集群名；多副本传 default
           helm template gw "$CHART" -f deploy/k8s/e2e/values-e2e.yaml --set clickhouse.operator.replicas=1 \
             | grep -q ClickHouseKeeperInstallation && { echo "单副本却渲染了 Keeper"; exit 1; }
