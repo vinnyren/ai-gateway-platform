@@ -49,11 +49,12 @@ if [ "${SKIP_BUILD:-0}" != "1" ]; then
   (cd "$REPO" && uv build --all-packages -o dist/ -q)
   docker build -q -f "$REPO/deploy/litellm/Dockerfile" -t gateway-litellm:e2e "$REPO"
   docker build -q -f "$REPO/deploy/portal/Dockerfile" -t gateway-portal:e2e "$REPO"
+  docker build -q -f "$REPO/deploy/portal-web/Dockerfile" -t gateway-portal-web:e2e "$REPO"
 fi
-kind load docker-image --name "$CLUSTER" gateway-litellm:e2e gateway-portal:e2e
+kind load docker-image --name "$CLUSTER" gateway-litellm:e2e gateway-portal:e2e gateway-portal-web:e2e
 # 镜像已在 kind 节点里，删掉宿主机上的副本与构建缓存，给有状态组件的卷留出磁盘
 if [ "${SKIP_BUILD:-0}" != "1" ]; then
-  docker image rm gateway-litellm:e2e gateway-portal:e2e >/dev/null
+  docker image rm gateway-litellm:e2e gateway-portal:e2e gateway-portal-web:e2e >/dev/null
   docker builder prune -af >/dev/null
 fi
 

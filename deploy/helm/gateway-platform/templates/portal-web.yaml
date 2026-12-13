@@ -1,0 +1,49 @@
+{{- if .Values.portal.web.enabled }}
+{{- $fullname := include "gw.fullname" . -}}
+{{- $web := .Values.portal.web -}}
+# 门户前端（deploy/portal-web/Dockerfile）：nginx 提供静态资源，前端路由回退到 index.html。
+# 与 portal-api 同域：Ingress 把 portalHost 的 /api 转给 portal-api，其余转给这里。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}-portal-web
+  labels:
+    {{- include "gw.labels" . | nindent 4 }}
+    app.kubernetes.io/component: portal-web
+spec:
+  replicas: {{ $web.replicas }}
+  selector:
+    matchLabels: {{- include "gw.selector" (list . "portal-web") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "gw.selector" (list . "portal-web") | nindent 8 }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext: {{- include "gw.podSecurity" . | nindent 8 }}
+      containers:
+        - name: web
+          image: {{ include "gw.image" (list .Values.images.portalWeb .) }}
+          imagePullPolicy: {{ .Values.images.portalWeb.pullPolicy }}
+          ports:
+            - { name: http, containerPort: 8080 }
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 20
+          resources: {{- toYaml $web.resources | nindent 12 }}
+          securityContext: {{- include "gw.containerSecurity" . | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}-portal-web
+  labels: {{- include "gw.labels" . | nindent 4 }}
+spec:
+  selector: {{- include "gw.selector" (list . "portal-web") | nindent 4 }}
+  ports:
+    - { name: http, port: 8080, targetPort: http }
+{{- end }}

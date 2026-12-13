@@ -10,6 +10,10 @@ note = "本仓库派生镜像：LiteLLM 开源核心（MIT，不含 enterprise �
 license = "Proprietary-Internal"
 note = "本仓库自研代码"
 
+[images."gateway-portal-web"]
+license = "Proprietary-Internal"
+note = "本仓库自研前端（npm 依赖另由 npm 许可门禁检查）＋ nginx-unprivileged 基础镜像（BSD-2-Clause）"
+
 [images."valkey/valkey"]
 license = "BSD-3-Clause"
 

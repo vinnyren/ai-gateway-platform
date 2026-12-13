@@ -18,7 +18,13 @@ deploy/k8s/operators/install.sh
 uv build --all-packages -o dist/
 docker build -f deploy/litellm/Dockerfile -t <registry>/gateway-litellm:<tag> .
 docker build -f deploy/portal/Dockerfile  -t <registry>/gateway-portal:<tag> .
+docker build -f deploy/portal-web/Dockerfile -t <registry>/gateway-portal-web:<tag> .
 ```
+
+门户前端镜像（`gateway-portal-web`）是非 root 的 nginx（`nginxinc/nginx-unprivileged`，监听 8080）提供的静态站点：
+前端路由回退到 `index.html`，带哈希的 `/assets/` 长期缓存、`index.html` 不缓存，带 CSP 等安全响应头。
+它与 portal-api 同域：Ingress 把 `ingress.portalHost` 的 `/api` 转给 portal-api，其余转给前端
+（`portal.web.enabled: false` 可不部署前端）。
 
 ## 3. 密钥（部署前创建，chart 只引用）
 
@@ -142,4 +148,3 @@ deploy/k8s/loadtest/run.sh -n gateway-loadtest -r lt -o results.jsonl
 
 - ClickHouse 为单分片（多副本见上），容量按单机规划；分片需要分布式表，未实现。
 - LiteLLM 与门户到 PostgreSQL 只加密、不校验服务端证书（`sslmode=require`）。
-- 门户前端（portal_web）镜像尚未纳入 chart。

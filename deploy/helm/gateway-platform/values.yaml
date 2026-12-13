@@ -20,6 +20,11 @@ images:
     repository: gateway-portal
     tag: ""
     pullPolicy: IfNotPresent
+  # 门户前端镜像（deploy/portal-web/Dockerfile）：nginx 提供的静态站点
+  portalWeb:
+    repository: gateway-portal-web
+    tag: ""
+    pullPolicy: IfNotPresent
   valkey:
     repository: valkey/valkey
     tag: "8.1"
@@ -106,6 +111,13 @@ langfuse:
 # 门户
 # ---------------------------------------------------------------------------
 portal:
+  # 门户前端：与 portal-api 同域，Ingress 按路径分流（/api → portal-api，其余 → 前端）
+  web:
+    enabled: true
+    replicas: 2
+    resources:
+      requests: { cpu: 10m, memory: 32Mi }
+      limits: { memory: 128Mi }
   api:
     replicas: 2
     resources:

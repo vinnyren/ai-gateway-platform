@@ -3,6 +3,7 @@
 images:
   litellm: { repository: gateway-litellm, tag: e2e, pullPolicy: Never }
   portal: { repository: gateway-portal, tag: e2e, pullPolicy: Never }
+  portalWeb: { repository: gateway-portal-web, tag: e2e, pullPolicy: Never }
 
 litellm:
   replicas: 2

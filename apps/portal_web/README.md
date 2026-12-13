@@ -12,6 +12,12 @@ pnpm typecheck    # 类型检查
 pnpm test         # 单元测试
 ```
 
+## 镜像与部署
+
+生产镜像见 `deploy/portal-web/Dockerfile`（构建上下文为仓库根目录），由 Helm chart 的 `portal.web` 部署，
+与 portal-api 同域、由 Ingress 按 `/api` 分流。nginx 配置（前端路由回退、缓存、CSP）在
+`deploy/portal-web/nginx.conf`；接入 OIDC 后若 Keycloak 不同源，需把它加进 CSP 的 `connect-src`。
+
 ## 添加组件
 
 VeanUI 组件以源码形式复制到 `src/ui/`，代码归本项目所有，可以直接修改：
