@@ -62,6 +62,11 @@ class FakeLiteLLM:
             case "/team/update":
                 self.teams[body["team_id"]].update(body)
                 return httpx.Response(200, json=body)
+            case "/team/block" | "/team/unblock":
+                if body["team_id"] not in self.teams:
+                    return httpx.Response(404, json={"detail": "team not found"})
+                self.teams[body["team_id"]]["blocked"] = path == "/team/block"
+                return httpx.Response(200, json=self.teams[body["team_id"]])
             case "/key/generate":
                 if body["team_id"] not in self.teams:
                     return httpx.Response(400, json={"detail": "team not found"})

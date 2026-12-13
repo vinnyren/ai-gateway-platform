@@ -109,6 +109,12 @@ class LiteLLMAdmin:
         else:
             await self._call("POST", "/team/new", json=payload)
 
+    async def set_team_blocked(self, team_id: str, blocked: bool) -> None:
+        """封禁或解封 team：封禁后该 team 下所有 key 的调用都被拒绝。幂等。"""
+        await self._call(
+            "POST", "/team/block" if blocked else "/team/unblock", json={"team_id": team_id}
+        )
+
     # ---- key ----
 
     async def generate_key(

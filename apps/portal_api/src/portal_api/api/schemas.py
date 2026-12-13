@@ -20,6 +20,7 @@ class DepartmentOut(_Out):
     budget_micros: int | None
     budget_period: str | None
     retain_content: bool
+    budget_suspended: bool  # 门户对账发现本周期超额而停用
 
 
 class EmployeeIn(BaseModel):

@@ -6,6 +6,7 @@
 #   4. 门户令牌的调用产生结算事件（Valkey Stream）；发往 Langfuse 的数据不含调用内容
 #   5. 调用内容入队待留存；关闭留存的部门（team metadata.retain_content=false）不入队
 #   6. 部门硬预算：team 花费超过 max_budget 后返回 429（budget_exceeded）
+#   7. 门户配额停用：/team/block 后该 team 的令牌被拒，再投影（/team/update）不会解封，/team/unblock 恢复
 set -euo pipefail
 IMAGE="${1:?usage: smoke_test.sh <image>}"
 
@@ -137,4 +138,26 @@ done
 echo "状态码：$codes"
 [ "$code" = 429 ] && grep -q budget_exceeded /tmp/budget.json \
   || { cat /tmp/budget.json; echo; echo "超预算未返回 429 budget_exceeded"; exit 1; }
+echo "ok"
+
+echo "== 7. 部门配额停用与恢复（门户 budget-guard 使用的 /team/block）"
+admin=(-H "Authorization: Bearer sk-smoke" -H "Content-Type: application/json")
+curl -sf localhost:4000/team/new "${admin[@]}" -d '{"team_id":"dept-smoke-block"}' >/dev/null
+block_key=$(curl -sf localhost:4000/key/generate "${admin[@]}" -d '{"team_id":"dept-smoke-block"}' \
+  | python3 -c 'import sys, json; print(json.load(sys.stdin)["key"])')
+call_blocked_team() {
+  curl -s -o /tmp/block.json -w "%{http_code}" localhost:4000/v1/chat/completions \
+    -H "Authorization: Bearer $block_key" -H "Content-Type: application/json" \
+    -d '{"model":"mock-chat","messages":[{"role":"user","content":"hello block"}]}'
+}
+[ "$(call_blocked_team)" = 200 ] || { cat /tmp/block.json; echo "封禁前调用失败"; exit 1; }
+curl -sf localhost:4000/team/block "${admin[@]}" -d '{"team_id":"dept-smoke-block"}' >/dev/null
+# 门户投影用 /team/update 全量覆盖 team，不能把封禁冲掉
+curl -sf localhost:4000/team/update "${admin[@]}" \
+  -d '{"team_id":"dept-smoke-block","team_alias":"smoke","metadata":{},"max_budget":null,"budget_duration":null}' >/dev/null
+code=$(call_blocked_team)
+[ "$code" = 401 ] && grep -q "is blocked" /tmp/block.json \
+  || { cat /tmp/block.json; echo; echo "封禁后调用未被拒绝（$code）"; exit 1; }
+curl -sf localhost:4000/team/unblock "${admin[@]}" -d '{"team_id":"dept-smoke-block"}' >/dev/null
+[ "$(call_blocked_team)" = 200 ] || { cat /tmp/block.json; echo "解封后调用失败"; exit 1; }
 echo "ok"

@@ -136,6 +136,8 @@ portal:
   maintenance:
     reconcileSchedule: "*/5 * * * *"
     shredContentSchedule: "17 3 * * *"
+    # 部门配额第二层：按用量日汇总核对本周期花费，超额停用 team（失败退出即告警）
+    budgetGuardSchedule: "23 * * * *"
   oidc:
     # 为空时由 keycloak.hostname 推出 {hostname}/realms/staff
     issuer: ""

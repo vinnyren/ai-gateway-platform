@@ -134,7 +134,7 @@ spec:
           env: {{- include "gw.workerEnv" . | nindent 12 }}
           resources: {{- toYaml .Values.portal.worker.resources | nindent 12 }}
           securityContext: {{- include "gw.containerSecurity" . | nindent 12 }}
-{{- range $task := list (dict "name" "reconcile" "schedule" .Values.portal.maintenance.reconcileSchedule) (dict "name" "shred-content" "schedule" .Values.portal.maintenance.shredContentSchedule) }}
+{{- range $task := list (dict "name" "reconcile" "schedule" .Values.portal.maintenance.reconcileSchedule) (dict "name" "shred-content" "schedule" .Values.portal.maintenance.shredContentSchedule) (dict "name" "budget-guard" "schedule" .Values.portal.maintenance.budgetGuardSchedule) }}
 ---
 apiVersion: batch/v1
 kind: CronJob

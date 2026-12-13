@@ -2,12 +2,16 @@
 
     python -m portal_api.maintenance reconcile
     python -m portal_api.maintenance shred-content
+    python -m portal_api.maintenance budget-guard
 
 reconcile：
 - 收尾超时仍为 pending 的令牌（删除 LiteLLM 中的孤儿 key，标记 failed）
 - 重放停在 approved 的审批单（把已生效的门户变更再投影到 LiteLLM）
 
 shred-content（每日执行）：留存期满的调用内容先销毁数据密钥，再删除对象（方案 5.13）。
+
+budget-guard（每小时执行）：按门户用量汇总核对部门本周期花费，超额停用 team 并以非零退出告警，
+进入新周期或预算调高后恢复（方案 5.4，见 budget_guard.py）。
 
 都幂等，可安全重复执行。portal_worker 按分层约束不能依赖 portal_api，
 待持久化模型抽成共享包后再迁入 worker。
@@ -18,10 +22,12 @@ import asyncio
 import logging
 import sys
 
+from gw_contracts.clickhouse import ClickHouse
 from gw_contracts.content_archive import ObjectStore
 from gw_contracts.litellm_admin import LiteLLMAdmin
 from portal_api.approvals import reapply_approved
 from portal_api.budget import DEPARTMENT_BUDGET  # noqa: F401  注册审批类型
+from portal_api.budget_guard import enforce, local_today
 from portal_api.content import shred_expired
 from portal_api.db import make_engine, make_sessionmaker
 from portal_api.projection import reconcile_pending_tokens
@@ -76,13 +82,46 @@ async def shred_content(settings: Settings) -> int:
     return 0
 
 
+async def budget_guard(settings: Settings) -> int:
+    engine = make_engine(settings.database_url)
+    litellm = LiteLLMAdmin.create(
+        settings.litellm_base_url, settings.litellm_master_key.get_secret_value()
+    )
+    ch = ClickHouse.create(
+        settings.clickhouse_url,
+        settings.clickhouse_database,
+        settings.clickhouse_user,
+        settings.clickhouse_password.get_secret_value(),
+    )
+    try:
+        report = await enforce(
+            make_sessionmaker(engine), litellm, ch, local_today(settings.report_timezone)
+        )
+    finally:
+        await ch.aclose()
+        await litellm.aclose()
+        await engine.dispose()
+    logger.info(
+        "budget-guard done: checked=%d suspended=%d resumed=%d still_suspended=%d failed=%d",
+        report.checked,
+        len(report.suspended),
+        len(report.resumed),
+        len(report.still_suspended),
+        len(report.failed),
+    )
+    # 新停用或网关调用失败时非零退出，让 CronJob 告警
+    return 1 if report.alert else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="portal_api.maintenance")
-    parser.add_argument("task", choices=["reconcile", "shred-content"])
+    parser.add_argument("task", choices=["reconcile", "shred-content", "budget-guard"])
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO)
     if args.task == "shred-content":
         return asyncio.run(shred_content(Settings()))
+    if args.task == "budget-guard":
+        return asyncio.run(budget_guard(Settings()))
     return asyncio.run(reconcile(Settings()))
 
 
