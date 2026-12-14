@@ -11,35 +11,16 @@
 from datetime import UTC, datetime
 from typing import Any
 
-from gw_contracts.events import PrincipalKind, UsageEvent, UsageTokens
+from gateway_ext.billing import billing_stash
+from gw_contracts.events import (
+    CUSTOMER_ORG_FIELD,
+    PrincipalKind,
+    UsageEvent,
+    has_usage,
+    normalize_usage,
+)
 
-
-def _int(value: object) -> int:
-    return value if isinstance(value, int) and value > 0 else 0
-
-
-def normalize_usage(usage: dict[str, Any]) -> UsageTokens:
-    """把 OpenAI 形状的 usage 归一化为互不重叠的字段（见 gw_domain.pricing.Usage）。"""
-    prompt_details = usage.get("prompt_tokens_details") or {}
-    completion_details = usage.get("completion_tokens_details") or {}
-    cache_read = _int(prompt_details.get("cached_tokens")) or _int(
-        usage.get("cache_read_input_tokens")
-    )
-    cache_write = _int(usage.get("cache_creation_input_tokens")) or _int(
-        prompt_details.get("cache_creation_tokens")
-    )
-    reasoning = _int(completion_details.get("reasoning_tokens"))
-    return UsageTokens(
-        input_tokens=max(_int(usage.get("prompt_tokens")) - cache_read - cache_write, 0),
-        cache_read_tokens=cache_read,
-        cache_write_tokens=cache_write,
-        output_tokens=max(_int(usage.get("completion_tokens")) - reasoning, 0),
-        reasoning_tokens=reasoning,
-    )
-
-
-def _has_usage(tokens: UsageTokens) -> bool:
-    return any(tokens.model_dump().values())
+__all__ = ["build_usage_event", "normalize_usage", "token_principal"]
 
 
 def token_principal(key_meta: dict[str, Any]) -> tuple[PrincipalKind, str] | None:
@@ -50,7 +31,7 @@ def token_principal(key_meta: dict[str, Any]) -> tuple[PrincipalKind, str] | Non
         principal_id = key_meta.get("department_id")
         kind = PrincipalKind.DEPARTMENT
     else:
-        principal_id = key_meta.get("customer_org_id")
+        principal_id = key_meta.get(CUSTOMER_ORG_FIELD)
         kind = PrincipalKind.CUSTOMER_ORG
     return (kind, str(principal_id)) if principal_id else None
 
@@ -68,7 +49,7 @@ def build_usage_event(kwargs: dict[str, Any]) -> UsageEvent | None:
     principal_kind, principal_id = principal
 
     tokens = normalize_usage(metadata.get("usage_object") or {})
-    if not _has_usage(tokens):  # 有 usage 即计费，包括失败与断连的调用；没有则无事可记
+    if not has_usage(tokens):  # 有 usage 即计费，包括失败与断连的调用；没有则无事可记
         return None
 
     end_time = payload.get("endTime")
@@ -78,6 +59,8 @@ def build_usage_event(kwargs: dict[str, Any]) -> UsageEvent | None:
         else datetime.now(UTC)
     )
     cost = payload.get("response_cost")
+    stash = billing_stash(kwargs) if principal_kind is PrincipalKind.CUSTOMER_ORG else {}
+    version = stash.get("price_version")
     return UsageEvent(
         call_id=str(kwargs.get("litellm_call_id") or payload["id"]),
         principal_kind=principal_kind,
@@ -91,4 +74,6 @@ def build_usage_event(kwargs: dict[str, Any]) -> UsageEvent | None:
         response_cost=float(cost) if isinstance(cost, int | float) else None,
         succeeded=payload.get("status") == "success",
         occurred_at=occurred_at,
+        hold_id=str(stash["hold_id"]) if stash.get("hold_id") else None,
+        price_version=version if isinstance(version, int) else None,
     )

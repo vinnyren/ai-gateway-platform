@@ -19,8 +19,21 @@ clickhouse:
 keycloak:
   enabled: false
 portal:
+  payments:
+    notifyBaseUrl: https://api.example.com
+    alipay:
+      appId: "2021000000000000"
+      publicKey: MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAexample
+    wechat:
+      mchid: "1900000000"
+      appid: wx0000000000000000
+      serialNo: 5157F09EFDC096DE15EBE81A47057A7232F1B8E1
+      platformSerial: PUB_KEY_ID_0000000000000000000000
+      platformPublicKey: MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAexample
   oidc:
     issuer: https://sso.example.com/realms/staff
+    customer:
+      issuer: https://sso.example.com/realms/customer
   idpSync:
     adminUrl: https://sso.example.com
 ingress:

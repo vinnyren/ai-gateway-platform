@@ -16,6 +16,15 @@ class Settings(BaseSettings):
     oidc_issuer: str = "http://localhost:8080/realms/staff"
     oidc_audience: str = "portal"
     oidc_jwks_url: str = "http://localhost:8080/realms/staff/protocol/openid-connect/certs"
+    # 前端（SPA）在两个 realm 里共用的公开客户端，授权码＋PKCE
+    web_client_id: str = "portal-web"
+    # 客户调用网关的公开地址（控制台「接入」示例）；为空时前端不显示具体地址
+    public_gateway_url: str = ""
+    # Keycloak customer realm（客户组织成员）；issuer 为空表示不接受客户登录
+    oidc_customer_issuer: str = ""
+    oidc_customer_jwks_url: str = ""
+    # 客户组织令牌在 LiteLLM 上的日熔断上限（方案 5.4 第二道闸，微元）：预扣失效时的兜底
+    customer_key_daily_fuse_micros: int = 5_000_000_000
     # 离职断权同步（sync-staff）：Keycloak 根地址与 staff realm 内的只读服务账号客户端
     idp_admin_url: str = "http://localhost:8080"
     idp_realm: str = "staff"
@@ -44,3 +53,35 @@ class Settings(BaseSettings):
     clickhouse_database: str = "usage"
     # 仅用于在报表中标注；切日由 portal_worker 的 WORKER_REPORT_TIMEZONE 决定，两者须一致
     report_timezone: str = "Asia/Shanghai"
+
+    # 实名核验（方案 5.10）：manual＝全部人工审核；sandbox＝模拟核验，仅非生产环境
+    kyc_provider: str = "manual"
+    # 证件号加密主密钥（格式同 content_kek）与去重摘要密钥（≥32 字节）；任一为空则不接受实名提交
+    kyc_kek: SecretStr = SecretStr("")
+    kyc_digest_key: SecretStr = SecretStr("")
+    kyc_daily_attempts: int = 5
+    kyc_timeout_s: float = 10.0
+
+    # 资金入口（方案 5.8、7.3）。回调地址 = payment_notify_base_url + /api/v1/payments/<渠道>/notify
+    payment_notify_base_url: str = ""
+    payment_query_after_s: int = 300  # 回调未到多久后主动查单
+    payment_close_after_s: int = 86_400  # 未付款多久后本地关单
+    # 支付宝（RSA2）：应用私钥、支付宝公钥；app_id 为空表示不启用
+    alipay_app_id: str = ""
+    alipay_private_key: SecretStr = SecretStr("")
+    alipay_public_key: str = ""
+    alipay_gateway_url: str = "https://openapi.alipay.com/gateway.do"
+    # 微信支付 v3：商户私钥与证书序列号、微信支付公钥及其编号、APIv3 密钥；mchid 为空表示不启用
+    wechat_mchid: str = ""
+    wechat_appid: str = ""
+    wechat_serial_no: str = ""
+    wechat_private_key: SecretStr = SecretStr("")
+    wechat_platform_public_key: str = ""
+    wechat_platform_serial: str = ""
+    wechat_apiv3_key: SecretStr = SecretStr("")
+    wechat_base_url: str = "https://api.mch.weixin.qq.com"
+    # 模拟渠道：仅 env 不是 prod 时可用，密钥为空表示不启用
+    payment_sandbox_secret: SecretStr = SecretStr("")
+    # 对公转账凭证：同一对象存储里单独一个桶
+    voucher_bucket: str = "payment-vouchers"
+    voucher_max_bytes: int = 5 * 1024 * 1024

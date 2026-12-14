@@ -1,20 +1,25 @@
 """门户库 ORM 模型。术语见仓库根目录 CONTEXT.md。
 
-P1 只含内控侧主体：部门、员工、项目、令牌，以及审计与角色绑定。
+P1：内控侧主体（部门、员工、项目、令牌）、审计、角色绑定与审批。
+P2：价目表；客户组织、成员，令牌归属扩展为「部门＋员工」或「客户组织＋成员」；账本；套餐。
 """
 
 import enum
 import uuid
-from datetime import datetime
+from datetime import date, datetime
+from typing import Any
 
 from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     Enum,
     ForeignKey,
     Index,
+    Integer,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
@@ -25,6 +30,8 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+from gw_domain.identity import SubjectType
 
 
 class Base(DeclarativeBase):
@@ -110,6 +117,193 @@ class Project(Timestamped, Base):
     name: Mapped[str] = mapped_column(String(100))
 
 
+class CustomerOrgStatus(enum.StrEnum):
+    PENDING = "pending"  # 已注册，尚未开户（实名未通过或开户开关关闭）
+    ACTIVE = "active"
+    FROZEN = "frozen"  # 内容违规冻结，解冻须审批（方案 5.12）
+    OVERDUE_SUSPENDED = "overdue_suspended"  # 月结逾期（方案 5.9）
+    CLOSED = "closed"
+
+
+class BillingMode(enum.StrEnum):
+    PREPAID = "prepaid"
+    POSTPAID = "postpaid"
+
+
+class KycStatus(enum.StrEnum):
+    NONE = "none"
+    PENDING = "pending"
+    VERIFIED = "verified"
+    REJECTED = "rejected"
+
+
+class CustomerOrg(Timestamped, Base):
+    """客户组织（方案 5.1）：外部付费方。个人开发者是只有一名成员的客户组织。"""
+
+    __tablename__ = "customer_org"
+    __table_args__ = (
+        CheckConstraint("credit_limit_micros >= 0", name="credit_limit_non_negative"),
+        CheckConstraint("payment_terms_days BETWEEN 0 AND 180", name="payment_terms_valid"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    name: Mapped[str] = mapped_column(String(100))
+    status: Mapped[CustomerOrgStatus] = mapped_column(
+        Enum(
+            CustomerOrgStatus,
+            name="customer_org_status",
+            values_callable=lambda e: [m.value for m in e],
+        ),
+        default=CustomerOrgStatus.PENDING,
+    )
+    billing_mode: Mapped[BillingMode] = mapped_column(
+        Enum(BillingMode, name="billing_mode", values_callable=lambda e: [m.value for m in e]),
+        default=BillingMode.PREPAID,
+    )
+    # 价格等级名，须存在于当前价目表的 tiers 中；投影为 team metadata.price_tier
+    price_tier: Mapped[str] = mapped_column(String(50), default="standard")
+    # 授信额度：余额可透支到的下限（微元）；预付费为 0，只能经审批修改（方案 5.9）
+    credit_limit_micros: Mapped[int] = mapped_column(BigInteger, default=0)
+    # 月结账单出账后多少天内付款；逾期停用时把授信额度记在 suspended_credit_limit_micros，核销后恢复
+    payment_terms_days: Mapped[int] = mapped_column(Integer, default=15, server_default="15")
+    suspended_credit_limit_micros: Mapped[int | None] = mapped_column(BigInteger)
+    # 最近一次解除冻结的时间：之前的内容安全命中不再计入自动冻结
+    moderation_cleared_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    kyc_status: Mapped[KycStatus] = mapped_column(
+        Enum(KycStatus, name="kyc_status", values_callable=lambda e: [m.value for m in e]),
+        default=KycStatus.NONE,
+    )
+    # LiteLLM team 投影：org-<uuid>，开户时建立
+    litellm_team_id: Mapped[str | None] = mapped_column(String(64), unique=True)
+    opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class MemberRole(enum.StrEnum):
+    ORG_ADMIN = "org_admin"
+    ORG_MEMBER = "org_member"
+
+
+class MemberStatus(enum.StrEnum):
+    ACTIVE = "active"
+    DISABLED = "disabled"
+
+
+class Member(Timestamped, Base):
+    """客户组织的成员，身份来自 customer realm。一个 customer realm 账号只属于一个客户组织。"""
+
+    __tablename__ = "member"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    customer_org_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("customer_org.id"), index=True)
+    idp_subject: Mapped[str] = mapped_column(String(255), unique=True)
+    display_name: Mapped[str] = mapped_column(String(100))
+    role: Mapped[MemberRole] = mapped_column(
+        Enum(MemberRole, name="member_role", values_callable=lambda e: [m.value for m in e]),
+        default=MemberRole.ORG_MEMBER,
+    )
+    status: Mapped[MemberStatus] = mapped_column(
+        Enum(MemberStatus, name="member_status", values_callable=lambda e: [m.value for m in e]),
+        default=MemberStatus.ACTIVE,
+    )
+
+
+class PlatformFlag(Base):
+    """平台级开关。customer_onboarding：客户组织开户开关，由合规角色持有（方案 13.2）。"""
+
+    __tablename__ = "platform_flag"
+
+    name: Mapped[str] = mapped_column(String(50), primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    updated_by: Mapped[str] = mapped_column(String(255))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False
+    )
+
+
+class ComplianceSignoff(Base):
+    """合规确认单的一项签字（方案 13.2）。没有行表示未签；撤销即删除，历史在审计里。
+
+    确认项清单在 portal_api.compliance 里写死；全部签字后合规才能打开开户开关。
+    """
+
+    __tablename__ = "compliance_signoff"
+
+    item: Mapped[str] = mapped_column(String(50), primary_key=True)
+    # 证照编号、备案号、协议版本或合同编号
+    reference: Mapped[str] = mapped_column(String(200))
+    # 数值型确认项（留存期限，月）
+    value: Mapped[int | None] = mapped_column(Integer)
+    note: Mapped[str] = mapped_column(Text, default="", server_default="")
+    signed_by: Mapped[str] = mapped_column(String(255))
+    signed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class KycSubmissionStatus(enum.StrEnum):
+    PENDING = "pending"  # 核验接口不可用或未接入，等合规人工审核
+    VERIFIED = "verified"
+    REJECTED = "rejected"
+
+
+class KycSubmission(Base):
+    """一次实名提交（方案 5.10、7.1）。证件号只存脱敏、HMAC 摘要与主密钥加密的密文。
+
+    同一证件只能为一个客户组织实名（摘要在已通过的提交里唯一）：防止一人多开组织套取赠送余额。
+    """
+
+    __tablename__ = "kyc_submission"
+    __table_args__ = (
+        Index(
+            "uq_kyc_submission_verified_digest",
+            "id_digest",
+            unique=True,
+            postgresql_where=text("status = 'verified'"),
+        ),
+        Index(
+            "uq_kyc_submission_org_pending",
+            "customer_org_id",
+            unique=True,
+            postgresql_where=text("status = 'pending'"),
+        ),
+        Index("ix_kyc_submission_org_created", "customer_org_id", "created_at"),
+        Index("ix_kyc_submission_status_created", "status", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    customer_org_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("customer_org.id"))
+    subject_type: Mapped[SubjectType] = mapped_column(
+        Enum(
+            SubjectType,
+            name="kyc_subject_type",
+            values_callable=lambda e: [m.value for m in e],
+        )
+    )
+    # 个人姓名或企业名称；企业另填法定代表人姓名
+    subject_name: Mapped[str] = mapped_column(String(100))
+    legal_rep_name: Mapped[str | None] = mapped_column(String(50))
+    id_masked: Mapped[str] = mapped_column(String(32))
+    id_digest: Mapped[str] = mapped_column(String(64))
+    id_kek: Mapped[str] = mapped_column(String(32))
+    id_sealed: Mapped[bytes] = mapped_column(LargeBinary)
+    status: Mapped[KycSubmissionStatus] = mapped_column(
+        Enum(
+            KycSubmissionStatus,
+            name="kyc_submission_status",
+            values_callable=lambda e: [m.value for m in e],
+        )
+    )
+    provider: Mapped[str] = mapped_column(String(32))
+    provider_ref: Mapped[str] = mapped_column(String(100), default="", server_default="")
+    reason: Mapped[str] = mapped_column(String(200), default="", server_default="")
+    submitted_by: Mapped[str] = mapped_column(String(255))
+    decided_by: Mapped[str | None] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class TokenStatus(enum.StrEnum):
     PENDING = "pending"  # 已落库，尚未投影到 LiteLLM
     ACTIVE = "active"
@@ -118,13 +312,33 @@ class TokenStatus(enum.StrEnum):
 
 
 class ApiToken(Timestamped, Base):
-    """令牌。只保存 LiteLLM 的 key 哈希，从不保存明文。"""
+    """令牌。只保存 LiteLLM 的 key 哈希，从不保存明文。
+
+    归属二选一：部门＋员工（可挂项目），或客户组织＋成员（不挂项目），由数据库约束保证。
+    """
 
     __tablename__ = "api_token"
+    __table_args__ = (
+        CheckConstraint(
+            "(department_id IS NOT NULL AND employee_id IS NOT NULL"
+            " AND customer_org_id IS NULL AND member_id IS NULL)"
+            " OR (department_id IS NULL AND employee_id IS NULL AND project_id IS NULL"
+            " AND customer_org_id IS NOT NULL AND member_id IS NOT NULL)",
+            name="api_token_one_owner",
+        ),
+        *(
+            CheckConstraint(f"{c} > 0", name=f"api_token_{c}_positive")
+            for c in ("limit_daily_micros", "limit_monthly_micros", "limit_total_micros")
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
-    department_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("department.id"), index=True)
-    employee_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("employee.id"), index=True)
+    department_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("department.id"), index=True)
+    employee_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("employee.id"), index=True)
+    customer_org_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("customer_org.id"), index=True
+    )
+    member_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("member.id"), index=True)
     project_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("project.id"))
     alias: Mapped[str] = mapped_column(String(100))
     models: Mapped[list[str]] = mapped_column(ARRAY(String(200)), default=list)
@@ -133,6 +347,10 @@ class ApiToken(Timestamped, Base):
     )
     litellm_key_hash: Mapped[str | None] = mapped_column(String(128), unique=True)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # 令牌限额（方案 5.7，仅客户令牌）：日、月、累计消费上限，微元，空为不限
+    limit_daily_micros: Mapped[int | None] = mapped_column(BigInteger)
+    limit_monthly_micros: Mapped[int | None] = mapped_column(BigInteger)
+    limit_total_micros: Mapped[int | None] = mapped_column(BigInteger)
 
 
 class RoleBinding(Timestamped, Base):
@@ -215,3 +433,501 @@ class AuditLog(Base):
     prev_hash: Mapped[str] = mapped_column(String(64))
     hash: Mapped[str] = mapped_column(String(64), unique=True)
     note: Mapped[str | None] = mapped_column(Text)
+
+
+class PriceBookVersion(Base):
+    """已发布的价目表版本（方案 5.6）。只能经审批发布，发布即不可变（数据库触发器兜底）。
+
+    content 的格式与校验见 gw_domain.price_book；每笔结算引用一个版本号即可复算。
+    """
+
+    __tablename__ = "price_book"
+    __table_args__ = (
+        CheckConstraint("version > 0", name="price_book_version_positive"),
+        CheckConstraint("checker <> maker", name="price_book_maker_is_not_checker"),
+    )
+
+    version: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    content: Mapped[dict[str, object]] = mapped_column(JSONB)
+    approval_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("approval.id"), unique=True)
+    maker: Mapped[str] = mapped_column(String(255))
+    checker: Mapped[str] = mapped_column(String(255))
+    published_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class LedgerTxnKind(enum.StrEnum):
+    TOP_UP = "top_up"  # 真实付款入账（P2-6）
+    GIFT = "gift"  # 发放赠送余额（P2-6）
+    CONSUMPTION = "consumption"  # 调用结算（P2-4）
+    ADJUSTMENT = "adjustment"  # 手工调账，经审批
+    PLAN_PURCHASE = "plan_purchase"  # 购买套餐（P2-5），不可退
+    REFUND = "refund"  # 退款的冻结、驳回释放与退回（P2-6）
+    STATEMENT_SETTLE = "statement_settle"  # 核销月结账单（P2-7）
+
+
+class LedgerAccount(Base):
+    """账本科目（方案 5.8）。客户组织科目每个组织一行，平台科目 customer_org_id 为空。
+
+    balance_micros 是分录合计的缓存（借方为正），只由分录插入触发器更新；
+    reconcile-ledger 定期核对它与分录合计。
+    """
+
+    __tablename__ = "ledger_account"
+    __table_args__ = (
+        UniqueConstraint(
+            "code",
+            "customer_org_id",
+            name="ledger_account_code_org",
+            postgresql_nulls_not_distinct=True,
+        ),
+        CheckConstraint(
+            "(code IN ('org_paid', 'org_gifted', 'org_receivable', 'org_refunding'))"
+            " = (customer_org_id IS NOT NULL)",
+            name="ledger_account_org_scope",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    code: Mapped[str] = mapped_column(String(40))
+    customer_org_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("customer_org.id"))
+    balance_micros: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
+
+
+class LedgerTxn(Base):
+    """一笔借贷平衡的交易。只增不改（触发器兜底），分录合计为零在提交时由约束触发器校验。
+
+    idempotency_key 唯一：同一业务事件（一次调用、一张支付单、一张审批单）只入账一次。
+    """
+
+    __tablename__ = "ledger_txn"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    kind: Mapped[LedgerTxnKind] = mapped_column(
+        Enum(LedgerTxnKind, name="ledger_txn_kind", values_callable=lambda e: [m.value for m in e])
+    )
+    idempotency_key: Mapped[str] = mapped_column(String(200), unique=True)
+    customer_org_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("customer_org.id"), index=True
+    )
+    approval_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("approval.id"))
+    actor: Mapped[str] = mapped_column(String(255))
+    memo: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class LedgerEntry(Base):
+    """分录：借方为正、贷方为负（微元）。只增不改。"""
+
+    __tablename__ = "ledger_entry"
+    __table_args__ = (CheckConstraint("amount_micros <> 0", name="ledger_entry_nonzero"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    txn_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("ledger_txn.id"), index=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("ledger_account.id"), index=True)
+    amount_micros: Mapped[int] = mapped_column(BigInteger)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class UsageRecord(Base):
+    """客户组织调用的结算记录（方案 5.5、6），由 portal_worker 写入。
+
+    settle_key 是结算幂等键（usage:<预扣 id>），与账本交易的幂等键相同；bill_micros 按
+    price_version 的价目表与 price_tier 复算，unpriced 表示结算时模型未上架（不计费、告警）。
+    近 90 天明细在 PG，历史在 ClickHouse usage_event。
+    """
+
+    __tablename__ = "usage_record"
+    __table_args__ = (
+        CheckConstraint("bill_micros >= 0", name="usage_record_bill_non_negative"),
+        Index("ix_usage_record_org_occurred", "customer_org_id", "occurred_at"),
+        Index("ix_usage_record_plan_bucket", "plan_bucket_id", "plan_field"),
+        Index("ix_usage_record_token_day", "token_id", "spend_day"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    settle_key: Mapped[str] = mapped_column(String(200), unique=True)
+    call_id: Mapped[str] = mapped_column(String(200))
+    hold_id: Mapped[str | None] = mapped_column(String(64))
+    customer_org_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("customer_org.id"))
+    token_id: Mapped[str] = mapped_column(String(64))
+    model: Mapped[str] = mapped_column(String(200))
+    channel_id: Mapped[str] = mapped_column(String(200))
+    usage: Mapped[dict[str, int]] = mapped_column(JSONB)
+    usage_source: Mapped[str] = mapped_column(String(20))
+    succeeded: Mapped[bool] = mapped_column(Boolean)
+    price_version: Mapped[int | None] = mapped_column()
+    price_tier: Mapped[str] = mapped_column(String(50))
+    unpriced: Mapped[bool] = mapped_column(Boolean, server_default=false())
+    bill_micros: Mapped[int] = mapped_column(BigInteger)
+    cost_micros: Mapped[int | None] = mapped_column(BigInteger)
+    response_cost_micros: Mapped[int | None] = mapped_column(BigInteger)
+    ledger_txn_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("ledger_txn.id"))
+    # 套餐覆盖的调用：bill_micros 为 0，用量记在额度桶的窗口字段上
+    plan_bucket_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("entitlement_bucket.id"))
+    plan_field: Mapped[str | None] = mapped_column(String(20))
+    plan_units: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
+    spend_day: Mapped[date | None] = mapped_column(Date)  # 令牌限额计数所属的自然日（北京时间）
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class Plan(Base):
+    """套餐定义（方案 5.7）：经审批发布，发布后内容不可改，只能下架；下架不影响已购订阅。"""
+
+    __tablename__ = "plan"
+    __table_args__ = (
+        CheckConstraint("price_micros >= 0", name="plan_price_non_negative"),
+        CheckConstraint("duration_days > 0", name="plan_duration_positive"),
+        CheckConstraint("status IN ('active', 'retired')", name="plan_status_valid"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    code: Mapped[str] = mapped_column(String(64), unique=True)
+    name: Mapped[str] = mapped_column(String(200))
+    price_micros: Mapped[int] = mapped_column(BigInteger)
+    duration_days: Mapped[int] = mapped_column()
+    buckets: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+    status: Mapped[str] = mapped_column(String(20), server_default="active")
+    approval_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("approval.id"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class PlanSubscription(Base):
+    """客户组织购买的一份套餐：有效期 [starts_at, expires_at)，额度桶复制自购买时的套餐定义。"""
+
+    __tablename__ = "plan_subscription"
+    __table_args__ = (
+        CheckConstraint("expires_at > starts_at", name="plan_subscription_period_valid"),
+        Index("ix_plan_subscription_org_expires", "customer_org_id", "expires_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    customer_org_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("customer_org.id"))
+    plan_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("plan.id"))
+    price_micros: Mapped[int] = mapped_column(BigInteger)
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ledger_txn_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("ledger_txn.id"))
+    created_by: Mapped[str] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class EntitlementBucket(Base):
+    """订阅里的一个额度桶。"""
+
+    __tablename__ = "entitlement_bucket"
+    __table_args__ = (
+        CheckConstraint("limit_value > 0", name="entitlement_bucket_limit_positive"),
+        UniqueConstraint("subscription_id", "position"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    subscription_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("plan_subscription.id"))
+    customer_org_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("customer_org.id"))
+    position: Mapped[int] = mapped_column()
+    models: Mapped[list[str]] = mapped_column(ARRAY(String(200)))
+    unit: Mapped[str] = mapped_column(String(20))
+    limit_value: Mapped[int] = mapped_column(BigInteger)
+    window: Mapped[str] = mapped_column(String(20))
+
+
+class PaymentOrder(Base):
+    """支付单（方案 5.8、7.3）：线上支付与对公转账共用，状态单向前进（gw_domain.payments）。
+
+    out_trade_no 唯一保证同一笔钱只入账一次；ledger_txn_id 与 credited 状态互为充要（数据库约束）。
+    """
+
+    __tablename__ = "payment_order"
+    __table_args__ = (
+        CheckConstraint(
+            "amount_micros > 0 AND amount_micros % 10000 = 0", name="payment_order_amount_valid"
+        ),
+        CheckConstraint(
+            "channel IN ('alipay', 'wechat', 'bank_transfer', 'sandbox')",
+            name="payment_order_channel_valid",
+        ),
+        CheckConstraint(
+            "status IN ('created', 'submitted', 'paid', 'credited', 'suspended', 'closed',"
+            " 'rejected')",
+            name="payment_order_status_valid",
+        ),
+        CheckConstraint(
+            "refunded_micros >= 0 AND refunded_micros <= amount_micros",
+            name="payment_order_refund_bounded",
+        ),
+        CheckConstraint(
+            "(status = 'credited') = (ledger_txn_id IS NOT NULL)",
+            name="payment_order_credited_has_txn",
+        ),
+        UniqueConstraint("channel", "provider_trade_no", name="payment_order_provider_trade"),
+        Index("ix_payment_order_status_created", "status", "created_at"),
+        Index("ix_payment_order_org_created", "customer_org_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    out_trade_no: Mapped[str] = mapped_column(String(64), unique=True)
+    customer_org_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("customer_org.id"))
+    channel: Mapped[str] = mapped_column(String(20))
+    amount_micros: Mapped[int] = mapped_column(BigInteger)
+    status: Mapped[str] = mapped_column(String(20))
+    provider_trade_no: Mapped[str | None] = mapped_column(String(128))
+    paid_amount_micros: Mapped[int | None] = mapped_column(BigInteger)
+    refunded_micros: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
+    voucher_key: Mapped[str | None] = mapped_column(String(300))
+    payer_note: Mapped[str | None] = mapped_column(Text)
+    ledger_txn_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("ledger_txn.id"), unique=True
+    )
+    approval_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("approval.id"))
+    created_by: Mapped[str] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    credited_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_queried_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class RedeemBatch(Base):
+    """兑换码批次：资金性质（paid 售卖 → 实付余额；gifted 活动 → 赠送余额）、面额、数量、有效期。
+
+    码在首次（也是唯一一次）导出时生成，库里只存哈希。
+    """
+
+    __tablename__ = "redeem_batch"
+    __table_args__ = (
+        CheckConstraint("fund_nature IN ('paid', 'gifted')", name="redeem_batch_nature_valid"),
+        CheckConstraint("face_value_micros > 0", name="redeem_batch_face_positive"),
+        CheckConstraint("quantity BETWEEN 1 AND 10000", name="redeem_batch_quantity_valid"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    fund_nature: Mapped[str] = mapped_column(String(10))
+    face_value_micros: Mapped[int] = mapped_column(BigInteger)
+    quantity: Mapped[int] = mapped_column()
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    memo: Mapped[str] = mapped_column(String(500))
+    approval_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("approval.id"))
+    exported_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    exported_by: Mapped[str | None] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class RedeemCode(Base):
+    __tablename__ = "redeem_code"
+    __table_args__ = (
+        CheckConstraint(
+            "(used_at IS NULL) = (used_by_org IS NULL)"
+            " AND (used_at IS NULL) = (ledger_txn_id IS NULL)",
+            name="redeem_code_use_consistent",
+        ),
+        Index("ix_redeem_code_batch", "batch_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    batch_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("redeem_batch.id"))
+    code_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    used_by_org: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("customer_org.id"))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ledger_txn_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("ledger_txn.id"))
+
+
+class RefundOrder(Base):
+    """退款单（方案 5.8）：申请时即从实付余额冻结（org_refunding），批准后退回、驳回则释放。"""
+
+    __tablename__ = "refund_order"
+    __table_args__ = (
+        CheckConstraint(
+            "amount_micros > 0 AND amount_micros % 10000 = 0", name="refund_order_amount_valid"
+        ),
+        CheckConstraint("route IN ('original', 'bank_transfer')", name="refund_order_route_valid"),
+        CheckConstraint(
+            "(route = 'original') = (payment_order_id IS NOT NULL)",
+            name="refund_order_original_has_order",
+        ),
+        CheckConstraint(
+            "status IN ('requested', 'approved', 'refunded', 'rejected')",
+            name="refund_order_status_valid",
+        ),
+        Index("ix_refund_order_status", "status", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    customer_org_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("customer_org.id"))
+    amount_micros: Mapped[int] = mapped_column(BigInteger)
+    route: Mapped[str] = mapped_column(String(20))
+    payment_order_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("payment_order.id"))
+    bank_account: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    reason: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(20))
+    requested_by: Mapped[str] = mapped_column(String(200))
+    freeze_txn_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("ledger_txn.id"))
+    settle_txn_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("ledger_txn.id"))
+    approval_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("approval.id"))
+    provider_refund_no: Mapped[str | None] = mapped_column(String(128))
+    note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class PlatformSetting(Base):
+    """平台级可调参数（整数），如逾期宽限天数；修改入审计。"""
+
+    __tablename__ = "platform_setting"
+
+    name: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[int] = mapped_column(Integer)
+    updated_by: Mapped[str] = mapped_column(String(255))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class MonthlyStatement(Base):
+    """月结账单（方案 5.9、7.4）。金额按累计应收推出，见 gw_domain.statements。"""
+
+    __tablename__ = "monthly_statement"
+    __table_args__ = (
+        CheckConstraint(
+            "amount_due_micros >= 0 AND amount_due_micros % 10000 = 0",
+            name="monthly_statement_due_valid",
+        ),
+        CheckConstraint(
+            "paid_micros >= 0 AND paid_micros <= amount_due_micros",
+            name="monthly_statement_paid_bounded",
+        ),
+        CheckConstraint("status IN ('issued', 'settled')", name="monthly_statement_status_valid"),
+        CheckConstraint(
+            "(status = 'settled') = (paid_micros = amount_due_micros)",
+            name="monthly_statement_settled_when_paid",
+        ),
+        UniqueConstraint("customer_org_id", "period", name="monthly_statement_org_period"),
+        Index("ix_monthly_statement_status_due", "status", "due_date"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    customer_org_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("customer_org.id"))
+    period: Mapped[str] = mapped_column(String(7))
+    period_start: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    period_end: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    charges_micros: Mapped[int] = mapped_column(BigInteger)  # 本期新增应收
+    cumulative_micros: Mapped[int] = mapped_column(BigInteger)  # 截至期末的累计应收
+    total_micros: Mapped[int] = mapped_column(BigInteger)  # 累计应收 − 此前各期应付
+    amount_due_micros: Mapped[int] = mapped_column(BigInteger)
+    paid_micros: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
+    issue_date: Mapped[date] = mapped_column(Date)
+    due_date: Mapped[date] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(20))
+    waived_until: Mapped[date | None] = mapped_column(Date)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    settled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class StatementPayment(Base):
+    """一笔账单核销：对公转账到账，经财务复核冲减应收。"""
+
+    __tablename__ = "statement_payment"
+    __table_args__ = (
+        CheckConstraint(
+            "amount_micros > 0 AND amount_micros % 10000 = 0",
+            name="statement_payment_amount_valid",
+        ),
+        Index("ix_statement_payment_statement", "statement_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    statement_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("monthly_statement.id"))
+    amount_micros: Mapped[int] = mapped_column(BigInteger)
+    bank_reference: Mapped[str] = mapped_column(String(128), unique=True)
+    ledger_txn_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("ledger_txn.id"), unique=True)
+    approval_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("approval.id"))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class ModerationEvent(Base):
+    """内容安全命中（方案 5.12）：网关发出、worker 落库，不含正文。门户据此计数与自动冻结。"""
+
+    __tablename__ = "moderation_event"
+    __table_args__ = (
+        CheckConstraint("stage IN ('input', 'output')", name="moderation_event_stage_valid"),
+        Index("ix_moderation_event_org_occurred", "customer_org_id", "occurred_at"),
+    )
+
+    event_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    call_id: Mapped[str] = mapped_column(String(128))
+    customer_org_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("customer_org.id"))
+    token_id: Mapped[str] = mapped_column(String(64))
+    model: Mapped[str] = mapped_column(String(200))
+    stage: Mapped[str] = mapped_column(String(10))
+    labels: Mapped[list[str]] = mapped_column(ARRAY(String(64)))
+    provider: Mapped[str] = mapped_column(String(32))
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class ModerationTerm(Base):
+    """运营维护的内容安全关键词（补充厂商审核）；worker 同步到 Valkey 供网关读取。"""
+
+    __tablename__ = "moderation_term"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    term: Mapped[str] = mapped_column(String(200), unique=True)
+    label: Mapped[str] = mapped_column(String(64))
+    created_by: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+MODEL_CAPABILITIES = ("chat", "vision", "tools", "reasoning", "json", "embedding", "audio")
+
+
+class ModelListing(Base):
+    """模型广场的展示信息（运营维护）。价格不在这里：广场的价格一律取当前价目表（方案 5.6）。
+
+    价目表里有、此处没有的模型照常展示（只有模型名）；hidden 的模型不在广场展示，但不影响调用。
+    """
+
+    __tablename__ = "model_listing"
+    __table_args__ = (
+        CheckConstraint(
+            "context_tokens IS NULL OR context_tokens > 0", name="model_listing_context_positive"
+        ),
+    )
+
+    model: Mapped[str] = mapped_column(String(200), primary_key=True)
+    display_name: Mapped[str] = mapped_column(String(200))
+    vendor: Mapped[str] = mapped_column(String(100))
+    description: Mapped[str] = mapped_column(Text, server_default="")
+    context_tokens: Mapped[int | None] = mapped_column()
+    capabilities: Mapped[list[str]] = mapped_column(ARRAY(String(32)), server_default="{}")
+    hidden: Mapped[bool] = mapped_column(Boolean, server_default=false())
+    sort_order: Mapped[int] = mapped_column(server_default=text("0"))
+    updated_by: Mapped[str] = mapped_column(String(255))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )

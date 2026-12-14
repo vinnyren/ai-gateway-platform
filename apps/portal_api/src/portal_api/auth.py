@@ -1,6 +1,10 @@
 """OIDC 认证：校验 Keycloak 签发的 JWT（ADR-0011）。
 
-门户只信任 JWT；从 issuer 推出 realm，从 realm_access.roles 取平台级角色。
+门户只信任 JWT；从 issuer 推出 realm。两个 realm 共用同一套校验代码，按令牌的 iss 选校验器：
+
+- staff：从 realm_access.roles 取平台级角色
+- customer：开放注册，任何人都能拿到令牌，所以令牌里的角色一律不认，
+  客户侧的角色只来自门户库（成员表）
 """
 
 import time
@@ -12,7 +16,10 @@ import httpx
 import jwt
 from fastapi import HTTPException, Request, status
 
-PLATFORM_ROLES = frozenset({"platform_admin", "finance", "auditor", "compliance"})
+STAFF_REALM = "staff"
+CUSTOMER_REALM = "customer"
+
+PLATFORM_ROLES = frozenset({"platform_admin", "finance", "operations", "auditor", "compliance"})
 
 JwksFetcher = Callable[[], Awaitable[dict[str, Any]]]
 
@@ -29,6 +36,20 @@ class AuthError(Exception):
     pass
 
 
+def _signing_keys(jwks: dict[str, Any]) -> dict[str, Any]:
+    """只取签名公钥。Keycloak 的 JWKS 里还有加密用的 RSA-OAEP 密钥（use=enc），
+    PyJWK 无法把它当签名算法加载；整批解析失败会让所有令牌都校验不过。"""
+    keys: dict[str, Any] = {}
+    for jwk in jwks.get("keys", []):
+        if "kid" not in jwk or jwk.get("use", "sig") != "sig":
+            continue
+        try:
+            keys[jwk["kid"]] = jwt.PyJWK(jwk).key
+        except jwt.PyJWTError:
+            continue  # 不支持的算法：跳过这把，不影响其他签名密钥
+    return keys
+
+
 class JwksCache:
     """按 kid 缓存公钥；遇到未知 kid 时刷新，但两次刷新至少间隔 min_refresh 秒。"""
 
@@ -41,7 +62,7 @@ class JwksCache:
     async def key_for(self, kid: str) -> Any:
         if kid not in self._keys and time.monotonic() - self._fetched_at >= self._min_refresh:
             jwks = await self._fetch()
-            self._keys = {k["kid"]: jwt.PyJWK(k).key for k in jwks.get("keys", []) if "kid" in k}
+            self._keys = _signing_keys(jwks)
             self._fetched_at = time.monotonic()
         if kid not in self._keys:
             raise AuthError("unknown signing key")
@@ -60,10 +81,27 @@ def http_jwks_fetcher(url: str) -> JwksFetcher:
 
 
 class TokenVerifier:
-    def __init__(self, jwks: JwksCache, issuer: str, audience: str) -> None:
+    """校验一个 issuer 签发的令牌。trust_roles=False 时忽略令牌中的角色（customer realm）。"""
+
+    def __init__(
+        self,
+        jwks: JwksCache,
+        issuer: str,
+        audience: str,
+        *,
+        trust_roles: bool = True,
+        realm: str | None = None,
+    ) -> None:
         self._jwks = jwks
         self._issuer = issuer
         self._audience = audience
+        self._trust_roles = trust_roles
+        # 权限判断按 realm 区分员工与成员，所以由部署显式指定，不依赖 realm 的实际命名
+        self._realm = realm or issuer.rstrip("/").rsplit("/", 1)[-1]
+
+    @property
+    def issuer(self) -> str:
+        return self._issuer
 
     async def verify(self, token: str) -> Principal:
         try:
@@ -80,13 +118,34 @@ class TokenVerifier:
             )
         except jwt.PyJWTError as exc:
             raise AuthError(str(exc)) from exc
-        roles = frozenset((claims.get("realm_access") or {}).get("roles", [])) & PLATFORM_ROLES
+        roles = (
+            frozenset((claims.get("realm_access") or {}).get("roles", [])) & PLATFORM_ROLES
+            if self._trust_roles
+            else frozenset()
+        )
         return Principal(
             subject=str(claims["sub"]),
-            realm=self._issuer.rstrip("/").rsplit("/", 1)[-1],
+            realm=self._realm,
             platform_roles=roles,
             name=claims.get("preferred_username"),
         )
+
+
+class MultiRealmVerifier:
+    """按令牌的 iss 选择对应 realm 的校验器；iss 只用于挑选，签名与声明仍由该校验器完整校验。"""
+
+    def __init__(self, verifiers: list[TokenVerifier]) -> None:
+        self._by_issuer = {v.issuer: v for v in verifiers}
+
+    async def verify(self, token: str) -> Principal:
+        try:
+            issuer = jwt.decode(token, options={"verify_signature": False}).get("iss")
+        except jwt.PyJWTError as exc:
+            raise AuthError(str(exc)) from exc
+        verifier = self._by_issuer.get(str(issuer))
+        if verifier is None:
+            raise AuthError("untrusted issuer")
+        return await verifier.verify(token)
 
 
 async def current_principal(request: Request) -> Principal:
@@ -95,7 +154,7 @@ async def current_principal(request: Request) -> Principal:
     scheme, _, token = header.partition(" ")
     if scheme.lower() != "bearer" or not token:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "missing bearer token")
-    verifier: TokenVerifier = request.app.state.token_verifier
+    verifier: TokenVerifier | MultiRealmVerifier = request.app.state.token_verifier
     try:
         return await verifier.verify(token)
     except AuthError as exc:

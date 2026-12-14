@@ -1,7 +1,10 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+
+from gw_domain.identity import SubjectType
 
 
 class _Out(BaseModel):
@@ -67,9 +70,13 @@ class TokenIn(BaseModel):
 
 
 class TokenOut(_Out):
+    """部门令牌带 department_id / employee_id，客户组织令牌带 customer_org_id / member_id。"""
+
     id: uuid.UUID
-    department_id: uuid.UUID
-    employee_id: uuid.UUID
+    department_id: uuid.UUID | None
+    employee_id: uuid.UUID | None
+    customer_org_id: uuid.UUID | None = None
+    member_id: uuid.UUID | None = None
     project_id: uuid.UUID | None
     alias: str
     models: list[str]
@@ -87,6 +94,7 @@ class MeOut(BaseModel):
     realm: str
     platform_roles: list[str]
     employee: EmployeeOut | None
+    member: "MemberOut | None" = None
 
 
 class AnchorReportOut(BaseModel):
@@ -137,3 +145,559 @@ class DecisionIn(BaseModel):
 
 class RejectIn(BaseModel):
     note: str = Field(min_length=1, max_length=2000)
+
+
+class PriceBookRequestIn(BaseModel):
+    content: dict[str, object] = Field(description="完整的新价目表，格式见 gw_domain.price_book")
+    reason: str = Field(min_length=1, max_length=2000)
+
+
+class PriceBookVersionOut(_Out):
+    version: int
+    approval_id: uuid.UUID
+    maker: str
+    checker: str
+    published_at: datetime
+
+
+class PriceBookOut(PriceBookVersionOut):
+    content: dict[str, object]
+
+
+class UsageIn(BaseModel):
+    input_tokens: int = Field(default=0, ge=0)
+    cache_read_tokens: int = Field(default=0, ge=0)
+    cache_write_tokens: int = Field(default=0, ge=0)
+    output_tokens: int = Field(default=0, ge=0)
+    reasoning_tokens: int = Field(default=0, ge=0)
+
+
+class QuoteIn(BaseModel):
+    """按某个价目表版本试算一次调用：给 model 算售价，给 channel 算成本价，可同时给。"""
+
+    usage: UsageIn
+    model: str | None = None
+    tier: str = "standard"
+    customer_org_id: str | None = None
+    channel: str | None = None
+
+
+class QuoteOut(BaseModel):
+    version: int
+    sell_micros: int | None
+    cost_micros: int | None
+
+
+# ---- 客户组织 ----
+
+
+class SignupIn(BaseModel):
+    org_name: str = Field(min_length=1, max_length=100)
+    display_name: str = Field(min_length=1, max_length=100)
+
+
+class CustomerOrgOut(_Out):
+    id: uuid.UUID
+    name: str
+    status: str
+    billing_mode: str
+    price_tier: str
+    credit_limit_micros: int
+    payment_terms_days: int
+    suspended_credit_limit_micros: int | None
+    moderation_cleared_at: datetime | None = None
+    kyc_status: str
+    litellm_team_id: str | None
+    opened_at: datetime | None
+    created_at: datetime
+
+
+class MemberIn(BaseModel):
+    idp_subject: str = Field(min_length=1, max_length=255)
+    display_name: str = Field(min_length=1, max_length=100)
+    role: Literal["org_admin", "org_member"] = "org_member"
+
+
+class MemberOut(_Out):
+    id: uuid.UUID
+    customer_org_id: uuid.UUID
+    idp_subject: str
+    display_name: str
+    role: str
+    status: str
+
+
+class NoteIn(BaseModel):
+    note: str = Field(min_length=1, max_length=2000)
+
+
+class OnboardingIn(NoteIn):
+    enabled: bool
+
+
+class OnboardingOut(BaseModel):
+    enabled: bool
+
+
+class PriceTierIn(NoteIn):
+    tier: str = Field(min_length=1, max_length=50)
+
+
+class CustomerTokenIn(BaseModel):
+    alias: str = Field(min_length=1, max_length=100)
+    models: list[str] = Field(default_factory=list, max_length=50)
+    # 为空表示给自己签发；给其他成员签发需要 token:manage
+    member_id: uuid.UUID | None = None
+
+
+class CustomerTokenOut(_Out):
+    id: uuid.UUID
+    customer_org_id: uuid.UUID
+    member_id: uuid.UUID
+    alias: str
+    models: list[str]
+    status: str
+    created_at: datetime
+    revoked_at: datetime | None
+    limit_daily_micros: int | None = None
+    limit_monthly_micros: int | None = None
+    limit_total_micros: int | None = None
+
+
+class IssuedCustomerTokenOut(CustomerTokenOut):
+    key: str  # 明文只在签发时返回一次
+
+
+class PlanRequestIn(BaseModel):
+    plan: dict[str, Any]
+    reason: str = Field(min_length=1, max_length=2000)
+
+
+class PlanOut(_Out):
+    code: str
+    name: str
+    price_micros: int
+    duration_days: int
+    buckets: list[dict[str, Any]]
+    status: str
+    created_at: datetime
+
+
+class PlanPurchaseIn(BaseModel):
+    plan_code: str = Field(min_length=1, max_length=64)
+
+
+class BucketOut(_Out):
+    id: uuid.UUID
+    models: list[str]
+    unit: str
+    limit_value: int
+    window: str
+
+
+class PlanSubscriptionOut(BaseModel):
+    id: uuid.UUID
+    plan_code: str
+    plan_name: str
+    price_micros: int
+    starts_at: datetime
+    expires_at: datetime
+    buckets: list[BucketOut]
+
+
+class TokenLimitsIn(BaseModel):
+    """令牌限额（微元）；null 表示不限。"""
+
+    daily_micros: int | None = Field(default=None, gt=0)
+    monthly_micros: int | None = Field(default=None, gt=0)
+    total_micros: int | None = Field(default=None, gt=0)
+    note: str = Field(min_length=1, max_length=2000)
+
+
+class PaymentOrderIn(BaseModel):
+    channel: Literal["alipay", "wechat", "sandbox"]
+    amount_micros: int = Field(gt=0)
+
+
+class VoucherIn(BaseModel):
+    filename: str = Field(min_length=1, max_length=200)
+    content_type: Literal["image/png", "image/jpeg", "application/pdf"]
+    data_base64: str = Field(min_length=1)
+
+
+class BankTransferIn(BaseModel):
+    amount_micros: int = Field(gt=0)
+    payer_note: str = Field(min_length=1, max_length=500)  # 付款户名、账号尾号、汇款附言等
+    voucher: VoucherIn
+
+
+class PaymentOrderOut(_Out):
+    id: uuid.UUID
+    out_trade_no: str
+    customer_org_id: uuid.UUID
+    channel: str
+    amount_micros: int
+    status: str
+    provider_trade_no: str | None
+    paid_amount_micros: int | None
+    refunded_micros: int
+    payer_note: str | None
+    created_at: datetime
+    paid_at: datetime | None
+    credited_at: datetime | None
+
+
+class CheckoutOut(BaseModel):
+    order: PaymentOrderOut
+    code_url: str | None
+    pay_url: str | None
+
+
+class SandboxPayIn(BaseModel):
+    amount_micros: int | None = Field(default=None, gt=0)  # 演练金额不符时用；默认按下单金额
+
+
+class PaymentCreditIn(BaseModel):
+    received_micros: int = Field(gt=0)
+    bank_reference: str = Field(min_length=1, max_length=128)
+    reason: str = Field(min_length=1, max_length=2000)
+
+
+class RedeemIn(BaseModel):
+    code: str = Field(min_length=10, max_length=64)
+
+
+class RedemptionOut(BaseModel):
+    fund_nature: str
+    amount_micros: int
+
+
+class RedeemBatchRequestIn(BaseModel):
+    fund_nature: Literal["paid", "gifted"]
+    face_value_micros: int = Field(gt=0)
+    quantity: int = Field(ge=1, le=10_000)
+    expires_at: datetime
+    memo: str = Field(min_length=1, max_length=500)
+    reason: str = Field(min_length=1, max_length=2000)
+
+
+class RedeemBatchOut(_Out):
+    id: uuid.UUID
+    fund_nature: str
+    face_value_micros: int
+    quantity: int
+    expires_at: datetime
+    memo: str
+    exported_at: datetime | None
+    exported_by: str | None
+    created_at: datetime
+
+
+class BankAccountIn(BaseModel):
+    account_name: str = Field(min_length=1, max_length=200)
+    account_no: str = Field(min_length=4, max_length=64)
+    bank_name: str = Field(min_length=1, max_length=200)
+
+
+class RefundRequestIn(BaseModel):
+    amount_micros: int = Field(gt=0)
+    route: Literal["original", "bank_transfer"]
+    payment_order_id: uuid.UUID | None = None
+    bank_account: BankAccountIn | None = None
+    reason: str = Field(min_length=1, max_length=2000)
+
+
+class RefundOut(_Out):
+    id: uuid.UUID
+    customer_org_id: uuid.UUID
+    amount_micros: int
+    route: str
+    payment_order_id: uuid.UUID | None
+    status: str
+    reason: str
+    provider_refund_no: str | None
+    note: str | None
+    created_at: datetime
+    decided_at: datetime | None
+    completed_at: datetime | None
+
+
+class ReasonIn(BaseModel):
+    reason: str = Field(min_length=1, max_length=2000)
+
+
+class ReferenceIn(BaseModel):
+    bank_reference: str = Field(min_length=1, max_length=128)
+
+
+class CreditSetIn(ReasonIn):
+    credit_limit_micros: int = Field(ge=0)
+    payment_terms_days: int = Field(default=15, ge=0, le=180)
+
+
+class StatementOut(_Out):
+    id: uuid.UUID
+    customer_org_id: uuid.UUID
+    period: str
+    period_start: datetime
+    period_end: datetime
+    charges_micros: int
+    total_micros: int
+    amount_due_micros: int
+    paid_micros: int
+    issue_date: date
+    due_date: date
+    status: str
+    waived_until: date | None
+    created_at: datetime
+    settled_at: datetime | None
+
+
+class StatementSettleIn(ReasonIn):
+    received_micros: int = Field(gt=0)
+    bank_reference: str = Field(min_length=1, max_length=128)
+
+
+class WaiverIn(ReasonIn):
+    waived_until: date
+
+
+class GraceDaysIn(NoteIn):
+    days: int = Field(ge=0, le=90)
+
+
+class GraceDaysOut(BaseModel):
+    days: int
+
+
+class ModerationTermIn(NoteIn):
+    term: str = Field(min_length=1, max_length=200)
+    label: str = Field(min_length=1, max_length=64)
+
+
+class ModerationTermOut(_Out):
+    id: uuid.UUID
+    term: str
+    label: str
+    created_by: str
+    created_at: datetime
+
+
+class ModerationSettingsIn(NoteIn):
+    freeze_threshold: int = Field(ge=1, le=1000)
+
+
+class ModerationSettingsOut(BaseModel):
+    freeze_threshold: int
+
+
+class ModerationEventOut(_Out):
+    event_id: str
+    call_id: str
+    customer_org_id: uuid.UUID
+    token_id: str
+    model: str
+    stage: str
+    labels: list[str]
+    provider: str
+    occurred_at: datetime
+
+
+MeOut.model_rebuild()
+
+
+class BalanceOut(BaseModel):
+    """客户视角的余额（微元）。available = 实付 + 赠送 + 授信额度 − 已透支，可以为负。"""
+
+    paid_micros: int
+    gifted_micros: int
+    receivable_micros: int
+    refunding_micros: int = 0
+    credit_limit_micros: int
+    available_micros: int
+
+
+class LedgerEntryOut(BaseModel):
+    """客户组织科目上的一条分录。delta_micros 是客户视角的变动：余额增加、应收增加为正。"""
+
+    entry_id: int
+    txn_id: uuid.UUID
+    kind: str
+    account: Literal["paid", "gifted", "receivable", "refunding"]
+    delta_micros: int
+    memo: str
+    created_at: datetime
+
+
+class LedgerAdjustIn(BaseModel):
+    account: Literal["paid", "gifted"]
+    delta_micros: int = Field(description="客户视角，正数为增加余额")
+    memo: str = Field(min_length=1, max_length=500, description="调账原因，记入分录")
+    reason: str = Field(min_length=1, max_length=2000, description="审批说明")
+
+
+# ---- 前端运行时配置与模型广场 ----
+
+
+class WebConfigOut(BaseModel):
+    """前端启动时读取的公开配置：OIDC 登录用的 issuer 与公开客户端 id（授权码＋PKCE）。"""
+
+    client_id: str
+    staff_issuer: str
+    customer_issuer: str | None
+    payment_channels: list[str]  # 已启用的线上支付渠道（alipay / wechat / sandbox）
+    gateway_base_url: str | None  # 客户调用网关的公开地址（OpenAI 兼容 base URL）
+
+
+Capability = Literal["chat", "vision", "tools", "reasoning", "json", "embedding", "audio"]
+
+
+class ModelListingIn(BaseModel):
+    display_name: str = Field(min_length=1, max_length=200)
+    vendor: str = Field(min_length=1, max_length=100)
+    description: str = Field(default="", max_length=2000)
+    context_tokens: int | None = Field(default=None, gt=0)
+    capabilities: list[Capability] = Field(default_factory=list, max_length=7)
+    hidden: bool = False
+    sort_order: int = 0
+
+
+class ModelListingOut(_Out):
+    model: str
+    display_name: str
+    vendor: str
+    description: str
+    context_tokens: int | None
+    capabilities: list[str]
+    hidden: bool
+    sort_order: int
+    updated_by: str
+    updated_at: datetime
+
+
+class PriceTierOut(BaseModel):
+    when_input_tokens_gt: int
+    input: int
+    output: int
+    cache_read: int | None
+    cache_write: int | None
+    reasoning: int | None
+
+
+class SellPriceOut(BaseModel):
+    """人民币售价。单价单位：微元 / 百万 token；cache_*、reasoning 为空表示与输入、输出同价。"""
+
+    input: int
+    output: int
+    cache_read: int | None
+    cache_write: int | None
+    reasoning: int | None
+    tiers: list[PriceTierOut]
+    per_request: int
+
+
+class MarketplaceModelOut(BaseModel):
+    model: str
+    display_name: str
+    vendor: str | None
+    description: str
+    context_tokens: int | None
+    capabilities: list[str]
+    price: SellPriceOut
+    exclusive: bool = False  # 专属价（只出现在客户组织自己的视图里）
+
+
+class MarketplaceOut(BaseModel):
+    price_version: int | None
+    price_tier: str
+    models: list[MarketplaceModelOut]
+
+
+class UsageRecordOut(_Out):
+    id: int
+    call_id: str
+    token_id: str
+    model: str
+    usage: dict[str, int]
+    usage_source: str
+    succeeded: bool
+    bill_micros: int
+    plan_units: int
+    plan_field: str | None
+    occurred_at: datetime
+
+
+# ---- 合规确认单与实名（P2-10） ----
+
+
+class ChecklistItemOut(BaseModel):
+    key: str
+    title: str
+    reference_hint: str
+    numeric: bool
+    signed: bool
+    reference: str | None = None
+    value: int | None = None
+    note: str | None = None
+    signed_by: str | None = None
+    signed_at: datetime | None = None
+
+
+class ChecklistOut(BaseModel):
+    items: list[ChecklistItemOut]
+    ready: bool
+    missing: list[str]
+    retention_mismatch: bool
+    # 部署实际执行的调用内容留存期限（月），留存期限一项须签这个值
+    retention_months: int
+    onboarding_enabled: bool
+
+
+class SignoffIn(NoteIn):
+    reference: str = Field(min_length=1, max_length=200)
+    value: int | None = Field(default=None, ge=1, le=120)
+
+
+class RevokeOut(BaseModel):
+    onboarding_closed: bool
+
+
+class KycSubmitIn(BaseModel):
+    subject_type: SubjectType
+    # 个人姓名或企业名称（与营业执照一致）
+    name: str = Field(min_length=1, max_length=100)
+    id_number: str = Field(min_length=1, max_length=40)
+    legal_rep_name: str | None = Field(default=None, max_length=50)
+
+
+class KycSubmissionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    customer_org_id: uuid.UUID
+    subject_type: SubjectType
+    subject_name: str
+    legal_rep_name: str | None
+    id_masked: str
+    status: Literal["pending", "verified", "rejected"]
+    provider: str
+    reason: str
+    created_at: datetime
+    decided_at: datetime | None
+
+
+class KycStatusOut(BaseModel):
+    kyc_status: Literal["none", "pending", "verified", "rejected"]
+    # 未配置主密钥时不接受提交
+    accepting: bool
+    latest: KycSubmissionOut | None
+
+
+class KycDecisionIn(NoteIn):
+    approve: bool
+    reason: str = Field(default="", max_length=200)
+
+
+class KycRevealOut(BaseModel):
+    id: uuid.UUID
+    id_number: str

@@ -2,6 +2,8 @@
 
 规则：
 - 部门 → team：team_id = dept-<部门 uuid>，确定性生成，ensure_team 幂等，可随时重放
+- 客户组织 → team：team_id = org-<客户组织 uuid>，开户时建立；metadata 带价格等级，
+  插件据此在快照里查售价（价格等级放在 team 上，改等级只需改一个 team，不必改每个 key）
 - 令牌 → key：key_alias = 门户令牌 id。签发分三步：
   落库 pending → LiteLLM 签发 → 加行锁复查后回写 active。
   中途失败留下的 pending 由 reconcile_pending_tokens 收尾：LiteLLM 里若已有同名 key，
@@ -16,16 +18,21 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from gw_contracts.events import CUSTOMER_ORG_FIELD
 from gw_contracts.litellm_admin import IssuedKey, LiteLLMAdmin, TeamBudget
 from gw_domain.money import MICRO_PER_YUAN
 from portal_api import audit
-from portal_api.models import ApiToken, Department, TokenStatus
+from portal_api.models import ApiToken, CustomerOrg, Department, TokenStatus
 
 SYSTEM_ACTOR = audit.Actor(subject="system:projection", realm="system")
 
 
 def team_id_for(department_id: uuid.UUID) -> str:
     return f"dept-{department_id}"
+
+
+def team_id_for_org(customer_org_id: uuid.UUID) -> str:
+    return f"org-{customer_org_id}"
 
 
 def team_budget(department: Department) -> TeamBudget | None:
@@ -51,8 +58,29 @@ async def project_department(admin: LiteLLMAdmin, department: Department) -> Non
     )
 
 
+async def project_customer_org(admin: LiteLLMAdmin, org: CustomerOrg) -> None:
+    """以门户当前状态全量覆盖客户组织的 team，幂等。客户组织不用 LiteLLM 原生预算（ADR-0009）。"""
+    await admin.ensure_team(
+        team_id_for_org(org.id),
+        org.name,
+        metadata={
+            CUSTOMER_ORG_FIELD: str(org.id),
+            "kind": "customer",
+            "price_tier": org.price_tier,
+        },
+    )
+
+
 def token_snapshot(token: ApiToken) -> dict[str, object]:
     """审计用快照：不含任何密钥材料。"""
+    if token.customer_org_id is not None:
+        return {
+            "customer_org_id": token.customer_org_id,
+            "member_id": token.member_id,
+            "alias": token.alias,
+            "models": list(token.models),
+            "status": token.status,
+        }
     return {
         "department_id": token.department_id,
         "employee_id": token.employee_id,
@@ -63,7 +91,28 @@ def token_snapshot(token: ApiToken) -> dict[str, object]:
     }
 
 
-async def issue_key(admin: LiteLLMAdmin, token: ApiToken) -> IssuedKey:
+async def issue_key(
+    admin: LiteLLMAdmin, token: ApiToken, *, daily_fuse_micros: int | None = None
+) -> IssuedKey:
+    if token.customer_org_id is not None:
+        # 客户组织靠预扣控额（ADR-0009）；key 上只设宽松的日熔断上限，防预扣失效时无限透支
+        return await admin.generate_key(
+            str(token.id),
+            team_id_for_org(token.customer_org_id),
+            models=list(token.models),
+            metadata={
+                "token_id": str(token.id),
+                CUSTOMER_ORG_FIELD: str(token.customer_org_id),
+                "member_id": str(token.member_id),
+                "kind": "customer",
+            },
+            budget=(
+                TeamBudget(max_budget=daily_fuse_micros / MICRO_PER_YUAN, budget_duration="1d")
+                if daily_fuse_micros
+                else None
+            ),
+        )
+    assert token.department_id is not None
     return await admin.generate_key(
         str(token.id),
         team_id_for(token.department_id),

@@ -17,6 +17,13 @@ class PrincipalKind(StrEnum):
     DEPARTMENT = "department"
 
 
+CUSTOMER_ORG_FIELD = "gw_customer_org_id"
+"""门户签发的客户 key / team metadata 里记客户组织 id 的字段名。
+
+不能叫 customer_org_id：LiteLLM 1.113 起把 key metadata 中的 customer_org_id / customer_team_id /
+customer_member_id 当作它自带的「客户用量」层级绑定，要求在它自己的客户组织表里存在，否则 403。
+"""
+
 USAGE_STREAM = "usage_events"
 """结算事件所在的 Valkey Stream（ADR-0012）。"""
 
@@ -36,6 +43,37 @@ class UsageTokens(BaseModel):
     cache_write_tokens: int = Field(default=0, ge=0)
     output_tokens: int = Field(default=0, ge=0)
     reasoning_tokens: int = Field(default=0, ge=0)
+
+
+def _positive_int(value: object) -> int:
+    return value if isinstance(value, int) and value > 0 else 0
+
+
+def normalize_usage(usage: dict[str, Any]) -> UsageTokens:
+    """把 OpenAI 形状的 usage（LiteLLM usage_object）归一化为互不重叠的字段。
+
+    prompt_tokens 含缓存读写，completion_tokens 含推理 token（见 gw_domain.pricing.Usage）。
+    """
+    prompt_details = usage.get("prompt_tokens_details") or {}
+    completion_details = usage.get("completion_tokens_details") or {}
+    cache_read = _positive_int(prompt_details.get("cached_tokens")) or _positive_int(
+        usage.get("cache_read_input_tokens")
+    )
+    cache_write = _positive_int(usage.get("cache_creation_input_tokens")) or _positive_int(
+        prompt_details.get("cache_creation_tokens")
+    )
+    reasoning = _positive_int(completion_details.get("reasoning_tokens"))
+    return UsageTokens(
+        input_tokens=max(_positive_int(usage.get("prompt_tokens")) - cache_read - cache_write, 0),
+        cache_read_tokens=cache_read,
+        cache_write_tokens=cache_write,
+        output_tokens=max(_positive_int(usage.get("completion_tokens")) - reasoning, 0),
+        reasoning_tokens=reasoning,
+    )
+
+
+def has_usage(tokens: UsageTokens) -> bool:
+    return any(tokens.model_dump().values())
 
 
 class UsageEvent(BaseModel):
@@ -60,6 +98,9 @@ class UsageEvent(BaseModel):
     occurred_at: datetime
     usage_source: UsageSource = UsageSource.UPSTREAM
     employee_id: str | None = Field(default=None, description="部门令牌的持有员工")
+    hold_id: str | None = Field(
+        default=None, description="客户组织调用的预扣 id（网关生成），结算幂等键"
+    )
 
 
 CONTENT_STREAM = "content_events"

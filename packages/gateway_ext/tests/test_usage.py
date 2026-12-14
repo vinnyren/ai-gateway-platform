@@ -103,7 +103,7 @@ def test_skipped_for_keys_not_issued_by_portal() -> None:
 
 def test_customer_org_event() -> None:
     event = build_usage_event(
-        _kwargs(key_meta={"kind": "customer", "token_id": "t", "customer_org_id": "org-1"})
+        _kwargs(key_meta={"kind": "customer", "token_id": "t", "gw_customer_org_id": "org-1"})
     )
     assert event is not None
     assert event.principal_kind == PrincipalKind.CUSTOMER_ORG and event.principal_id == "org-1"

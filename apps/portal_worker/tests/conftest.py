@@ -7,14 +7,18 @@
 用于在多副本 ClickHouse 上跑同一套测试。
 """
 
+import asyncio
 import os
 import uuid
 from collections.abc import AsyncIterator
+from pathlib import Path
 
 import asyncpg
 import httpx
 import pytest
 import redis.asyncio as redis
+from alembic import command
+from alembic.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
@@ -92,6 +96,28 @@ async def pg() -> AsyncIterator[AsyncEngine]:
     engine = create_async_engine(f"{base}/{name}")
     async with engine.begin() as conn:
         await conn.run_sync(metadata.create_all)
+    yield engine
+    await engine.dispose()
+    await _pg_admin(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+
+
+PORTAL_DIR = Path(__file__).resolve().parents[2] / "portal_api"
+
+
+@pytest.fixture
+async def portal_db() -> AsyncIterator[AsyncEngine]:
+    """独立数据库，执行门户的全部迁移（结算依赖账本的约束与触发器，不能只建部分表）。"""
+    name = f"worker_p_{uuid.uuid4().hex[:8]}"
+    try:
+        await _pg_admin(f'CREATE DATABASE "{name}"')
+    except (OSError, asyncpg.PostgresError) as exc:
+        _unavailable("PostgreSQL", exc)
+    base = POSTGRES_URL.rsplit("/", 1)[0].replace("postgresql://", "postgresql+asyncpg://", 1)
+    cfg = Config(str(PORTAL_DIR / "alembic.ini"))
+    cfg.attributes["database_url"] = f"{base}/{name}"
+    # alembic 的 env 自己跑事件循环，放到线程里执行
+    await asyncio.to_thread(command.upgrade, cfg, "head")
+    engine = create_async_engine(f"{base}/{name}")
     yield engine
     await engine.dispose()
     await _pg_admin(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')

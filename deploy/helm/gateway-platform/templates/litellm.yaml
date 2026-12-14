@@ -110,6 +110,12 @@ spec:
               value: {{ include "gw.valkeyUrl" (list . 0) | quote }}
             - name: GATEWAY_VALKEY_MIN_REPLICAS
               value: {{ include "gw.publisherMinReplicas" . | quote }}
+            - name: GATEWAY_MODERATION
+              value: {{ ternary "on" "off" .Values.litellm.moderation.enabled | quote }}
+            - name: GATEWAY_MODERATION_FAIL_OPEN
+              value: {{ ternary "true" "false" .Values.litellm.moderation.failOpen | quote }}
+            - name: GATEWAY_MODERATION_MAX_CHARS
+              value: {{ .Values.litellm.moderation.maxSentenceChars | quote }}
             - name: REDIS_CIRCUIT_BREAKER_RECOVERY_TIMEOUT
               value: {{ .Values.litellm.redisBreakerRecoverySeconds | quote }}
             {{- if .Values.langfuse.host }}

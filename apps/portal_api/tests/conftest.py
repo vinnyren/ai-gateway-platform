@@ -10,6 +10,7 @@ import os
 import uuid
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
+from typing import Any
 
 import asyncpg
 import httpx
@@ -160,6 +161,8 @@ def _app_client(
     content: ContentArchive | None = None,
     clickhouse: ClickHouse | None = None,
     anchors: AnchorStore | None = None,
+    payment_gateways: dict[Any, Any] | None = None,
+    vouchers: Any = None,
 ) -> httpx.AsyncClient:
     app = create_app(
         sessionmaker=sessionmaker,
@@ -168,6 +171,8 @@ def _app_client(
         content=content,
         clickhouse=clickhouse,
         anchors=anchors,
+        payment_gateways=payment_gateways,
+        vouchers=vouchers,
     )
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://portal")
 
@@ -178,6 +183,32 @@ async def client(
 ) -> AsyncIterator[httpx.AsyncClient]:
     async with _app_client(sessionmaker, idp, litellm) as c:
         yield c
+
+
+@pytest.fixture
+def payment_channels() -> dict[Any, Any]:
+    """测试可覆盖：注入支付渠道。"""
+    return {}
+
+
+@pytest.fixture
+async def payment_client(
+    sessionmaker: async_sessionmaker[AsyncSession],
+    idp: FakeIdP,
+    litellm: FakeLiteLLM,
+    payment_channels: dict[Any, Any],
+    payment_vouchers: Any,
+) -> AsyncIterator[httpx.AsyncClient]:
+    """接入支付渠道与凭证存储的门户。"""
+    async with _app_client(
+        sessionmaker, idp, litellm, payment_gateways=payment_channels, vouchers=payment_vouchers
+    ) as c:
+        yield c
+
+
+@pytest.fixture
+def payment_vouchers() -> Any:
+    return None
 
 
 @pytest.fixture

@@ -1,0 +1,291 @@
+"""账本：调账审批与余额读取、消费扣减顺序与幂等、数据库兜底的不变式、自洽对账。"""
+
+import uuid
+from typing import Any
+
+import httpx
+import pytest
+from portal_fakes import FakeIdP
+from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from gw_domain.ledger import Account, gift, top_up
+from portal_api import ledger, maintenance
+from portal_api.models import BillingMode, CustomerOrg, LedgerTxnKind
+from portal_api.settings import Settings
+
+
+async def _signup(client: httpx.AsyncClient, idp: FakeIdP, sub: str) -> str:
+    r = await client.post(
+        "/api/v1/customer-orgs",
+        json={"org_name": f"{sub} 科技", "display_name": sub},
+        headers=idp.customer_headers(sub),
+    )
+    assert r.status_code == 201, r.text
+    org_id: str = r.json()["id"]
+    return org_id
+
+
+async def _adjust(
+    client: httpx.AsyncClient,
+    org_id: str,
+    maker: dict[str, str],
+    checker: dict[str, str],
+    **body: Any,
+) -> httpx.Response:
+    r = await client.post(
+        f"/api/v1/customer-orgs/{org_id}/ledger-adjustments",
+        json={"memo": "开户赠送", "reason": "活动", **body},
+        headers=maker,
+    )
+    assert r.status_code == 201, r.text
+    return await client.post(
+        f"/api/v1/approvals/{r.json()['id']}/approve", json={}, headers=checker
+    )
+
+
+async def _org(sessionmaker: async_sessionmaker[AsyncSession], credit: int = 0) -> CustomerOrg:
+    async with sessionmaker() as session, session.begin():
+        org = CustomerOrg(
+            name="测试",
+            billing_mode=BillingMode.POSTPAID if credit else BillingMode.PREPAID,
+            credit_limit_micros=credit,
+        )
+        session.add(org)
+    return org
+
+
+async def test_adjustment_maker_checker_and_reads(client: httpx.AsyncClient, idp: FakeIdP) -> None:
+    fin = idp.headers("fin-1", ["finance"])
+    fin2 = idp.headers("fin-2", ["finance"])
+    admin = idp.headers("adm-1", ["platform_admin"])
+    ops = idp.headers("ops-1", ["operations"])
+    org_id = await _signup(client, idp, "alice")
+    other_org = await _signup(client, idp, "bob")
+
+    # 发起人不能复核；运营不能发起调账
+    r = await _adjust(client, org_id, fin, fin, account="paid", delta_micros=100_000_000)
+    assert r.status_code == 403, r.text
+    r = await client.post(
+        f"/api/v1/customer-orgs/{org_id}/ledger-adjustments",
+        json={"account": "paid", "delta_micros": 1, "memo": "x", "reason": "x"},
+        headers=ops,
+    )
+    assert r.status_code == 403
+    r = await client.post(
+        f"/api/v1/customer-orgs/{org_id}/ledger-adjustments",
+        json={"account": "receivable", "delta_micros": 1, "memo": "x", "reason": "x"},
+        headers=fin,
+    )
+    assert r.status_code == 422
+
+    # 上面那张待审单由另一人批准；再调一笔赠送余额
+    pending = (await client.get("/api/v1/approvals?status=pending", headers=admin)).json()
+    assert [a["type"] for a in pending] == ["ledger_adjust"]
+    r = await client.post(f"/api/v1/approvals/{pending[0]['id']}/approve", json={}, headers=admin)
+    assert r.status_code == 200 and r.json()["status"] == "applied", r.text
+    r = await _adjust(client, org_id, fin, fin2, account="gifted", delta_micros=30_000_000)
+    assert r.status_code == 200, r.text
+
+    balance = (await client.get(f"/api/v1/customer-orgs/{org_id}/balance", headers=ops)).json()
+    assert balance == {
+        "paid_micros": 100_000_000,
+        "gifted_micros": 30_000_000,
+        "receivable_micros": 0,
+        "refunding_micros": 0,
+        "credit_limit_micros": 0,
+        "available_micros": 130_000_000,
+    }
+    # 客户组织管理员能看自己组织的余额与分录，看不到别的组织
+    alice = idp.customer_headers("alice")
+    r = await client.get(f"/api/v1/customer-orgs/{org_id}/ledger", headers=alice)
+    assert r.status_code == 200
+    entries = r.json()
+    assert [(e["kind"], e["account"], e["delta_micros"], e["memo"]) for e in entries] == [
+        ("adjustment", "gifted", 30_000_000, "开户赠送"),
+        ("adjustment", "paid", 100_000_000, "开户赠送"),
+    ]
+    r = await client.get(
+        f"/api/v1/customer-orgs/{org_id}/ledger?before={entries[0]['entry_id']}", headers=alice
+    )
+    assert [e["account"] for e in r.json()] == ["paid"]
+    assert (
+        await client.get(
+            f"/api/v1/customer-orgs/{org_id}/balance", headers=idp.customer_headers("bob")
+        )
+    ).status_code == 403
+    assert (
+        await client.get(f"/api/v1/customer-orgs/{other_org}/balance", headers=alice)
+    ).status_code == 403
+
+    # 调账入审计，审批单记下调账前后余额
+    approvals = (await client.get("/api/v1/approvals?status=applied", headers=admin)).json()
+    assert {a["type"] for a in approvals} == {"ledger_adjust"}
+
+    # 扣减到负数也照常记账（错账冲正），余额可为负
+    r = await _adjust(client, org_id, fin, admin, account="paid", delta_micros=-150_000_000)
+    assert r.status_code == 200, r.text
+    balance = (await client.get(f"/api/v1/customer-orgs/{org_id}/balance", headers=ops)).json()
+    assert (balance["paid_micros"], balance["available_micros"]) == (-50_000_000, -20_000_000)
+
+
+async def test_consumption_order_and_idempotency(
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    org = await _org(sessionmaker)
+    async with sessionmaker() as session, session.begin():
+        await ledger.post(
+            session,
+            top_up(org.id, 100, Account.CLEARING_ALIPAY),
+            kind=LedgerTxnKind.TOP_UP,
+            idempotency_key="payment:1",
+            actor="test",
+            customer_org_id=org.id,
+        )
+        await ledger.post(
+            session,
+            gift(org.id, 30),
+            kind=LedgerTxnKind.GIFT,
+            idempotency_key="gift:1",
+            actor="test",
+            customer_org_id=org.id,
+        )
+    for _ in range(2):  # 同一调用重复结算只入账一次
+        async with sessionmaker() as session, session.begin():
+            org_row = await session.get(CustomerOrg, org.id)
+            assert org_row is not None
+            posted = await ledger.consume(
+                session, org_row, 150, idempotency_key="usage:call-1", actor="worker"
+            )
+    assert posted.created is False
+    async with sessionmaker() as session:
+        current = await ledger.balances(session, org.id)
+        # 赠送 30 先扣完，实付 100 扣完，预付费没有授信，剩下 20 记为负余额
+        assert (current.gifted_micros, current.paid_micros, current.receivable_micros) == (
+            0,
+            -20,
+            0,
+        )
+        check = await ledger.reconcile(session)
+        assert check.ok and check.txns == 3
+
+
+async def test_postpaid_consumption_uses_credit(
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    org = await _org(sessionmaker, credit=100)
+    async with sessionmaker() as session, session.begin():
+        org_row = await session.get(CustomerOrg, org.id)
+        assert org_row is not None
+        await ledger.consume(session, org_row, 130, idempotency_key="usage:c", actor="worker")
+    async with sessionmaker() as session:
+        current = await ledger.balances(session, org.id)
+        assert (current.paid_micros, current.receivable_micros) == (0, 130)
+        assert current.available(100) == -30
+
+
+async def test_database_enforces_ledger_invariants(
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    org = await _org(sessionmaker)
+    async with sessionmaker() as session, session.begin():
+        await ledger.post(
+            session,
+            gift(org.id, 30),
+            kind=LedgerTxnKind.GIFT,
+            idempotency_key="gift:1",
+            actor="test",
+            customer_org_id=org.id,
+        )
+    async with sessionmaker() as session:
+        account_id = await session.scalar(
+            text("SELECT id FROM ledger_account WHERE code = 'marketing_expense'")
+        )
+
+    async def insert_txn(session: AsyncSession, amounts: list[int]) -> None:
+        txn_id = uuid.uuid4()
+        await session.execute(
+            text(
+                "INSERT INTO ledger_txn (id, kind, idempotency_key, actor, memo)"
+                " VALUES (:id, 'adjustment', :key, 'x', '')"
+            ),
+            {"id": txn_id, "key": str(txn_id)},
+        )
+        for amount in amounts:
+            await session.execute(
+                text("""
+                    INSERT INTO ledger_entry (txn_id, account_id, amount_micros)
+                    VALUES (:t, :a, :m)
+                """),
+                {"t": txn_id, "a": account_id, "m": amount},
+            )
+
+    # 借贷不平衡、没有分录、只有一条分录：提交时被拒
+    for amounts in ([5, -4], [], [5]):
+        with pytest.raises(DBAPIError, match="unbalanced"):
+            async with sessionmaker() as session, session.begin():
+                await insert_txn(session, amounts)
+    # 只增不改；余额缓存不能直接改
+    for sql in (
+        "UPDATE ledger_entry SET amount_micros = 1",
+        "DELETE FROM ledger_txn",
+        "UPDATE ledger_account SET balance_micros = 0",
+        "DELETE FROM ledger_account",
+    ):
+        with pytest.raises(DBAPIError, match=r"append-only|only through ledger entries"):
+            async with sessionmaker() as session, session.begin():
+                await session.execute(text(sql))
+    async with sessionmaker() as session:
+        assert (await ledger.reconcile(session)).ok
+
+
+async def test_reconcile_reports_tampering(
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    org = await _org(sessionmaker)
+    async with sessionmaker() as session, session.begin():
+        await ledger.post(
+            session,
+            gift(org.id, 30),
+            kind=LedgerTxnKind.GIFT,
+            idempotency_key="gift:1",
+            actor="test",
+            customer_org_id=org.id,
+        )
+    # 绕过触发器（只有超级用户能做到）改余额缓存，对账必须发现
+    async with sessionmaker() as session, session.begin():
+        await session.execute(text("SET LOCAL session_replication_role = replica"))
+        await session.execute(
+            text("""
+                UPDATE ledger_account SET balance_micros = balance_micros - 1
+                WHERE code = 'org_gifted'
+            """)
+        )
+    async with sessionmaker() as session:
+        check = await ledger.reconcile(session)
+    assert not check.ok
+    assert [(cached, actual) for _, cached, actual in check.drifted_accounts] == [(-31, -30)]
+    assert check.total_micros == -1 and check.unbalanced_txns == []
+
+
+async def test_reconcile_ledger_task_exit_code(
+    database_url: str, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    settings = Settings(database_url=database_url)
+    assert await maintenance.reconcile_ledger(settings) == 0  # 空账本也是零差异
+    org = await _org(sessionmaker)
+    async with sessionmaker() as session, session.begin():
+        await ledger.post(
+            session,
+            gift(org.id, 30),
+            kind=LedgerTxnKind.GIFT,
+            idempotency_key="gift:1",
+            actor="test",
+            customer_org_id=org.id,
+        )
+    assert await maintenance.reconcile_ledger(settings) == 0
+    async with sessionmaker() as session, session.begin():
+        await session.execute(text("SET LOCAL session_replication_role = replica"))
+        await session.execute(text("UPDATE ledger_account SET balance_micros = 0"))
+    assert await maintenance.reconcile_ledger(settings) == 1

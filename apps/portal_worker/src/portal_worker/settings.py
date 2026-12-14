@@ -33,6 +33,17 @@ class WorkerSettings(BaseSettings):
     rollup_days: int = 3
     # 审计日志从门户 PostgreSQL 复制到 ClickHouse 的间隔（秒）
     audit_mirror_interval_s: float = 60
+    # 门户已发布价目表同步为 Valkey 售价快照的间隔（秒）
+    price_sync_interval_s: float = 15
+
+    # ---- 客户组织预扣兜底（方案 5.5）----
+    # 用 PG 账本重建 Valkey 余额副本的间隔（秒）：开户、冻结、调账也靠它带到网关
+    balance_sync_interval_s: float = 15
+    # 处理到期预扣（回调丢失）的间隔（秒）
+    hold_sweep_interval_s: float = 60
+    # 回调丢失时按 SpendLogs 补结算；空表示不查（只释放到期预扣）
+    litellm_base_url: str = ""
+    litellm_master_key: SecretStr = SecretStr("")
     rollup_interval_s: float = 600.0
 
     # ---- 内容留存（方案 5.13）----

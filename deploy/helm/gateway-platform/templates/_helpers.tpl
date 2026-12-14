@@ -188,6 +188,44 @@ app.kubernetes.io/component: {{ index . 1 }}
 {{- end -}}
 {{- end -}}
 
+{{- define "gw.oidcCustomerIssuer" -}}
+{{- if .Values.portal.oidc.customer.issuer -}}
+{{- .Values.portal.oidc.customer.issuer -}}
+{{- else if .Values.keycloak.enabled -}}
+{{- printf "%s/realms/customer" (trimSuffix "/" (required "keycloak.hostname 必填" .Values.keycloak.hostname)) -}}
+{{- else -}}
+{{- fail "portal.oidc.customer.enabled 时须设置 portal.oidc.customer.issuer（未启用内置 Keycloak）" -}}
+{{- end -}}
+{{- end -}}
+
+{{/* 前端直连的 IdP 源（CSP connect-src）：staff 与 customer issuer 的 scheme://host[:port]，去重 */}}
+{{- define "gw.idpOrigins" -}}
+{{- $origins := list (regexFind "^https?://[^/]+" (include "gw.oidcIssuer" .)) -}}
+{{- if .Values.portal.oidc.customer.enabled -}}
+{{- $origins = append $origins (regexFind "^https?://[^/]+" (include "gw.oidcCustomerIssuer" .)) -}}
+{{- end -}}
+{{- $origins | compact | uniq | join " " -}}
+{{- end -}}
+
+{{/* 客户调用网关的公开地址（控制台「接入」示例）：显式配置优先，否则由 ingress.apiHost 推出 */}}
+{{- define "gw.publicGatewayUrl" -}}
+{{- if .Values.portal.publicGatewayUrl -}}
+{{- .Values.portal.publicGatewayUrl -}}
+{{- else if .Values.ingress.apiHost -}}
+{{- printf "https://%s/v1" .Values.ingress.apiHost -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "gw.oidcCustomerJwksUrl" -}}
+{{- if .Values.portal.oidc.customer.jwksUrl -}}
+{{- .Values.portal.oidc.customer.jwksUrl -}}
+{{- else if .Values.keycloak.enabled -}}
+{{- printf "http://%s-service:8080/realms/customer/protocol/openid-connect/certs" (include "gw.keycloakName" .) -}}
+{{- else -}}
+{{- printf "%s/protocol/openid-connect/certs" (include "gw.oidcCustomerIssuer" .) -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "gw.oidcJwksUrl" -}}
 {{- if .Values.portal.oidc.jwksUrl -}}
 {{- .Values.portal.oidc.jwksUrl -}}
@@ -245,10 +283,18 @@ app.kubernetes.io/component: {{ index . 1 }}
     secretKeyRef: { name: {{ .Values.secrets.litellm.name }}, key: {{ .Values.secrets.litellm.masterKeyKey }} }
 - name: PORTAL_OIDC_ISSUER
   value: {{ include "gw.oidcIssuer" . | quote }}
+- name: PORTAL_PUBLIC_GATEWAY_URL
+  value: {{ include "gw.publicGatewayUrl" . | quote }}
 - name: PORTAL_OIDC_AUDIENCE
   value: {{ .Values.portal.oidc.audience | quote }}
 - name: PORTAL_OIDC_JWKS_URL
   value: {{ include "gw.oidcJwksUrl" . | quote }}
+{{- if .Values.portal.oidc.customer.enabled }}
+- name: PORTAL_OIDC_CUSTOMER_ISSUER
+  value: {{ include "gw.oidcCustomerIssuer" . | quote }}
+- name: PORTAL_OIDC_CUSTOMER_JWKS_URL
+  value: {{ include "gw.oidcCustomerJwksUrl" . | quote }}
+{{- end }}
 - name: PORTAL_S3_ENDPOINT
   value: {{ .Values.contentStore.endpoint | quote }}
 - name: PORTAL_S3_BUCKET
@@ -264,6 +310,16 @@ app.kubernetes.io/component: {{ index . 1 }}
 - name: PORTAL_CONTENT_KEK
   valueFrom:
     secretKeyRef: { name: {{ .Values.secrets.contentKek.name }}, key: {{ .Values.secrets.contentKek.key }} }
+- name: PORTAL_KYC_PROVIDER
+  value: {{ .Values.portal.kyc.provider | quote }}
+- name: PORTAL_KYC_DAILY_ATTEMPTS
+  value: {{ .Values.portal.kyc.dailyAttempts | quote }}
+- name: PORTAL_KYC_KEK
+  valueFrom:
+    secretKeyRef: { name: {{ .Values.secrets.kyc.name }}, key: {{ .Values.secrets.kyc.kekKey }} }
+- name: PORTAL_KYC_DIGEST_KEY
+  valueFrom:
+    secretKeyRef: { name: {{ .Values.secrets.kyc.name }}, key: {{ .Values.secrets.kyc.digestKeyKey }} }
 - name: PORTAL_CONTENT_RETENTION_MONTHS
   value: {{ .Values.portal.contentRetentionMonths | quote }}
 - name: PORTAL_CLICKHOUSE_URL
@@ -281,6 +337,48 @@ app.kubernetes.io/component: {{ index . 1 }}
   value: {{ .Values.portal.auditAnchor.bucket | quote }}
 - name: PORTAL_AUDIT_ANCHOR_RETENTION_DAYS
   value: {{ .Values.portal.auditAnchor.retentionDays | quote }}
+{{ include "gw.paymentEnv" . }}
+{{- end -}}
+
+{{/* 资金入口（方案 5.8）：未填 appId / mchid 的渠道不启用；私钥与 APIv3 密钥只从 Secret 取 */}}
+{{- define "gw.paymentEnv" -}}
+{{- $p := .Values.portal.payments -}}
+{{- $s := .Values.secrets.payments -}}
+- name: PORTAL_PAYMENT_NOTIFY_BASE_URL
+  value: {{ $p.notifyBaseUrl | quote }}
+- name: PORTAL_VOUCHER_BUCKET
+  value: {{ $p.voucherBucket | quote }}
+{{- if $p.alipay.appId }}
+- name: PORTAL_ALIPAY_APP_ID
+  value: {{ $p.alipay.appId | quote }}
+- name: PORTAL_ALIPAY_PUBLIC_KEY
+  value: {{ required "portal.payments.alipay.publicKey is required when appId is set" $p.alipay.publicKey | quote }}
+- name: PORTAL_ALIPAY_GATEWAY_URL
+  value: {{ $p.alipay.gatewayUrl | quote }}
+- name: PORTAL_ALIPAY_PRIVATE_KEY
+  valueFrom:
+    secretKeyRef: { name: {{ $s.name }}, key: {{ $s.alipayPrivateKeyKey }} }
+{{- end }}
+{{- if $p.wechat.mchid }}
+- name: PORTAL_WECHAT_MCHID
+  value: {{ $p.wechat.mchid | quote }}
+- name: PORTAL_WECHAT_APPID
+  value: {{ required "portal.payments.wechat.appid is required when mchid is set" $p.wechat.appid | quote }}
+- name: PORTAL_WECHAT_SERIAL_NO
+  value: {{ required "portal.payments.wechat.serialNo is required when mchid is set" $p.wechat.serialNo | quote }}
+- name: PORTAL_WECHAT_PLATFORM_SERIAL
+  value: {{ required "portal.payments.wechat.platformSerial is required when mchid is set" $p.wechat.platformSerial | quote }}
+- name: PORTAL_WECHAT_PLATFORM_PUBLIC_KEY
+  value: {{ required "portal.payments.wechat.platformPublicKey is required when mchid is set" $p.wechat.platformPublicKey | quote }}
+- name: PORTAL_WECHAT_BASE_URL
+  value: {{ $p.wechat.baseUrl | quote }}
+- name: PORTAL_WECHAT_PRIVATE_KEY
+  valueFrom:
+    secretKeyRef: { name: {{ $s.name }}, key: {{ $s.wechatPrivateKeyKey }} }
+- name: PORTAL_WECHAT_APIV3_KEY
+  valueFrom:
+    secretKeyRef: { name: {{ $s.name }}, key: {{ $s.wechatApiv3KeyKey }} }
+{{- end }}
 {{- end -}}
 
 {{/* worker 与 ClickHouse 迁移任务共用 */}}
@@ -328,6 +426,12 @@ app.kubernetes.io/component: {{ index . 1 }}
 - name: WORKER_CONTENT_KEK
   valueFrom:
     secretKeyRef: { name: {{ .Values.secrets.contentKek.name }}, key: {{ .Values.secrets.contentKek.key }} }
+{{- /* 回调丢失的预扣按 SpendLogs 补结算 */}}
+- name: WORKER_LITELLM_BASE_URL
+  value: {{ printf "http://%s-litellm:%v" (include "gw.fullname" .) .Values.litellm.port | quote }}
+- name: WORKER_LITELLM_MASTER_KEY
+  valueFrom:
+    secretKeyRef: { name: {{ .Values.secrets.litellm.name }}, key: {{ .Values.secrets.litellm.masterKeyKey }} }
 {{- end -}}
 
 {{/* 等待门户库迁移到最新版本（alembic current 输出带 (head)） */}}

@@ -1,0 +1,239 @@
+"""客户组织调用的结算：复算售价 → PG 账本入账 → Valkey 退差（方案 5.5、ADR-0008）。
+
+一次结算（每个事件）：
+1. 价目：优先用预扣时记下的价目版本与价格等级（Valkey 中的预扣记录，网关写入、客户端无法伪造）；
+   预扣已不在（到期被兜底释放后回调才到）时，用该组织当前的价格等级与调用发生时已发布的最新版本
+2. 售价按 gw_domain 复算；成本价按渠道成本价复算，渠道未定价时退回 LiteLLM 的 response_cost
+3. 预扣记在套餐桶上：按桶的计量单位记实际用量，不从余额扣（bill_micros 为 0）
+4. 同一 PG 事务：账本消费（幂等键 usage:<预扣 id>）＋ usage_record（同一幂等键唯一），
+   记下套餐桶用量与令牌限额计数所属的自然日（预扣发生的那天）
+5. 提交后 Valkey settle：退回预扣、扣实际金额、修正套餐桶与令牌消费计数
+   （以 usage_record 中已入账的值为准）
+
+任何一步失败都抛出，整批消息不确认、稍后重投；PG 与 Valkey 两侧都幂等，重放安全。
+模型在结算时未上架（不应发生，预扣时已拒绝）：不计费、记 unpriced 并告警，预扣照常释放。
+"""
+
+import logging
+import uuid
+from dataclasses import dataclass
+from datetime import datetime
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Any
+
+import redis.asyncio as redis
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+
+from gw_contracts import ledger_store
+from gw_contracts.billing_state import BillingState, Hold
+from gw_contracts.events import PrincipalKind, UsageEvent
+from gw_domain.money import MICRO_PER_YUAN
+from gw_domain.plans import Unit, actual_units, billing_date, from_ms
+from gw_domain.price_book import PriceBook
+from gw_domain.pricing import Usage, compute_amount
+
+logger = logging.getLogger("portal_worker.settlement")
+
+ACTOR = "portal_worker"
+
+
+def settle_key(event: UsageEvent) -> str:
+    """结算幂等键。没有预扣 id 的客户调用（不应发生）按 call_id 兜底。"""
+    return f"usage:{event.hold_id}" if event.hold_id else f"usage:call:{event.call_id}"
+
+
+@dataclass(frozen=True, slots=True)
+class Settled:
+    bill_micros: int  # 从余额扣的金额；套餐覆盖的调用为 0
+    cost_micros: int | None
+    price_version: int | None
+    plan_units: int = 0
+
+
+class Settler:
+    def __init__(self, engine: AsyncEngine, valkey: "redis.Redis") -> None:
+        self.engine = engine
+        self.state = BillingState(valkey)
+        self._books: dict[int, PriceBook] = {}
+
+    async def _book(self, conn: AsyncConnection, version: int) -> PriceBook | None:
+        if version not in self._books:
+            content = await conn.scalar(
+                text("SELECT content FROM price_book WHERE version = :v"), {"v": version}
+            )
+            if content is None:
+                return None
+            self._books[version] = PriceBook.parse(content)  # 版本不可变，可以一直缓存
+        return self._books[version]
+
+    async def _fallback_version(self, conn: AsyncConnection, at: datetime) -> int | None:
+        version = await conn.scalar(
+            text(
+                "SELECT version FROM price_book WHERE published_at <= :at"
+                " ORDER BY version DESC LIMIT 1"
+            ),
+            {"at": at},
+        )
+        if version is None:  # 调用早于第一个版本（时钟偏差）：用最早的版本
+            version = await conn.scalar(text("SELECT min(version) FROM price_book"))
+        return None if version is None else int(version)
+
+    async def settle(self, event: UsageEvent) -> Settled | None:
+        """结算一个客户组织事件；组织不存在时返回 None（记错误、不入账）。"""
+        assert event.principal_kind is PrincipalKind.CUSTOMER_ORG
+        org_id = uuid.UUID(event.principal_id)
+        hold = await self.state.hold(event.hold_id) if event.hold_id else None
+        foreign = hold is not None and hold.org_id != event.principal_id
+        if foreign:
+            logger.error("hold %s belongs to another org; ignoring it", event.hold_id)
+            hold = None
+        key = settle_key(event)
+        async with self.engine.begin() as conn:
+            org = (
+                await conn.execute(
+                    text(
+                        "SELECT price_tier, credit_limit_micros FROM customer_org"
+                        " WHERE id = :id FOR SHARE"
+                    ),
+                    {"id": org_id},
+                )
+            ).first()
+            if org is None:
+                logger.error("usage for unknown customer org %s call=%s", org_id, event.call_id)
+                return None
+            done = (
+                await conn.execute(
+                    text(
+                        "SELECT bill_micros, cost_micros, price_version, plan_units"
+                        " FROM usage_record WHERE settle_key = :key"
+                    ),
+                    {"key": key},
+                )
+            ).first()
+            if done is not None:  # 重投：已结算，只需补做 Valkey 退差
+                settled = Settled(
+                    done.bill_micros, done.cost_micros, done.price_version, done.plan_units
+                )
+            else:
+                settled = await self._settle_in_pg(conn, event, key, org, hold)
+        if event.hold_id and not foreign:
+            await self.state.settle(
+                event.principal_id, event.hold_id, settled.bill_micros, settled.plan_units
+            )
+        return settled
+
+    async def _settle_in_pg(
+        self, conn: AsyncConnection, event: UsageEvent, key: str, org: Any, hold: Hold | None
+    ) -> Settled:
+        if hold is not None:
+            version: int | None = hold.price_version
+            tier: str = hold.tier
+        else:
+            version = await self._fallback_version(conn, event.occurred_at)
+            tier = org.price_tier
+        book = await self._book(conn, version) if version is not None else None
+        usage = Usage(**event.usage.model_dump())
+        rule = book.sell_rule(event.model, tier, event.principal_id) if book else None
+        bill = compute_amount(rule, usage) if rule is not None else 0
+        cost_rule = book.cost_rule(event.channel_id) if book else None
+        response_cost = _response_cost_micros(event.response_cost)
+        cost = compute_amount(cost_rule, usage) if cost_rule is not None else response_cost
+        if rule is None:
+            logger.error(
+                "unpriced customer usage: model=%s tier=%s version=%s call=%s",
+                event.model,
+                tier,
+                version,
+                event.call_id,
+            )
+        plan_unit = await self._plan_unit(conn, hold)
+        plan_units = 0
+        bucket_id = field = None
+        if plan_unit is not None and hold is not None:
+            bucket_id, field = (
+                uuid.UUID(str(hold.plan_bucket_id)),
+                hold.plan_field,
+            )  # 预扣记在套餐桶上：按桶的计量单位记用量，不从余额扣
+            plan_units = actual_units(plan_unit, list_micros=bill, usage=usage)
+            bill = 0
+        spend_day = billing_date(from_ms(hold.created_ms) if hold else event.occurred_at)
+        txn_id = None
+        if bill > 0:
+            posted = await ledger_store.consume(
+                conn,
+                uuid.UUID(event.principal_id),
+                org.credit_limit_micros,
+                bill,
+                idempotency_key=key,
+                actor=ACTOR,
+                memo=f"{event.model} {event.call_id}",
+            )
+            txn_id = posted.txn_id
+        await conn.execute(
+            text(
+                "INSERT INTO usage_record (settle_key, call_id, hold_id, customer_org_id,"
+                " token_id, model, channel_id, usage, usage_source, succeeded, price_version,"
+                " price_tier, unpriced, bill_micros, cost_micros, response_cost_micros,"
+                " ledger_txn_id, plan_bucket_id, plan_field, plan_units, spend_day, occurred_at)"
+                " VALUES (:key, :call, :hold, :org, :token, :model, :channel,"
+                " CAST(:usage AS jsonb), :source, :ok, :version, :tier, :unpriced, :bill, :cost,"
+                " :response_cost, :txn, :bucket, :field, :units, :day, :at)"
+            ),
+            {
+                "key": key,
+                "call": event.call_id,
+                "hold": event.hold_id,
+                "org": uuid.UUID(event.principal_id),
+                "token": event.token_id,
+                "model": event.model,
+                "channel": event.channel_id,
+                "usage": event.usage.model_dump_json(),
+                "source": event.usage_source.value,
+                "ok": event.succeeded,
+                "version": version,
+                "tier": tier,
+                "unpriced": rule is None,
+                "bill": bill,
+                "cost": cost,
+                "response_cost": response_cost,
+                "txn": txn_id,
+                "bucket": bucket_id,
+                "field": field,
+                "units": plan_units,
+                "day": spend_day,
+                "at": event.occurred_at,
+            },
+        )
+        return Settled(bill, cost, version, plan_units)
+
+    @staticmethod
+    async def _plan_unit(conn: AsyncConnection, hold: Hold | None) -> Unit | None:
+        """预扣记在套餐桶上时返回桶的计量单位；桶不在 PG（不应发生）时按余额结算。"""
+        if hold is None or hold.plan_bucket_id is None:
+            return None
+        try:
+            bucket_id = uuid.UUID(hold.plan_bucket_id)
+        except ValueError:
+            return None
+        unit = await conn.scalar(
+            text("SELECT unit FROM entitlement_bucket WHERE id = :id"), {"id": bucket_id}
+        )
+        if unit is None:
+            logger.error("hold %s names unknown plan bucket %s", hold.hold_id, bucket_id)
+            return None
+        return Unit(unit)
+
+
+def cost_micros(response_cost: float | None) -> int:
+    """LiteLLM 的 response_cost（元，按渠道成本价）→ 整数微元，四舍五入。
+
+    float 只存在于这一边界，转换经 Decimal(str(x)) 避免二进制误差。
+    """
+    if response_cost is None:
+        return 0
+    return int((Decimal(str(response_cost)) * MICRO_PER_YUAN).quantize(0, ROUND_HALF_UP))
+
+
+def _response_cost_micros(response_cost: float | None) -> int | None:
+    return None if response_cost is None else cost_micros(response_cost)

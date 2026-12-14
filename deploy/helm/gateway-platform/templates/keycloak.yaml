@@ -110,7 +110,8 @@ spec:
     roles:
       realm:
         - { name: platform_admin, description: 平台超管 }
-        - { name: finance, description: 财务：预算复核、成本报表 }
+        - { name: finance, description: 财务：预算与价目表复核、成本报表 }
+        - { name: operations, description: 运营：价目表起草与校准 }
         - { name: auditor, description: 审计：只读审计日志与报表 }
         - { name: compliance, description: 合规：内容留存复核、内容调阅 }
     clients:
@@ -156,5 +157,68 @@ spec:
         clientRoles:
           realm-management: [view-users]
       {{- end }}
+{{- end }}
+{{- if and $kc.customerRealm.import .Values.portal.oidc.customer.enabled }}
+{{- $smtp := $kc.customerRealm.smtp }}
+---
+# 客户 realm 的初始配置：开放注册，成员身份只在门户成员表里绑定到客户组织。
+# 不定义任何 realm 角色：门户忽略该 realm 令牌中的角色（portal_api.auth）。
+apiVersion: k8s.keycloak.org/v2beta1
+kind: KeycloakRealmImport
+metadata:
+  name: {{ $name }}-customer
+  labels: {{- include "gw.labels" . | nindent 4 }}
+spec:
+  keycloakCRName: {{ $name }}
+  {{- if and $smtp.host $smtp.passwordSecret.name }}
+  placeholders:
+    CUSTOMER_SMTP_PASSWORD:
+      secret: { name: {{ $smtp.passwordSecret.name }}, key: {{ $smtp.passwordSecret.key }} }
+  {{- end }}
+  realm:
+    realm: customer
+    enabled: true
+    sslRequired: external
+    bruteForceProtected: true
+    accessTokenLifespan: 300
+    registrationAllowed: true
+    registrationEmailAsUsername: true
+    loginWithEmailAllowed: true
+    duplicateEmailsAllowed: false
+    resetPasswordAllowed: {{ if $smtp.host }}true{{ else }}false{{ end }}
+    verifyEmail: {{ if $smtp.host }}true{{ else }}false{{ end }}
+    passwordPolicy: "length(10) and notUsername and notEmail"
+    {{- if $smtp.host }}
+    smtpServer:
+      host: {{ $smtp.host | quote }}
+      port: {{ $smtp.port | quote }}
+      from: {{ required "keycloak.customerRealm.smtp.from 必填" $smtp.from | quote }}
+      ssl: {{ $smtp.ssl | quote }}
+      {{- if $smtp.user }}
+      auth: "true"
+      user: {{ $smtp.user | quote }}
+      password: ${CUSTOMER_SMTP_PASSWORD}
+      {{- end }}
+    {{- end }}
+    clients:
+      - clientId: portal-web
+        name: 客户控制台
+        publicClient: true
+        standardFlowEnabled: true
+        directAccessGrantsEnabled: false
+        implicitFlowEnabled: false
+        redirectUris: {{- toJson $kc.customerRealm.portalRedirectUris | nindent 10 }}
+        webOrigins: {{- toJson $kc.customerRealm.portalWebOrigins | nindent 10 }}
+        attributes:
+          pkce.code.challenge.method: S256
+          post.logout.redirect.uris: "+"
+        protocolMappers:
+          - name: portal-audience
+            protocol: openid-connect
+            protocolMapper: oidc-audience-mapper
+            config:
+              included.custom.audience: {{ .Values.portal.oidc.audience | quote }}
+              access.token.claim: "true"
+              id.token.claim: "false"
 {{- end }}
 {{- end }}

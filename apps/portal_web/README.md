@@ -10,13 +10,33 @@ pnpm dev          # 本地开发
 pnpm build        # 生产构建
 pnpm typecheck    # 类型检查
 pnpm test         # 单元测试
+pnpm gen:api      # 由 src/api/openapi.json 生成接口类型 src/api/schema.d.ts
+pnpm gen:icons    # 重新抽取组件用到的图标 src/ui/icons.generated.json
 ```
+
+## 接口类型
+
+`src/api/openapi.json` 是门户 API 文档的副本，改了后端接口后在仓库根目录执行
+`uv run python -m portal_api.openapi > apps/portal_web/src/api/openapi.json`，再执行 `pnpm gen:api`。
+后端测试 `test_openapi_is_current` 会在副本过期时失败。
+
+## 登录
+
+授权码＋PKCE（oidc-client-ts），`/auth/callback` 为回调地址；客户控制台走 customer realm，
+运营与内控后台走 staff realm。配置在启动时读 `GET /api/v1/web-config`。
+
+## 图标
+
+组件库默认在运行时向 api.iconify.design 取图标，生产 CSP 与内网部署都不允许。`scripts/icons.mjs`
+扫描 `src/` 与 `@vean/aria` 用到的图标名，从本地图标集（`@iconify-json/lucide` ISC、
+`@iconify-json/svg-spinners` MIT）抽成子集随包发布；`src/icons.test.ts` 在缺图标时失败，
+新增组件后执行 `pnpm gen:icons`。
 
 ## 镜像与部署
 
 生产镜像见 `deploy/portal-web/Dockerfile`（构建上下文为仓库根目录），由 Helm chart 的 `portal.web` 部署，
 与 portal-api 同域、由 Ingress 按 `/api` 分流。nginx 配置（前端路由回退、缓存、CSP）在
-`deploy/portal-web/nginx.conf`；接入 OIDC 后若 Keycloak 不同源，需把它加进 CSP 的 `connect-src`。
+`deploy/portal-web/nginx.conf`；CSP `connect-src` 里 IdP 的源由 chart 的 ConfigMap 写入 `/etc/nginx/portal/csp.conf`。
 
 ## 添加组件
 

@@ -1,0 +1,208 @@
+"""客户组织调用的预扣（方案 5.5、ADR-0009），在 LiteLLM pre-call 钩子里执行。
+
+流程：按 key metadata 判断是否客户令牌 → 进程内价目快照查售价 → 估算预扣额 → Valkey 原子预扣
+→ 把网关生成的预扣 id 写进请求 metadata，日志回调把它带进结算事件，worker 以它为幂等键结算。
+
+拒绝时抛 ProxyException（PoC #1：type 与 code 原样返回给客户端，流式请求在发出任何 SSE 之前被拒）：
+- 402 insufficient_quota：没有余量够的套餐桶，可用金额也不足以覆盖预扣
+- 402 token_limit_exceeded：超出令牌限额（日、月或累计，组织管理员设置）
+- 403 account_inactive：组织未开户、被冻结、逾期停用或尚未同步到网关
+- 404 model_not_found：模型未在当前价目表上架
+- 503 billing_unavailable：Valkey 不可用、价目快照缺失或结算积压超过阈值（计费熔断）。
+  客户组织 fail-closed：计费系统故障时暂停服务，部门令牌不受影响
+
+客户端能在请求里写 metadata：钩子总是先删掉客户端自带的同名字段再写入自己的值。
+"""
+
+import json
+import logging
+import os
+import time
+import uuid
+from typing import Any
+
+import redis.asyncio as redis
+from litellm.proxy._types import ProxyException
+
+from gateway_ext.publisher import _shared_client
+from gw_contracts.billing_state import BillingState, HoldRequest, ReserveResult, billing_lag
+from gw_contracts.events import CUSTOMER_ORG_FIELD, USAGE_STREAM
+from gw_contracts.price_snapshot import PriceSnapshot, current_version, load
+from gw_domain.billing import reserve_amount, snapshot_rule
+
+logger = logging.getLogger("gateway_ext.billing")
+
+BILLING_FIELD = "gw_billing"
+_METADATA_FIELDS = ("metadata", "litellm_metadata")
+
+
+def _env_int(name: str, default: int) -> int:
+    return int(os.environ.get(name, str(default)))
+
+
+class Reserver:
+    def __init__(
+        self,
+        client: "redis.Redis | None" = None,
+        *,
+        hold_timeout_s: int | None = None,
+        default_max_output_tokens: int | None = None,
+        max_lag: int | None = None,
+        refresh_s: float = 5.0,
+        stream: str = USAGE_STREAM,
+        group: str | None = None,
+    ) -> None:
+        self._client = client
+        self._state: BillingState | None = None
+        # 预扣到期时间：回调超过它仍未到达时由 worker 兜底（方案 5.5 异常兜底）
+        self.hold_timeout_s = hold_timeout_s or _env_int("GATEWAY_HOLD_TIMEOUT_S", 600)
+        self.default_max_output_tokens = default_max_output_tokens or _env_int(
+            "GATEWAY_DEFAULT_MAX_OUTPUT_TOKENS", 8192
+        )
+        # 计费熔断：结算消费组未读事件超过此数即拒绝新的客户组织请求
+        self.max_lag = max_lag or _env_int("GATEWAY_BILLING_MAX_LAG", 100_000)
+        self.refresh_s = refresh_s
+        self.stream = stream
+        self.group = group or os.environ.get("GATEWAY_BILLING_GROUP", "portal_worker")
+        self._snapshot: PriceSnapshot | None = None
+        self._snapshot_checked = 0.0
+        self._lag_ok = True
+        self._lag_checked = 0.0
+
+    def _valkey(self) -> "redis.Redis":
+        if self._client is None:
+            self._client = _shared_client()
+        return self._client
+
+    def _billing(self) -> BillingState:
+        if self._state is None:
+            self._state = BillingState(self._valkey())
+        return self._state
+
+    async def _price_snapshot(self) -> PriceSnapshot | None:
+        """进程内缓存的售价快照；每 refresh_s 秒看一次 current 版本号，变了才重新加载。"""
+        now = time.monotonic()
+        if self._snapshot is None or now - self._snapshot_checked >= self.refresh_s:
+            version = await current_version(self._valkey())
+            if version is not None and (
+                self._snapshot is None or self._snapshot.version != version
+            ):
+                self._snapshot = await load(self._valkey(), version) or self._snapshot
+            self._snapshot_checked = now
+        return self._snapshot
+
+    async def _backlog_ok(self) -> bool:
+        now = time.monotonic()
+        if now - self._lag_checked >= self.refresh_s:
+            lag = await billing_lag(self._valkey(), self.stream, self.group)
+            self._lag_ok = lag is None or lag <= self.max_lag
+            if not self._lag_ok:
+                logger.error("billing circuit open: %s lag %s > %s", self.stream, lag, self.max_lag)
+            self._lag_checked = now
+        return self._lag_ok
+
+    async def reserve(self, user_api_key_dict: Any, data: dict[str, Any]) -> None:
+        """客户组织令牌预扣；其他令牌直接返回。预扣失败时抛 ProxyException。"""
+        for field in _METADATA_FIELDS:
+            metadata = data.get(field)
+            if isinstance(metadata, dict):
+                metadata.pop(BILLING_FIELD, None)
+        key_meta = getattr(user_api_key_dict, "metadata", None) or {}
+        if key_meta.get("kind") != "customer":
+            return
+        org_id = str(key_meta.get(CUSTOMER_ORG_FIELD) or "")
+        token_id = str(key_meta.get("token_id") or "")
+        if not org_id or not token_id:
+            raise _reject(403, "account_inactive", "令牌未绑定客户组织")
+        team_meta = getattr(user_api_key_dict, "team_metadata", None) or {}
+        tier = str(team_meta.get("price_tier") or "standard")
+        model = str(data.get("model") or "")
+
+        try:
+            if not await self._backlog_ok():
+                raise _reject(503, "billing_unavailable", "计费系统繁忙，请稍后重试")
+            snapshot = await self._price_snapshot()
+        except ProxyException:
+            raise
+        except Exception as exc:
+            logger.exception("billing state unavailable")
+            raise _reject(503, "billing_unavailable", "计费系统暂不可用") from exc
+        if snapshot is None:
+            raise _reject(503, "billing_unavailable", "价目表尚未发布")
+        rule = snapshot_rule(snapshot.sell, model, tier, org_id)
+        if rule is None:
+            raise _reject(404, "model_not_found", f"模型 {model} 未上架")
+
+        prompt_bytes, max_output = _prompt_bytes(data), self._max_output(data)
+        amount = reserve_amount(rule, prompt_bytes, max_output)
+        hold_id = uuid.uuid4().hex
+        request = HoldRequest(
+            hold_id=hold_id,
+            org_id=org_id,
+            call_id=str(data.get("litellm_call_id") or ""),
+            token_id=token_id,
+            price_version=snapshot.version,
+            tier=tier,
+            amount_micros=amount,
+            timeout_s=self.hold_timeout_s,
+            model=model,
+            est_tokens=prompt_bytes + max_output,
+        )
+        try:
+            result = await self._billing().reserve(request)
+        except Exception as exc:
+            logger.exception("reserve failed org=%s", org_id)
+            raise _reject(503, "billing_unavailable", "计费系统暂不可用") from exc
+        if result is ReserveResult.INSUFFICIENT:
+            raise _reject(402, "insufficient_quota", "余额不足")
+        if result is ReserveResult.TOKEN_LIMIT:
+            raise _reject(402, "token_limit_exceeded", "已达令牌的消费限额")
+        if result in (ReserveResult.INACTIVE, ReserveResult.NO_ACCOUNT):
+            raise _reject(403, "account_inactive", "客户组织未开通或已停用")
+        if result not in (ReserveResult.OK, ReserveResult.PLAN):
+            raise _reject(503, "billing_unavailable", "预扣失败，请重试")
+        stash = {"hold_id": hold_id, "price_version": snapshot.version}
+        data.setdefault("metadata", {})[BILLING_FIELD] = stash
+        if isinstance(data.get("litellm_metadata"), dict):
+            data["litellm_metadata"][BILLING_FIELD] = stash
+
+    async def release_unused(self, kwargs: dict[str, Any]) -> None:
+        """调用结束却没有任何用量（上游报错、被拒）：不会有结算事件，直接释放预扣。
+
+        在日志回调里执行，失败只记日志：预扣到期后 worker 会兜底释放。
+        """
+        payload = kwargs.get("standard_logging_object")
+        metadata = payload.get("metadata") if isinstance(payload, dict) else None
+        key_meta = (metadata or {}).get("user_api_key_auth_metadata") or {}
+        hold_id = billing_stash(kwargs).get("hold_id")
+        org_id = key_meta.get(CUSTOMER_ORG_FIELD)
+        if key_meta.get("kind") != "customer" or not hold_id or not org_id:
+            return
+        try:
+            await self._billing().release(str(org_id), str(hold_id))
+        except Exception:
+            logger.exception("failed to release hold %s; the worker will release it later", hold_id)
+
+    def _max_output(self, data: dict[str, Any]) -> int:
+        for name in ("max_completion_tokens", "max_tokens", "max_output_tokens"):
+            value = data.get(name)
+            if isinstance(value, int) and value > 0:
+                return value
+        return self.default_max_output_tokens
+
+
+def _prompt_bytes(data: dict[str, Any]) -> int:
+    """输入上界：请求正文（messages / input / prompt 等）序列化后的 UTF-8 字节数。"""
+    body = {k: data[k] for k in ("messages", "input", "prompt", "system", "tools") if k in data}
+    return len(json.dumps(body, ensure_ascii=False, default=str).encode())
+
+
+def _reject(code: int, kind: str, message: str) -> ProxyException:
+    return ProxyException(message=message, type=kind, param=None, code=code)
+
+
+def billing_stash(kwargs: dict[str, Any]) -> dict[str, Any]:
+    """日志回调里取回 pre-call 写入的预扣信息；没有则为空。"""
+    metadata = (kwargs.get("litellm_params") or {}).get("metadata") or {}
+    stash = metadata.get(BILLING_FIELD)
+    return stash if isinstance(stash, dict) else {}

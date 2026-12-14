@@ -1,35 +1,28 @@
-"""结算事件 → ClickHouse 用量明细（P1：部门调用）。
+"""结算事件 → 客户组织结算（PG 账本＋Valkey 退差）→ ClickHouse 用量明细。
 
-消费循环见 stream_sink（至少一次投递）；重复写入由 usage_event 表按 call_id 去重。
+消费循环见 stream_sink（至少一次投递）。每批先逐个结算客户组织事件（见 settlement），
+再整批写 ClickHouse；任一步失败整批不确认、稍后重投。PG 侧按结算幂等键、ClickHouse 侧按
+call_id 去重，重放安全。
 
-客户组织调用的售价重算、账本与退差在 P2 结算消费者中实现；本模块只写明细。
+部门事件不结算：成本直接采用 LiteLLM 的 response_cost（渠道成本价注册在 model_info，方案 5.15）。
 """
 
-from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 import redis.asyncio as redis
 
 from gw_contracts.clickhouse import ClickHouse
-from gw_contracts.events import USAGE_STREAM, UsageEvent
-from gw_domain.money import MICRO_PER_YUAN
+from gw_contracts.events import USAGE_STREAM, PrincipalKind, UsageEvent
+from portal_worker.settlement import Settled, Settler, cost_micros
 from portal_worker.stream_sink import DEAD_LETTER_SUFFIX, StreamSink
 
 __all__ = ["DEAD_LETTER_SUFFIX", "UsageSink", "cost_micros", "to_row"]
 
 
-def cost_micros(response_cost: float | None) -> int:
-    """LiteLLM 的 response_cost（元，按渠道成本价）→ 整数微元，四舍五入。
-
-    P1 部门成本直接采用它：渠道成本价就注册在 model_info 中（方案 5.15）。
-    float 只存在于这一边界，转换经 Decimal(str(x)) 避免二进制误差。
-    """
-    if response_cost is None:
-        return 0
-    return int((Decimal(str(response_cost)) * MICRO_PER_YUAN).quantize(0, ROUND_HALF_UP))
-
-
-def to_row(event: UsageEvent) -> dict[str, Any]:
+def to_row(event: UsageEvent, settled: Settled | None = None) -> dict[str, Any]:
+    cost = cost_micros(event.response_cost)
+    if settled is not None and settled.cost_micros is not None:
+        cost = settled.cost_micros
     return {
         "call_id": event.call_id,
         "occurred_at": event.occurred_at.isoformat(timespec="milliseconds").replace("+00:00", ""),
@@ -41,31 +34,39 @@ def to_row(event: UsageEvent) -> dict[str, Any]:
         "model": event.model,
         "channel_id": event.channel_id,
         **event.usage.model_dump(),
-        "cost_micros": cost_micros(event.response_cost),
-        "bill_micros": None,
+        "cost_micros": cost,
+        "bill_micros": settled.bill_micros if settled else None,
         "response_cost": event.response_cost,
-        "price_version": event.price_version,
+        "price_version": settled.price_version if settled else event.price_version,
         "succeeded": event.succeeded,
         "usage_source": event.usage_source.value,
         "schema_version": event.schema_version,
     }
 
 
-class UsageSink(StreamSink[dict[str, Any]]):
+class UsageSink(StreamSink[UsageEvent]):
     def __init__(
         self,
         valkey: "redis.Redis",
         ch: ClickHouse,
         *,
+        settler: Settler | None = None,
         stream: str = USAGE_STREAM,
         **kwargs: Any,
     ) -> None:
         super().__init__(valkey, stream=stream, **kwargs)
         self.ch = ch
+        self.settler = settler
 
-    def parse(self, raw: str) -> dict[str, Any]:
-        return to_row(UsageEvent.model_validate_json(raw))
+    def parse(self, raw: str) -> UsageEvent:
+        return UsageEvent.model_validate_json(raw)
 
-    async def write(self, items: list[dict[str, Any]]) -> int:
-        await self.ch.insert("usage_event", items)
-        return len(items)
+    async def write(self, items: list[UsageEvent]) -> int:
+        rows = []
+        for event in items:
+            settled = None
+            if event.principal_kind is PrincipalKind.CUSTOMER_ORG and self.settler is not None:
+                settled = await self.settler.settle(event)
+            rows.append(to_row(event, settled))
+        await self.ch.insert("usage_event", rows)
+        return len(rows)

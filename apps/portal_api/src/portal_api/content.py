@@ -74,8 +74,9 @@ async def _retention_snapshot(session: AsyncSession, target_id: str) -> dict[str
 
 
 async def _retention_apply(
-    session: AsyncSession, target_id: str, payload: BaseModel
+    session: AsyncSession, approval: Approval, payload: BaseModel
 ) -> tuple[dict[str, Any], dict[str, Any]]:
+    target_id = approval.target_id
     assert isinstance(payload, RetentionChange)
     department = await _load_department(session, target_id, lock=True)
     before = {"retain_content": department.retain_content}
@@ -172,8 +173,9 @@ async def _access_snapshot(session: AsyncSession, target_id: str) -> dict[str, A
 
 
 async def _access_apply(
-    session: AsyncSession, target_id: str, payload: BaseModel
+    session: AsyncSession, approval: Approval, payload: BaseModel
 ) -> tuple[dict[str, Any], dict[str, Any]]:
+    target_id = approval.target_id
     # 门户状态不变；复核时再确认内容尚未被加密销毁
     ref = ContentRef.parse(target_id)
     await _require_retained(session, ref)

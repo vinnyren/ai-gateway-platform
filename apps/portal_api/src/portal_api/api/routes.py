@@ -8,14 +8,22 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from gw_contracts.litellm_admin import LiteLLMAdminError
-from portal_api import audit
-from portal_api.api.deps import ActorDep, LiteLLMDep, PrincipalDep, SessionDep, require
+from portal_api import audit, token_issue
+from portal_api.api.deps import (
+    ActorDep,
+    LiteLLMDep,
+    PrincipalDep,
+    SessionDep,
+    require,
+    require_org,
+)
 from portal_api.api.schemas import (
     DepartmentIn,
     DepartmentOut,
     EmployeeIn,
     EmployeeOut,
     IssuedTokenOut,
+    MemberOut,
     MeOut,
     ProjectIn,
     ProjectOut,
@@ -24,7 +32,7 @@ from portal_api.api.schemas import (
     TokenIn,
     TokenOut,
 )
-from portal_api.authz import employee_of
+from portal_api.authz import employee_of, member_of
 from portal_api.models import (
     ApiToken,
     Department,
@@ -34,24 +42,17 @@ from portal_api.models import (
     RoleBinding,
     TokenStatus,
 )
-from portal_api.projection import issue_key, project_department, team_id_for, token_snapshot
+from portal_api.projection import project_department, team_id_for, token_snapshot
 
 router = APIRouter(prefix="/api/v1")
 
 
-def _upstream_error(exc: LiteLLMAdminError) -> HTTPException:
-    return HTTPException(status.HTTP_502_BAD_GATEWAY, f"gateway projection failed ({exc.status})")
+_upstream_error = token_issue.upstream_error
+_lock_token = token_issue.lock_token
 
 
 def _conflict() -> HTTPException:
     return HTTPException(status.HTTP_409_CONFLICT, "already exists")
-
-
-async def _lock_token(session: SessionDep, token_id: uuid.UUID) -> ApiToken:
-    token = await session.get(ApiToken, token_id, with_for_update=True, populate_existing=True)
-    if token is None:  # 令牌行不会被删除
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "token not found")
-    return token
 
 
 async def _department(session: SessionDep, department_id: uuid.UUID) -> Department:
@@ -64,11 +65,13 @@ async def _department(session: SessionDep, department_id: uuid.UUID) -> Departme
 @router.get("/me", response_model=MeOut)
 async def me(session: SessionDep, principal: PrincipalDep) -> MeOut:
     employee = await employee_of(session, principal)
+    member = await member_of(session, principal)
     return MeOut(
         subject=principal.subject,
         realm=principal.realm,
         platform_roles=sorted(principal.platform_roles),
         employee=EmployeeOut.model_validate(employee) if employee else None,
+        member=MemberOut.model_validate(member) if member else None,
     )
 
 
@@ -306,7 +309,6 @@ async def issue_token(
     if holder_now is None or holder_now.status != EmployeeStatus.ACTIVE:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "employee not found in department")
 
-    # 第 1 步：落库 pending 并提交，使中途失败可被对账任务发现
     token = ApiToken(
         id=uuid.uuid4(),
         department_id=department_id,
@@ -314,58 +316,11 @@ async def issue_token(
         project_id=body.project_id,
         alias=body.alias,
         models=body.models,
-        status=TokenStatus.PENDING,
     )
-    session.add(token)
-    await session.commit()
-
-    # 第 2 步：在 LiteLLM 签发（不持锁，避免长事务）
-    try:
-        issued = await issue_key(litellm, token)
-    except LiteLLMAdminError as exc:
-        # 失败不代表 LiteLLM 没建出 key（如超时）。先按 alias 清理可能的残留，
-        # 清理成功才标记 failed；清理也失败则保持 pending，交给对账任务收尾
-        try:
-            orphan = await litellm.find_key_hash(str(token.id))
-            if orphan:
-                await litellm.delete_keys([orphan])
-        except LiteLLMAdminError:
-            raise _upstream_error(exc) from exc
-        locked = await _lock_token(session, token.id)
-        if locked.status == TokenStatus.PENDING:
-            locked.status = TokenStatus.FAILED
-            await audit.append(
-                session,
-                actor,
-                "token.issue_failed",
-                "api_token",
-                str(locked.id),
-                after=token_snapshot(locked),
-                note=f"litellm {exc.status}" + ("; orphan key deleted" if orphan else ""),
-            )
-        await session.commit()
-        raise _upstream_error(exc) from exc
-
-    # 第 3 步：加锁复查后回写。签发期间令牌可能已被吊销或被对账收尾，
-    # 此时不得激活，必须删掉刚签发的 key
-    locked = await _lock_token(session, token.id)
-    if locked.status != TokenStatus.PENDING:
-        final_status = locked.status
-        await session.rollback()
-        try:
-            await litellm.delete_keys([issued.key_hash])
-        except LiteLLMAdminError as exc:
-            raise _upstream_error(exc) from exc
-        raise HTTPException(
-            status.HTTP_409_CONFLICT, f"token became {final_status} during issuance"
-        )
-    locked.status = TokenStatus.ACTIVE
-    locked.litellm_key_hash = issued.key_hash
-    await audit.append(
-        session, actor, "token.issue", "api_token", str(locked.id), after=token_snapshot(locked)
+    issued = await token_issue.issue(session, litellm, actor, token)
+    return IssuedTokenOut(
+        **TokenOut.model_validate(issued.token).model_dump(), key=issued.plaintext
     )
-    await session.commit()
-    return IssuedTokenOut(**TokenOut.model_validate(locked).model_dump(), key=issued.plaintext)
 
 
 @router.get("/departments/{department_id}/tokens", response_model=list[TokenOut])
@@ -391,11 +346,28 @@ async def revoke_token(
     litellm: LiteLLMDep,
 ) -> ApiToken:
     token = await _lock_token(session, token_id)
-    me = await employee_of(session, principal)
-    if me is not None and token.employee_id == me.id:
-        await require(request, session, principal, token.department_id, "token", "revoke_own")
+    if token.customer_org_id is not None:
+        member = await member_of(session, principal)
+        own = member is not None and token.member_id == member.id
+        await require_org(
+            request,
+            session,
+            principal,
+            token.customer_org_id,
+            "token",
+            "revoke_own" if own else "manage",
+        )
     else:
-        await require(request, session, principal, token.department_id, "token", "manage")
+        me = await employee_of(session, principal)
+        own = me is not None and token.employee_id == me.id
+        await require(
+            request,
+            session,
+            principal,
+            token.department_id,
+            "token",
+            "revoke_own" if own else "manage",
+        )
     if token.status == TokenStatus.REVOKED:
         return token
     before = token_snapshot(token)

@@ -19,7 +19,7 @@ from datetime import UTC, datetime
 from typing import Any, Protocol
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from gw_contracts.litellm_admin import LiteLLMAdmin, LiteLLMAdminError
@@ -141,22 +141,24 @@ def _employee_state(employee: Employee) -> dict[str, object]:
     }
 
 
-async def offboard_employee(
-    session: AsyncSession, litellm: LiteLLMAdmin, employee_id: uuid.UUID, reason: str
-) -> int | None:
-    """在调用方事务内停用员工并吊销其全部令牌，返回吊销的令牌数；员工已不是在职状态时返回 None。"""
-    employee = await session.get(
-        Employee, employee_id, with_for_update=True, populate_existing=True
-    )
-    if employee is None or employee.status != EmployeeStatus.ACTIVE:
-        return None
+async def revoke_all_tokens(
+    session: AsyncSession,
+    litellm: LiteLLMAdmin,
+    actor: audit.Actor,
+    owner: ColumnElement[bool],
+    *,
+    note: str,
+) -> list[ApiToken]:
+    """在调用方事务内吊销某归属的全部有效令牌（含签发中的），逐条入审计，返回被吊销的令牌。
+
+    调用方须已持归属主体（员工 / 成员）的排他行锁：签发方对同一行加共享锁后才落 pending，
+    所以这里查到的就是全部令牌，之后也不会再冒出新的（见 token_issue）。
+    网关调用失败时抛 LiteLLMAdminError，调用方回滚，门户状态不变。
+    """
     tokens = (
         await session.scalars(
             select(ApiToken)
-            .where(
-                ApiToken.employee_id == employee_id,
-                ApiToken.status.in_([TokenStatus.ACTIVE, TokenStatus.PENDING]),
-            )
+            .where(owner, ApiToken.status.in_([TokenStatus.ACTIVE, TokenStatus.PENDING]))
             .order_by(ApiToken.created_at)
             .with_for_update()
         )
@@ -175,14 +177,33 @@ async def offboard_employee(
         token.revoked_at = now
         await audit.append(
             session,
-            SYSTEM_ACTOR,
+            actor,
             "token.revoke",
             "api_token",
             str(token.id),
             before=before,
             after=token_snapshot(token),
-            note=f"offboarding: idp user {reason}",
+            note=note,
         )
+    return list(tokens)
+
+
+async def offboard_employee(
+    session: AsyncSession, litellm: LiteLLMAdmin, employee_id: uuid.UUID, reason: str
+) -> int | None:
+    """在调用方事务内停用员工并吊销其全部令牌，返回吊销的令牌数；员工已不是在职状态时返回 None。"""
+    employee = await session.get(
+        Employee, employee_id, with_for_update=True, populate_existing=True
+    )
+    if employee is None or employee.status != EmployeeStatus.ACTIVE:
+        return None
+    tokens = await revoke_all_tokens(
+        session,
+        litellm,
+        SYSTEM_ACTOR,
+        ApiToken.employee_id == employee_id,
+        note=f"offboarding: idp user {reason}",
+    )
     before = _employee_state(employee)
     employee.status = EmployeeStatus.DISABLED
     await audit.append(

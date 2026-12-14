@@ -77,6 +77,7 @@ db_secret gateway-db-keycloak keycloak
 secret gateway-valkey --from-literal=password="$(rand)"
 secret gateway-clickhouse --from-literal=password="$(rand)"
 secret gateway-content-kek --from-literal=kek="e2e:$(openssl rand -base64 32)"
+secret gateway-kyc --from-literal=kek="e2e:$(openssl rand -base64 32)" --from-literal=digest-key="$(rand)$(rand)"
 secret gateway-idp-sync --from-literal=client-secret="$(rand)"
 for name in gateway-content-s3 gateway-pg-backup-s3; do
   secret "$name" --from-literal=access-key=e2e-access --from-literal=secret-key=e2e-secret-key
@@ -99,6 +100,7 @@ kubectl -n "$NS" wait --for=condition=Ready "cluster/$RELEASE-gateway-platform-p
 kubectl -n "$NS" wait --for=condition=complete job -l app.kubernetes.io/component=migrate-clickhouse --timeout=600s
 kubectl -n "$NS" wait --for=condition=Ready "keycloak/$RELEASE-gateway-platform-kc" --timeout=600s
 kubectl -n "$NS" wait --for=condition=Done "keycloakrealmimport/$RELEASE-gateway-platform-kc-staff" --timeout=600s
+kubectl -n "$NS" wait --for=condition=Done "keycloakrealmimport/$RELEASE-gateway-platform-kc-customer" --timeout=600s
 
 step "helm test"
 helm test "$RELEASE" -n "$NS" --logs --timeout 5m
@@ -107,13 +109,21 @@ step "员工强制 2FA：仅凭口令拿不到授权码，必须绑定并输入 
 KC="$RELEASE-gateway-platform-kc"
 kc_admin_user=$(kubectl -n "$NS" get secret "$KC-initial-admin" -o jsonpath='{.data.username}' | base64 -d)
 kc_admin_password=$(kubectl -n "$NS" get secret "$KC-initial-admin" -o jsonpath='{.data.password}' | base64 -d)
-# 在门户 API 的 Pod 里跑（镜像自带 httpx，网络上本就要访问 Keycloak 取 JWKS）
-kubectl -n "$NS" exec -i "deploy/$RELEASE-gateway-platform-portal-api" -- python - \
+# 在门户 API 的 Pod 里跑（镜像自带 httpx，网络上本就要访问 Keycloak 取 JWKS）。
+# 浏览器探针共用 kc_browser.py，逐个拷进 Pod 的 /tmp/e2e
+api="deploy/$RELEASE-gateway-platform-portal-api"
+for f in kc_browser.py staff_2fa_probe.py customer_signup_probe.py; do
+  kubectl -n "$NS" exec -i "$api" -- sh -c "mkdir -p /tmp/e2e && cat > /tmp/e2e/$f" < "$HERE/$f"
+done
+kubectl -n "$NS" exec "$api" -- python /tmp/e2e/staff_2fa_probe.py \
+  "http://$KC-service:8080" "$kc_admin_user" "$kc_admin_password" "http://portal.e2e.local/callback"
+
+step "客户自助注册：customer realm 注册登录 → 组织待开户 → 没有员工侧权限"
+kubectl -n "$NS" exec "$api" -- python /tmp/e2e/customer_signup_probe.py \
   "http://$KC-service:8080" "$kc_admin_user" "$kc_admin_password" "http://portal.e2e.local/callback" \
-  < "$HERE/staff_2fa_probe.py"
+  "http://localhost:8000"
 
 step "离职断权：Keycloak 禁用员工 → sync-staff 停用员工、吊销令牌、删除 LiteLLM key"
-api="deploy/$RELEASE-gateway-platform-portal-api"
 leaver=$(kubectl -n "$NS" exec -i "$api" -- python - setup \
   "http://$KC-service:8080" "$kc_admin_user" "$kc_admin_password" < "$HERE/offboarding_probe.py")
 kubectl -n "$NS" create job --from="cronjob/$RELEASE-gateway-platform-sync-staff" e2e-sync-staff
@@ -129,6 +139,12 @@ kubectl -n "$NS" wait --for=condition=complete job/e2e-anchor-audit --timeout=30
   || { kubectl -n "$NS" logs job/e2e-anchor-audit; exit 1; }
 kubectl -n "$NS" logs job/e2e-anchor-audit | tail -2
 kubectl -n "$NS" exec -i "$api" -- python - < "$HERE/audit_anchor_probe.py"
+
+step "账本自洽对账：reconcile-ledger 余额缓存与分录一致、借贷平衡"
+kubectl -n "$NS" create job --from="cronjob/$RELEASE-gateway-platform-reconcile-ledger" e2e-reconcile-ledger
+kubectl -n "$NS" wait --for=condition=complete job/e2e-reconcile-ledger --timeout=300s \
+  || { kubectl -n "$NS" logs job/e2e-reconcile-ledger; exit 1; }
+kubectl -n "$NS" logs job/e2e-reconcile-ledger | tail -1
 
 step "内容加密销毁演练：真实调用留存 → 可解密 → shred-content 演练 → 密钥销毁、对象删除、入审计"
 kubectl -n "$NS" exec -i "$api" -- python - < "$HERE/content_shred_drill.py"

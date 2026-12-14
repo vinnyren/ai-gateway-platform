@@ -62,6 +62,6 @@ def test_skipped_for_keys_not_issued_by_portal() -> None:
 
 def test_customer_record() -> None:
     record = build_content_record(
-        _kwargs(key_meta={"kind": "customer", "token_id": "t", "customer_org_id": "org-1"})
+        _kwargs(key_meta={"kind": "customer", "token_id": "t", "gw_customer_org_id": "org-1"})
     )
     assert record is not None and record.principal_kind == PrincipalKind.CUSTOMER_ORG

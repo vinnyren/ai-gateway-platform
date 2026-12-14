@@ -5,6 +5,12 @@
     python -m portal_api.maintenance budget-guard
     python -m portal_api.maintenance sync-staff
     python -m portal_api.maintenance anchor-audit
+    python -m portal_api.maintenance reconcile-ledger
+    python -m portal_api.maintenance poll-payments
+    python -m portal_api.maintenance reconcile-payments [--date YYYY-MM-DD]
+    python -m portal_api.maintenance issue-statements [--period YYYY-MM]
+    python -m portal_api.maintenance overdue-guard
+    python -m portal_api.maintenance moderation-guard
 
 reconcile：
 - 收尾超时仍为 pending 的令牌（删除 LiteLLM 中的孤儿 key，标记 failed）
@@ -21,6 +27,24 @@ sync-staff（每小时执行）：Keycloak 中已禁用或删除的员工 → �
 anchor-audit（每日执行）：校验审计链与历史锚点，再把链尾写入开启对象锁定的桶（方案 5.11，
 见 audit_anchor.py）。校验不通过时不写入并非零退出告警。
 
+reconcile-ledger（每小时执行）：账本自洽对账，余额缓存 = 分录合计、每笔交易借贷平衡、
+全账本合计为零（方案 5.8，见 ledger.py）。有任何差异即非零退出告警，只报告、不自动修正。
+
+poll-payments（每 2 分钟执行）：回调 5 分钟未到的线上支付单主动查单（已付即入账、金额不符挂起、
+超时关单），并执行已批准的原路退款（方案 5.8，见 payments/service.py）。
+
+reconcile-payments（每日执行，默认核对前一个北京时间自然日）：三方对账，渠道账单 / 支付单 / 账本
+逐笔核对，退款同理。有差异即非零退出告警，只报告、不自动修正。
+
+issue-statements（每月 1 日执行，默认上一个北京时间自然月）：为有应收的客户组织出月结账单
+（方案 5.9，见 credit.py）。同一账期只出一次；因已有更晚账单而无法补出时非零退出。
+
+overdue-guard（每小时执行）：逾期未结清（过付款期限再宽限 N 天、不在豁免期）的组织逾期停用、
+授信降为零；结清、豁免或宽限天数调大后恢复。本次有新停用即非零退出告警。
+
+moderation-guard（每分钟执行）：24 小时内内容安全命中达到阈值的客户组织自动冻结（方案 5.12，
+见 moderation.py）。本次有新冻结即非零退出，通知运营复核。
+
 都幂等，可安全重复执行。portal_worker 按分层约束不能依赖 portal_api，
 待持久化模型抽成共享包后再迁入 worker。
 """
@@ -30,18 +54,38 @@ import asyncio
 import logging
 import sys
 import uuid
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 from gw_contracts.clickhouse import ClickHouse
 from gw_contracts.content_archive import ObjectStore
 from gw_contracts.litellm_admin import LiteLLMAdmin
+from gw_domain.plans import BILLING_TZ
+from gw_domain.statements import Period, last_closed_period
 from portal_api.approvals import reapply_approved
 from portal_api.audit_anchor import anchor_store, anchor_tail
-from portal_api.budget import DEPARTMENT_BUDGET  # noqa: F401  注册审批类型
+from portal_api.budget import DEPARTMENT_BUDGET  # noqa: F401  注册审批类型（reconcile 重放要用）
 from portal_api.budget_guard import enforce, local_today
 from portal_api.content import shred_expired
+from portal_api.credit import (  # noqa: F401  注册审批类型
+    CREDIT_SET,
+    OVERDUE_WAIVER,
+    STATEMENT_SETTLE,
+    issue_statements,
+    overdue_guard,
+)
 from portal_api.db import make_engine, make_sessionmaker
+from portal_api.ledger import reconcile as reconcile_ledger_check
+from portal_api.moderation import ORG_UNFREEZE, moderation_guard  # noqa: F401  注册审批类型
 from portal_api.offboarding import DirectoryError, KeycloakDirectory, sync_staff
+from portal_api.payments import service as payments
+from portal_api.payments.approvals import (  # noqa: F401  注册审批类型
+    PAYMENT_CREDIT,
+    REFUND_APPROVE,
+)
+from portal_api.payments.gateways import build_gateways
+from portal_api.payments.redeem import REDEEM_BATCH_CREATE  # noqa: F401  注册审批类型
+from portal_api.plans import PLAN_PUBLISH  # noqa: F401  注册审批类型
+from portal_api.price_book import PRICE_BOOK_PUBLISH  # noqa: F401  注册审批类型
 from portal_api.projection import reconcile_pending_tokens
 from portal_api.settings import Settings
 
@@ -195,6 +239,105 @@ async def anchor_audit(settings: Settings) -> int:
     return 0
 
 
+async def reconcile_ledger(settings: Settings) -> int:
+    engine = make_engine(settings.database_url)
+    try:
+        async with make_sessionmaker(engine)() as session:
+            check = await reconcile_ledger_check(session)
+    finally:
+        await engine.dispose()
+    if not check.ok:
+        logger.error(
+            "reconcile-ledger: differences found: drifted_accounts=%s unbalanced_txns=%s total=%d",
+            check.drifted_accounts,
+            check.unbalanced_txns,
+            check.total_micros,
+        )
+        return 1
+    logger.info(
+        "reconcile-ledger: zero difference, accounts=%d txns=%d", check.accounts, check.txns
+    )
+    return 0
+
+
+async def poll_payments(settings: Settings) -> int:
+    gateways = build_gateways(settings)
+    engine = make_engine(settings.database_url)
+    try:
+        sessionmaker = make_sessionmaker(engine)
+        polled = await payments.poll_pending(
+            sessionmaker,
+            gateways,
+            query_after_s=settings.payment_query_after_s,
+            close_after_s=settings.payment_close_after_s,
+        )
+        refunds = await payments.execute_refunds(sessionmaker, gateways)
+    finally:
+        for gateway in gateways.values():
+            await gateway.aclose()
+        await engine.dispose()
+    logger.info("poll-payments: %s %s", polled, refunds)
+    if polled.suspended:
+        logger.error("poll-payments: %d orders suspended for amount mismatch", polled.suspended)
+    return 1 if polled.suspended or refunds.failed else 0
+
+
+async def reconcile_payments(settings: Settings, day: date | None) -> int:
+    gateways = build_gateways(settings)
+    engine = make_engine(settings.database_url)
+    day = day or (datetime.now(BILLING_TZ).date() - timedelta(days=1))
+    try:
+        report = await payments.reconcile(make_sessionmaker(engine), gateways, day)
+    finally:
+        for gateway in gateways.values():
+            await gateway.aclose()
+        await engine.dispose()
+    if report.skipped_channels:
+        logger.info("reconcile-payments: channels not enabled: %s", report.skipped_channels)
+    if not report.ok:
+        for diff in report.differences:
+            logger.error("reconcile-payments %s: %s", day, diff)
+        return 1
+    logger.info("reconcile-payments %s: zero difference, %d bill rows", day, report.checked)
+    return 0
+
+
+async def issue_statements_task(settings: Settings, period: Period | None) -> int:
+    engine = make_engine(settings.database_url)
+    period = period or last_closed_period(datetime.now(UTC))
+    try:
+        run = await issue_statements(make_sessionmaker(engine), period)
+    finally:
+        await engine.dispose()
+    logger.info("issue-statements %s: issued %d, empty %d", run.period, len(run.issued), run.empty)
+    for skipped in run.skipped:
+        logger.error("issue-statements %s: skipped %s", run.period, skipped)
+    return 1 if run.skipped else 0
+
+
+async def overdue_guard_task(settings: Settings) -> int:
+    engine = make_engine(settings.database_url)
+    try:
+        run = await overdue_guard(make_sessionmaker(engine))
+    finally:
+        await engine.dispose()
+    logger.info("overdue-guard: suspended %s, restored %s", run.suspended, run.restored)
+    return 1 if run.suspended else 0
+
+
+async def moderation_guard_task(settings: Settings) -> int:
+    engine = make_engine(settings.database_url)
+    try:
+        run = await moderation_guard(make_sessionmaker(engine))
+    finally:
+        await engine.dispose()
+    if run.frozen:
+        logger.error("moderation-guard: frozen %s, operations review required", run.frozen)
+        return 1
+    logger.info("moderation-guard: nothing to freeze")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="portal_api.maintenance")
     # 加密销毁演练：把「今天」设到未来让指定部门的内容提前到期；必须同时指定部门，避免误销毁全部内容
@@ -203,7 +346,24 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--department", type=uuid.UUID, help="shred-content 演练：只销毁该部门")
     parser.add_argument(
-        "task", choices=["reconcile", "shred-content", "budget-guard", "sync-staff", "anchor-audit"]
+        "task",
+        choices=[
+            "reconcile",
+            "shred-content",
+            "budget-guard",
+            "sync-staff",
+            "anchor-audit",
+            "reconcile-ledger",
+            "poll-payments",
+            "reconcile-payments",
+            "issue-statements",
+            "overdue-guard",
+            "moderation-guard",
+        ],
+    )
+    parser.add_argument("--period", type=Period.parse, help="issue-statements：账期 YYYY-MM")
+    parser.add_argument(
+        "--date", type=date.fromisoformat, help="reconcile-payments：核对的自然日（北京时间）"
     )
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO)
@@ -219,6 +379,18 @@ def main(argv: list[str] | None = None) -> int:
         return asyncio.run(sync_staff_task(Settings()))
     if args.task == "anchor-audit":
         return asyncio.run(anchor_audit(Settings()))
+    if args.task == "reconcile-ledger":
+        return asyncio.run(reconcile_ledger(Settings()))
+    if args.task == "poll-payments":
+        return asyncio.run(poll_payments(Settings()))
+    if args.task == "reconcile-payments":
+        return asyncio.run(reconcile_payments(Settings(), args.date))
+    if args.task == "issue-statements":
+        return asyncio.run(issue_statements_task(Settings(), args.period))
+    if args.task == "overdue-guard":
+        return asyncio.run(overdue_guard_task(Settings()))
+    if args.task == "moderation-guard":
+        return asyncio.run(moderation_guard_task(Settings()))
     return asyncio.run(reconcile(Settings()))
 
 
