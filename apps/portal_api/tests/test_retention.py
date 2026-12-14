@@ -149,23 +149,26 @@ async def test_prune_usage_records(
                     plan_field="all",
                     plan_units=5,
                 ),
+                # 明细已归档出 ClickHouse（长期套餐过期后才轮到清理）：归档索引里有
+                _record(org.id, tid, "old-cold", OLD, 25),
             ]
         )
     await _archive(ch, org.id, tid, "old-1", "old-2", "old-live-plan", "old-ended-plan", "recent")
+    await ch.insert("usage_archive_call", [{"call_id": "old-cold", "month": 202503}])
 
     report = await prune_usage_records(sessionmaker, ch, now=NOW, batch=2)
-    assert report.deleted == 3
+    assert report.deleted == 4
     assert report.missing == ["old-missing"]
 
     async with sessionmaker() as session:
         left = set(await session.scalars(select(UsageRecord.call_id)))
         assert left == {"old-missing", "recent", "old-live-plan"}
         saved = await session.get(ApiToken, token.id)
-        assert saved is not None and saved.pruned_spend_micros == 500
+        assert saved is not None and saved.pruned_spend_micros == 525
         audits = await session.scalar(
             select(func.count()).where(AuditLog.action == "usage_record.prune")
         )
-        assert audits == 2  # 两批（batch=2，第二批只有 old-ended-plan）
+        assert audits == 3  # batch=2：old-1＋old-2、old-ended-plan、old-cold 三批有删除
 
     with pytest.raises(ValueError):  # 太短会删掉月限额、月结还要用的明细
         await prune_usage_records(sessionmaker, ch, now=NOW, days=30)
@@ -175,7 +178,7 @@ async def test_prune_usage_records(
     assert again.deleted == 0
     async with sessionmaker() as session:
         saved = await session.get(ApiToken, token.id)
-        assert saved is not None and saved.pruned_spend_micros == 500
+        assert saved is not None and saved.pruned_spend_micros == 525
 
 
 async def test_prune_moderation_events(sessionmaker: async_sessionmaker[AsyncSession]) -> None:

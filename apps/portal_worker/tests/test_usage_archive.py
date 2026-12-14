@@ -5,11 +5,13 @@ import json
 from datetime import UTC, date, datetime
 from typing import Any
 
+import pytest
+
 from gw_contracts.clickhouse import ClickHouse
 from gw_contracts.content_archive import ObjectStore
 from gw_contracts.events import PrincipalKind, UsageEvent, UsageTokens
 from portal_worker.settlement import Settled
-from portal_worker.usage_archive import archive_usage, cutoff_month, rollup_range
+from portal_worker.usage_archive import ArchiveError, archive_usage, cutoff_month, rollup_range
 from portal_worker.usage_sink import to_row
 
 TZ = "Asia/Shanghai"
@@ -100,3 +102,57 @@ async def test_archive_moves_old_months_to_object_storage(
     assert (await _daily(ch))["2025-04-10"] == (1, 100)
     prefixes = await ch.query("SELECT prefix FROM usage_archive FINAL WHERE month = 202504")
     assert len({p["prefix"] for p in prefixes}) == 2
+
+
+async def _calls(ch: ClickHouse, table: str) -> list[str]:
+    rows = await ch.query(f"SELECT call_id FROM {table} ORDER BY call_id")
+    return [r["call_id"] for r in rows]
+
+
+async def test_write_during_archive_is_not_lost(
+    ch: ClickHouse, objects: ObjectStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """归档进行中写入的迟到明细不会被一起删掉：分区先整体移出，迟到行留在 usage_event。"""
+    await _insert(ch, ("a1", datetime(2025, 4, 10, 3, tzinfo=UTC), 100))
+    upload = ObjectStore.put_file
+    writes: list[str] = []
+
+    async def put_file_and_race(self: ObjectStore, key: str, path: str) -> None:
+        if not writes:
+            writes.append(key)
+            await _insert(ch, ("racer", datetime(2025, 4, 10, 4, tzinfo=UTC), 1))
+        await upload(self, key, path)
+
+    monkeypatch.setattr(ObjectStore, "put_file", put_file_and_race)
+    report = await archive_usage(ch, objects, tz=TZ, now=NOW)
+    assert (report.archived, report.rows) == ([202504], 1)
+    assert await _calls(ch, "usage_event") == ["racer"]
+    assert await _calls(ch, "usage_event_archiving") == []
+    assert await _calls(ch, "usage_archive_call") == ["a1"]  # 客户组织调用记入归档索引
+
+    monkeypatch.setattr(ObjectStore, "put_file", upload)
+    late = await archive_usage(ch, objects, tz=TZ, now=NOW.replace(hour=13))
+    assert (late.rows, late.late) == (1, [202504])
+    assert await _calls(ch, "usage_event") == []
+    assert await _calls(ch, "usage_archive_call") == ["a1", "racer"]
+
+
+async def test_failed_archive_resumes_from_staging(
+    ch: ClickHouse, objects: ObjectStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _insert(ch, ("a1", datetime(2025, 4, 10, 3, tzinfo=UTC), 100))
+    upload = ObjectStore.put_file
+
+    async def broken(self: ObjectStore, key: str, path: str) -> None:
+        raise ArchiveError("object storage down")
+
+    monkeypatch.setattr(ObjectStore, "put_file", broken)
+    with pytest.raises(ArchiveError):
+        await archive_usage(ch, objects, tz=TZ, now=NOW)
+    assert await _calls(ch, "usage_event_archiving") == ["a1"]  # 没删，留在暂存表
+
+    monkeypatch.setattr(ObjectStore, "put_file", upload)
+    report = await archive_usage(ch, objects, tz=TZ, now=NOW.replace(hour=13))
+    assert (report.archived, report.rows, report.late) == ([202504], 1, [])
+    assert await _calls(ch, "usage_event_archiving") == []
+    assert (await _daily(ch))["2025-04-10"] == (1, 100)

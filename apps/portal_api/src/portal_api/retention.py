@@ -1,8 +1,9 @@
 """门户库的留存清理（方案 11.3）。
 
 prune_usage_records：客户组织调用的结算记录（usage_record）只在 PG 留近 N 天（默认 90），
-历史在 ClickHouse usage_event（同一 call_id，含 bill_micros 与 price_version）。删除前逐批确认
-ClickHouse 里已有这些调用，没有的保留并告警。还有两类读者依赖这张表，删除时一并处理：
+历史在 ClickHouse usage_event（同一 call_id，含 bill_micros 与 price_version），13 个月后归档到
+对象存储（portal_worker.usage_archive，已归档的 call_id 记在 usage_archive_call）。删除前逐批确认
+这些调用在 ClickHouse 明细或归档记录里，都没有的保留并告警。还有两类读者依赖这张表，删除时一并处理：
 
 - 令牌累计限额按令牌的全部已结算消费计数：删除的消费在同一事务里累加到
   ``api_token.pruned_spend_micros``，billing_sync 重建计数时把它加回「累计」。
@@ -56,9 +57,12 @@ def _array_literal(values: list[str]) -> str:
 
 
 async def _in_clickhouse(ch: ClickHouse, call_ids: list[str]) -> set[str]:
+    """ClickHouse 已留存的调用：明细还在 usage_event，或已归档到对象存储（usage_archive_call）。"""
     rows = await ch.query(
-        "SELECT DISTINCT call_id FROM usage_event"
-        " WHERE principal_kind = {kind:String} AND call_id IN {ids:Array(String)}",
+        "SELECT call_id FROM usage_event"
+        " WHERE principal_kind = {kind:String} AND call_id IN {ids:Array(String)}"
+        " UNION DISTINCT"
+        " SELECT call_id FROM usage_archive_call WHERE call_id IN {ids:Array(String)}",
         params={"kind": PrincipalKind.CUSTOMER_ORG.value, "ids": _array_literal(call_ids)},
     )
     return {r["call_id"] for r in rows}

@@ -41,7 +41,7 @@ SELECT
     sum(cost_micros),
     sum(ifNull(bill_micros, 0)),
     {run_at:DateTime64(3, 'UTC')}
-FROM usage_event FINAL
+FROM __SOURCE__
 WHERE occurred_at >= toDateTime({since:Date}, {tz:String})
   AND occurred_at < toDateTime({until:Date}, {tz:String})
 GROUP BY day, principal_kind, principal_id, project_id, token_id, model, channel_id
@@ -61,12 +61,22 @@ SETTINGS lightweight_deletes_sync = 1
 """
 
 
-async def rollup(ch: ClickHouse, since: date, until: date, tz: str) -> None:
+# 归档时明细一部分已移到暂存表（usage_archive）：两表合起来按 call_id 去重后汇总。
+# 同一调用的各列由事件本身决定，两表里重复时取哪一行都一样
+WITH_ARCHIVING = (
+    "(SELECT * FROM (SELECT * FROM usage_event FINAL"
+    " UNION ALL SELECT * FROM usage_event_archiving FINAL) LIMIT 1 BY call_id)"
+)
+
+
+async def rollup(
+    ch: ClickHouse, since: date, until: date, tz: str, *, source: str = "usage_event FINAL"
+) -> None:
     """重算 [since, until) 各日（按 tz 切日）的汇总，替换区间内此前的全部汇总行。"""
     ZoneInfo(tz)  # 无效时区尽早报错
     run_at = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
     params = {"since": since.isoformat(), "until": until.isoformat(), "tz": tz, "run_at": run_at}
-    await ch.command(_ROLLUP_SQL, params=params)
+    await ch.command(_ROLLUP_SQL.replace("__SOURCE__", source), params=params)
     await ch.command(_PRUNE_SQL, params=params)
 
 
