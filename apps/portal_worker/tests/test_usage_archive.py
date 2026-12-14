@@ -1,0 +1,102 @@
+"""用量明细归档（方案 11.3）：13 个月前的明细重算日汇总后归档到对象存储，再删分区。"""
+
+import gzip
+import json
+from datetime import UTC, date, datetime
+from typing import Any
+
+from gw_contracts.clickhouse import ClickHouse
+from gw_contracts.content_archive import ObjectStore
+from gw_contracts.events import PrincipalKind, UsageEvent, UsageTokens
+from portal_worker.settlement import Settled
+from portal_worker.usage_archive import archive_usage, cutoff_month, rollup_range
+from portal_worker.usage_sink import to_row
+
+TZ = "Asia/Shanghai"
+NOW = datetime(2027, 6, 15, 12, tzinfo=UTC)
+
+
+def _event(call_id: str, at: datetime) -> UsageEvent:
+    return UsageEvent.model_validate(
+        {
+            "call_id": call_id,
+            "principal_kind": PrincipalKind.CUSTOMER_ORG,
+            "principal_id": "org-1",
+            "token_id": "tok-1",
+            "model": "chat",
+            "channel_id": "chan-1",
+            "usage": UsageTokens(input_tokens=10, output_tokens=5),
+            "response_cost": 0.001,
+            "succeeded": True,
+            "occurred_at": at,
+        }
+    )
+
+
+async def _insert(ch: ClickHouse, *calls: tuple[str, datetime, int]) -> None:
+    await ch.insert(
+        "usage_event",
+        [to_row(_event(c, at), Settled(bill, 1000, 1)) for c, at, bill in calls],
+    )
+
+
+async def _daily(ch: ClickHouse) -> dict[str, tuple[int, int]]:
+    rows = await ch.query(
+        "SELECT toString(day) AS day, sum(calls) AS calls, sum(bill_micros) AS bill"
+        " FROM usage_daily FINAL GROUP BY day ORDER BY day"
+    )
+    return {r["day"]: (int(r["calls"]), int(r["bill"])) for r in rows}
+
+
+def test_cutoff_and_rollup_range() -> None:
+    assert cutoff_month(NOW) == 202605
+    assert cutoff_month(datetime(2027, 1, 3, tzinfo=UTC)) == 202512
+    # 北京时间的 12-01 从 UTC 11-30 16:00 开始，跨上一个分区：上月已归档就不再重算这一天
+    assert rollup_range(202512, TZ, False) == (date(2025, 12, 1), date(2026, 1, 2))
+    assert rollup_range(202512, TZ, True) == (date(2025, 12, 2), date(2026, 1, 2))
+    assert rollup_range(202512, "UTC", True) == (date(2025, 12, 1), date(2026, 1, 1))
+
+
+async def test_archive_moves_old_months_to_object_storage(
+    ch: ClickHouse, objects: ObjectStore
+) -> None:
+    await _insert(
+        ch,
+        ("a1", datetime(2025, 4, 10, 3, tzinfo=UTC), 100),
+        # 北京时间 05-01 的两笔分属 04、05 两个 UTC 月份分区
+        ("a2", datetime(2025, 4, 30, 20, tzinfo=UTC), 200),
+        ("b1", datetime(2025, 5, 1, 2, tzinfo=UTC), 300),
+        ("recent", datetime(2026, 6, 1, 2, tzinfo=UTC), 400),
+    )
+    report = await archive_usage(ch, objects, tz=TZ, now=NOW)
+    assert (report.archived, report.rows, report.late) == ([202504, 202505], 3, [])
+
+    left = await ch.query("SELECT call_id FROM usage_event ORDER BY call_id")
+    assert [r["call_id"] for r in left] == ["recent"]
+    # 日汇总保留了归档月份（含跨分区的那一天）的调用次数与消费金额
+    daily = await _daily(ch)
+    assert daily["2025-04-10"] == (1, 100)
+    assert daily["2025-05-01"] == (2, 500)
+
+    archives = await ch.query(
+        "SELECT month, prefix, rows, days FROM usage_archive FINAL ORDER BY month"
+    )
+    assert [(a["month"], a["rows"], a["days"]) for a in archives] == [
+        (202504, 2, 30),
+        (202505, 1, 31),
+    ]
+    prefix = archives[0]["prefix"]
+    manifest = json.loads(await objects.get(f"{prefix}manifest.json") or b"")
+    assert manifest["rows"] == 2
+    day = next(d for d in manifest["days"] if d["day"] == "2025-04-30")
+    body = gzip.decompress(await objects.get(day["key"]) or b"")
+    rows: list[dict[str, Any]] = [json.loads(line) for line in body.splitlines()]
+    assert [(r["call_id"], r["bill_micros"]) for r in rows] == [("a2", 200)]
+
+    # 已归档月份又来了迟到明细：只归档迟到行、另起前缀，不用残缺明细覆盖日汇总
+    await _insert(ch, ("late", datetime(2025, 4, 10, 5, tzinfo=UTC), 900))
+    again = await archive_usage(ch, objects, tz=TZ, now=NOW.replace(hour=13))
+    assert (again.archived, again.rows, again.late) == ([202504], 1, [202504])
+    assert (await _daily(ch))["2025-04-10"] == (1, 100)
+    prefixes = await ch.query("SELECT prefix FROM usage_archive FINAL WHERE month = 202504")
+    assert len({p["prefix"] for p in prefixes}) == 2

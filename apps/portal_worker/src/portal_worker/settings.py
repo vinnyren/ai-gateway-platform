@@ -31,6 +31,10 @@ class WorkerSettings(BaseSettings):
     # 报表按此时区切日；更改后须用 rollup-usage --since 重算全部历史
     report_timezone: str = "Asia/Shanghai"
     rollup_days: int = 3
+    # 用量明细在 ClickHouse 留的月数（方案 11.3），之后由 archive-usage 归档到对象存储的
+    # usage_archive_bucket（与内容归档同一对象存储、不同的桶；桶的长期留存由运维配置）
+    usage_detail_months: int = 13
+    usage_archive_bucket: str = "usage-archive"
     # 审计日志从门户 PostgreSQL 复制到 ClickHouse 的间隔（秒）
     audit_mirror_interval_s: float = 60
     # 门户已发布价目表同步为 Valkey 售价快照的间隔（秒）

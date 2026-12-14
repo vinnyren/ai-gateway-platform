@@ -322,6 +322,10 @@ app.kubernetes.io/component: {{ index . 1 }}
     secretKeyRef: { name: {{ .Values.secrets.kyc.name }}, key: {{ .Values.secrets.kyc.digestKeyKey }} }
 - name: PORTAL_CONTENT_RETENTION_MONTHS
   value: {{ .Values.portal.contentRetentionMonths | quote }}
+- name: PORTAL_USAGE_RECORD_RETENTION_DAYS
+  value: {{ .Values.portal.retention.usageRecordDays | quote }}
+- name: PORTAL_MODERATION_RETENTION_MONTHS
+  value: {{ .Values.portal.retention.moderationEventMonths | quote }}
 - name: PORTAL_CLICKHOUSE_URL
   value: {{ include "gw.clickhouseUrl" . | quote }}
 - name: PORTAL_CLICKHOUSE_USER
@@ -417,6 +421,10 @@ app.kubernetes.io/component: {{ index . 1 }}
   value: {{ .Values.contentStore.bucket | quote }}
 - name: WORKER_S3_REGION
   value: {{ .Values.contentStore.region | quote }}
+- name: WORKER_USAGE_ARCHIVE_BUCKET
+  value: {{ .Values.contentStore.usageArchiveBucket | quote }}
+- name: WORKER_USAGE_DETAIL_MONTHS
+  value: {{ .Values.portal.retention.usageDetailMonths | quote }}
 - name: WORKER_S3_ACCESS_KEY
   valueFrom:
     secretKeyRef: { name: {{ .Values.secrets.contentS3.name }}, key: {{ .Values.secrets.contentS3.accessKeyKey }} }

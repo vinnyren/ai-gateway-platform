@@ -11,6 +11,8 @@
     python -m portal_api.maintenance issue-statements [--period YYYY-MM]
     python -m portal_api.maintenance overdue-guard
     python -m portal_api.maintenance moderation-guard
+    python -m portal_api.maintenance prune-usage-records
+    python -m portal_api.maintenance prune-moderation-events
 
 reconcile：
 - 收尾超时仍为 pending 的令牌（删除 LiteLLM 中的孤儿 key，标记 failed）
@@ -44,6 +46,12 @@ overdue-guard（每小时执行）：逾期未结清（过付款期限再宽限 
 
 moderation-guard（每分钟执行）：24 小时内内容安全命中达到阈值的客户组织自动冻结（方案 5.12，
 见 moderation.py）。本次有新冻结即非零退出，通知运营复核。
+
+prune-usage-records（每日执行）：删除早于 N 天（默认 90）的客户组织结算明细 usage_record，
+历史在 ClickHouse usage_event。逐批确认 ClickHouse 已有才删，没有的保留并非零退出告警；
+订阅仍有效的套餐用量不删；删除的令牌消费累加到 api_token.pruned_spend_micros（见 retention.py）。
+
+prune-moderation-events（每日执行）：删除早于 N 个月（默认 6）的内容安全命中记录。
 
 都幂等，可安全重复执行。portal_worker 按分层约束不能依赖 portal_api，
 待持久化模型抽成共享包后再迁入 worker。
@@ -87,6 +95,7 @@ from portal_api.payments.redeem import REDEEM_BATCH_CREATE  # noqa: F401  注册
 from portal_api.plans import PLAN_PUBLISH  # noqa: F401  注册审批类型
 from portal_api.price_book import PRICE_BOOK_PUBLISH  # noqa: F401  注册审批类型
 from portal_api.projection import reconcile_pending_tokens
+from portal_api.retention import prune_moderation_events, prune_usage_records
 from portal_api.settings import Settings
 
 logger = logging.getLogger("portal_api.maintenance")
@@ -338,6 +347,50 @@ async def moderation_guard_task(settings: Settings) -> int:
     return 0
 
 
+async def prune_usage_records_task(settings: Settings) -> int:
+    engine = make_engine(settings.database_url)
+    ch = ClickHouse.create(
+        settings.clickhouse_url,
+        settings.clickhouse_database,
+        settings.clickhouse_user,
+        settings.clickhouse_password.get_secret_value(),
+    )
+    try:
+        report = await prune_usage_records(
+            make_sessionmaker(engine), ch, days=settings.usage_record_retention_days
+        )
+    finally:
+        await ch.aclose()
+        await engine.dispose()
+    logger.info(
+        "prune-usage-records: deleted %d before %s", report.deleted, report.cutoff.isoformat()
+    )
+    if report.missing:
+        logger.error(
+            "prune-usage-records: %d records not yet in ClickHouse, kept (e.g. %s)",
+            len(report.missing),
+            report.missing[:5],
+        )
+        return 1
+    return 0
+
+
+async def prune_moderation_events_task(settings: Settings) -> int:
+    engine = make_engine(settings.database_url)
+    try:
+        report = await prune_moderation_events(
+            make_sessionmaker(engine), months=settings.moderation_retention_months
+        )
+    finally:
+        await engine.dispose()
+    logger.info(
+        "prune-moderation-events: deleted %d before %s",
+        report.deleted,
+        report.cutoff.isoformat(),
+    )
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="portal_api.maintenance")
     # 加密销毁演练：把「今天」设到未来让指定部门的内容提前到期；必须同时指定部门，避免误销毁全部内容
@@ -359,6 +412,8 @@ def main(argv: list[str] | None = None) -> int:
             "issue-statements",
             "overdue-guard",
             "moderation-guard",
+            "prune-usage-records",
+            "prune-moderation-events",
         ],
     )
     parser.add_argument("--period", type=Period.parse, help="issue-statements：账期 YYYY-MM")
@@ -391,6 +446,10 @@ def main(argv: list[str] | None = None) -> int:
         return asyncio.run(overdue_guard_task(Settings()))
     if args.task == "moderation-guard":
         return asyncio.run(moderation_guard_task(Settings()))
+    if args.task == "prune-usage-records":
+        return asyncio.run(prune_usage_records_task(Settings()))
+    if args.task == "prune-moderation-events":
+        return asyncio.run(prune_moderation_events_task(Settings()))
     return asyncio.run(reconcile(Settings()))
 
 

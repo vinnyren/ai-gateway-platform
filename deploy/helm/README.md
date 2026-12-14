@@ -58,6 +58,10 @@ helm test gw -n gateway
 `postgres.cnpg.backup.destinationPath`（或关闭备份）。完整可配项见 `gateway-platform/values.yaml`；
 `ci/external-values.yaml` 是有状态组件全部用外部实例的示例。
 
+对象存储里除内容桶（`contentStore.bucket`）外还要有用量明细归档桶（`contentStore.usageArchiveBucket`，
+默认 `usage-archive`）：`archive-usage` 每月把过了留存期的 ClickHouse 用量明细归档到这里后删除分区。
+凭据没有建桶权限时须预先建好。计量明细共留 10 年，归档桶的生命周期规则由运维配置（方案 11.3）。
+
 迁移任务按 release 修订号命名，每次 `helm upgrade` 都会重跑（alembic 与 ClickHouse 迁移都幂等）；
 portal-api 与 portal-worker 的 init 容器等门户库迁移到最新版本后才启动。
 

@@ -157,6 +157,13 @@ portal:
   # 报表切日时区：worker 与 api 必须一致（方案 5.15）
   reportTimezone: Asia/Shanghai
   contentRetentionMonths: 6
+  # 留存清理（方案 11.3，待法务签字后按签字结果调整）：
+  # PG 结算明细天数（历史在 ClickHouse）、内容安全命中记录月数、ClickHouse 用量明细月数（之后归档到
+  # contentStore 的 usageArchiveBucket，只留日汇总）
+  retention:
+    usageRecordDays: 90
+    moderationEventMonths: 6
+    usageDetailMonths: 13
   maintenance:
     reconcileSchedule: "*/5 * * * *"
     shredContentSchedule: "17 3 * * *"
@@ -179,6 +186,11 @@ portal:
     overdueGuardSchedule: "29 * * * *"
     # 违规冻结：24 小时内违规次数达到阈值（门户配置）的客户组织冻结；有新冻结即 Job 失败告警
     moderationGuardSchedule: "* * * * *"
+    # 留存清理：结算明细（先核对 ClickHouse 已有，缺的保留并让 Job 失败告警）、内容安全命中记录
+    pruneUsageRecordsSchedule: "11 4 * * *"
+    pruneModerationEventsSchedule: "13 4 * * *"
+    # 用量明细归档（portal_worker）：每月 3 日 UTC 05:07，导出到对象存储后删除 ClickHouse 分区
+    archiveUsageSchedule: "7 5 3 * *"
   # 资金入口（方案 5.8、7.3）。回调地址 = notifyBaseUrl + /api/v1/payments/<渠道>/notify，须公网可达。
   # 渠道私钥与微信 APIv3 密钥放在 secrets.payments；不填 appId / mchid 即不启用该渠道。
   # 沙箱渠道在生产（PORTAL_ENV=prod）一律不启用
@@ -236,6 +248,8 @@ contentStore:
   endpoint: ""                    # 必填，如 https://s3.example.internal
   bucket: content
   region: us-east-1
+  # 过了留存期的用量明细归档（gzip JSONL＋manifest），计量明细共留 10 年：桶的生命周期由运维配置
+  usageArchiveBucket: usage-archive
 
 # ---------------------------------------------------------------------------
 # Valkey：P1 为单主＋AOF 持久化；Sentinel 高可用待客户端支持 Sentinel 后启用（见方案 11.2）

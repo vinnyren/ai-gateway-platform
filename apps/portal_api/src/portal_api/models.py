@@ -351,6 +351,8 @@ class ApiToken(Timestamped, Base):
     limit_daily_micros: Mapped[int | None] = mapped_column(BigInteger)
     limit_monthly_micros: Mapped[int | None] = mapped_column(BigInteger)
     limit_total_micros: Mapped[int | None] = mapped_column(BigInteger)
+    # 已清理的 usage_record 中本令牌的消费（方案 11.3），累计限额计数要加回
+    pruned_spend_micros: Mapped[int] = mapped_column(BigInteger, server_default="0", default=0)
 
 
 class RoleBinding(Timestamped, Base):
@@ -539,7 +541,7 @@ class UsageRecord(Base):
 
     settle_key 是结算幂等键（usage:<预扣 id>），与账本交易的幂等键相同；bill_micros 按
     price_version 的价目表与 price_tier 复算，unpriced 表示结算时模型未上架（不计费、告警）。
-    近 90 天明细在 PG，历史在 ClickHouse usage_event。
+    近 90 天明细在 PG，历史在 ClickHouse usage_event（清理见 retention.py）。
     """
 
     __tablename__ = "usage_record"
@@ -548,6 +550,7 @@ class UsageRecord(Base):
         Index("ix_usage_record_org_occurred", "customer_org_id", "occurred_at"),
         Index("ix_usage_record_plan_bucket", "plan_bucket_id", "plan_field"),
         Index("ix_usage_record_token_day", "token_id", "spend_day"),
+        Index("ix_usage_record_occurred", "occurred_at"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
@@ -837,6 +840,8 @@ class MonthlyStatement(Base):
     due_date: Mapped[date] = mapped_column(Date)
     status: Mapped[str] = mapped_column(String(20))
     waived_until: Mapped[date | None] = mapped_column(Date)
+    # 出账时按模型的调用汇总 [{model, calls, bill_micros}]；明细过了留存期也能导出
+    usage_summary: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -873,6 +878,7 @@ class ModerationEvent(Base):
     __table_args__ = (
         CheckConstraint("stage IN ('input', 'output')", name="moderation_event_stage_valid"),
         Index("ix_moderation_event_org_occurred", "customer_org_id", "occurred_at"),
+        Index("ix_moderation_event_occurred", "occurred_at"),
     )
 
     event_id: Mapped[str] = mapped_column(String(64), primary_key=True)

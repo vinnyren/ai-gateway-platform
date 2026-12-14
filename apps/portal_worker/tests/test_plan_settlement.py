@@ -117,5 +117,16 @@ async def test_plan_calls_settle_without_charge_and_counters_rebuild(
     raw: dict[bytes, bytes] = await valkey.hgetall(spend_key)  # type: ignore[assignment]
     spend = {k.decode(): int(v) for k, v in raw.items()}
     assert spend == {day: 2_000, month: 2_000, "all": 2_000}
+
+    # 过了留存期被清理的明细（portal_api.retention）：消费已转存到令牌上，累计仍算在内
+    async with portal_db.begin() as conn:
+        await conn.execute(
+            text("UPDATE api_token SET pruned_spend_micros = 5000 WHERE id = :t"),
+            {"t": uuid.UUID(token)},
+        )
+    await valkey.delete(spend_key)
+    await sync.resync_all()
+    assert int(await valkey.hget(spend_key, "all") or 0) == 7_000
+    assert int(await valkey.hget(spend_key, month) or 0) == 2_000
     _, result = await _reserve(sync.state, org, token, 3_000)
     assert result == ReserveResult.OK.value  # 套餐今天的次数仍是用完的

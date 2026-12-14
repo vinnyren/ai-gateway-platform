@@ -78,6 +78,12 @@ class ClickHouse:
         )
         return [json.loads(line) for line in text.splitlines() if line]
 
+    async def export(
+        self, sql: str, params: Mapping[str, Any] | None = None, *, fmt: str = "JSONEachRow"
+    ) -> str:
+        """按 fmt 原样返回查询结果（归档导出用，不解析）。"""
+        return await self._post(sql.rstrip().rstrip(";") + f" FORMAT {fmt}", params=params)
+
     async def insert(self, table: str, rows: Iterable[Mapping[str, Any]]) -> int:
         payload = "\n".join(json.dumps(row, ensure_ascii=False, default=str) for row in rows)
         if not payload:
