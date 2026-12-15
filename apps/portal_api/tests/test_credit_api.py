@@ -7,13 +7,13 @@ from datetime import UTC, datetime, time, timedelta
 import httpx
 from openpyxl import load_workbook
 from portal_fakes import FakeIdP
-from sqlalchemy import text
+from sqlalchemy import delete, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from gw_domain.plans import BILLING_TZ
 from gw_domain.statements import Period
 from portal_api import credit, ledger
-from portal_api.models import CustomerOrg, CustomerOrgStatus
+from portal_api.models import CustomerOrg, CustomerOrgStatus, UsageRecord
 
 MAKER = ("ops-1", ["operations"])
 
@@ -109,6 +109,23 @@ async def test_statement_settlement_and_overdue_suspension(
         10,
     )
     await _consume(sessionmaker, org_id, 123_456_789)
+    async with sessionmaker() as session, session.begin():
+        session.add(
+            UsageRecord(
+                settle_key="usage:h1",
+                call_id="c1",
+                customer_org_id=uuid.UUID(org_id),
+                token_id="t1",
+                model="chat",
+                channel_id="chan-a",
+                usage={"input_tokens": 1},
+                usage_source="upstream",
+                succeeded=True,
+                price_tier="standard",
+                bill_micros=123_456_789,
+                occurred_at=datetime.now(UTC),
+            )
+        )
 
     period = Period.of(credit.today_bj())
     after = period.end + timedelta(hours=1)
@@ -143,6 +160,14 @@ async def test_statement_settlement_and_overdue_suspension(
     book = load_workbook(io.BytesIO(r.content))
     rows = {row[0]: row[1] for row in book["账单"].iter_rows(values_only=True)}
     assert rows["应付（元）"] == 123.45 and rows["账期"] == str(period)
+    summary = list(book["调用汇总"].iter_rows(values_only=True))
+    assert summary[1:] == [("chat", 1, 123.456789)]
+    # 明细过了留存期被清理后，账单仍按出账时的汇总导出
+    async with sessionmaker() as session, session.begin():
+        await session.execute(delete(UsageRecord))
+    r = await client.get(f"/api/v1/statements/{statement['id']}/export", headers=gus)
+    book = load_workbook(io.BytesIO(r.content))
+    assert list(book["调用汇总"].iter_rows(values_only=True)) == summary
     stranger = idp.customer_headers("someone-else")
     r = await client.get(f"/api/v1/statements/{statement['id']}/export", headers=stranger)
     assert r.status_code == 403

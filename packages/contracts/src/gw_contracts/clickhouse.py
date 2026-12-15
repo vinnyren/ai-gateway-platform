@@ -5,7 +5,7 @@ portal_worker 写入用量明细与日汇总，portal_api 查询报表，共用�
 """
 
 import json
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
 import httpx
@@ -77,6 +77,35 @@ class ClickHouse:
             sql.rstrip().rstrip(";") + " FORMAT JSONEachRow", params=params, use_db=use_db
         )
         return [json.loads(line) for line in text.splitlines() if line]
+
+    async def export(
+        self,
+        sql: str,
+        sink: Callable[[bytes], None],
+        params: Mapping[str, Any] | None = None,
+        *,
+        fmt: str = "JSONEachRow",
+    ) -> None:
+        """流式导出查询结果（归档用）：结果按块交给 sink，不整体放进内存。
+
+        wait_end_of_query 让服务端算完再回响应，查询中途出错时得到非 200 状态，而不是半截结果。
+        """
+        query_params = {f"param_{k}": str(v) for k, v in (params or {}).items()}
+        query_params.update(
+            {
+                "database": self.database,
+                "wait_end_of_query": "1",
+                "output_format_json_quote_64bit_integers": "0",
+            }
+        )
+        statement = sql.rstrip().rstrip(";") + f" FORMAT {fmt}"
+        async with self._client.stream(
+            "POST", "/", params=query_params, content=statement.encode()
+        ) as response:
+            if response.status_code != 200:
+                raise ClickHouseError((await response.aread()).decode().strip()[:500])
+            async for chunk in response.aiter_bytes():
+                sink(chunk)
 
     async def insert(self, table: str, rows: Iterable[Mapping[str, Any]]) -> int:
         payload = "\n".join(json.dumps(row, ensure_ascii=False, default=str) for row in rows)

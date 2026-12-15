@@ -9,6 +9,8 @@ python -m portal_worker run                 # 消费结算事件：客户组织�
 python -m portal_worker migrate-clickhouse  # 执行 ClickHouse schema 迁移
 python -m portal_worker rollup-usage --since 2026-12-01 [--until 2027-01-01]
                                             # 手工回补日汇总（迟到事件、更改报表时区后）
+python -m portal_worker archive-usage       # 每月：过了留存期的用量明细归档到对象存储后删除
+                                            # （见 usage_archive.py）
 """
 
 import argparse
@@ -33,6 +35,7 @@ from portal_worker.content_sink import ContentSink
 from portal_worker.rollup import rollup, run_periodic
 from portal_worker.settings import WorkerSettings
 from portal_worker.settlement import Settler
+from portal_worker.usage_archive import archive_usage
 from portal_worker.usage_sink import UsageSink
 
 logger = logging.getLogger("portal_worker")
@@ -173,9 +176,36 @@ async def rollup_usage(settings: WorkerSettings, since: date, until: date | None
     logger.info("usage rollup recomputed %s..%s (%s)", since, end, settings.report_timezone)
 
 
+async def archive_usage_task(settings: WorkerSettings) -> int:
+    ch = _clickhouse(settings)
+    objects = ObjectStore.create(
+        settings.s3_endpoint,
+        settings.usage_archive_bucket,
+        settings.s3_access_key,
+        settings.s3_secret_key.get_secret_value(),
+        settings.s3_region,
+    )
+    try:
+        report = await archive_usage(
+            ch, objects, tz=settings.report_timezone, months=settings.usage_detail_months
+        )
+    finally:
+        await ch.aclose()
+    logger.info("archive-usage: months %s, %d rows", report.archived or "none", report.rows)
+    if report.late:
+        # 已归档月份又出现的迟到明细：已归档，但没有计入日汇总，需人工核对
+        logger.error(
+            "archive-usage: late rows archived for %s, daily rollup not updated", report.late
+        )
+        return 1
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="portal_worker")
-    parser.add_argument("command", choices=["run", "migrate-clickhouse", "rollup-usage"])
+    parser.add_argument(
+        "command", choices=["run", "migrate-clickhouse", "rollup-usage", "archive-usage"]
+    )
     parser.add_argument("--since", type=date.fromisoformat, help="rollup-usage：起始日（含）")
     parser.add_argument("--until", type=date.fromisoformat, help="rollup-usage：结束日（不含）")
     args = parser.parse_args(argv)
@@ -188,6 +218,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.since is None:
             parser.error("rollup-usage requires --since")
         asyncio.run(rollup_usage(settings, args.since, args.until))
+    elif args.command == "archive-usage":
+        return asyncio.run(archive_usage_task(settings))
     else:
         asyncio.run(migrate_clickhouse(settings))
     return 0

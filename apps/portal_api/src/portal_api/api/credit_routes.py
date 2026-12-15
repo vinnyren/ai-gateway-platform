@@ -9,7 +9,7 @@ from datetime import UTC
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
 from openpyxl import Workbook
-from sqlalchemy import func, select
+from sqlalchemy import select
 
 from portal_api import approvals
 from portal_api.api.deps import ActorDep, PrincipalDep, SessionDep, require, require_org
@@ -29,6 +29,7 @@ from portal_api.credit import (
     grace_days,
     load_statement,
     set_grace_days,
+    usage_by_model,
 )
 from portal_api.customer import load_org
 from portal_api.models import (
@@ -36,7 +37,6 @@ from portal_api.models import (
     CustomerOrg,
     MonthlyStatement,
     StatementPayment,
-    UsageRecord,
 )
 
 router = APIRouter(prefix="/api/v1", tags=["credit"])
@@ -127,20 +127,11 @@ async def export_statement(
     await require_org(request, session, principal, statement.customer_org_id, "statement", "read")
     org = await session.get(CustomerOrg, statement.customer_org_id)
     assert org is not None
-    usage = await session.execute(
-        select(
-            UsageRecord.model,
-            func.count(),
-            func.coalesce(func.sum(UsageRecord.bill_micros), 0),
+    usage = statement.usage_summary
+    if usage is None:  # 0016 迁移前出的账单已回填，这里只是兜底
+        usage = await usage_by_model(
+            session, statement.customer_org_id, statement.period_start, statement.period_end
         )
-        .where(
-            UsageRecord.customer_org_id == statement.customer_org_id,
-            UsageRecord.occurred_at >= statement.period_start,
-            UsageRecord.occurred_at < statement.period_end,
-        )
-        .group_by(UsageRecord.model)
-        .order_by(UsageRecord.model)
-    )
     payments = await session.scalars(
         select(StatementPayment)
         .where(StatementPayment.statement_id == statement.id)
@@ -168,8 +159,8 @@ async def export_statement(
         sheet.append(row)
     detail = book.create_sheet("调用汇总")
     detail.append(("模型", "调用次数", "消费金额（元，含余额与套餐支付部分）"))
-    for model, calls, bill in usage:
-        detail.append((model, int(calls), yuan(int(bill))))
+    for line in usage:
+        detail.append((line["model"], int(line["calls"]), yuan(int(line["bill_micros"]))))
     paid = book.create_sheet("核销记录")
     paid.append(("时间", "金额（元）", "银行流水号"))
     for payment in payments:

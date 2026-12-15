@@ -275,6 +275,20 @@ class ObjectStore:
             ContentType="application/octet-stream",
         )
 
+    async def put_file(self, key: str, path: str) -> None:
+        """上传本地文件（大对象自动分段上传，不整体读入内存）。"""
+        await asyncio.to_thread(
+            self.client.upload_file,
+            path,
+            self.bucket,
+            self.root + key,
+            ExtraArgs={"ContentType": "application/octet-stream"},
+        )
+
+    async def get_file(self, key: str, path: str) -> None:
+        """下载对象到本地文件（流式）。"""
+        await asyncio.to_thread(self.client.download_file, self.bucket, self.root + key, path)
+
     async def get(self, key: str) -> bytes | None:
         def _get() -> bytes | None:
             try:

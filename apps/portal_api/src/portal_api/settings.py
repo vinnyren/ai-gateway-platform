@@ -40,6 +40,9 @@ class Settings(BaseSettings):
     # 主密钥：id:base64(32 字节)[,id:base64...]；为空时调阅不可用（加密销毁不需要主密钥）
     content_kek: SecretStr = SecretStr("")
     content_retention_months: int = 6
+    # 留存清理（方案 11.3）：PG 结算明细天数（历史在 ClickHouse）、内容安全命中记录月数
+    usage_record_retention_days: int = 90
+    moderation_retention_months: int = 6
 
     # 审计链尾锚点（方案 5.11）：同一对象存储里单独一个开启对象锁定的桶；为空则不锚定
     audit_anchor_bucket: str = ""

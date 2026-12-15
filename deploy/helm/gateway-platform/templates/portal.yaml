@@ -134,7 +134,7 @@ spec:
           env: {{- include "gw.workerEnv" . | nindent 12 }}
           resources: {{- toYaml .Values.portal.worker.resources | nindent 12 }}
           securityContext: {{- include "gw.containerSecurity" . | nindent 12 }}
-{{- range $task := list (dict "name" "reconcile" "schedule" .Values.portal.maintenance.reconcileSchedule) (dict "name" "shred-content" "schedule" .Values.portal.maintenance.shredContentSchedule) (dict "name" "budget-guard" "schedule" .Values.portal.maintenance.budgetGuardSchedule) (dict "name" "sync-staff" "schedule" .Values.portal.maintenance.syncStaffSchedule) (dict "name" "anchor-audit" "schedule" .Values.portal.maintenance.anchorAuditSchedule) (dict "name" "reconcile-ledger" "schedule" .Values.portal.maintenance.reconcileLedgerSchedule) (dict "name" "poll-payments" "schedule" .Values.portal.maintenance.pollPaymentsSchedule) (dict "name" "reconcile-payments" "schedule" .Values.portal.maintenance.reconcilePaymentsSchedule) (dict "name" "issue-statements" "schedule" .Values.portal.maintenance.issueStatementsSchedule) (dict "name" "overdue-guard" "schedule" .Values.portal.maintenance.overdueGuardSchedule) (dict "name" "moderation-guard" "schedule" .Values.portal.maintenance.moderationGuardSchedule) }}
+{{- range $task := list (dict "name" "reconcile" "schedule" .Values.portal.maintenance.reconcileSchedule) (dict "name" "shred-content" "schedule" .Values.portal.maintenance.shredContentSchedule) (dict "name" "budget-guard" "schedule" .Values.portal.maintenance.budgetGuardSchedule) (dict "name" "sync-staff" "schedule" .Values.portal.maintenance.syncStaffSchedule) (dict "name" "anchor-audit" "schedule" .Values.portal.maintenance.anchorAuditSchedule) (dict "name" "reconcile-ledger" "schedule" .Values.portal.maintenance.reconcileLedgerSchedule) (dict "name" "poll-payments" "schedule" .Values.portal.maintenance.pollPaymentsSchedule) (dict "name" "reconcile-payments" "schedule" .Values.portal.maintenance.reconcilePaymentsSchedule) (dict "name" "issue-statements" "schedule" .Values.portal.maintenance.issueStatementsSchedule) (dict "name" "overdue-guard" "schedule" .Values.portal.maintenance.overdueGuardSchedule) (dict "name" "moderation-guard" "schedule" .Values.portal.maintenance.moderationGuardSchedule) (dict "name" "prune-usage-records" "schedule" .Values.portal.maintenance.pruneUsageRecordsSchedule) (dict "name" "prune-moderation-events" "schedule" .Values.portal.maintenance.pruneModerationEventsSchedule) }}
 {{- if or (ne $task.name "sync-staff") $.Values.portal.idpSync.enabled }}
 ---
 apiVersion: batch/v1
@@ -180,3 +180,37 @@ spec:
               securityContext: {{- include "gw.containerSecurity" $ | nindent 16 }}
 {{- end }}
 {{- end }}
+---
+# 用量明细归档（方案 11.3）：portal_worker 把过了留存期的 ClickHouse 月份分区导出到对象存储后删除
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ $fullname }}-archive-usage
+  labels:
+    {{- include "gw.labels" . | nindent 4 }}
+    app.kubernetes.io/component: archive-usage
+spec:
+  schedule: {{ .Values.portal.maintenance.archiveUsageSchedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        metadata:
+          labels: {{- include "gw.selector" (list . "archive-usage") | nindent 12 }}
+        spec:
+          restartPolicy: Never
+          {{- with .Values.imagePullSecrets }}
+          imagePullSecrets: {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext: {{- include "gw.podSecurity" . | nindent 12 }}
+          containers:
+            - name: archive-usage
+              image: {{ $image }}
+              imagePullPolicy: {{ .Values.images.portal.pullPolicy }}
+              command: ["python", "-m", "portal_worker", "archive-usage"]
+              env: {{- include "gw.workerEnv" . | nindent 16 }}
+              resources: {{- toYaml .Values.portal.worker.resources | nindent 16 }}
+              securityContext: {{- include "gw.containerSecurity" . | nindent 16 }}

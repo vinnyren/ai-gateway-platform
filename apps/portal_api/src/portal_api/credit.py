@@ -48,6 +48,7 @@ from portal_api.models import (
     LedgerTxnKind,
     MonthlyStatement,
     StatementPayment,
+    UsageRecord,
 )
 
 logger = logging.getLogger("portal_api.credit")
@@ -273,6 +274,30 @@ async def issue_statements(
     return run
 
 
+async def usage_by_model(
+    session: AsyncSession, org_id: uuid.UUID, start: datetime, end: datetime
+) -> list[dict[str, Any]]:
+    """[start, end) 内按模型的调用次数与消费金额（含余额与套餐支付部分）。"""
+    rows = await session.execute(
+        select(
+            UsageRecord.model,
+            func.count(),
+            func.coalesce(func.sum(UsageRecord.bill_micros), 0),
+        )
+        .where(
+            UsageRecord.customer_org_id == org_id,
+            UsageRecord.occurred_at >= start,
+            UsageRecord.occurred_at < end,
+        )
+        .group_by(UsageRecord.model)
+        .order_by(UsageRecord.model)
+    )
+    return [
+        {"model": model, "calls": int(calls), "bill_micros": int(bill)}
+        for model, calls, bill in rows
+    ]
+
+
 async def _issue_one(session: AsyncSession, org_id: uuid.UUID, period: Period) -> str:
     org = await session.get(CustomerOrg, org_id, with_for_update=True)
     assert org is not None
@@ -311,6 +336,8 @@ async def _issue_one(session: AsyncSession, org_id: uuid.UUID, period: Period) -
         due_date=due_date(period.issue_date, org.payment_terms_days),
         status=(StatementStatus.SETTLED if settled else StatementStatus.ISSUED).value,
         settled_at=datetime.now(UTC) if settled else None,
+        # 明细只留 90 天（方案 11.3），汇总随账单存下，之后导出不再依赖明细
+        usage_summary=await usage_by_model(session, org_id, period.start, period.end),
     )
     session.add(statement)
     await session.flush()

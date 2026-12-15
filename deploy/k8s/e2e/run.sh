@@ -146,6 +146,15 @@ kubectl -n "$NS" wait --for=condition=complete job/e2e-reconcile-ledger --timeou
   || { kubectl -n "$NS" logs job/e2e-reconcile-ledger; exit 1; }
 kubectl -n "$NS" logs job/e2e-reconcile-ledger | tail -1
 
+step "留存清理：prune-usage-records、prune-moderation-events、archive-usage 在真实环境里能跑通"
+# 刚部署的环境里没有过期数据：只验证三个 CronJob 的配置、权限与连接（逻辑由单元测试覆盖）
+for task in prune-usage-records prune-moderation-events archive-usage; do
+  kubectl -n "$NS" create job --from="cronjob/$RELEASE-gateway-platform-$task" "e2e-$task"
+  kubectl -n "$NS" wait --for=condition=complete "job/e2e-$task" --timeout=300s \
+    || { kubectl -n "$NS" logs "job/e2e-$task"; exit 1; }
+  kubectl -n "$NS" logs "job/e2e-$task" | tail -1
+done
+
 step "内容加密销毁演练：真实调用留存 → 可解密 → shred-content 演练 → 密钥销毁、对象删除、入审计"
 kubectl -n "$NS" exec -i "$api" -- python - < "$HERE/content_shred_drill.py"
 

@@ -64,8 +64,8 @@ _PLAN_USAGE = text(
     " WHERE plan_bucket_id = ANY(:ids) GROUP BY plan_bucket_id, plan_field"
 )
 _TOKEN_LIMITS = text(
-    "SELECT id, customer_org_id, limit_daily_micros, limit_monthly_micros, limit_total_micros"
-    " FROM api_token WHERE customer_org_id IS NOT NULL AND status = 'ACTIVE'"
+    "SELECT id, customer_org_id, limit_daily_micros, limit_monthly_micros, limit_total_micros,"
+    " pruned_spend_micros FROM api_token WHERE customer_org_id IS NOT NULL AND status = 'ACTIVE'"
     " AND (limit_daily_micros IS NOT NULL OR limit_monthly_micros IS NOT NULL"
     " OR limit_total_micros IS NOT NULL)"
 )
@@ -121,7 +121,10 @@ async def _quotas(conn: AsyncConnection, now: datetime) -> dict[str, _OrgQuota]:
             if value is not None
         }
         out[org].token_limits[token] = limits
-        out[org].token_spend[token] = {}
+        # 已清理的明细里的消费（portal_api.retention）仍计入累计限额
+        out[org].token_spend[token] = (
+            {"all": int(t.pruned_spend_micros)} if t.pruned_spend_micros else {}
+        )
         token_org[token] = org
     if token_org:
         today, this_month, _ = spend_fields(now)
