@@ -19,7 +19,7 @@ from gw_contracts.clickhouse import ClickHouse
 from portal_api import channels
 from portal_api import experiment_guard as guard
 from portal_api.main import create_app
-from portal_api.models import AuditLog, Channel
+from portal_api.models import AuditLog, Channel, ChannelStatus
 from portal_api.projection import sync_team_models, team_id_for, team_id_for_org
 from portal_api.settings import Settings
 
@@ -305,6 +305,33 @@ async def test_projection_failure_is_recorded_and_retried(
     errors = await channels.project_all(sessionmaker, litellm.admin(), None)
     assert "KEK" in errors["ds-official"]
     assert litellm.deployments["ds-official"]["litellm_params"]["api_key"] == SECRET
+
+
+async def test_undecryptable_secret_does_not_block_other_channels(
+    client: httpx.AsyncClient,
+    litellm: FakeLiteLLM,
+    staff: dict[str, dict[str, str]],
+    sessionmaker: async_sessionmaker[AsyncSession],
+    settings: Settings,
+) -> None:
+    await client.post("/api/v1/channels", json=_official(), headers=staff["ops"])
+    await client.post(
+        "/api/v1/channels", json=_official(name="ds-backup", weight=2), headers=staff["ops"]
+    )
+    async with sessionmaker() as session, session.begin():
+        broken = (await session.scalars(select(Channel).where(Channel.name == "ds-official"))).one()
+        broken.secret_kek = "retired"  # 主密钥轮换后已不在 key ring 里
+        backup = (await session.scalars(select(Channel).where(Channel.name == "ds-backup"))).one()
+        backup.status = ChannelStatus.DISABLED
+
+    errors = await channels.project_all(
+        sessionmaker, litellm.admin(), channels.SecretBox.from_settings(settings)
+    )
+    assert list(errors) == ["ds-official"] and "decrypted" in errors["ds-official"]
+    assert "ds-backup" not in litellm.deployments  # 后面的渠道照常重放（停用即删除部署）
+    async with sessionmaker() as session:
+        row = (await session.scalars(select(Channel).where(Channel.name == "ds-official"))).one()
+    assert row.projection_error is not None and "decrypted" in row.projection_error
 
 
 async def test_secret_requires_kek(

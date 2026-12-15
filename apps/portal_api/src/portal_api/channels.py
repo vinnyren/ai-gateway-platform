@@ -16,11 +16,12 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import urlsplit
 
+from cryptography.exceptions import InvalidTag
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from gw_contracts.clickhouse import ClickHouse
-from gw_contracts.content_archive import KeyRing
+from gw_contracts.content_archive import ContentArchiveError, KeyRing
 from gw_contracts.litellm_admin import Deployment, LiteLLMAdmin, LiteLLMAdminError
 from gw_domain.catalog import (
     ComplianceLevel,
@@ -66,9 +67,13 @@ class SecretBox:
     def open(self, channel: Channel) -> str | None:
         if channel.secret_kek is None or channel.secret_sealed is None:
             return None
-        return self._ring.unwrap(
-            channel.secret_kek, channel.secret_sealed, f"channel/{channel.id}"
-        ).decode()
+        try:
+            return self._ring.unwrap(
+                channel.secret_kek, channel.secret_sealed, f"channel/{channel.id}"
+            ).decode()
+        except (ContentArchiveError, InvalidTag) as exc:
+            # 主密钥轮换后缺了旧密钥、或密钥不对：记为该渠道的投影错误，不影响其他渠道
+            raise ChannelError(503, f"channel secret cannot be decrypted: {exc!r}") from exc
 
 
 def check_base_url(url: str | None, level: ComplianceLevel, *, prod: bool) -> None:
@@ -189,7 +194,8 @@ async def health(ch: ClickHouse, name: str, now: datetime | None = None) -> Heal
     """最近 15 分钟该渠道的调用与失败数（只读，自动摘除由 LiteLLM 冷却负责）。"""
     now = now or datetime.now(UTC)
     rows = await ch.query(
-        "SELECT count() AS calls, countIf(NOT succeeded) AS failed FROM usage_event"
+        # FINAL：用量事件至少一次投递，未合并的重复行不能重复计数
+        "SELECT count() AS calls, countIf(NOT succeeded) AS failed FROM usage_event FINAL"
         " WHERE channel_id = {name:String} AND occurred_at >= {since:DateTime64(3, 'UTC')}",
         {"name": name, "since": (now - HEALTH_WINDOW).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]},
     )
