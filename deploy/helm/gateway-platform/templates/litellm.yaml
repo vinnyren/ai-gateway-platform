@@ -15,6 +15,8 @@ data:
           model: openai/mock-chat
           api_key: not-used
           mock_response: "pong"
+        model_info:
+          access_groups: ["gw-public"]
     {{- end }}
     litellm_settings:
       # 部门硬预算超限返回 429（LiteLLM 新版默认 422；方案 5.4「超限 429」）

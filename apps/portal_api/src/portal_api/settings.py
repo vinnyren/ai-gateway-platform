@@ -65,6 +65,10 @@ class Settings(BaseSettings):
     kyc_daily_attempts: int = 5
     kyc_timeout_s: float = 10.0
 
+    # 渠道凭证加密主密钥（格式同 content_kek，ADR-0018 / cleanroom/channels.md）；
+    # 为空时不能保存或投影带凭证的渠道
+    channel_kek: SecretStr = SecretStr("")
+
     # 资金入口（方案 5.8、7.3）。回调地址 = payment_notify_base_url + /api/v1/payments/<渠道>/notify
     payment_notify_base_url: str = ""
     payment_query_after_s: int = 300  # 回调未到多久后主动查单

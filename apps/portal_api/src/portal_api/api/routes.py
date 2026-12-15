@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from gw_contracts.litellm_admin import LiteLLMAdminError
+from gw_domain.catalog import ChannelRuleError, check_token_models
 from portal_api import audit, token_issue
 from portal_api.api.deps import (
     ActorDep,
@@ -278,7 +279,14 @@ async def issue_token(
     actor: ActorDep,
     litellm: LiteLLMDep,
 ) -> IssuedTokenOut:
-    await _department(session, department_id)
+    department = await _department(session, department_id)
+    try:
+        # 部门须已开通内部实验权限才能把 exp/ 模型写进白名单（ADR-0018）
+        check_token_models(
+            body.models, customer=False, experiment_access=department.experiment_access
+        )
+    except ChannelRuleError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
     me = await employee_of(session, principal)
     for_self = body.employee_id is None or (me is not None and body.employee_id == me.id)
     if for_self:

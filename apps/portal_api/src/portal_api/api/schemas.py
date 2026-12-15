@@ -4,6 +4,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from gw_domain.catalog import ComplianceLevel, Provider
 from gw_domain.identity import SubjectType
 
 
@@ -24,6 +25,7 @@ class DepartmentOut(_Out):
     budget_period: str | None
     retain_content: bool
     budget_suspended: bool  # 门户对账发现本周期超额而停用
+    experiment_access: bool  # 可调用 exp/ 内部实验模型（ADR-0018）
 
 
 class EmployeeIn(BaseModel):
@@ -701,3 +703,67 @@ class KycDecisionIn(NoteIn):
 class KycRevealOut(BaseModel):
     id: uuid.UUID
     id_number: str
+
+
+# ---- 渠道（cleanroom/channels.md） ----
+
+
+class ChannelIn(BaseModel):
+    name: str = Field(min_length=2, max_length=63)
+    model: str = Field(min_length=1, max_length=128)
+    compliance_level: ComplianceLevel
+    provider: Provider
+    upstream_model: str = Field(min_length=1, max_length=200)
+    base_url: str | None = Field(default=None, max_length=500)
+    # 只写：任何接口都不回显
+    secret: str | None = Field(default=None, min_length=1, max_length=4096)
+    weight: int = Field(default=1, ge=1, le=1000)
+    priority: int = Field(default=0, ge=0, le=100)
+
+
+class ChannelPatch(BaseModel):
+    """name、model、compliance_level、provider 不可改（ADR-0018），要换就新建渠道。"""
+
+    upstream_model: str | None = Field(default=None, min_length=1, max_length=200)
+    base_url: str | None = Field(default=None, max_length=500)
+    clear_base_url: bool = False
+    weight: int | None = Field(default=None, ge=1, le=1000)
+    priority: int | None = Field(default=None, ge=0, le=100)
+    status: Literal["active", "disabled", "archived"] | None = None
+    note: str | None = Field(default=None, max_length=500)
+
+
+class ChannelSecretIn(BaseModel):
+    secret: str = Field(min_length=1, max_length=4096)
+
+
+class ChannelOut(_Out):
+    id: uuid.UUID
+    name: str
+    model: str
+    compliance_level: str
+    provider: str
+    upstream_model: str
+    base_url: str | None
+    has_secret: bool
+    weight: int
+    priority: int
+    status: str
+    projected_at: datetime | None
+    projection_error: str | None
+    created_by: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class ChannelHealthOut(BaseModel):
+    name: str
+    status: Literal["idle", "healthy", "degraded"]
+    calls: int
+    failed: int
+    window_minutes: int
+
+
+class ExperimentAccessIn(BaseModel):
+    enabled: bool
+    note: str = Field(min_length=1, max_length=500)

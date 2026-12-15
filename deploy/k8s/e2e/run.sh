@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # kind 端到端：装 Operator → 构建并加载镜像 → 部署平台 chart → helm test → PG 强制 TLS → PG 备份到对象存储 → Valkey 主库切换
-# → ClickHouse 副本下线时的压测冒烟 → 副本追平。
+# → ClickHouse 副本下线时的压测冒烟 → 副本追平；内部实验渠道（CLIProxyAPI）的专用节点、网络隔离与串联实测。
 # 需要 docker、kind、kubectl、helm、uv；在仓库根目录执行：deploy/k8s/e2e/run.sh
 # 环境变量：KEEP_CLUSTER=1 结束后保留集群；SKIP_BUILD=1 跳过镜像构建（镜像已存在时）。
 set -euo pipefail
@@ -40,9 +40,11 @@ cleanup() {
   exit $status
 }
 
-step "kind 集群 $CLUSTER"
-kind create cluster --name "$CLUSTER" --wait 120s
+step "kind 集群 $CLUSTER（控制面跑平台；带污点的工作节点只给内部实验渠道）"
+kind create cluster --name "$CLUSTER" --config "$HERE/kind.yaml" --wait 120s
 trap cleanup EXIT
+# 平台组件都跑在控制面节点上；工作节点的污点挡住除实验渠道以外的一切
+kubectl taint nodes "$CLUSTER-control-plane" node-role.kubernetes.io/control-plane:NoSchedule-
 
 if [ "${SKIP_BUILD:-0}" != "1" ]; then
   step "构建镜像"
@@ -51,7 +53,9 @@ if [ "${SKIP_BUILD:-0}" != "1" ]; then
   docker build -q -f "$REPO/deploy/portal/Dockerfile" -t gateway-portal:e2e "$REPO"
   docker build -q -f "$REPO/deploy/portal-web/Dockerfile" -t gateway-portal-web:e2e "$REPO"
 fi
-kind load docker-image --name "$CLUSTER" gateway-litellm:e2e gateway-portal:e2e gateway-portal-web:e2e
+# 平台镜像只放控制面节点（实验节点用不到，也不该有）
+kind load docker-image --name "$CLUSTER" --nodes "$CLUSTER-control-plane" \
+  gateway-litellm:e2e gateway-portal:e2e gateway-portal-web:e2e
 # 镜像已在 kind 节点里，删掉宿主机上的副本与构建缓存，给有状态组件的卷留出磁盘
 if [ "${SKIP_BUILD:-0}" != "1" ]; then
   docker image rm gateway-litellm:e2e gateway-portal:e2e gateway-portal-web:e2e >/dev/null
@@ -77,6 +81,7 @@ db_secret gateway-db-keycloak keycloak
 secret gateway-valkey --from-literal=password="$(rand)"
 secret gateway-clickhouse --from-literal=password="$(rand)"
 secret gateway-content-kek --from-literal=kek="e2e:$(openssl rand -base64 32)"
+secret gateway-channel-kek --from-literal=kek="e2e:$(openssl rand -base64 32)"
 secret gateway-kyc --from-literal=kek="e2e:$(openssl rand -base64 32)" --from-literal=digest-key="$(rand)$(rand)"
 secret gateway-idp-sync --from-literal=client-secret="$(rand)"
 for name in gateway-content-s3 gateway-pg-backup-s3; do
@@ -93,6 +98,40 @@ for i in $(seq 1 30); do
   [ "$i" = 30 ] && { echo "建桶失败"; exit 1; }
   sleep 5
 done
+
+step "内部实验命名空间：CLIProxyAPI 配置与假上游（ADR-0018）"
+EXP_NS=gateway-experiment
+CPA="$RELEASE-gateway-platform-cliproxyapi"
+CPA_KEY="cpa-e2e-$(rand)"
+kubectl create namespace "$EXP_NS"
+kubectl label namespace "$EXP_NS" pod-security.kubernetes.io/enforce=restricted
+kubectl -n "$EXP_NS" create secret generic gateway-cliproxyapi --from-file=config.yaml=/dev/stdin <<YAML
+config-version: 8
+server:
+  host: ""
+  port: 8317
+  discovery: { enabled: false }
+management:
+  allow-remote: false
+  secret-key: ""
+  disable-control-panel: true
+access:
+  api-keys: ["$CPA_KEY"]
+api-keys:
+  openai-compatibility:
+    - name: e2e-upstream
+      base-url: http://e2e-fake-openai.$EXP_NS.svc:9000/v1
+      keys: [{ api-key: "upstream-$(rand)" }]
+      models: [{ name: fake-claude, alias: claude-sonnet-4-5 }]
+oauth:
+  auth-dir: /data/auths
+observability:
+  logs: { request-log: false }
+usage:
+  usage-statistics-enabled: false
+YAML
+kubectl -n "$EXP_NS" create configmap e2e-fake-openai --from-file="$HERE/fake_openai.py"
+kubectl -n "$EXP_NS" apply -f "$HERE/experiment-upstream.yaml"
 
 step "部署平台 chart"
 helm install "$RELEASE" "$CHART" -n "$NS" -f "$HERE/values-e2e.yaml" --wait --timeout 20m
@@ -132,6 +171,46 @@ kubectl -n "$NS" wait --for=condition=complete job/e2e-sync-staff --timeout=300s
 kubectl -n "$NS" logs job/e2e-sync-staff | tail -3
 # shellcheck disable=SC2086  # 「员工 id key」两个参数
 kubectl -n "$NS" exec -i "$api" -- python - check $leaver < "$HERE/offboarding_probe.py"
+
+step "内部实验渠道：专用节点、网络隔离、串联实测（门户渠道 → LiteLLM → CLIProxyAPI → 上游）与授权隔离"
+kubectl -n "$EXP_NS" rollout status deploy/e2e-fake-openai --timeout=300s
+kubectl -n "$EXP_NS" rollout status "deploy/$CPA" --timeout=300s
+cpa_node=$(kubectl -n "$EXP_NS" get pod -l app.kubernetes.io/component=cliproxyapi -o jsonpath='{.items[0].spec.nodeName}')
+[ "$cpa_node" = "$CLUSTER-worker" ] || { echo "CLIProxyAPI 不在专用节点上：$cpa_node"; exit 1; }
+others=$(kubectl get pods -A --field-selector "spec.nodeName=$CLUSTER-worker" -o jsonpath='{range .items[*]}{.metadata.namespace}{"\n"}{end}' \
+  | grep -vxE "$EXP_NS|kube-system" || true)
+[ -z "$others" ] || { echo "专用节点上有实验命名空间以外的 Pod：$others"; exit 1; }
+echo "专用节点：CLIProxyAPI 在 $cpa_node，节点上没有平台的其他 Pod"
+cpa_svc="$CPA.$EXP_NS.svc"
+tcp_from_cpa() {  # tcp_from_cpa <host> <port>：在 CLIProxyAPI 的 Pod 里试连
+  kubectl -n "$EXP_NS" exec "deploy/$CPA" -- timeout 3 bash -c "</dev/tcp/$1/$2" 2>/dev/null
+}
+tcp_from_cpa e2e-fake-openai 9000 || { echo "CLIProxyAPI 连不上放行的上游"; exit 1; }
+for target in "$RELEASE-gateway-platform-portal-api.$NS.svc 8000" "$RELEASE-gateway-platform-pg-rw.$NS.svc 5432" \
+    "$RELEASE-gateway-platform-valkey-headless.$NS.svc 6379" "seaweedfs.$NS.svc 8333" "kubernetes.default.svc 443"; do
+  # 先确认名字解析得到（DNS 是放行的），连不上才说明是网络策略挡住的
+  kubectl -n "$EXP_NS" exec "deploy/$CPA" -- getent hosts "${target% *}" >/dev/null \
+    || { echo "解析不到 ${target% *}"; exit 1; }
+  # shellcheck disable=SC2086  # 「主机 端口」两个参数
+  if tcp_from_cpa $target; then echo "CLIProxyAPI 能连到 $target，出站隔离失效"; exit 1; fi
+done
+echo "出站隔离：CLIProxyAPI 只连得上放行的上游，连不上门户、数据库、Valkey、对象存储与 API Server"
+# 入站：门户 API 的 Pod（与 LiteLLM 同命名空间、非 LiteLLM）连不上 CLIProxyAPI
+if kubectl -n "$NS" exec "$api" -- python -c \
+    "import socket; socket.create_connection(('$cpa_svc', 8317), timeout=3)" 2>/dev/null; then
+  echo "门户 API 能连到 CLIProxyAPI，入站隔离失效"; exit 1
+fi
+kubectl -n "$NS" exec "deploy/$RELEASE-gateway-platform-litellm" -- python -c \
+  "import socket; socket.create_connection(('$cpa_svc', 8317), timeout=3)" \
+  || { echo "LiteLLM 连不上 CLIProxyAPI"; exit 1; }
+echo "入站隔离：只有 LiteLLM 连得上 CLIProxyAPI"
+kubectl -n "$NS" exec -i "$api" -- python - "http://$cpa_svc:8317" "$CPA_KEY" < "$HERE/experiment_probe.py"
+for task in project-channels experiment-guard; do
+  kubectl -n "$NS" create job --from="cronjob/$RELEASE-gateway-platform-$task" "e2e-$task"
+  kubectl -n "$NS" wait --for=condition=complete "job/e2e-$task" --timeout=300s \
+    || { kubectl -n "$NS" logs "job/e2e-$task"; exit 1; }
+  kubectl -n "$NS" logs "job/e2e-$task" | tail -2
+done
 
 step "审计链尾锚定：anchor-audit 校验审计链后把链尾写入对象锁定桶，锁定期内删不掉"
 kubectl -n "$NS" create job --from="cronjob/$RELEASE-gateway-platform-anchor-audit" e2e-anchor-audit

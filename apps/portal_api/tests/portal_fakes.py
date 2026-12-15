@@ -29,6 +29,10 @@ class FakeLiteLLM:
     def __init__(self) -> None:
         self.teams: dict[str, dict[str, Any]] = {}
         self.keys: dict[str, dict[str, Any]] = {}  # hash -> key 记录
+        # model_info.id -> 部署（model_name、litellm_params、model_info）；语义同 1.113 实测：
+        # /model/update 合并 litellm_params，/model/new 遇到已有 id 报 500，不存在的 id 报 400
+        self.deployments: dict[str, dict[str, Any]] = {}
+        self.deployment_calls: list[str] = []
         self.fail_next: dict[str, int] = {}  # path -> 返回的错误码（一次性）
         # 在 /key/generate 返回前执行一次，用于模拟签发期间发生的并发操作
         self.during_generate: Callable[[], Awaitable[None]] | None = None
@@ -69,6 +73,42 @@ class FakeLiteLLM:
             case "/team/update":
                 self.teams[body["team_id"]].update(body)
                 return httpx.Response(200, json=body)
+            case "/team/list":
+                return httpx.Response(
+                    200, json=[{"team_id": t, **v} for t, v in self.teams.items()]
+                )
+            case "/model/info":
+                wanted = request.url.params.get("litellm_model_id")
+                if wanted is None:
+                    return httpx.Response(200, json={"data": list(self.deployments.values())})
+                if wanted not in self.deployments:
+                    return httpx.Response(400, json={"detail": f"Model id = {wanted} not found"})
+                return httpx.Response(200, json={"data": [self.deployments[wanted]]})
+            case "/model/new":
+                self.deployment_calls.append(path)
+                model_id = body["model_info"]["id"]
+                if model_id in self.deployments:
+                    return httpx.Response(500, json={"error": "Failed to add model to db"})
+                self.deployments[model_id] = body
+                return httpx.Response(200, json=body)
+            case "/model/update":
+                self.deployment_calls.append(path)
+                model_id = body["model_info"]["id"]
+                if model_id not in self.deployments:
+                    return httpx.Response(500, json={"error": "model not found"})
+                current = self.deployments[model_id]
+                merged = {k: v for k, v in body["litellm_params"].items() if v is not None}
+                current["litellm_params"] = current["litellm_params"] | merged
+                current["model_info"] = current["model_info"] | body["model_info"]
+                current["model_name"] = body["model_name"]
+                return httpx.Response(200, json=current)
+            case "/model/delete":
+                self.deployment_calls.append(path)
+                if self.deployments.pop(body["id"], None) is None:
+                    return httpx.Response(
+                        400, json={"error": f"Model with id={body['id']} not found in db"}
+                    )
+                return httpx.Response(200, json={"message": "deleted"})
             case "/team/block" | "/team/unblock":
                 if body["team_id"] not in self.teams:
                     return httpx.Response(404, json={"detail": "team not found"})

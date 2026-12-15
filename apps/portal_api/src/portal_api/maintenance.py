@@ -13,6 +13,8 @@
     python -m portal_api.maintenance moderation-guard
     python -m portal_api.maintenance prune-usage-records
     python -m portal_api.maintenance prune-moderation-events
+    python -m portal_api.maintenance project-channels
+    python -m portal_api.maintenance experiment-guard
 
 reconcile：
 - 收尾超时仍为 pending 的令牌（删除 LiteLLM 中的孤儿 key，标记 failed）
@@ -53,6 +55,13 @@ prune-usage-records（每日执行）：删除早于 N 天（默认 90）的客�
 
 prune-moderation-events（每日执行）：删除早于 N 个月（默认 6）的内容安全命中记录。
 
+project-channels（每 10 分钟执行）：把全部渠道按门户状态与当前价目表的成本价重放为 LiteLLM 部署，
+再把部门、客户组织 team 的模型白名单改回门户状态（见 channels.py、projection.py）。
+有渠道投影失败即非零退出告警。
+
+experiment-guard（每 5 分钟执行）：内部实验渠道隔离巡检（ADR-0018，见 experiment_guard.py）。
+有违规即写审计并非零退出告警。
+
 都幂等，可安全重复执行。portal_worker 按分层约束不能依赖 portal_api，
 待持久化模型抽成共享包后再迁入 worker。
 """
@@ -69,6 +78,8 @@ from gw_contracts.content_archive import ObjectStore
 from gw_contracts.litellm_admin import LiteLLMAdmin
 from gw_domain.plans import BILLING_TZ
 from gw_domain.statements import Period, last_closed_period
+from portal_api import channels
+from portal_api import experiment_guard as guard
 from portal_api.approvals import reapply_approved
 from portal_api.audit_anchor import anchor_store, anchor_tail
 from portal_api.budget import DEPARTMENT_BUDGET  # noqa: F401  注册审批类型（reconcile 重放要用）
@@ -94,7 +105,7 @@ from portal_api.payments.gateways import build_gateways
 from portal_api.payments.redeem import REDEEM_BATCH_CREATE  # noqa: F401  注册审批类型
 from portal_api.plans import PLAN_PUBLISH  # noqa: F401  注册审批类型
 from portal_api.price_book import PRICE_BOOK_PUBLISH  # noqa: F401  注册审批类型
-from portal_api.projection import reconcile_pending_tokens
+from portal_api.projection import reconcile_pending_tokens, sync_team_models
 from portal_api.retention import prune_moderation_events, prune_usage_records
 from portal_api.settings import Settings
 
@@ -391,6 +402,53 @@ async def prune_moderation_events_task(settings: Settings) -> int:
     return 0
 
 
+async def project_channels_task(settings: Settings) -> int:
+    engine = make_engine(settings.database_url)
+    sessionmaker = make_sessionmaker(engine)
+    litellm = LiteLLMAdmin.create(
+        settings.litellm_base_url, settings.litellm_master_key.get_secret_value()
+    )
+    try:
+        errors = await channels.project_all(
+            sessionmaker, litellm, channels.SecretBox.from_settings(settings)
+        )
+        fixed = await sync_team_models(sessionmaker, litellm)
+    finally:
+        await litellm.aclose()
+        await engine.dispose()
+    for name, error in sorted(errors.items()):
+        logger.error("project-channels: %s failed: %s", name, error)
+    logger.info("project-channels done: failed=%d teams_fixed=%d", len(errors), len(fixed))
+    return 1 if errors else 0
+
+
+async def experiment_guard_task(settings: Settings) -> int:
+    engine = make_engine(settings.database_url)
+    litellm = LiteLLMAdmin.create(
+        settings.litellm_base_url, settings.litellm_master_key.get_secret_value()
+    )
+    ch = ClickHouse.create(
+        settings.clickhouse_url,
+        settings.clickhouse_database,
+        settings.clickhouse_user,
+        settings.clickhouse_password.get_secret_value(),
+    )
+    try:
+        report = await guard.run(make_sessionmaker(engine), litellm, ch)
+    finally:
+        await ch.aclose()
+        await litellm.aclose()
+        await engine.dispose()
+    for violation in report.violations:
+        logger.error("experiment-guard: %s", violation)
+    logger.info(
+        "experiment-guard done: violations=%d teams_fixed=%d",
+        len(report.violations),
+        len(report.fixed_teams),
+    )
+    return 1 if report.violations else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="portal_api.maintenance")
     # 加密销毁演练：把「今天」设到未来让指定部门的内容提前到期；必须同时指定部门，避免误销毁全部内容
@@ -414,6 +472,8 @@ def main(argv: list[str] | None = None) -> int:
             "moderation-guard",
             "prune-usage-records",
             "prune-moderation-events",
+            "project-channels",
+            "experiment-guard",
         ],
     )
     parser.add_argument("--period", type=Period.parse, help="issue-statements：账期 YYYY-MM")
@@ -450,6 +510,10 @@ def main(argv: list[str] | None = None) -> int:
         return asyncio.run(prune_usage_records_task(Settings()))
     if args.task == "prune-moderation-events":
         return asyncio.run(prune_moderation_events_task(Settings()))
+    if args.task == "project-channels":
+        return asyncio.run(project_channels_task(Settings()))
+    if args.task == "experiment-guard":
+        return asyncio.run(experiment_guard_task(Settings()))
     return asyncio.run(reconcile(Settings()))
 
 

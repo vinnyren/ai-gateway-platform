@@ -32,3 +32,7 @@ license = "Apache-2.0"
 [images."chrislusf/seaweedfs"]
 license = "Apache-2.0"
 note = "仅 kind 端到端测试使用的对象存储"
+
+[images."eceasy/cli-proxy-api"]
+license = "MIT"
+note = "CLIProxyAPI（github.com/router-for-me/CLIProxyAPI，LICENSE 为 MIT）官方镜像；仅内部实验渠道，只部署不改源码（ADR-0018）"

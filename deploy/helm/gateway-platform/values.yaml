@@ -64,6 +64,11 @@ secrets:
     name: gateway-kyc
     kekKey: kek
     digestKeyKey: digest-key
+  # 渠道凭证（上游 API key）的加密主密钥环（格式同 contentKek，cleanroom/channels.md），
+  # 与内容留存、实名分开的第三把密钥
+  channelKek:
+    name: gateway-channel-kek
+    key: kek
   # 离职断权同步用的 Keycloak 服务账号客户端口令（staff realm 的 portal-sync 客户端）。
   # 内置 Keycloak 导入 realm 时以此作为客户端口令；外部 IdP 时填该 IdP 上同名客户端的口令
   idpSync:
@@ -189,6 +194,9 @@ portal:
     # 留存清理：结算明细（先核对 ClickHouse 已有，缺的保留并让 Job 失败告警）、内容安全命中记录
     pruneUsageRecordsSchedule: "11 4 * * *"
     pruneModerationEventsSchedule: "13 4 * * *"
+    # 渠道投影与成本价同步（兜底重试；接口改动与价目表发布时已即时投影）、内部实验隔离巡检（ADR-0018）
+    projectChannelsSchedule: "*/10 * * * *"
+    experimentGuardSchedule: "*/5 * * * *"
     # 用量明细归档（portal_worker）：每月 3 日 UTC 05:07，导出到对象存储后删除 ClickHouse 分区
     archiveUsageSchedule: "7 5 3 * *"
   # 资金入口（方案 5.8、7.3）。回调地址 = notifyBaseUrl + /api/v1/payments/<渠道>/notify，须公网可达。
@@ -413,3 +421,45 @@ ingress:
   # 单点登录 → Keycloak
   ssoHost: ""
 # 请求体上限（方案 3.1 入口限包体）、流式响应的读超时等按所用入口控制器写在 annotations 里
+
+# ---------------------------------------------------------------------------
+# 内部实验渠道（P3 订阅实验，ADR-0018）：CLIProxyAPI，独立命名空间＋网络隔离。
+# 部署说明与隔离验证见 docs/poc/P3-subscription-experiment.md
+# ---------------------------------------------------------------------------
+experiment:
+  cliproxyapi:
+    enabled: false
+    namespace: gateway-experiment
+    # 命名空间须由运维预建（配置 Secret 要先放进去），建议带 Pod 安全基线标签
+    # pod-security.kubernetes.io/enforce=restricted；设为 true 则由 chart 建（Secret 之后再补，Pod 会等它）
+    createNamespace: false
+    image:
+      repository: eceasy/cli-proxy-api
+      # 按 digest 锁定（2026-12-14 构建）；升级须重跑串联实测
+      digest: sha256:e3f99bc030c78a8300dfa2ec0e408a3c7afd8e4d94ab8c0ee7f0012802089663
+    # 配置文件（客户端 key、上游凭证；management.secret-key 留空、oauth.auth-dir: /data/auths）
+    # 放在运维于实验命名空间预建的 Secret 里
+    configSecret:
+      name: gateway-cliproxyapi
+      key: config.yaml
+    # OAuth 订阅凭证目录；persistent=false 时用 emptyDir（重启即丢，只用于测试）
+    authStorage:
+      persistent: true
+      size: 1Gi
+      storageClassName: ""
+    resources:
+      requests: { cpu: 100m, memory: 128Mi }
+      limits: { memory: 512Mi }
+    # 专用节点（物理隔离）：例如给实验节点打 gateway.platform/pool=experiment 标签与同名污点
+    nodeSelector: {}
+    tolerations: []
+    # 出站只放行公网 443；以下网段（集群、内网）一律拒绝
+    egressDeniedCidrs:
+      - 10.0.0.0/8
+      - 172.16.0.0/12
+      - 192.168.0.0/16
+      - 100.64.0.0/10
+      - 169.254.0.0/16
+      - 127.0.0.0/8
+    # 额外放行的出站（NetworkPolicy egress 规则，原样写入），例如企业出口代理
+    extraEgress: []
