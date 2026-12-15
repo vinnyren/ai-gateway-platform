@@ -2,6 +2,7 @@
 
 P1：内控侧主体（部门、员工、项目、令牌）、审计、角色绑定与审批。
 P2：价目表；客户组织、成员，令牌归属扩展为「部门＋员工」或「客户组织＋成员」；账本；套餐。
+P3：渠道（合规等级、凭证密文、投影状态）；部门的内部实验权限。
 """
 
 import enum
@@ -31,6 +32,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
+from gw_domain.catalog import ComplianceLevel, Provider
 from gw_domain.identity import SubjectType
 
 
@@ -87,6 +89,8 @@ class Department(Timestamped, Base):
     # 门户第二层配额（方案 5.4）：日对账发现周期花费超出预算时停用 team，下一周期或预算调高后恢复。
     # 只记录由对账任务发起的停用，恢复时不会解封人工封禁的 team
     budget_suspended: Mapped[bool] = mapped_column(Boolean, server_default=false(), default=False)
+    # 内部实验权限（ADR-0018）：开通后 team 白名单加 internal-experiment 组，可调用 exp/ 模型
+    experiment_access: Mapped[bool] = mapped_column(Boolean, server_default=false(), default=False)
 
 
 class EmployeeStatus(enum.StrEnum):
@@ -934,6 +938,67 @@ class ModelListing(Base):
     hidden: Mapped[bool] = mapped_column(Boolean, server_default=false())
     sort_order: Mapped[int] = mapped_column(server_default=text("0"))
     updated_by: Mapped[str] = mapped_column(String(255))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class ChannelStatus(enum.StrEnum):
+    ACTIVE = "active"  # 投影进 LiteLLM
+    DISABLED = "disabled"  # 从 LiteLLM 移除，可恢复
+    ARCHIVED = "archived"  # 永久下线，不可恢复
+
+
+def _values(e: type[enum.Enum]) -> list[str]:
+    return [str(m.value) for m in e]
+
+
+class Channel(Base):
+    """渠道（cleanroom/channels.md）。name、model、compliance_level 创建后不可改（ADR-0018）。
+
+    name 即 LiteLLM 部署的 model_info.id、用量事件的 channel_id、价目表 channels 的键。
+    凭证用渠道主密钥环加密（附加数据绑定渠道 id），任何接口都不回显。
+    """
+
+    __tablename__ = "channel"
+    __table_args__ = (
+        CheckConstraint("weight BETWEEN 1 AND 1000", name="channel_weight_range"),
+        CheckConstraint("priority BETWEEN 0 AND 100", name="channel_priority_range"),
+        CheckConstraint(
+            "(secret_kek IS NULL) = (secret_sealed IS NULL)", name="channel_secret_complete"
+        ),
+        # 与 gw_domain.catalog.check_channel 相同的规则，在库里再守一道
+        CheckConstraint(
+            "(compliance_level = 'internal_experiment') = (model LIKE 'exp/%')",
+            name="channel_experiment_prefix",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    name: Mapped[str] = mapped_column(String(63), unique=True)
+    model: Mapped[str] = mapped_column(String(128), index=True)
+    compliance_level: Mapped[ComplianceLevel] = mapped_column(
+        Enum(ComplianceLevel, name="compliance_level", values_callable=_values)
+    )
+    provider: Mapped[Provider] = mapped_column(
+        Enum(Provider, name="channel_provider", values_callable=_values)
+    )
+    upstream_model: Mapped[str] = mapped_column(String(200))
+    base_url: Mapped[str | None] = mapped_column(String(500))
+    secret_kek: Mapped[str | None] = mapped_column(String(64))
+    secret_sealed: Mapped[bytes | None] = mapped_column(LargeBinary)
+    weight: Mapped[int] = mapped_column(server_default=text("1"), default=1)
+    priority: Mapped[int] = mapped_column(server_default=text("0"), default=0)
+    status: Mapped[ChannelStatus] = mapped_column(
+        Enum(ChannelStatus, name="channel_status", values_callable=_values),
+        default=ChannelStatus.ACTIVE,
+    )
+    projected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    projection_error: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

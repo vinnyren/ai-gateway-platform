@@ -1,0 +1,208 @@
+"""渠道管理与投影（方案 5.16、cleanroom/channels.md、ADR-0018）。
+
+门户是渠道的唯一来源；LiteLLM 里的部署是投影，model_info.id = 渠道名，随时可从门户状态重放：
+- 启用的渠道 → 部署：模型名、上游、凭证、权重、优先级、按合规等级写死的 access group，
+  以及当前价目表里该渠道的成本价（LiteLLM 只用它计部门原生预算的花费）
+- 停用、归档的渠道 → 删除部署
+
+投影期间持渠道行锁：同一渠道的投影（接口改动、价目表发布、定时同步）串行，后到者读到的是最新状态。
+写库与投影分两步：写库提交后才投影，投影失败只记 projection_error，不回滚门户状态，
+由 project-channels 任务重试。
+"""
+
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Any
+from urllib.parse import urlsplit
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from gw_contracts.clickhouse import ClickHouse
+from gw_contracts.content_archive import KeyRing
+from gw_contracts.litellm_admin import Deployment, LiteLLMAdmin, LiteLLMAdminError
+from gw_domain.catalog import (
+    ComplianceLevel,
+    Provider,
+    access_group,
+    litellm_cost_fields,
+    litellm_model,
+)
+from gw_domain.price_book import PriceBook
+from gw_domain.pricing import PriceRule
+from portal_api.models import Channel, ChannelStatus
+from portal_api.price_book import latest
+from portal_api.settings import Settings
+
+COMPLIANCE_FIELD = "gw_compliance_level"
+HEALTH_WINDOW = timedelta(minutes=15)
+DEGRADED_RATE = 0.2
+DEGRADED_MIN_CALLS = 10
+
+
+class ChannelError(Exception):
+    def __init__(self, status: int, detail: str) -> None:
+        super().__init__(detail)
+        self.status = status
+        self.detail = detail
+
+
+class SecretBox:
+    """渠道凭证的加解密。主密钥环与内容留存、实名分开（第三把密钥）；附加数据绑定渠道 id，
+    密文不能挪到别的渠道下解开。"""
+
+    def __init__(self, ring: KeyRing) -> None:
+        self._ring = ring
+
+    @classmethod
+    def from_settings(cls, settings: Settings) -> "SecretBox | None":
+        spec = settings.channel_kek.get_secret_value()
+        return cls(KeyRing.parse(spec)) if spec else None
+
+    def seal(self, channel_id: uuid.UUID, secret: str) -> tuple[str, bytes]:
+        return self._ring.wrap(secret.encode(), f"channel/{channel_id}")
+
+    def open(self, channel: Channel) -> str | None:
+        if channel.secret_kek is None or channel.secret_sealed is None:
+            return None
+        return self._ring.unwrap(
+            channel.secret_kek, channel.secret_sealed, f"channel/{channel.id}"
+        ).decode()
+
+
+def check_base_url(url: str | None, level: ComplianceLevel, *, prod: bool) -> None:
+    """生产环境的外部渠道只能走 https；内部实验渠道指向集群内服务（CLIProxyAPI），允许 http。"""
+    if url is None:
+        return
+    parts = urlsplit(url)
+    if parts.scheme not in ("https", "http") or not parts.hostname:
+        raise ChannelError(422, "base_url must be an absolute http(s) URL")
+    if parts.username or parts.password:
+        raise ChannelError(422, "base_url must not carry credentials")
+    if parts.scheme == "http" and prod and level is not ComplianceLevel.INTERNAL_EXPERIMENT:
+        raise ChannelError(422, "base_url must use https")
+
+
+def state(channel: Channel) -> dict[str, Any]:
+    """审计与接口用的快照：不含任何凭证材料。"""
+    return {
+        "name": channel.name,
+        "model": channel.model,
+        "compliance_level": channel.compliance_level.value,
+        "provider": channel.provider.value,
+        "upstream_model": channel.upstream_model,
+        "base_url": channel.base_url,
+        "has_secret": channel.secret_sealed is not None,
+        "weight": channel.weight,
+        "priority": channel.priority,
+        "status": channel.status.value,
+    }
+
+
+def desired_deployment(channel: Channel, secret: str | None, cost: PriceRule | None) -> Deployment:
+    params: dict[str, Any] = {
+        "model": litellm_model(channel.provider, channel.upstream_model),
+        "weight": channel.weight,
+        # LiteLLM 的 order 从 1 起、小者优先；门户 priority 从 0 起
+        "order": channel.priority + 1,
+    }
+    if secret is not None:
+        params["api_key"] = secret
+    if channel.base_url is not None:
+        params["api_base"] = channel.base_url
+    if cost is not None:
+        params.update(litellm_cost_fields(cost))
+    return Deployment(
+        model_id=channel.name,
+        model_name=channel.model,
+        litellm_params=params,
+        model_info={
+            # 按合规等级写死（ADR-0018），没有任何输入能改变它
+            "access_groups": [access_group(channel.compliance_level)],
+            COMPLIANCE_FIELD: channel.compliance_level.value,
+        },
+    )
+
+
+async def current_book(session: AsyncSession) -> PriceBook | None:
+    row = await latest(session)
+    return PriceBook.parse(row.content) if row is not None else None
+
+
+async def project(
+    sessionmaker: async_sessionmaker[AsyncSession],
+    admin: LiteLLMAdmin,
+    box: SecretBox | None,
+    channel_id: uuid.UUID,
+) -> str | None:
+    """把一个渠道投影到 LiteLLM。返回错误说明，成功时为 None。"""
+    async with sessionmaker() as session, session.begin():
+        channel = await session.get(
+            Channel, channel_id, with_for_update=True, populate_existing=True
+        )
+        if channel is None:
+            return "channel not found"
+        try:
+            if channel.status is ChannelStatus.ACTIVE:
+                if channel.secret_sealed is not None and box is None:
+                    raise ChannelError(503, "channel KEK is not configured")
+                secret = box.open(channel) if box is not None else None
+                book = await current_book(session)
+                cost = book.cost_rule(channel.name) if book is not None else None
+                await admin.ensure_deployment(desired_deployment(channel, secret, cost))
+            else:
+                await admin.delete_deployment(channel.name)
+        except (LiteLLMAdminError, ChannelError) as exc:
+            channel.projection_error = str(exc)[:1000]
+            return channel.projection_error
+        channel.projected_at = datetime.now(UTC)
+        channel.projection_error = None
+        return None
+
+
+async def project_all(
+    sessionmaker: async_sessionmaker[AsyncSession],
+    admin: LiteLLMAdmin,
+    box: SecretBox | None,
+) -> dict[str, str]:
+    """重放全部渠道。返回 {渠道名: 错误}；空表示全部成功。"""
+    async with sessionmaker() as session:
+        rows = (await session.execute(select(Channel.id, Channel.name))).all()
+    errors: dict[str, str] = {}
+    for channel_id, name in rows:
+        error = await project(sessionmaker, admin, box, channel_id)
+        if error is not None:
+            errors[name] = error
+    return errors
+
+
+@dataclass(frozen=True, slots=True)
+class Health:
+    status: str  # idle / healthy / degraded
+    calls: int
+    failed: int
+    window_minutes: int
+
+
+async def health(ch: ClickHouse, name: str, now: datetime | None = None) -> Health:
+    """最近 15 分钟该渠道的调用与失败数（只读，自动摘除由 LiteLLM 冷却负责）。"""
+    now = now or datetime.now(UTC)
+    rows = await ch.query(
+        "SELECT count() AS calls, countIf(NOT succeeded) AS failed FROM usage_event"
+        " WHERE channel_id = {name:String} AND occurred_at >= {since:DateTime64(3, 'UTC')}",
+        {"name": name, "since": (now - HEALTH_WINDOW).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]},
+    )
+    calls = int(rows[0]["calls"]) if rows else 0
+    failed = int(rows[0]["failed"]) if rows else 0
+    if calls == 0:
+        status = "idle"
+    elif calls >= DEGRADED_MIN_CALLS and failed / calls >= DEGRADED_RATE:
+        status = "degraded"
+    else:
+        status = "healthy"
+    return Health(status, calls, failed, int(HEALTH_WINDOW.total_seconds() // 60))
+
+
+def provider_of(value: str) -> Provider:
+    return Provider(value)

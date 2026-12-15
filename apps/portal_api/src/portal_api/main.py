@@ -9,11 +9,12 @@ from gw_contracts.clickhouse import ClickHouse
 from gw_contracts.content_archive import ContentKeyStore, KeyRing, ObjectStore
 from gw_contracts.litellm_admin import LiteLLMAdmin
 from gw_domain.payments import Channel
-from portal_api import kyc
+from portal_api import channels, kyc
 from portal_api.api import (
     approval_routes,
     audit_routes,
     catalog_routes,
+    channel_routes,
     compliance_routes,
     content_routes,
     credit_routes,
@@ -161,6 +162,7 @@ def create_app(
     app.state.vouchers = vouchers
     app.state.token_verifier = token_verifier or _verifier(settings)
     app.state.kyc_vault = kyc.Vault.from_settings(settings)
+    app.state.channel_box = channels.SecretBox.from_settings(settings)
     app.state.kyc_verifier = kyc.build_verifier(settings)
     app.include_router(router)
     app.include_router(approval_routes.router)
@@ -176,6 +178,7 @@ def create_app(
     app.include_router(moderation_routes.router)
     app.include_router(catalog_routes.router)
     app.include_router(compliance_routes.router)
+    app.include_router(channel_routes.router)
 
     @app.get("/healthz", tags=["ops"])
     async def healthz() -> dict[str, str]:

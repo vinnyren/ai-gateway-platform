@@ -4,6 +4,9 @@
 - 部门 → team：team_id = dept-<部门 uuid>，确定性生成，ensure_team 幂等，可随时重放
 - 客户组织 → team：team_id = org-<客户组织 uuid>，开户时建立；metadata 带价格等级，
   插件据此在快照里查售价（价格等级放在 team 上，改等级只需改一个 team，不必改每个 key）
+- team 的模型白名单只列 access group（ADR-0018）：客户组织 ["gw-public"]，部门 ["gw-public"]，
+  开通内部实验权限的部门再加 "internal-experiment"。白名单留空在 LiteLLM 里等于全部模型，
+  所以门户的 team 永远带白名单
 - 令牌 → key：key_alias = 门户令牌 id。签发分三步：
   落库 pending → LiteLLM 签发 → 加行锁复查后回写 active。
   中途失败留下的 pending 由 reconcile_pending_tokens 收尾：LiteLLM 里若已有同名 key，
@@ -20,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from gw_contracts.events import CUSTOMER_ORG_FIELD
 from gw_contracts.litellm_admin import IssuedKey, LiteLLMAdmin, TeamBudget
+from gw_domain.catalog import team_groups
 from gw_domain.money import MICRO_PER_YUAN
 from portal_api import audit
 from portal_api.models import ApiToken, CustomerOrg, Department, TokenStatus
@@ -53,6 +57,7 @@ async def project_department(admin: LiteLLMAdmin, department: Department) -> Non
     await admin.ensure_team(
         team_id_for(department.id),
         department.name,
+        models=team_groups(experiment=department.experiment_access),
         metadata={"department_id": str(department.id), "retain_content": department.retain_content},
         budget=team_budget(department),
     )
@@ -63,6 +68,7 @@ async def project_customer_org(admin: LiteLLMAdmin, org: CustomerOrg) -> None:
     await admin.ensure_team(
         team_id_for_org(org.id),
         org.name,
+        models=team_groups(experiment=False),  # 客户组织永不开放内部实验（ADR-0018）
         metadata={
             CUSTOMER_ORG_FIELD: str(org.id),
             "kind": "customer",
@@ -167,3 +173,32 @@ async def reconcile_pending_tokens(
             )
             done += 1
     return done
+
+
+async def expected_team_models(session: AsyncSession) -> dict[str, list[str]]:
+    """门户状态下每个 team 应有的模型白名单。"""
+    expected: dict[str, list[str]] = {}
+    for dept_id, experiment in (
+        await session.execute(select(Department.id, Department.experiment_access))
+    ).all():
+        expected[team_id_for(dept_id)] = team_groups(experiment=experiment)
+    for (org_id,) in (await session.execute(select(CustomerOrg.id))).all():
+        expected[team_id_for_org(org_id)] = team_groups(experiment=False)
+    return expected
+
+
+async def sync_team_models(
+    sessionmaker: async_sessionmaker[AsyncSession], admin: LiteLLMAdmin
+) -> list[str]:
+    """把 LiteLLM 里门户 team 的模型白名单改回门户状态（只改 models，不动预算与 metadata）。
+    返回改动过的 team id。门户状态里没有、LiteLLM 里也还没建的 team 不处理。"""
+    async with sessionmaker() as session:
+        expected = await expected_team_models(session)
+    fixed: list[str] = []
+    for team in await admin.list_teams():
+        team_id = str(team.get("team_id"))
+        want = expected.get(team_id)
+        if want is not None and list(team.get("models") or []) != want:
+            await admin.set_team_models(team_id, want)
+            fixed.append(team_id)
+    return fixed

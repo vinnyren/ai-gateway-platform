@@ -144,6 +144,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/channels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Channels */
+        get: operations["list_channels_api_v1_channels_get"];
+        put?: never;
+        /** Create Channel */
+        post: operations["create_channel_api_v1_channels_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channel_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Channel */
+        get: operations["get_channel_api_v1_channels__channel_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update Channel */
+        patch: operations["update_channel_api_v1_channels__channel_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/channels/{channel_id}/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Channel Health */
+        get: operations["channel_health_api_v1_channels__channel_id__health_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channel_id}/secret": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Rotate Secret */
+        put: operations["rotate_secret_api_v1_channels__channel_id__secret_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/compliance/checklist": {
         parameters: {
             query?: never;
@@ -739,6 +809,23 @@ export interface paths {
         put?: never;
         /** Create Employee */
         post: operations["create_employee_api_v1_departments__department_id__employees_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/departments/{department_id}/experiment-access": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Experiment Access */
+        put: operations["set_experiment_access_api_v1_departments__department_id__experiment_access_put"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1722,6 +1809,119 @@ export interface components {
             /** Tail Hash */
             tail_hash: string;
         };
+        /** ChannelHealthOut */
+        ChannelHealthOut: {
+            /** Calls */
+            calls: number;
+            /** Failed */
+            failed: number;
+            /** Name */
+            name: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "idle" | "healthy" | "degraded";
+            /** Window Minutes */
+            window_minutes: number;
+        };
+        /** ChannelIn */
+        ChannelIn: {
+            /** Base Url */
+            base_url?: string | null;
+            compliance_level: components["schemas"]["ComplianceLevel"];
+            /** Model */
+            model: string;
+            /** Name */
+            name: string;
+            /**
+             * Priority
+             * @default 0
+             */
+            priority: number;
+            provider: components["schemas"]["Provider"];
+            /** Secret */
+            secret?: string | null;
+            /** Upstream Model */
+            upstream_model: string;
+            /**
+             * Weight
+             * @default 1
+             */
+            weight: number;
+        };
+        /** ChannelOut */
+        ChannelOut: {
+            /** Base Url */
+            base_url: string | null;
+            /** Compliance Level */
+            compliance_level: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Created By */
+            created_by: string;
+            /** Has Secret */
+            has_secret: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Model */
+            model: string;
+            /** Name */
+            name: string;
+            /** Priority */
+            priority: number;
+            /** Projected At */
+            projected_at: string | null;
+            /** Projection Error */
+            projection_error: string | null;
+            /** Provider */
+            provider: string;
+            /** Status */
+            status: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Upstream Model */
+            upstream_model: string;
+            /** Weight */
+            weight: number;
+        };
+        /**
+         * ChannelPatch
+         * @description name、model、compliance_level、provider 不可改（ADR-0018），要换就新建渠道。
+         */
+        ChannelPatch: {
+            /** Base Url */
+            base_url?: string | null;
+            /**
+             * Clear Base Url
+             * @default false
+             */
+            clear_base_url: boolean;
+            /** Note */
+            note?: string | null;
+            /** Priority */
+            priority?: number | null;
+            /** Status */
+            status?: ("active" | "disabled" | "archived") | null;
+            /** Upstream Model */
+            upstream_model?: string | null;
+            /** Weight */
+            weight?: number | null;
+        };
+        /** ChannelSecretIn */
+        ChannelSecretIn: {
+            /** Secret */
+            secret: string;
+        };
         /** ChecklistItemOut */
         ChecklistItemOut: {
             /** Key */
@@ -1768,6 +1968,11 @@ export interface components {
             /** Pay Url */
             pay_url: string | null;
         };
+        /**
+         * ComplianceLevel
+         * @enum {string}
+         */
+        ComplianceLevel: "official" | "domestic_subscription" | "internal_experiment";
         /** CostReportOut */
         CostReportOut: {
             /** Computed At */
@@ -1927,6 +2132,8 @@ export interface components {
             budget_period: string | null;
             /** Budget Suspended */
             budget_suspended: boolean;
+            /** Experiment Access */
+            experiment_access: boolean;
             /**
              * Id
              * Format: uuid
@@ -1971,6 +2178,13 @@ export interface components {
             idp_subject: string;
             /** Status */
             status: string;
+        };
+        /** ExperimentAccessIn */
+        ExperimentAccessIn: {
+            /** Enabled */
+            enabled: boolean;
+            /** Note */
+            note: string;
         };
         /** GraceDaysIn */
         GraceDaysIn: {
@@ -2621,6 +2835,12 @@ export interface components {
             /** Name */
             name: string;
         };
+        /**
+         * Provider
+         * @description 上游类型；值即 LiteLLM 的 provider 前缀（openai_compatible 除外）。
+         * @enum {string}
+         */
+        Provider: "openai" | "anthropic" | "gemini" | "vertex_ai" | "bedrock" | "deepseek" | "dashscope" | "volcengine" | "zai" | "moonshot" | "openai_compatible";
         /**
          * QuoteIn
          * @description 按某个价目表版本试算一次调用：给 model 算售价，给 channel 算成本价，可同时给。
@@ -3368,6 +3588,191 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GraceDaysOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_channels_api_v1_channels_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelOut"][];
+                };
+            };
+        };
+    };
+    create_channel_api_v1_channels_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChannelIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_channel_api_v1_channels__channel_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_channel_api_v1_channels__channel_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChannelPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    channel_health_api_v1_channels__channel_id__health_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelHealthOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rotate_secret_api_v1_channels__channel_id__secret_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChannelSecretIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChannelOut"];
                 };
             };
             /** @description Validation Error */
@@ -4739,6 +5144,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EmployeeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_experiment_access_api_v1_departments__department_id__experiment_access_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                department_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExperimentAccessIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DepartmentOut"];
                 };
             };
             /** @description Validation Error */

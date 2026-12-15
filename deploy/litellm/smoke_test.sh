@@ -7,6 +7,7 @@
 #   5. 调用内容入队待留存；关闭留存的部门（team metadata.retain_content=false）不入队
 #   6. 部门硬预算：team 花费超过 max_budget 后返回 429（budget_exceeded）
 #   7. 门户配额停用：/team/block 后该 team 的令牌被拒，再投影（/team/update）不会解封，/team/unblock 恢复
+#   8. 内部实验模型隔离（ADR-0018）：access group 与插件硬过滤各自挡住客户组织
 set -euo pipefail
 IMAGE="${1:?usage: smoke_test.sh <image>}"
 
@@ -160,4 +161,9 @@ code=$(call_blocked_team)
   || { cat /tmp/block.json; echo; echo "封禁后调用未被拒绝（$code）"; exit 1; }
 curl -sf localhost:4000/team/unblock "${admin[@]}" -d '{"team_id":"dept-smoke-block"}' >/dev/null
 [ "$(call_blocked_team)" = 200 ] || { cat /tmp/block.json; echo "解封后调用失败"; exit 1; }
+echo "ok"
+
+echo "== 8. 内部实验模型隔离"
+"$(dirname "$0")/experiment_isolation_check.sh" http://localhost:4000 sk-smoke \
+  || { docker logs gw-litellm | tail -50; exit 1; }
 echo "ok"

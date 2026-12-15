@@ -1,0 +1,17 @@
+# kind 端到端集群：一个控制面节点跑平台；一个带污点的工作节点只给内部实验渠道（CLIProxyAPI）用，
+# 验证「专用节点」这一层物理隔离（ADR-0018）。kind 默认 CNI（kindnet）执行 NetworkPolicy
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+  - role: control-plane
+  - role: worker
+    labels:
+      gateway.platform/pool: experiment
+    kubeadmConfigPatches:
+      - |
+        kind: JoinConfiguration
+        nodeRegistration:
+          taints:
+            - key: gateway.platform/pool
+              value: experiment
+              effect: NoSchedule

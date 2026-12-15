@@ -320,6 +320,9 @@ app.kubernetes.io/component: {{ index . 1 }}
 - name: PORTAL_KYC_DIGEST_KEY
   valueFrom:
     secretKeyRef: { name: {{ .Values.secrets.kyc.name }}, key: {{ .Values.secrets.kyc.digestKeyKey }} }
+- name: PORTAL_CHANNEL_KEK
+  valueFrom:
+    secretKeyRef: { name: {{ .Values.secrets.channelKek.name }}, key: {{ .Values.secrets.channelKek.key }} }
 - name: PORTAL_CONTENT_RETENTION_MONTHS
   value: {{ .Values.portal.contentRetentionMonths | quote }}
 - name: PORTAL_USAGE_RECORD_RETENTION_DAYS

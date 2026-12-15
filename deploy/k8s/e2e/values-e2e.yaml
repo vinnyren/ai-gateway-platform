@@ -82,3 +82,22 @@ ingress:
   apiHost: api.e2e.local
   portalHost: portal.e2e.local
   ssoHost: sso.e2e.local
+
+# 内部实验渠道（ADR-0018）：CLIProxyAPI 跑在带污点的专用工作节点（kind.yaml）上，
+# 上游是同节点、同命名空间里的假 OpenAI 上游（run.sh 预建），只额外放行到它的出站
+experiment:
+  cliproxyapi:
+    enabled: true
+    authStorage: { persistent: false }
+    resources:
+      requests: { cpu: 10m, memory: 32Mi }
+      limits: { memory: 256Mi }
+    nodeSelector: { gateway.platform/pool: experiment }
+    tolerations:
+      - { key: gateway.platform/pool, operator: Equal, value: experiment, effect: NoSchedule }
+    extraEgress:
+      - to:
+          - podSelector:
+              matchLabels: { app.kubernetes.io/name: e2e-fake-openai }
+        ports:
+          - { port: 9000, protocol: TCP }

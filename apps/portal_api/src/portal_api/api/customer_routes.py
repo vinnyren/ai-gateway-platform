@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from gw_contracts.litellm_admin import LiteLLMAdminError
+from gw_domain.catalog import ChannelRuleError, check_token_models
 from gw_domain.price_book import PriceBook
 from portal_api import audit, customer, token_issue
 from portal_api.api.deps import (
@@ -293,6 +294,10 @@ async def issue_token(
     litellm: LiteLLMDep,
 ) -> IssuedCustomerTokenOut:
     await customer.load_org(session, org_id)
+    try:
+        check_token_models(body.models, customer=True, experiment_access=False)  # ADR-0018
+    except ChannelRuleError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
     me = await member_of(session, principal)
     for_self = body.member_id is None or (me is not None and body.member_id == me.id)
     if for_self:

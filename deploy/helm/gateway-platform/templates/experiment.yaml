@@ -1,0 +1,176 @@
+{{- /*
+内部实验渠道（P3 订阅实验，方案 5.16、ADR-0018）：CLIProxyAPI（MIT），只部署、不改源码。
+
+隔离：
+- 独立命名空间；命名空间内默认拒绝一切出入站
+- 入站只放行本 release 的 LiteLLM Pod（门户、worker 等其他组件都连不上）
+- 出站只放行 DNS 与公网（排除私网段：连不上集群内的数据库、Valkey、对象存储），另加 extraEgress
+- 可选专用节点（nodeSelector＋tolerations）
+- 管理接口关闭（配置里 management.secret-key 留空即 404），请求日志与用量统计关闭
+
+配置文件含客户端 key 与上游凭证，放在运维预建的 Secret 里，chart 不生成。
+门户的内部实验渠道指向 http://<fullname>-cliproxyapi.<命名空间>.svc:8317/v1。
+*/ -}}
+{{- $cpa := .Values.experiment.cliproxyapi -}}
+{{- if $cpa.enabled }}
+{{- $fullname := include "gw.fullname" . -}}
+{{- $ns := $cpa.namespace -}}
+{{- if $cpa.createNamespace }}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $ns }}
+  labels:
+    {{- include "gw.labels" . | nindent 4 }}
+    gateway.platform/compliance-level: internal_experiment
+    # 与 Pod 的安全基线一致：非 root、只读根文件系统、去掉全部能力
+    pod-security.kubernetes.io/enforce: restricted
+---
+{{- end }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fullname }}-experiment-default-deny
+  namespace: {{ $ns }}
+  labels: {{- include "gw.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fullname }}-cliproxyapi
+  namespace: {{ $ns }}
+  labels: {{- include "gw.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: {{- include "gw.selector" (list . "cliproxyapi") | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: {{ .Release.Namespace }} }
+          podSelector:
+            matchLabels: {{- include "gw.selector" (list . "litellm") | nindent 14 }}
+      ports:
+        - { port: 8317, protocol: TCP }
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: kube-system }
+          podSelector:
+            matchLabels: { k8s-app: kube-dns }
+      ports:
+        - { port: 53, protocol: UDP }
+        - { port: 53, protocol: TCP }
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: {{- toYaml $cpa.egressDeniedCidrs | nindent 14 }}
+      ports:
+        - { port: 443, protocol: TCP }
+    {{- with $cpa.extraEgress }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+---
+{{- if $cpa.authStorage.persistent }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $fullname }}-cliproxyapi-auth
+  namespace: {{ $ns }}
+  labels: {{- include "gw.labels" . | nindent 4 }}
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with $cpa.authStorage.storageClassName }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests: { storage: {{ $cpa.authStorage.size }} }
+---
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}-cliproxyapi
+  namespace: {{ $ns }}
+  labels:
+    {{- include "gw.labels" . | nindent 4 }}
+    app.kubernetes.io/component: cliproxyapi
+spec:
+  replicas: 1  # OAuth 凭证目录是单写者（bbolt），不做多副本
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: {{- include "gw.selector" (list . "cliproxyapi") | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "gw.selector" (list . "cliproxyapi") | nindent 8 }}
+      annotations:
+        checksum/values: {{ $cpa | toJson | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- with $cpa.nodeSelector }}
+      nodeSelector: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $cpa.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "gw.podSecurity" . | nindent 8 }}
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+      containers:
+        - name: cliproxyapi
+          image: "{{ $cpa.image.repository }}@{{ $cpa.image.digest }}"
+          imagePullPolicy: IfNotPresent
+          command: ["/CLIProxyAPI/CLIProxyAPI", "-config", "/etc/cliproxyapi/config.yaml"]
+          env:
+            - { name: TZ, value: Asia/Shanghai }
+          ports:
+            - { name: http, containerPort: 8317 }
+          readinessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket: { port: http }
+            periodSeconds: 20
+          resources: {{- toYaml $cpa.resources | nindent 12 }}
+          securityContext:
+            {{- include "gw.containerSecurity" . | nindent 12 }}
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - { name: config, mountPath: /etc/cliproxyapi, readOnly: true }
+            # 配置里 oauth.auth-dir 须为 /data/auths
+            - { name: auth, mountPath: /data }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: config
+          secret:
+            secretName: {{ $cpa.configSecret.name }}
+            items:
+              - { key: {{ $cpa.configSecret.key }}, path: config.yaml }
+        - name: auth
+          {{- if $cpa.authStorage.persistent }}
+          persistentVolumeClaim: { claimName: {{ $fullname }}-cliproxyapi-auth }
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}-cliproxyapi
+  namespace: {{ $ns }}
+  labels:
+    {{- include "gw.labels" . | nindent 4 }}
+    app.kubernetes.io/component: cliproxyapi
+spec:
+  selector: {{- include "gw.selector" (list . "cliproxyapi") | nindent 4 }}
+  ports:
+    - { name: http, port: 8317, targetPort: http }
+{{- end }}

@@ -37,6 +37,7 @@ docker build -f deploy/portal-web/Dockerfile -t <registry>/gateway-portal-web:<t
 | `gateway-valkey` | `password` | Valkey 口令（内置 Sentinel 模式下哨兵也用它）；外部 Sentinel 的哨兵另有口令时再加一个键，填到 `secrets.valkey.sentinelPasswordKey` |
 | `gateway-clickhouse` | `password` | ClickHouse 用户 `gateway` 的口令 |
 | `gateway-content-kek` | `kek` | 内容留存主密钥环 `id:base64(32 字节)`（ADR-0016） |
+| `gateway-channel-kek` | `kek` | 渠道凭证（上游 API key）加密主密钥环 `id:base64(32 字节)`，与内容留存、实名分开 |
 | `gateway-kyc` | `kek`、`digest-key` | 实名证件号加密主密钥环 `id:base64(32 字节)` 与去重摘要密钥（≥32 字节，上线后不可更换） |
 | `gateway-idp-sync` | `client-secret` | staff realm `portal-sync` 客户端口令（离职断权同步只读用户目录；内置 Keycloak 导入 realm 时用作该客户端口令）。`portal.idpSync.enabled=false` 时不需要 |
 | `gateway-content-s3` | `access-key`、`secret-key` | 内容留存对象存储 |

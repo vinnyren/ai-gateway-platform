@@ -6,7 +6,7 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Query, Request, status
 from sqlalchemy import select
 
-from portal_api import approvals
+from portal_api import approvals, channels
 from portal_api.api.deps import ActorDep, LiteLLMDep, PrincipalDep, SessionDep, require
 from portal_api.api.schemas import (
     ApprovalOut,
@@ -17,6 +17,7 @@ from portal_api.api.schemas import (
 from portal_api.authz import employee_of
 from portal_api.budget import DEPARTMENT_BUDGET
 from portal_api.models import Approval, ApprovalStatus, Department, RoleBinding
+from portal_api.price_book import PRICE_BOOK_PUBLISH
 
 router = APIRouter(prefix="/api/v1")
 
@@ -129,6 +130,12 @@ async def approve(
     await session.commit()
     # 网关侧生效；失败时审批单停在 approved，由重放任务收尾，调用方从 status 得知
     await approvals.project_and_mark_applied(request.app.state.sessionmaker, litellm, approval.id)
+    if approval.type == PRICE_BOOK_PUBLISH.type:
+        # 新价目表的渠道成本价同步到 LiteLLM 部署（部门原生预算按它计花费）；
+        # 失败记在渠道的 projection_error 上，由 project-channels 任务重试
+        await channels.project_all(
+            request.app.state.sessionmaker, litellm, request.app.state.channel_box
+        )
     await session.refresh(approval)
     return approval
 

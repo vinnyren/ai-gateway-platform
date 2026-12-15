@@ -1,0 +1,298 @@
+"""渠道管理（cleanroom/channels.md）与部门的内部实验权限（ADR-0018）。
+
+写库提交后立即投影；投影失败不回滚，接口照常返回，projection_error 给出原因，
+由 project-channels 任务重试。
+"""
+
+import uuid
+from datetime import UTC, datetime
+
+from fastapi import APIRouter, HTTPException, Request, status
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from gw_contracts.litellm_admin import LiteLLMAdminError
+from gw_domain.catalog import ChannelRuleError, ComplianceLevel, check_channel, team_groups
+from portal_api import audit, channels, projection, token_issue
+from portal_api.api.deps import ActorDep, LiteLLMDep, PrincipalDep, SessionDep, require
+from portal_api.api.schemas import (
+    ChannelHealthOut,
+    ChannelIn,
+    ChannelOut,
+    ChannelPatch,
+    ChannelSecretIn,
+    DepartmentOut,
+    ExperimentAccessIn,
+)
+from portal_api.models import Channel, ChannelStatus, Department
+
+router = APIRouter(prefix="/api/v1")
+
+
+def _out(channel: Channel) -> ChannelOut:
+    return ChannelOut(
+        id=channel.id,
+        name=channel.name,
+        model=channel.model,
+        compliance_level=channel.compliance_level.value,
+        provider=channel.provider.value,
+        upstream_model=channel.upstream_model,
+        base_url=channel.base_url,
+        has_secret=channel.secret_sealed is not None,
+        weight=channel.weight,
+        priority=channel.priority,
+        status=channel.status.value,
+        projected_at=channel.projected_at,
+        projection_error=channel.projection_error,
+        created_by=channel.created_by,
+        created_at=channel.created_at,
+        updated_at=channel.updated_at,
+    )
+
+
+def _http(exc: channels.ChannelError | ChannelRuleError) -> HTTPException:
+    if isinstance(exc, channels.ChannelError):
+        return HTTPException(exc.status, exc.detail)
+    return HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc))
+
+
+def _box(request: Request) -> channels.SecretBox:
+    box: channels.SecretBox | None = request.app.state.channel_box
+    if box is None:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "channel KEK is not configured")
+    return box
+
+
+async def _require_manage(
+    request: Request, session: SessionDep, principal: PrincipalDep, level: ComplianceLevel
+) -> None:
+    await require(request, session, principal, None, "channel", "manage")
+    if level is ComplianceLevel.INTERNAL_EXPERIMENT:
+        # 内部实验渠道（订阅号池）只有平台管理员能建、能改（方案 13 风险表）
+        await require(request, session, principal, None, "channel", "manage_experiment")
+
+
+async def _project(request: Request, litellm: LiteLLMDep, channel_id: uuid.UUID) -> Channel:
+    await channels.project(
+        request.app.state.sessionmaker, litellm, request.app.state.channel_box, channel_id
+    )
+    sessionmaker: async_sessionmaker[AsyncSession] = request.app.state.sessionmaker
+    async with sessionmaker() as session:
+        channel = await session.get(Channel, channel_id)
+    assert channel is not None
+    return channel
+
+
+@router.get("/channels", response_model=list[ChannelOut])
+async def list_channels(
+    request: Request, session: SessionDep, principal: PrincipalDep
+) -> list[ChannelOut]:
+    await require(request, session, principal, None, "channel", "read")
+    rows = await session.scalars(select(Channel).order_by(Channel.model, Channel.name))
+    return [_out(c) for c in rows]
+
+
+@router.get("/channels/{channel_id}", response_model=ChannelOut)
+async def get_channel(
+    channel_id: uuid.UUID, request: Request, session: SessionDep, principal: PrincipalDep
+) -> ChannelOut:
+    await require(request, session, principal, None, "channel", "read")
+    channel = await session.get(Channel, channel_id)
+    if channel is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "channel not found")
+    return _out(channel)
+
+
+@router.post("/channels", response_model=ChannelOut, status_code=status.HTTP_201_CREATED)
+async def create_channel(
+    body: ChannelIn,
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    actor: ActorDep,
+    litellm: LiteLLMDep,
+) -> ChannelOut:
+    await _require_manage(request, session, principal, body.compliance_level)
+    prod = request.app.state.settings.env == "prod"
+    try:
+        check_channel(body.name, body.model, body.compliance_level)
+        channels.check_base_url(body.base_url, body.compliance_level, prod=prod)
+    except (ChannelRuleError, channels.ChannelError) as exc:
+        raise _http(exc) from exc
+    channel = Channel(
+        id=uuid.uuid4(),
+        name=body.name,
+        model=body.model,
+        compliance_level=body.compliance_level,
+        provider=body.provider,
+        upstream_model=body.upstream_model,
+        base_url=body.base_url,
+        weight=body.weight,
+        priority=body.priority,
+        status=ChannelStatus.ACTIVE,
+        created_by=actor.subject,
+    )
+    if body.secret is not None:
+        channel.secret_kek, channel.secret_sealed = _box(request).seal(channel.id, body.secret)
+    session.add(channel)
+    try:
+        await session.flush()
+    except IntegrityError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, "channel name already exists") from exc
+    await audit.append(
+        session, actor, "channel.create", "channel", str(channel.id), after=channels.state(channel)
+    )
+    await session.commit()
+    return _out(await _project(request, litellm, channel.id))
+
+
+@router.patch("/channels/{channel_id}", response_model=ChannelOut)
+async def update_channel(
+    channel_id: uuid.UUID,
+    body: ChannelPatch,
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    actor: ActorDep,
+    litellm: LiteLLMDep,
+) -> ChannelOut:
+    channel = await session.get(Channel, channel_id, with_for_update=True)
+    if channel is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "channel not found")
+    await _require_manage(request, session, principal, channel.compliance_level)
+    if channel.status is ChannelStatus.ARCHIVED:
+        raise HTTPException(status.HTTP_409_CONFLICT, "archived channels cannot be changed")
+    if body.base_url is not None and body.clear_base_url:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY, "base_url and clear_base_url are exclusive"
+        )
+    before = channels.state(channel)
+    if body.base_url is not None:
+        try:
+            channels.check_base_url(
+                body.base_url,
+                channel.compliance_level,
+                prod=request.app.state.settings.env == "prod",
+            )
+        except channels.ChannelError as exc:
+            raise _http(exc) from exc
+        channel.base_url = body.base_url
+    if body.clear_base_url:
+        channel.base_url = None
+    if body.upstream_model is not None:
+        channel.upstream_model = body.upstream_model
+    if body.weight is not None:
+        channel.weight = body.weight
+    if body.priority is not None:
+        channel.priority = body.priority
+    if body.status is not None:
+        channel.status = ChannelStatus(body.status)
+    after = channels.state(channel)
+    if after == before:
+        return _out(channel)
+    channel.updated_at = datetime.now(UTC)
+    await audit.append(
+        session,
+        actor,
+        "channel.update",
+        "channel",
+        str(channel.id),
+        before=before,
+        after=after,
+        note=body.note,
+    )
+    await session.commit()
+    return _out(await _project(request, litellm, channel_id))
+
+
+@router.put("/channels/{channel_id}/secret", response_model=ChannelOut)
+async def rotate_secret(
+    channel_id: uuid.UUID,
+    body: ChannelSecretIn,
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    actor: ActorDep,
+    litellm: LiteLLMDep,
+) -> ChannelOut:
+    channel = await session.get(Channel, channel_id, with_for_update=True)
+    if channel is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "channel not found")
+    await _require_manage(request, session, principal, channel.compliance_level)
+    if channel.status is ChannelStatus.ARCHIVED:
+        raise HTTPException(status.HTTP_409_CONFLICT, "archived channels cannot be changed")
+    had_secret = channel.secret_sealed is not None
+    channel.secret_kek, channel.secret_sealed = _box(request).seal(channel.id, body.secret)
+    channel.updated_at = datetime.now(UTC)
+    await audit.append(
+        session,
+        actor,
+        "channel.secret_rotate" if had_secret else "channel.secret_set",
+        "channel",
+        str(channel.id),
+        after=channels.state(channel),
+    )
+    await session.commit()
+    return _out(await _project(request, litellm, channel_id))
+
+
+@router.get("/channels/{channel_id}/health", response_model=ChannelHealthOut)
+async def channel_health(
+    channel_id: uuid.UUID, request: Request, session: SessionDep, principal: PrincipalDep
+) -> ChannelHealthOut:
+    await require(request, session, principal, None, "channel", "read")
+    channel = await session.get(Channel, channel_id)
+    if channel is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "channel not found")
+    ch = request.app.state.clickhouse
+    if ch is None:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "usage store unavailable")
+    h = await channels.health(ch, channel.name)
+    return ChannelHealthOut(
+        name=channel.name,
+        status=h.status,  # type: ignore[arg-type]
+        calls=h.calls,
+        failed=h.failed,
+        window_minutes=h.window_minutes,
+    )
+
+
+@router.put("/departments/{department_id}/experiment-access", response_model=DepartmentOut)
+async def set_experiment_access(
+    department_id: uuid.UUID,
+    body: ExperimentAccessIn,
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    actor: ActorDep,
+    litellm: LiteLLMDep,
+) -> Department:
+    await require(request, session, principal, department_id, "department", "set_experiment_access")
+    department = await session.get(Department, department_id, with_for_update=True)
+    if department is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "department not found")
+    if department.experiment_access == body.enabled:
+        return department
+    department.experiment_access = body.enabled
+    await audit.append(
+        session,
+        actor,
+        "department.experiment_access",
+        "department",
+        str(department.id),
+        before={"experiment_access": not body.enabled},
+        after={"experiment_access": body.enabled},
+        note=body.note,
+    )
+    await session.commit()
+    if department.litellm_team_id is not None:
+        try:
+            await litellm.set_team_models(
+                projection.team_id_for(department.id),
+                team_groups(experiment=body.enabled),
+            )
+        except LiteLLMAdminError as exc:
+            # 门户状态已生效；project-channels 任务会把 team 白名单改回门户状态
+            raise token_issue.upstream_error(exc) from exc
+    return department

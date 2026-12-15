@@ -31,6 +31,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from gw_domain.catalog import EXPERIMENT_PREFIX, is_experiment_model
 from gw_domain.money import ceil_div
 from gw_domain.pricing import PriceRule, Tier, TokenPrices
 
@@ -207,6 +208,9 @@ class PriceBook:
 
         models: dict[str, ModelEntry] = {}
         for name, raw in _mapping(top.get("models", {}), "models").items():
+            if is_experiment_model(name):
+                # 内部实验模型永不对客户组织售卖（ADR-0018）
+                raise PriceBookError(f"models.{name}: {EXPERIMENT_PREFIX}* models cannot be sold")
             entry = _mapping(raw, f"models.{name}")
             if set(entry) - {"base_cost", "ratio_ppm"}:
                 raise PriceBookError(f"models.{name}: only base_cost and ratio_ppm are allowed")

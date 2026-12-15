@@ -154,3 +154,11 @@ p, compliance, kyc, read_own
 p, platform_admin, kyc, read_own
 p, operations, kyc, read_own
 p, auditor, kyc, read_own
+p, platform_admin, channel, read
+p, operations, channel, read
+p, finance, channel, read
+p, auditor, channel, read
+p, platform_admin, channel, manage
+p, operations, channel, manage
+p, platform_admin, channel, manage_experiment
+p, platform_admin, department, set_experiment_access
