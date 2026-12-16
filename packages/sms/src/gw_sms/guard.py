@@ -14,16 +14,20 @@ from datetime import datetime, timedelta
 from typing import Any, Protocol
 from zoneinfo import ZoneInfo
 
-from gw_sms.core import SmsError
+from gw_sms.core import SmsError, SmsRateLimited
 
 # 中国大陆手机号（可带 +86 / 86 前缀）；国际号码要求 E.164（+ 开头 8–15 位）
 _CN_MOBILE = re.compile(r"^(?:\+?86)?1[3-9]\d{9}$")
 _E164 = re.compile(r"^\+[1-9]\d{7,14}$")
+_CN_PREFIXED = re.compile(r"^\+?86(1[3-9]\d{9})$")
 BLACKLIST_KEY = "sms:blacklist:global"
 
 
 def normalize_phone(phone: str) -> str:
-    return phone.strip().replace("-", "").replace(" ", "")
+    """去掉空格与连字符；中国大陆手机号统一为不带 +86 的 11 位（黑名单、限额按同一个键计）。"""
+    phone = phone.strip().replace("-", "").replace(" ", "")
+    match = _CN_PREFIXED.match(phone)
+    return match.group(1) if match else phone
 
 
 def is_valid_phone(phone: str) -> bool:
@@ -222,11 +226,14 @@ class Restricted:
                         await self._dao.incr(day_key, self._seconds_to_midnight())
                         > self._limits.per_day
                     ):
-                        raise SmsError(f"号码今日短信已达上限：{mask_phone(phone)}")
+                        raise SmsRateLimited(
+                            f"号码今日短信已达上限：{mask_phone(phone)}",
+                            self._seconds_to_midnight(),
+                        )
                 if self._limits.per_minute is not None:
                     counted.append(minute_key)
                     if await self._dao.incr(minute_key, 60) > self._limits.per_minute:
-                        raise SmsError(f"号码发送过于频繁：{mask_phone(phone)}")
+                        raise SmsRateLimited(f"号码发送过于频繁：{mask_phone(phone)}", 60)
         except SmsError:
             for key in counted:
                 await self._dao.decr(key)

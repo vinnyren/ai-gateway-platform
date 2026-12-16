@@ -158,8 +158,9 @@ async def test_blacklist_and_unverified(
         org = await session.get(CustomerOrg, uuid.UUID(org_id))
         assert org is not None
         assert await sms.notify(session, org, "overdue_suspended", {}) is not None
-        org.contact_phone_verified_at = None
+        verified_at, org.contact_phone_verified_at = org.contact_phone_verified_at, None
         assert await sms.notify(session, org, "overdue_suspended", {}) is None  # 未验证不发
+        org.contact_phone_verified_at = verified_at
     run = await sms.deliver(sessionmaker, _service(client))
     assert (run.sent, run.skipped) == (0, 1)
     r = await client.get("/api/v1/sms-messages", params={"status": "skipped"}, headers=ops)
@@ -204,12 +205,42 @@ async def test_retry_then_fail(
     async with sessionmaker() as session:
         message = (await session.scalars(select(SmsMessage))).one()
         assert (message.status, message.attempts, message.phone) == ("failed", 2, None)
+        assert message.error == "down: FAIL"  # 只记厂商与业务码，不存厂商原始应答
         assert message.params == {
             "org": "eve 科技",
             "period": "2026-11",
             "amount": "123.46",
             "due_date": "2026-12-11",
         }
+
+
+async def test_delivery_order_contact_and_rate_limit(
+    client: httpx.AsyncClient, idp: FakeIdP, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    org_id = await _verified_org(client, idp, sessionmaker, "fay")
+    service = _service(client)
+    async with sessionmaker() as session, session.begin():
+        org = await session.get(CustomerOrg, uuid.UUID(org_id))
+        assert org is not None
+        values = {"period": "2026-11", "amount": "1.00", "due_date": "2026-12-11"}
+        await sms.notify(session, org, "statement_issued", values)
+        await sms.notify(session, org, "overdue_suspended", {})
+        # 排队期间换了联系手机：投递按新号码发
+        org.contact_phone = "13600004444"
+    now = datetime.now(UTC)
+    first = await sms.deliver(sessionmaker, service, now=now)
+    # 第一条发出；第二条撞上每分钟 1 条的限额：改期一分钟，不算一次尝试
+    assert (first.sent, first.retrying, first.skipped) == (1, 1, 0)
+    sent = _memory(service).sent[-1]
+    assert sent.phones == ("13600004444",)
+    # JSONB 不保留键序，腾讯云、华为云按位置取值：投递时按模板顺序重排
+    assert list(sent.params) == ["org", "period", "amount", "due_date"]
+    async with sessionmaker() as session:
+        waiting = await session.scalar(select(SmsMessage).where(SmsMessage.status == "pending"))
+        assert waiting is not None
+        assert (waiting.attempts, waiting.phone_masked) == (0, "136****4444")
+        assert waiting.next_attempt_at >= now + timedelta(seconds=60)
+        assert waiting.error is not None and "频繁" in waiting.error
 
 
 async def test_pg_counter(sessionmaker: async_sessionmaker[AsyncSession]) -> None:

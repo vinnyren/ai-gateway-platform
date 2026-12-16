@@ -33,6 +33,8 @@ from gw_sms import (
     Restricted,
     SmsError,
     SmsGateway,
+    SmsRateLimited,
+    SmsResponse,
     is_valid_phone,
     mask_phone,
     normalize_phone,
@@ -244,20 +246,40 @@ async def deliver(
             )
             if message is None:
                 break
-            await _deliver_one(message, sms, run, now)
+            await _deliver_one(session, message, sms, run, now)
     return run
 
 
-async def _deliver_one(message: SmsMessage, sms: Sms, run: DeliveryRun, now: datetime) -> None:
+def _diagnostic(response: SmsResponse) -> str:
+    """失败原因只记厂商与业务码：厂商原始应答可能带完整号码（如腾讯云 SendStatusSet）。"""
+    return f"{response.config_id or '-'}: {response.code or 'error'}"[:500]
+
+
+async def _deliver_one(
+    session: AsyncSession, message: SmsMessage, sms: Sms, run: DeliveryRun, now: datetime
+) -> None:
     message.attempts += 1
-    if sms.gateway is None or not message.phone:
-        message.error = "短信未配置" if sms.gateway is None else "号码缺失"
+    # 投递时按组织当前已验证的联系手机发：排队期间换了号码，不能发给旧号码
+    org = await session.get(CustomerOrg, message.customer_org_id)
+    phone = org.contact_phone if org is not None and org.contact_phone_verified_at else None
+    if sms.gateway is None or not phone:
+        message.error = "短信未配置" if sms.gateway is None else "没有已验证的联系手机"
         _finish(message, SmsStatus.SKIPPED)
         run.skipped += 1
         return
+    if phone != message.phone:
+        message.phone, message.phone_masked = phone, mask_phone(phone)
     try:
-        response = await sms.gateway.send(message.phone, message.template, message.params)
-    except SmsError as exc:  # 黑名单、超限额、号码不合法：不重试
+        # params 存在 JSONB 里，键序不保证；腾讯云、华为云按位置取值，发送前按模板重排
+        params = _params(message.template, message.params)
+        response = await sms.gateway.send(phone, message.template, params)
+    except SmsRateLimited as exc:  # 超出单号码限额：不算一次尝试，到点再发
+        message.attempts -= 1
+        message.error = str(exc)[:500]
+        message.next_attempt_at = now + timedelta(seconds=exc.retry_after)
+        run.retrying += 1
+        return
+    except (SmsError, ValueError) as exc:  # 黑名单、号码不合法、模板变量缺失：不重试
         message.error = str(exc)[:500]
         _finish(message, SmsStatus.SKIPPED)
         run.skipped += 1
@@ -270,12 +292,12 @@ async def _deliver_one(message: SmsMessage, sms: Sms, run: DeliveryRun, now: dat
         _finish(message, SmsStatus.SENT)
         run.sent += 1
     elif message.attempts >= sms.settings.sms_max_attempts:
-        message.error = str(response.data)[:500]
+        message.error = _diagnostic(response)
         _finish(message, SmsStatus.FAILED)
         run.failed.append(str(message.id))
         logger.error("sms %s failed after %d attempts", message.id, message.attempts)
     else:
-        message.error = str(response.data)[:500]
+        message.error = _diagnostic(response)
         message.next_attempt_at = now + timedelta(minutes=2**message.attempts)
         run.retrying += 1
 
@@ -332,7 +354,7 @@ async def send_code(
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, str(exc)) from exc
     record.config_id, record.result_code = response.config_id or None, response.code
     if not response.success:
-        record.status, record.error = SmsStatus.FAILED.value, str(response.data)[:500]
+        record.status, record.error = SmsStatus.FAILED.value, _diagnostic(response)
         session.add(record)
         await session.commit()
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "sms delivery failed")

@@ -1,6 +1,6 @@
 """gw_sms：外部短信网关客户端，dromara/sms4j（Apache-2.0）的 Python 移植。见 NOTICE。"""
 
-from gw_sms.core import BaseConfig, SmsBlend, SmsError, SmsResponse
+from gw_sms.core import BaseConfig, SmsBlend, SmsError, SmsRateLimited, SmsResponse
 from gw_sms.gateway import SmsGateway, build_blend
 from gw_sms.guard import (
     Blacklist,
@@ -33,6 +33,7 @@ __all__ = [
     "SmsDao",
     "SmsError",
     "SmsGateway",
+    "SmsRateLimited",
     "SmsResponse",
     "build_blend",
     "is_valid_phone",

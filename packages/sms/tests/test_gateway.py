@@ -14,7 +14,9 @@ from gw_sms import (
     SmoothWeightedLoad,
     SmsError,
     SmsGateway,
+    SmsRateLimited,
     build_blend,
+    normalize_phone,
 )
 from gw_sms.providers.memory import MemorySms
 
@@ -49,6 +51,26 @@ async def test_failover_and_template_mapping() -> None:
     assert good.sent[0].template_id == "good-T"
 
 
+async def test_failover_on_supplier_config_error() -> None:
+    # 缺 access_key 的阿里云配置在发送时才报错：只影响这一家，照常切到下一家
+    broken = build_blend(
+        {"supplier": "alibaba", "config_id": "ali", "weight": 10, "templates": {"verify": "T"}}
+    )
+    good = mem("good")
+    gw = SmsGateway([broken, good])
+    resp = await gw.send("13800000000", "verify", {"code": "1"})
+    assert resp.success and resp.config_id == "good"
+    resp = await gw.send("13800000000", "verify", config_id="ali")
+    assert not resp.success and resp.code == "CONFIG"
+
+
+def test_normalize_phone_canonical() -> None:
+    for raw in ("13800000000", "+8613800000000", "8613800000000", "+86 138-0000-0000"):
+        assert normalize_phone(raw) == "13800000000"
+    assert normalize_phone("+14155550100") == "+14155550100"
+    assert normalize_phone("+86 10 1234 5678") == "+861012345678"  # 固话不是手机号，原样保留
+
+
 async def test_pinned_config_does_not_failover() -> None:
     bad, good = mem("bad", fail=True), mem("good")
     gw = SmsGateway([bad, good])
@@ -65,6 +87,8 @@ async def test_validation_and_blacklist() -> None:
     await blacklist.add(["138-0000-0000"])
     with pytest.raises(SmsError, match="黑名单"):
         await gw.send("13800000000", "verify")
+    with pytest.raises(SmsError, match="黑名单"):  # 带 +86 的写法是同一个号码
+        await gw.send("+8613800000000", "verify")
     await blacklist.remove(["13800000000"])
     assert (await gw.send("13800000000", "verify")).success
 
@@ -85,15 +109,17 @@ async def test_restricted_limits_and_rollback() -> None:
 
     gw = SmsGateway([ok], [limits])
     assert (await gw.send("13800000000", "verify")).success
-    with pytest.raises(SmsError, match="频繁"):
-        await gw.send("13800000000", "verify")
+    with pytest.raises(SmsRateLimited, match="频繁") as minute:
+        await gw.send("+8613800000000", "verify")  # 换个写法也算同一个号码的额度
+    assert minute.value.retry_after == 60
     clock[0] += 61
     assert (await gw.send("13800000000", "verify")).success
     clock[0] += 61
     assert (await gw.send("13800000000", "verify")).success
     clock[0] += 61
-    with pytest.raises(SmsError, match="今日"):
+    with pytest.raises(SmsRateLimited, match="今日") as day:
         await gw.send("13800000000", "verify")
+    assert day.value.retry_after == 14 * 3600  # 到上海时间次日零点
     # 被拒的那次没有占用分钟计数
     assert (await gw.send("13900000000", "verify")).success
 

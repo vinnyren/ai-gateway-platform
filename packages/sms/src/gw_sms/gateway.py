@@ -112,7 +112,14 @@ class SmsGateway:
                 if blend is None:
                     break
                 tried.add(blend.config_id)
-                response = await blend.mass_send(phones, template, values)
+                try:
+                    response = await blend.mass_send(phones, template, values)
+                except SmsError as exc:
+                    # 厂商配置不全（缺模板、缺字段）只影响这一家，照常切换下一家
+                    log.warning("短信厂商 %s 配置错误：%s", blend.config_id, exc)
+                    response = SmsResponse(
+                        success=False, config_id=blend.config_id, data=str(exc), code="CONFIG"
+                    )
                 if response.success or config_id or not self._failover:
                     break
                 log.warning(

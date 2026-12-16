@@ -30,6 +30,14 @@ class SmsError(Exception):
     """调用方错误或被拦截（参数不合法、黑名单、超出发送限额、厂商配置不全）。"""
 
 
+class SmsRateLimited(SmsError):
+    """超出单号码发送限额：暂时拒发，retry_after 秒后可再试。"""
+
+    def __init__(self, message: str, retry_after: int) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
 @dataclass(frozen=True, slots=True)
 class SmsResponse:
     success: bool
