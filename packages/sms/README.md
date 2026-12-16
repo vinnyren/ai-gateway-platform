@@ -29,12 +29,24 @@ from gw_sms import Limits, ParamValidator, RedisDao, Restricted, Blacklist, SmsG
 dao = RedisDao(valkey_client, prefix="portal:")
 gateway = SmsGateway.from_config(
     [
-        {"supplier": "alibaba", "config_id": "ali", "weight": 3,
-         "access_key_id": "...", "access_key_secret": "...", "signature": "品牌名",
-         "templates": {"verify_code": "SMS_123"}},
-        {"supplier": "tencent", "config_id": "tx", "sdk_app_id": "1400...",
-         "access_key_id": "...", "access_key_secret": "...", "signature": "品牌名",
-         "templates": {"verify_code": "1234567"}},
+        {
+            "supplier": "alibaba",
+            "config_id": "ali",
+            "weight": 3,
+            "access_key_id": "...",
+            "access_key_secret": "...",
+            "signature": "品牌名",
+            "templates": {"verify_code": "SMS_123"},
+        },
+        {
+            "supplier": "tencent",
+            "config_id": "tx",
+            "sdk_app_id": "1400...",
+            "access_key_id": "...",
+            "access_key_secret": "...",
+            "signature": "品牌名",
+            "templates": {"verify_code": "1234567"},
+        },
     ],
     [ParamValidator(), Blacklist(dao), Restricted(dao, Limits(per_day=10, per_minute=1))],
 )

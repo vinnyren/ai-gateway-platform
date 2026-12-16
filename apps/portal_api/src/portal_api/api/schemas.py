@@ -212,6 +212,9 @@ class CustomerOrgOut(_Out):
     litellm_team_id: str | None
     opened_at: datetime | None
     created_at: datetime
+    # 联系手机（脱敏）与验证时间：通知短信发到这里
+    contact_phone_masked: str | None = None
+    contact_phone_verified_at: datetime | None = None
 
 
 class MemberIn(BaseModel):

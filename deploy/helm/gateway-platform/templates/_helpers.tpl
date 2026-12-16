@@ -274,6 +274,19 @@ app.kubernetes.io/component: {{ index . 1 }}
   value: prod
 - name: PORTAL_INTERNAL_CONTROL_ENABLED
   value: {{ .Values.internalControl.enabled | quote }}
+- name: PORTAL_SMS_DAILY_LIMIT
+  value: {{ .Values.portal.sms.dailyLimit | quote }}
+- name: PORTAL_SMS_MINUTE_LIMIT
+  value: {{ .Values.portal.sms.minuteLimit | quote }}
+- name: PORTAL_SMS_CODE_TTL_S
+  value: {{ .Values.portal.sms.codeTtlSeconds | quote }}
+- name: PORTAL_SMS_CODE_MAX_ATTEMPTS
+  value: {{ .Values.portal.sms.codeMaxAttempts | quote }}
+{{- if .Values.secrets.sms.name }}
+- name: PORTAL_SMS_SUPPLIERS
+  valueFrom:
+    secretKeyRef: { name: {{ .Values.secrets.sms.name }}, key: {{ .Values.secrets.sms.key }} }
+{{- end }}
 - name: PORTAL_DATABASE_URL
   value: {{ include "gw.portalDatabaseUrl" . | quote }}
 - name: PORTAL_VALKEY_URL

@@ -162,3 +162,9 @@ p, platform_admin, channel, manage
 p, operations, channel, manage
 p, platform_admin, channel, manage_experiment
 p, platform_admin, department, set_experiment_access
+p, org_admin, customer_org, manage_contact
+p, platform_admin, sms, read
+p, operations, sms, read
+p, auditor, sms, read
+p, platform_admin, sms, manage
+p, operations, sms, manage

@@ -158,6 +158,7 @@ jobs:
           helm lint "$CHART" -f "$CHART/ci/external-values.yaml"
           helm lint "$CHART" -f "$CHART/ci/external-values.yaml" -f "$CHART/ci/external-sentinel-values.yaml"
           helm lint "$CHART" -f deploy/k8s/e2e/values-e2e.yaml -f deploy/k8s/loadtest/values-loadtest.yaml
+          helm lint "$CHART" -f "$CHART/ci/external-values.yaml" -f "$CHART/ci/whitelabel-values.yaml"
       - name: 渲染并校验内置资源
         run: |
           # e2e 值为内置 Sentinel 模式；另渲染内置单实例与外部 Sentinel
@@ -167,6 +168,8 @@ jobs:
           helm template gw "$CHART" -f "$CHART/ci/external-values.yaml" > rendered-external.yaml
           helm template gw "$CHART" -f "$CHART/ci/external-values.yaml" \
             -f "$CHART/ci/external-sentinel-values.yaml" > rendered-external-sentinel.yaml
+          helm template gw "$CHART" -f "$CHART/ci/external-values.yaml" \
+            -f "$CHART/ci/whitelabel-values.yaml" > rendered-whitelabel.yaml
           for f in rendered-*.yaml; do
             # Operator 自定义资源由 kind 端到端在真实 API Server 上校验
             kubeconform -strict -summary -ignore-missing-schemas -kubernetes-version 1.33.0 "$f"
@@ -199,6 +202,33 @@ jobs:
           grep -q 'hostnossl all all all reject' rendered-sentinel.yaml
           # 部门硬预算超限须返回 429（LiteLLM 新版默认 422）
           grep -q 'budget_exceeded_status_code: 429' rendered-sentinel.yaml
+      - name: 白牌实例（ADR-0003）
+        run: |
+          # 关闭内控：门户收到开关，内控定时任务不部署；自营实例照常部署
+          grep -A1 PORTAL_INTERNAL_CONTROL_ENABLED rendered-whitelabel.yaml | grep -q '"false"'
+          grep -A1 PORTAL_INTERNAL_CONTROL_ENABLED rendered-external.yaml | grep -q '"true"'
+          for job in budget-guard shred-content sync-staff; do
+            if grep -q "name: gw-gateway-platform-$job\$" rendered-whitelabel.yaml; then
+              echo "白牌实例部署了内控任务 $job"; exit 1
+            fi
+          done
+          grep -q 'name: gw-gateway-platform-budget-guard$' rendered-external.yaml
+          grep -q 'name: gw-gateway-platform-send-sms$' rendered-whitelabel.yaml
+          # 短信厂商配置只从 Secret 注入
+          grep -A2 PORTAL_SMS_SUPPLIERS rendered-whitelabel.yaml | grep -q 'name: brand-sms'
+          if grep -q PORTAL_SMS_SUPPLIERS rendered-external.yaml; then echo "未配短信却注入了厂商配置"; exit 1; fi
+          # 品牌：brand.json 与素材进 ConfigMap，逐个文件挂到 /brand 下，Keycloak 登录页用品牌名
+          brand() { yq -o=json 'select(.kind == "ConfigMap" and .metadata.name == "gw-gateway-platform-portal-web-brand")' rendered-whitelabel.yaml; }
+          brand | jq -r '.data["brand.json"]' \
+            | jq -e '.name == "星河智算" and .logo == "/brand/logo.svg" and .favicon == "/brand/favicon.png"'
+          brand | jq -e '.binaryData["favicon.png"] | length > 0' > /dev/null
+          grep -q 'mountPath: /usr/share/nginx/html/brand/logo.svg' rendered-whitelabel.yaml
+          helm template gw "$CHART" -f "$CHART/ci/external-values.yaml" -f "$CHART/ci/whitelabel-values.yaml" \
+            --set keycloak.enabled=true --set keycloak.hostname=https://sso.example.com \
+            --show-only templates/keycloak.yaml | grep -q 'displayName: "星河智算 运营"'
+          # 非法文件名须渲染失败
+          if helm template gw "$CHART" -f "$CHART/ci/external-values.yaml" --set-string 'brand.files.\.\./x=1' \
+              > /dev/null 2>&1; then echo "非法品牌文件名却渲染成功"; exit 1; fi
       - name: 压测清单（假上游与压测 Job，由 LiteLLM Deployment 派生）
         run: |
           helm template gw "$CHART" -f deploy/k8s/e2e/values-e2e.yaml --show-only templates/litellm.yaml \

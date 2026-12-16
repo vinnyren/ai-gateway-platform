@@ -78,7 +78,7 @@ from gw_contracts.content_archive import ObjectStore
 from gw_contracts.litellm_admin import LiteLLMAdmin
 from gw_domain.plans import BILLING_TZ
 from gw_domain.statements import Period, last_closed_period
-from portal_api import channels
+from portal_api import channels, sms
 from portal_api import experiment_guard as guard
 from portal_api.approvals import reapply_approved
 from portal_api.audit_anchor import anchor_store, anchor_tail
@@ -422,6 +422,30 @@ async def project_channels_task(settings: Settings) -> int:
     return 1 if errors else 0
 
 
+async def send_sms_task(settings: Settings) -> int:
+    """投递短信发件箱里到期的通知；重试用尽的记为 failed 并让 Job 失败告警。"""
+    engine = make_engine(settings.database_url)
+    sessionmaker = make_sessionmaker(engine)
+    service = sms.Sms.create(settings, sessionmaker)
+    try:
+        run = await sms.deliver(sessionmaker, service)
+        pruned = await sms.prune_counters(sessionmaker)
+    finally:
+        await service.aclose()
+        await engine.dispose()
+    for message_id in run.failed:
+        logger.error("send-sms: %s gave up", message_id)
+    logger.info(
+        "send-sms done: sent=%d retrying=%d skipped=%d failed=%d counters_pruned=%d",
+        run.sent,
+        run.retrying,
+        run.skipped,
+        len(run.failed),
+        pruned,
+    )
+    return 1 if run.failed else 0
+
+
 async def experiment_guard_task(settings: Settings) -> int:
     engine = make_engine(settings.database_url)
     litellm = LiteLLMAdmin.create(
@@ -474,6 +498,7 @@ def main(argv: list[str] | None = None) -> int:
             "prune-moderation-events",
             "project-channels",
             "experiment-guard",
+            "send-sms",
         ],
     )
     parser.add_argument("--period", type=Period.parse, help="issue-statements：账期 YYYY-MM")
@@ -514,6 +539,8 @@ def main(argv: list[str] | None = None) -> int:
         return asyncio.run(project_channels_task(Settings()))
     if args.task == "experiment-guard":
         return asyncio.run(experiment_guard_task(Settings()))
+    if args.task == "send-sms":
+        return asyncio.run(send_sms_task(Settings()))
     return asyncio.run(reconcile(Settings()))
 
 

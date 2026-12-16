@@ -1,0 +1,31 @@
+# 白牌实例（ADR-0003）：叠在 external-values.yaml 之上做静态检查，也是品牌 values 的参考写法。
+# 一个品牌一个 release；与自营实例的差别只在这些 values。
+brand:
+  name: 星河智算
+  primaryColor: "#0EA5E9"
+  footerText: © 2026 星河智算科技有限公司
+  icp: 京ICP备00000000号-1
+  links:
+    - { label: 服务条款, url: "https://www.example.com/terms" }
+    - { label: 隐私政策, url: "https://www.example.com/privacy" }
+  supportEmail: support@example.com
+  supportPhone: 400-000-0000
+  logo: logo.svg
+  favicon: favicon.png
+  files:
+    logo.svg: |
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="14" fill="#0EA5E9"/></svg>
+  binaryFiles:
+    # 1×1 透明 PNG（示例；实际用 --set brand.binaryFiles.favicon\.png=$(base64 -w0 favicon.png)）
+    favicon.png: iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=
+# 白牌关闭内控：部门、预算、内容留存与调阅、成本分摊都不提供；staff realm 只给品牌运营人员
+internalControl:
+  enabled: false
+secrets:
+  sms:
+    name: brand-sms
+    key: suppliers.json
+portal:
+  # 品牌自己的支付商户号（不同品牌不同商户）
+  payments:
+    notifyBaseUrl: https://api.brand.example.com

@@ -9,7 +9,7 @@ from gw_contracts.clickhouse import ClickHouse
 from gw_contracts.content_archive import ContentKeyStore, KeyRing, ObjectStore
 from gw_contracts.litellm_admin import LiteLLMAdmin
 from gw_domain.payments import Channel
-from portal_api import channels, kyc
+from portal_api import channels, kyc, sms
 from portal_api.api import (
     approval_routes,
     audit_routes,
@@ -25,6 +25,7 @@ from portal_api.api import (
     plan_routes,
     price_routes,
     report_routes,
+    sms_routes,
 )
 from portal_api.api.routes import router
 from portal_api.audit_anchor import AnchorStore, anchor_store
@@ -79,6 +80,7 @@ def create_app(
     anchors: AnchorStore | None = None,
     payment_gateways: dict[Channel, PaymentGateway] | None = None,
     vouchers: ObjectStore | None = None,
+    sms_service: sms.Sms | None = None,
 ) -> FastAPI:
     """依赖可注入，便于测试；未注入的按 settings 在启动时创建。"""
     settings = settings or Settings()
@@ -90,6 +92,9 @@ def create_app(
         if sessionmaker is None:
             engine = make_engine(settings.database_url)
             app.state.sessionmaker = make_sessionmaker(engine)
+        owned_sms = None
+        if app.state.sms is None:
+            owned_sms = app.state.sms = sms.Sms.create(settings, app.state.sessionmaker)
         if litellm is None:
             owned_litellm = LiteLLMAdmin.create(
                 settings.litellm_base_url, settings.litellm_master_key.get_secret_value()
@@ -141,6 +146,8 @@ def create_app(
         finally:
             for gateway in owned_gateways:
                 await gateway.aclose()
+            if owned_sms is not None:
+                await owned_sms.aclose()
             if owned_clickhouse is not None:
                 await owned_clickhouse.aclose()
             if owned_litellm is not None:
@@ -160,6 +167,10 @@ def create_app(
     app.state.anchors = anchors
     app.state.payment_gateways = payment_gateways if payment_gateways is not None else {}
     app.state.vouchers = vouchers
+    # 注入了 sessionmaker（测试）就地创建；否则在 lifespan 里随数据库连接创建
+    app.state.sms = sms_service or (
+        sms.Sms.create(settings, sessionmaker) if sessionmaker is not None else None
+    )
     app.state.token_verifier = token_verifier or _verifier(settings)
     app.state.kyc_vault = kyc.Vault.from_settings(settings)
     app.state.channel_box = channels.SecretBox.from_settings(settings)
@@ -179,6 +190,7 @@ def create_app(
     app.include_router(catalog_routes.router)
     app.include_router(compliance_routes.router)
     app.include_router(channel_routes.router)
+    app.include_router(sms_routes.router)
 
     @app.get("/healthz", tags=["ops"])
     async def healthz() -> dict[str, str]:

@@ -6,6 +6,7 @@ import { api, unwrap } from '../../api/client'
 import { webConfig } from '../../auth'
 import { useOrg } from '../../composables/org'
 import { formatMicros, statusLabel } from '../../format'
+import ContactPhoneCard from './ContactPhoneCard.vue'
 
 const { me, org, orgId, isAdmin } = useOrg()
 
@@ -68,6 +69,8 @@ async function copy(text: string) {
       </dl>
       <p class="mt-2 text-xs text-muted-foreground">管理员添加你为成员时需要你的账号 ID。</p>
     </SCard>
+
+    <ContactPhoneCard v-if="org.data.value" />
 
     <SCard title="接入" description="兼容 OpenAI 接口：把 base URL 换成下面的地址，用控制台签发的令牌作 API Key。">
       <pre class="overflow-x-auto rounded bg-muted p-3 text-xs"><code>curl {{ gateway }}/chat/completions \

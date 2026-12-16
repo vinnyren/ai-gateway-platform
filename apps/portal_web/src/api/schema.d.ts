@@ -374,6 +374,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/customer-orgs/{org_id}/contact-phone": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Contact Phone */
+        put: operations["set_contact_phone_api_v1_customer_orgs__org_id__contact_phone_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/customer-orgs/{org_id}/contact-phone/code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send Contact Code */
+        post: operations["send_contact_code_api_v1_customer_orgs__org_id__contact_phone_code_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/customer-orgs/{org_id}/credit-requests": {
         parameters: {
             query?: never;
@@ -650,6 +684,26 @@ export interface paths {
         put?: never;
         /** Request Refund */
         post: operations["request_refund_api_v1_customer_orgs__org_id__refund_requests_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/customer-orgs/{org_id}/sms-messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Org Messages
+         * @description 本组织收到的短信记录（号码脱敏，不含正文变量）。
+         */
+        get: operations["org_messages_api_v1_customer_orgs__org_id__sms_messages_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1472,6 +1526,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sms-blacklist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add Blacklist */
+        post: operations["add_blacklist_api_v1_sms_blacklist_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sms-blacklist/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Remove Blacklist */
+        post: operations["remove_blacklist_api_v1_sms_blacklist_remove_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sms-messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Messages
+         * @description 运营：发送记录（排查厂商故障、限额拦截）。
+         */
+        get: operations["list_messages_api_v1_sms_messages_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/statements": {
         parameters: {
             query?: never;
@@ -1766,6 +1874,13 @@ export interface components {
             payer_note: string;
             voucher: components["schemas"]["VoucherIn"];
         };
+        /** BlacklistIn */
+        BlacklistIn: {
+            /** Note */
+            note: string;
+            /** Phones */
+            phones: string[];
+        };
         /** BucketOut */
         BucketOut: {
             /**
@@ -1973,6 +2088,13 @@ export interface components {
          * @enum {string}
          */
         ComplianceLevel: "official" | "domestic_subscription" | "internal_experiment";
+        /** ContactPhoneIn */
+        ContactPhoneIn: {
+            /** Code */
+            code: string;
+            /** Phone */
+            phone: string;
+        };
         /** CostReportOut */
         CostReportOut: {
             /** Computed At */
@@ -2037,6 +2159,10 @@ export interface components {
         CustomerOrgOut: {
             /** Billing Mode */
             billing_mode: string;
+            /** Contact Phone Masked */
+            contact_phone_masked?: string | null;
+            /** Contact Phone Verified At */
+            contact_phone_verified_at?: string | null;
             /**
              * Created At
              * Format: date-time
@@ -2677,6 +2803,16 @@ export interface components {
             /** Status */
             status: string;
         };
+        /** PhoneCodeIn */
+        PhoneCodeIn: {
+            /** Phone */
+            phone: string;
+        };
+        /** PhoneCodeOut */
+        PhoneCodeOut: {
+            /** Expires In S */
+            expires_in_s: number;
+        };
         /** PlanOut */
         PlanOut: {
             /** Buckets */
@@ -3079,6 +3215,37 @@ export interface components {
             display_name: string;
             /** Org Name */
             org_name: string;
+        };
+        /** SmsMessageOut */
+        SmsMessageOut: {
+            /** Attempts */
+            attempts: number;
+            /** Config Id */
+            config_id: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Customer Org Id */
+            customer_org_id: string | null;
+            /** Error */
+            error: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Phone Masked */
+            phone_masked: string;
+            /** Result Code */
+            result_code: string | null;
+            /** Sent At */
+            sent_at: string | null;
+            /** Status */
+            status: string;
+            /** Template */
+            template: string;
         };
         /** StatementOut */
         StatementOut: {
@@ -4094,6 +4261,76 @@ export interface operations {
             };
         };
     };
+    set_contact_phone_api_v1_customer_orgs__org_id__contact_phone_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContactPhoneIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerOrgOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    send_contact_code_api_v1_customer_orgs__org_id__contact_phone_code_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PhoneCodeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhoneCodeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     request_credit_api_v1_customer_orgs__org_id__credit_requests_post: {
         parameters: {
             query?: never;
@@ -4754,6 +4991,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RefundOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    org_messages_api_v1_customer_orgs__org_id__sms_messages_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SmsMessageOut"][];
                 };
             };
             /** @description Validation Error */
@@ -6393,6 +6661,101 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_blacklist_api_v1_sms_blacklist_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BlacklistIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_blacklist_api_v1_sms_blacklist_remove_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BlacklistIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_messages_api_v1_sms_messages_get: {
+        parameters: {
+            query?: {
+                status?: ("pending" | "sent" | "failed" | "skipped") | null;
+                customer_org_id?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SmsMessageOut"][];
+                };
             };
             /** @description Validation Error */
             422: {

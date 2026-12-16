@@ -95,3 +95,16 @@ class Settings(BaseSettings):
     # 对公转账凭证：同一对象存储里单独一个桶
     voucher_bucket: str = "payment-vouchers"
     voucher_max_bytes: int = 5 * 1024 * 1024
+
+    # 短信（白牌交付，gw_sms＝sms4j 的 Python 移植）。厂商配置为 JSON 数组（含密钥，放在 Secret），
+    # 每项 {"supplier": "alibaba|tencent|huawei|baidu|ctyun|yunpian", "config_id", "weight",
+    #  "access_key_id", "access_key_secret", "signature", "templates": {业务模板名: 模板 ID}}。
+    # 为空：非生产用不发送的 memory 厂商，生产视为未配置（验证码接口 503，通知记为 skipped）
+    sms_suppliers: SecretStr = SecretStr("")
+    # 单号码限额（gw_sms Restricted）；验证码有效期与错误次数
+    sms_daily_limit: int = 10
+    sms_minute_limit: int = 1
+    sms_code_ttl_s: int = 300
+    sms_code_max_attempts: int = 5
+    # 通知投递失败的重试次数（send-sms 任务，间隔逐次加倍）
+    sms_max_attempts: int = 5

@@ -85,6 +85,11 @@ secrets:
     alipayPrivateKeyKey: alipay-private-key
     wechatPrivateKeyKey: wechat-private-key
     wechatApiv3KeyKey: wechat-apiv3-key
+  # 短信厂商配置（白牌交付，gw_sms）：一个键里放 JSON 数组，含各厂商的密钥，格式见
+  # docs/deploy/whitelabel.md。name 为空表示不发短信（验证码接口 503，通知记为 skipped）
+  sms:
+    name: ""
+    key: suppliers.json
   # Langfuse 项目密钥（langfuse.host 非空时需要）
   langfuse:
     name: gateway-langfuse
@@ -226,8 +231,16 @@ portal:
     # 渠道投影与成本价同步（兜底重试；接口改动与价目表发布时已即时投影）、内部实验隔离巡检（ADR-0018）
     projectChannelsSchedule: "*/10 * * * *"
     experimentGuardSchedule: "*/5 * * * *"
+    # 短信发件箱投递（出账、逾期停用、违规冻结等通知）；有重试用尽的即 Job 失败告警
+    sendSmsSchedule: "* * * * *"
     # 用量明细归档（portal_worker）：每月 3 日 UTC 05:07，导出到对象存储后删除 ClickHouse 分区
     archiveUsageSchedule: "7 5 3 * *"
+  # 短信（白牌交付）：单号码每日、每分钟条数上限，验证码有效期（秒）与可试次数
+  sms:
+    dailyLimit: 10
+    minuteLimit: 1
+    codeTtlSeconds: 300
+    codeMaxAttempts: 5
   # 资金入口（方案 5.8、7.3）。回调地址 = notifyBaseUrl + /api/v1/payments/<渠道>/notify，须公网可达。
   # 渠道私钥与微信 APIv3 密钥放在 secrets.payments；不填 appId / mchid 即不启用该渠道。
   # 沙箱渠道在生产（PORTAL_ENV=prod）一律不启用
