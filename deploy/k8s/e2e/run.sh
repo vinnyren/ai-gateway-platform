@@ -234,6 +234,12 @@ for task in prune-usage-records prune-moderation-events archive-usage; do
   kubectl -n "$NS" logs "job/e2e-$task" | tail -1
 done
 
+step "短信发件箱：send-sms 在真实环境里能跑通（e2e 未配短信厂商：待发通知记为 skipped，Job 成功）"
+kubectl -n "$NS" create job --from="cronjob/$RELEASE-gateway-platform-send-sms" e2e-send-sms
+kubectl -n "$NS" wait --for=condition=complete job/e2e-send-sms --timeout=300s \
+  || { kubectl -n "$NS" logs job/e2e-send-sms; exit 1; }
+kubectl -n "$NS" logs job/e2e-send-sms | tail -1
+
 step "内容加密销毁演练：真实调用留存 → 可解密 → shred-content 演练 → 密钥销毁、对象删除、入审计"
 kubectl -n "$NS" exec -i "$api" -- python - < "$HERE/content_shred_drill.py"
 
