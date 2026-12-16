@@ -16,8 +16,9 @@
 | `yunpian` | 云片 | apikey |
 | `memory` | 不发送，只记录（开发、测试、未配厂商时） | — |
 
-sms4j 其余厂商（合一、容联、京东、七牛、网易、助通、鼎众、联麓、创蓝、极光、布丽塔、
-移动云 MAS、中国电信、云之讯、腾讯 COS 之外的海外厂商等）未移植：按需照 `providers/` 下任一文件加一个
+sms4j 其余 19 家（budingyun、chuanglan、cloopen、danmi、dingzhong、emay、huyi、jdcloud、jg、
+lianlu、luosimao、mas、montnets、netease、qiniu、submail、unisms、yixintong、zhutong）未移植：
+按需照 `providers/` 下任一文件加一个
 `SmsBlend` 子类并登记到 `providers/__init__.py`。
 
 ## 用法
