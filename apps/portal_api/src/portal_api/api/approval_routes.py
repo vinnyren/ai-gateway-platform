@@ -7,7 +7,14 @@ from fastapi import APIRouter, HTTPException, Query, Request, status
 from sqlalchemy import select
 
 from portal_api import approvals, channels
-from portal_api.api.deps import ActorDep, LiteLLMDep, PrincipalDep, SessionDep, require
+from portal_api.api.deps import (
+    INTERNAL_CONTROL,
+    ActorDep,
+    LiteLLMDep,
+    PrincipalDep,
+    SessionDep,
+    require,
+)
 from portal_api.api.schemas import (
     ApprovalOut,
     BudgetRequestIn,
@@ -30,6 +37,7 @@ def _http(exc: approvals.ApprovalError) -> HTTPException:
     "/departments/{department_id}/budget-requests",
     response_model=ApprovalOut,
     status_code=status.HTTP_201_CREATED,
+    dependencies=INTERNAL_CONTROL,
 )
 async def request_budget_change(
     department_id: uuid.UUID,

@@ -2,12 +2,11 @@ import { createRouter, createWebHistory } from 'vue-router'
 import type { RouteRecordRaw } from 'vue-router'
 
 import ConsolePage from './views/ConsolePage.vue'
-import { enabledConsoles } from './consoles'
+import { CONSOLES } from './consoles'
+import { loadSite, site } from './site'
 
-// TODO：从品牌配置读取内控模块开关（白牌实例关闭，ADR-0003）
-export const consoles = enabledConsoles(true)
-
-const staffConsoles: RouteRecordRaw[] = consoles
+// 路由全部注册；内控后台是否可进由运行时开关决定（白牌实例关闭，ADR-0003），见下方守卫
+const staffConsoles: RouteRecordRaw[] = CONSOLES
   .filter(c => c.key !== 'customer')
   .map(c => ({
     path: `${c.path}/:rest(.*)*`,
@@ -38,3 +37,9 @@ const routes: RouteRecordRaw[] = [
 ]
 
 export const router = createRouter({ history: createWebHistory(), routes })
+
+router.beforeEach(async to => {
+  if (to.name !== 'internal-control') return true
+  await loadSite()
+  return site.internalControl ? true : { path: '/models' }
+})

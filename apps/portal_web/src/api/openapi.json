@@ -4604,6 +4604,10 @@
             ],
             "title": "Gateway Base Url"
           },
+          "internal_control_enabled": {
+            "title": "Internal Control Enabled",
+            "type": "boolean"
+          },
           "payment_channels": {
             "items": {
               "type": "string"
@@ -4621,7 +4625,8 @@
           "staff_issuer",
           "customer_issuer",
           "payment_channels",
-          "gateway_base_url"
+          "gateway_base_url",
+          "internal_control_enabled"
         ],
         "title": "WebConfigOut",
         "type": "object"

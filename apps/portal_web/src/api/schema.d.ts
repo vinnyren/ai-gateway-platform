@@ -3311,6 +3311,8 @@ export interface components {
             customer_issuer: string | null;
             /** Gateway Base Url */
             gateway_base_url: string | null;
+            /** Internal Control Enabled */
+            internal_control_enabled: boolean;
             /** Payment Channels */
             payment_channels: string[];
             /** Staff Issuer */

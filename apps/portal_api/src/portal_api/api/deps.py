@@ -32,6 +32,15 @@ def get_actor(
     )
 
 
+def internal_control_enabled(request: Request) -> None:
+    """内控模块（部门、预算、内容留存调阅、成本分摊）：白牌实例关闭时一律 404（ADR-0003）。"""
+    if not request.app.state.settings.internal_control_enabled:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "not found")
+
+
+# 挂在内控接口的装饰器上：dependencies=INTERNAL_CONTROL
+INTERNAL_CONTROL = [Depends(internal_control_enabled)]
+
 SessionDep = Annotated[AsyncSession, Depends(get_session)]
 PrincipalDep = Annotated[Principal, Depends(current_principal)]
 ActorDep = Annotated[audit.Actor, Depends(get_actor)]

@@ -11,10 +11,12 @@ import App from './App.vue'
 import icons from './ui/icons.generated.json'
 import { router } from './router'
 import { restore } from './auth'
+import { loadSite } from './site'
 
 registerLocale(zhCN)
 // 图标随包发布，不在运行时访问 iconify 公网 API（scripts/icons.mjs）
 for (const collection of icons as unknown as IconifyJSON[]) addCollection(collection)
 
 void restore()
+void loadSite()
 createApp(App).use(router).use(VueQueryPlugin).mount('#app')

@@ -11,6 +11,7 @@ from gw_contracts.litellm_admin import LiteLLMAdminError
 from gw_domain.catalog import ChannelRuleError, check_token_models
 from portal_api import audit, token_issue
 from portal_api.api.deps import (
+    INTERNAL_CONTROL,
     ActorDep,
     LiteLLMDep,
     PrincipalDep,
@@ -79,7 +80,12 @@ async def me(session: SessionDep, principal: PrincipalDep) -> MeOut:
 # ---- 部门 ----
 
 
-@router.post("/departments", response_model=DepartmentOut, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/departments",
+    response_model=DepartmentOut,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=INTERNAL_CONTROL,
+)
 async def create_department(
     body: DepartmentIn,
     request: Request,
@@ -113,7 +119,7 @@ async def create_department(
     return department
 
 
-@router.get("/departments", response_model=list[DepartmentOut])
+@router.get("/departments", response_model=list[DepartmentOut], dependencies=INTERNAL_CONTROL)
 async def list_departments(
     request: Request, session: SessionDep, principal: PrincipalDep
 ) -> list[Department]:
@@ -144,6 +150,7 @@ async def list_departments(
     "/departments/{department_id}/employees",
     response_model=EmployeeOut,
     status_code=status.HTTP_201_CREATED,
+    dependencies=INTERNAL_CONTROL,
 )
 async def create_employee(
     department_id: uuid.UUID,
@@ -175,7 +182,11 @@ async def create_employee(
     return employee
 
 
-@router.get("/departments/{department_id}/employees", response_model=list[EmployeeOut])
+@router.get(
+    "/departments/{department_id}/employees",
+    response_model=list[EmployeeOut],
+    dependencies=INTERNAL_CONTROL,
+)
 async def list_employees(
     department_id: uuid.UUID, request: Request, session: SessionDep, principal: PrincipalDep
 ) -> list[Employee]:
@@ -195,6 +206,7 @@ async def list_employees(
     "/departments/{department_id}/projects",
     response_model=ProjectOut,
     status_code=status.HTTP_201_CREATED,
+    dependencies=INTERNAL_CONTROL,
 )
 async def create_project(
     department_id: uuid.UUID,
@@ -231,6 +243,7 @@ async def create_project(
     "/departments/{department_id}/role-bindings",
     response_model=RoleBindingOut,
     status_code=status.HTTP_201_CREATED,
+    dependencies=INTERNAL_CONTROL,
 )
 async def create_role_binding(
     department_id: uuid.UUID,
@@ -269,6 +282,7 @@ async def create_role_binding(
     "/departments/{department_id}/tokens",
     response_model=IssuedTokenOut,
     status_code=status.HTTP_201_CREATED,
+    dependencies=INTERNAL_CONTROL,
 )
 async def issue_token(
     department_id: uuid.UUID,
@@ -331,7 +345,11 @@ async def issue_token(
     )
 
 
-@router.get("/departments/{department_id}/tokens", response_model=list[TokenOut])
+@router.get(
+    "/departments/{department_id}/tokens",
+    response_model=list[TokenOut],
+    dependencies=INTERNAL_CONTROL,
+)
 async def list_tokens(
     department_id: uuid.UUID, request: Request, session: SessionDep, principal: PrincipalDep
 ) -> list[ApiToken]:

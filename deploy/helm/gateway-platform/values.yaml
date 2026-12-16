@@ -137,6 +137,35 @@ langfuse:
   host: ""
 
 # ---------------------------------------------------------------------------
+# 品牌（方案 5.14、ADR-0003、ADR-0020）：同一镜像，换 values 即换品牌。
+# 前端在运行时读 /brand/brand.json；chart 用 ConfigMap 逐个文件挂到 /brand 下（镜像默认文件保留）。
+# ---------------------------------------------------------------------------
+brand:
+  # 产品名：页头、浏览器标题、Keycloak 登录页标题、邮件发件人名称
+  name: AI 网关
+  # 主色（#rrggbb），为空用主题默认色
+  primaryColor: ""
+  footerText: ""                  # 为空显示「© 年份 产品名」
+  icp: ""                         # ICP 备案号，显示在页脚并链接到工信部备案系统
+  links: []                       # [{ label: 服务条款, url: https://... }]
+  supportEmail: ""
+  supportPhone: ""
+  # /brand 下的文件。logo / favicon 填文件名（为空用镜像里的默认 Logo）。
+  # 文本文件（SVG）放 files，二进制（PNG、ICO）base64 后放 binaryFiles，例如
+  #   --set-file brand.files.logo\.svg=./logo.svg
+  #   --set brand.binaryFiles.favicon\.png=$(base64 -w0 favicon.png)
+  logo: ""
+  favicon: ""
+  files: {}
+  binaryFiles: {}
+
+# 内控模块（部门、员工、项目、部门预算、内容留存与调阅、成本分摊、离职断权）。
+# 白牌实例关闭（ADR-0003）：门户内控接口 404、前端不显示内控后台、不部署相关定时任务；
+# staff realm 仍保留，只给品牌运营人员登录运营后台
+internalControl:
+  enabled: true
+
+# ---------------------------------------------------------------------------
 # 门户
 # ---------------------------------------------------------------------------
 portal:
