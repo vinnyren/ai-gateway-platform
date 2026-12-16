@@ -152,7 +152,8 @@ spec:
   failedJobsHistoryLimit: 3
   jobTemplate:
     spec:
-      backoffLimit: 1
+      # send-sms 失败的消息第一个 Pod 已记为 failed，重跑的 Pod 查不到会成功退出、吞掉告警
+      backoffLimit: {{ ternary 0 1 (eq $task.name "send-sms") }}
       template:
         metadata:
           labels: {{- include "gw.selector" (list $ $task.name) | nindent 12 }}
