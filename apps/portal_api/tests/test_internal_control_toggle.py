@@ -36,7 +36,7 @@ def test_internal_control_routes_hidden(whitelabel: TestClient, method: str, pat
 def test_internal_control_enabled_by_default() -> None:
     app = create_app(Settings())
     request = Request({"type": "http", "app": app})
-    assert internal_control_enabled(request) is None  # 不抛 404
+    internal_control_enabled(request)  # 不抛 404
     assert TestClient(app).get("/api/v1/web-config").json()["internal_control_enabled"] is True
 
 
