@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
 from portal_api import approvals, content
-from portal_api.api.deps import ActorDep, PrincipalDep, SessionDep, require
+from portal_api.api.deps import INTERNAL_CONTROL, ActorDep, PrincipalDep, SessionDep, require
 from portal_api.api.schemas import ApprovalOut
 from portal_api.models import Approval, Department
 
@@ -36,6 +36,7 @@ def _http(exc: approvals.ApprovalError | content.ContentAccessError) -> HTTPExce
     "/departments/{department_id}/content-retention-requests",
     response_model=ApprovalOut,
     status_code=status.HTTP_201_CREATED,
+    dependencies=INTERNAL_CONTROL,
 )
 async def request_retention_change(
     department_id: uuid.UUID,
@@ -65,7 +66,10 @@ async def request_retention_change(
 
 
 @router.post(
-    "/content-access-requests", response_model=ApprovalOut, status_code=status.HTTP_201_CREATED
+    "/content-access-requests",
+    response_model=ApprovalOut,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=INTERNAL_CONTROL,
 )
 async def request_content_access(
     body: AccessRequestIn,
@@ -87,7 +91,7 @@ async def request_content_access(
     return approval
 
 
-@router.get("/content-access/{approval_id}")
+@router.get("/content-access/{approval_id}", dependencies=INTERNAL_CONTROL)
 async def read_content(
     approval_id: uuid.UUID,
     request: Request,

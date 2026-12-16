@@ -20,6 +20,8 @@ spec:
       annotations:
         # CSP 变了要滚动重启 nginx
         checksum/csp: {{ include "gw.idpOrigins" . | sha256sum }}
+        # 品牌文件用 subPath 挂载（不随 ConfigMap 热更新），改了品牌要滚动重启
+        checksum/brand: {{ toJson .Values.brand | sha256sum }}
     spec:
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets: {{- toYaml . | nindent 8 }}
@@ -41,9 +43,21 @@ spec:
           securityContext: {{- include "gw.containerSecurity" . | nindent 12 }}
           volumeMounts:
             - { name: csp, mountPath: /etc/nginx/portal, readOnly: true }
+            # 逐个文件挂载，镜像里 /brand 下的默认 Logo 不被整个目录遮住
+            {{- range $file := concat (list "brand.json") (keys .Values.brand.files | sortAlpha) (keys .Values.brand.binaryFiles | sortAlpha) }}
+            {{- if or (contains "/" $file) (hasPrefix "." $file) }}
+            {{- fail (printf "brand 文件名不能含 / 或以 . 开头：%s" $file) }}
+            {{- end }}
+            - name: brand
+              mountPath: /usr/share/nginx/html/brand/{{ $file }}
+              subPath: {{ $file }}
+              readOnly: true
+            {{- end }}
       volumes:
         - name: csp
           configMap: { name: {{ $fullname }}-portal-web-csp }
+        - name: brand
+          configMap: { name: {{ $fullname }}-portal-web-brand }
 ---
 # 前端要直连的 IdP 源（OIDC 换令牌），写进 nginx 的 CSP connect-src（deploy/portal-web/nginx.conf）
 apiVersion: v1
@@ -54,6 +68,24 @@ metadata:
 data:
   csp.conf: |
     set $csp_connect "{{ include "gw.idpOrigins" . }}";
+---
+# 品牌（values.brand）：brand.json 与 Logo 等素材，前端运行时读取（apps/portal_web/src/brand.ts）
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $fullname }}-portal-web-brand
+  labels: {{- include "gw.labels" . | nindent 4 }}
+data:
+  brand.json: {{ include "gw.brandJson" . | quote }}
+  {{- range $name, $content := .Values.brand.files }}
+  {{ $name }}: {{ $content | quote }}
+  {{- end }}
+{{- with .Values.brand.binaryFiles }}
+binaryData:
+  {{- range $name, $content := . }}
+  {{ $name }}: {{ $content | quote }}
+  {{- end }}
+{{- end }}
 ---
 apiVersion: v1
 kind: Service

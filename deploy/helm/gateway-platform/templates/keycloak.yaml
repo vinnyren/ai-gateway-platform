@@ -76,6 +76,8 @@ spec:
   {{- end }}
   realm:
     realm: staff
+    # 登录页标题（ADR-0020）；RealmImport 只在 realm 首次创建时生效，之后改品牌在 Keycloak 控制台改
+    displayName: {{ printf "%s 运营" .Values.brand.name | quote }}
     enabled: true
     sslRequired: external
     bruteForceProtected: true
@@ -177,6 +179,7 @@ spec:
   {{- end }}
   realm:
     realm: customer
+    displayName: {{ .Values.brand.name | quote }}
     enabled: true
     sslRequired: external
     bruteForceProtected: true
@@ -193,6 +196,7 @@ spec:
       host: {{ $smtp.host | quote }}
       port: {{ $smtp.port | quote }}
       from: {{ required "keycloak.customerRealm.smtp.from 必填" $smtp.from | quote }}
+      fromDisplayName: {{ .Values.brand.name | quote }}
       ssl: {{ $smtp.ssl | quote }}
       {{- if $smtp.user }}
       auth: "true"

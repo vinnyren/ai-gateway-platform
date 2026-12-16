@@ -1,0 +1,17 @@
+gw-sms
+本包是 sms4j 的 Python 改写版（衍生作品），按 Apache License 2.0 分发，许可证全文见同目录 LICENSE。
+
+This product includes software derived from sms4j
+(https://gitee.com/dromara/sms4j, mirror https://github.com/dromara/sms4j),
+Copyright the sms4j authors (Dromara community), licensed under the Apache License, Version 2.0.
+Based on sms4j commit e981dc6dec377f0631a916a8fa0d34077dd0ad22 (2026-11-28).
+
+Modifications (2026-12, ai-gateway-platform):
+- Rewritten from Java to Python (asyncio + httpx); public API reshaped (see README.md).
+- Ported: SmsBlend / AbstractSmsBlend (send, mass send, retry), BaseConfig, SmsLoad
+  (smooth weighted load balancing), CoreMethodParamValidateProcessor, BlackListProcessor,
+  RestrictedProcessor (per-phone daily / per-minute limits with rollback), and the
+  Alibaba Cloud, Tencent Cloud, Huawei Cloud, Baidu Cloud, China Telecom Cloud (ctyun)
+  and Yunpian providers.
+- Signatures are computed over the exact request bytes that are sent; the restricted
+  counter uses atomic increments; async / delayed sending is left to the caller's job queue.

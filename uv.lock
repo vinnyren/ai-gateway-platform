@@ -14,6 +14,7 @@ members = [
     "gateway-ext",
     "gw-contracts",
     "gw-domain",
+    "gw-sms",
     "portal-api",
     "portal-worker",
 ]
@@ -26,6 +27,7 @@ dependencies = [
     { name = "gateway-ext" },
     { name = "gw-contracts" },
     { name = "gw-domain" },
+    { name = "gw-sms" },
     { name = "portal-api" },
     { name = "portal-worker" },
 ]
@@ -46,6 +48,7 @@ requires-dist = [
     { name = "gateway-ext", editable = "packages/gateway_ext" },
     { name = "gw-contracts", editable = "packages/contracts" },
     { name = "gw-domain", editable = "packages/domain" },
+    { name = "gw-sms", editable = "packages/sms" },
     { name = "portal-api", editable = "apps/portal_api" },
     { name = "portal-worker", editable = "apps/portal_worker" },
 ]
@@ -1150,6 +1153,17 @@ requires-dist = [
 name = "gw-domain"
 version = "0.0.0"
 source = { editable = "packages/domain" }
+
+[[package]]
+name = "gw-sms"
+version = "0.0.0"
+source = { editable = "packages/sms" }
+dependencies = [
+    { name = "httpx" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "httpx", specifier = ">=0.27" }]
 
 [[package]]
 name = "h11"
@@ -2258,6 +2272,7 @@ dependencies = [
     { name = "fastapi" },
     { name = "gw-contracts" },
     { name = "gw-domain" },
+    { name = "gw-sms" },
     { name = "httpx" },
     { name = "openpyxl" },
     { name = "pydantic-settings" },
@@ -2274,6 +2289,7 @@ requires-dist = [
     { name = "fastapi", specifier = ">=0.115" },
     { name = "gw-contracts", editable = "packages/contracts" },
     { name = "gw-domain", editable = "packages/domain" },
+    { name = "gw-sms", editable = "packages/sms" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "openpyxl", specifier = ">=3.1" },
     { name = "pydantic-settings", specifier = ">=2.4" },
@@ -2290,6 +2306,7 @@ dependencies = [
     { name = "asyncpg" },
     { name = "gw-contracts" },
     { name = "gw-domain" },
+    { name = "gw-sms" },
     { name = "httpx" },
     { name = "pydantic-settings" },
     { name = "redis" },
@@ -2301,6 +2318,7 @@ requires-dist = [
     { name = "asyncpg", specifier = ">=0.29" },
     { name = "gw-contracts", editable = "packages/contracts" },
     { name = "gw-domain", editable = "packages/domain" },
+    { name = "gw-sms", editable = "packages/sms" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "pydantic-settings", specifier = ">=2.4" },
     { name = "redis", specifier = ">=5" },

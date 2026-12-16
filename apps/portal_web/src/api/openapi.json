@@ -464,6 +464,33 @@
         "title": "BankTransferIn",
         "type": "object"
       },
+      "BlacklistIn": {
+        "properties": {
+          "note": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Note",
+            "type": "string"
+          },
+          "phones": {
+            "items": {
+              "maxLength": 20,
+              "minLength": 5,
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Phones",
+            "type": "array"
+          }
+        },
+        "required": [
+          "phones",
+          "note"
+        ],
+        "title": "BlacklistIn",
+        "type": "object"
+      },
       "BucketOut": {
         "properties": {
           "id": {
@@ -1097,6 +1124,28 @@
         "title": "ComplianceLevel",
         "type": "string"
       },
+      "ContactPhoneIn": {
+        "properties": {
+          "code": {
+            "maxLength": 8,
+            "minLength": 4,
+            "title": "Code",
+            "type": "string"
+          },
+          "phone": {
+            "maxLength": 20,
+            "minLength": 5,
+            "title": "Phone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "phone",
+          "code"
+        ],
+        "title": "ContactPhoneIn",
+        "type": "object"
+      },
       "CostReportOut": {
         "properties": {
           "computed_at": {
@@ -1260,6 +1309,29 @@
           "billing_mode": {
             "title": "Billing Mode",
             "type": "string"
+          },
+          "contact_phone_masked": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Phone Masked"
+          },
+          "contact_phone_verified_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contact Phone Verified At"
           },
           "created_at": {
             "format": "date-time",
@@ -2972,6 +3044,34 @@
         "title": "PaymentOrderOut",
         "type": "object"
       },
+      "PhoneCodeIn": {
+        "properties": {
+          "phone": {
+            "maxLength": 20,
+            "minLength": 5,
+            "title": "Phone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "phone"
+        ],
+        "title": "PhoneCodeIn",
+        "type": "object"
+      },
+      "PhoneCodeOut": {
+        "properties": {
+          "expires_in_s": {
+            "title": "Expires In S",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expires_in_s"
+        ],
+        "title": "PhoneCodeOut",
+        "type": "object"
+      },
       "PlanOut": {
         "properties": {
           "buckets": {
@@ -4017,6 +4117,108 @@
         "title": "SignupIn",
         "type": "object"
       },
+      "SmsMessageOut": {
+        "properties": {
+          "attempts": {
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "config_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Config Id"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "customer_org_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Org Id"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "phone_masked": {
+            "title": "Phone Masked",
+            "type": "string"
+          },
+          "result_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result Code"
+          },
+          "sent_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sent At"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "template": {
+            "title": "Template",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "customer_org_id",
+          "template",
+          "phone_masked",
+          "status",
+          "attempts",
+          "config_id",
+          "result_code",
+          "error",
+          "created_at",
+          "sent_at"
+        ],
+        "title": "SmsMessageOut",
+        "type": "object"
+      },
       "StatementOut": {
         "properties": {
           "amount_due_micros": {
@@ -4604,6 +4806,10 @@
             ],
             "title": "Gateway Base Url"
           },
+          "internal_control_enabled": {
+            "title": "Internal Control Enabled",
+            "type": "boolean"
+          },
           "payment_channels": {
             "items": {
               "type": "string"
@@ -4621,7 +4827,8 @@
           "staff_issuer",
           "customer_issuer",
           "payment_channels",
-          "gateway_base_url"
+          "gateway_base_url",
+          "internal_control_enabled"
         ],
         "title": "WebConfigOut",
         "type": "object"
@@ -5726,6 +5933,112 @@
         "summary": "Submit Bank Transfer"
       }
     },
+    "/api/v1/customer-orgs/{org_id}/contact-phone": {
+      "put": {
+        "operationId": "set_contact_phone_api_v1_customer_orgs__org_id__contact_phone_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContactPhoneIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerOrgOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Contact Phone",
+        "tags": [
+          "sms"
+        ]
+      }
+    },
+    "/api/v1/customer-orgs/{org_id}/contact-phone/code": {
+      "post": {
+        "operationId": "send_contact_code_api_v1_customer_orgs__org_id__contact_phone_code_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhoneCodeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhoneCodeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Send Contact Code",
+        "tags": [
+          "sms"
+        ]
+      }
+    },
     "/api/v1/customer-orgs/{org_id}/credit-requests": {
       "post": {
         "operationId": "request_credit_api_v1_customer_orgs__org_id__credit_requests_post",
@@ -6728,6 +7041,54 @@
           }
         },
         "summary": "Request Refund"
+      }
+    },
+    "/api/v1/customer-orgs/{org_id}/sms-messages": {
+      "get": {
+        "description": "本组织收到的短信记录（号码脱敏，不含正文变量）。",
+        "operationId": "org_messages_api_v1_customer_orgs__org_id__sms_messages_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SmsMessageOut"
+                  },
+                  "title": "Response Org Messages Api V1 Customer Orgs  Org Id  Sms Messages Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Org Messages",
+        "tags": [
+          "sms"
+        ]
       }
     },
     "/api/v1/customer-orgs/{org_id}/statements": {
@@ -9122,6 +9483,163 @@
           }
         },
         "summary": "Department Costs Csv"
+      }
+    },
+    "/api/v1/sms-blacklist": {
+      "post": {
+        "operationId": "add_blacklist_api_v1_sms_blacklist_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BlacklistIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Blacklist",
+        "tags": [
+          "sms"
+        ]
+      }
+    },
+    "/api/v1/sms-blacklist/remove": {
+      "post": {
+        "operationId": "remove_blacklist_api_v1_sms_blacklist_remove_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BlacklistIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Blacklist",
+        "tags": [
+          "sms"
+        ]
+      }
+    },
+    "/api/v1/sms-messages": {
+      "get": {
+        "description": "运营：发送记录（排查厂商故障、限额拦截）。",
+        "operationId": "list_messages_api_v1_sms_messages_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "pending",
+                    "sent",
+                    "failed",
+                    "skipped"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "customer_org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Customer Org Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SmsMessageOut"
+                  },
+                  "title": "Response List Messages Api V1 Sms Messages Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Messages",
+        "tags": [
+          "sms"
+        ]
       }
     },
     "/api/v1/statements": {

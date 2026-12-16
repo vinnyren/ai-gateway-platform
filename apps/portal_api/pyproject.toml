@@ -5,6 +5,7 @@ requires-python = ">=3.12"
 dependencies = [
     "gw-domain",
     "gw-contracts",
+    "gw-sms",
     "fastapi>=0.115",
     "uvicorn>=0.30",
     "pydantic-settings>=2.4",
@@ -27,3 +28,4 @@ module-name = "portal_api"
 [tool.uv.sources]
 gw-domain = { workspace = true }
 gw-contracts = { workspace = true }
+gw-sms = { workspace = true }

@@ -13,7 +13,7 @@ from pydantic import BaseModel
 
 from gw_contracts.clickhouse import ClickHouse, ClickHouseError
 from portal_api import cost_report
-from portal_api.api.deps import PrincipalDep, SessionDep, require
+from portal_api.api.deps import INTERNAL_CONTROL, PrincipalDep, SessionDep, require
 from portal_api.cost_report import CostReport, Dimension
 from portal_api.models import Department
 
@@ -100,7 +100,7 @@ GroupBy = Annotated[Dimension, Query()]
 DepartmentId = Annotated[uuid.UUID | None, Query()]
 
 
-@router.get("/department-costs", response_model=CostReportOut)
+@router.get("/department-costs", response_model=CostReportOut, dependencies=INTERNAL_CONTROL)
 async def department_costs(
     request: Request,
     session: SessionDep,
@@ -124,7 +124,7 @@ async def department_costs(
     }
 
 
-@router.get("/department-costs.csv", response_class=Response)
+@router.get("/department-costs.csv", response_class=Response, dependencies=INTERNAL_CONTROL)
 async def department_costs_csv(
     request: Request,
     session: SessionDep,

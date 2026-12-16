@@ -3,6 +3,7 @@
 P1：内控侧主体（部门、员工、项目、令牌）、审计、角色绑定与审批。
 P2：价目表；客户组织、成员，令牌归属扩展为「部门＋员工」或「客户组织＋成员」；账本；套餐。
 P3：渠道（合规等级、凭证密文、投影状态）；部门的内部实验权限。
+白牌：客户组织联系手机、短信发件箱（兼发送记录）、手机验证码、短信限额计数与黑名单。
 """
 
 import enum
@@ -34,6 +35,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from gw_domain.catalog import ComplianceLevel, Provider
 from gw_domain.identity import SubjectType
+from gw_sms import mask_phone
 
 
 class Base(DeclarativeBase):
@@ -180,6 +182,13 @@ class CustomerOrg(Timestamped, Base):
     # LiteLLM team 投影：org-<uuid>，开户时建立
     litellm_team_id: Mapped[str | None] = mapped_column(String(64), unique=True)
     opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # 联系手机（短信验证码验证后写入）：出账、逾期停用、违规冻结等通知发到这里
+    contact_phone: Mapped[str | None] = mapped_column(String(20))
+    contact_phone_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    @property
+    def contact_phone_masked(self) -> str | None:
+        return mask_phone(self.contact_phone) if self.contact_phone else None
 
 
 class MemberRole(enum.StrEnum):
@@ -1000,5 +1009,83 @@ class Channel(Base):
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
     updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+# ---- 短信（白牌交付：gw_sms，sms4j 的 Python 移植）----
+
+
+class SmsStatus(enum.StrEnum):
+    PENDING = "pending"  # 待发（发件箱）
+    SENT = "sent"
+    FAILED = "failed"  # 重试用尽
+    SKIPPED = "skipped"  # 被拦截（黑名单、超限额）或短信未配置
+
+
+class SmsMessage(Timestamped, Base):
+    """短信发件箱兼发送记录。通知在业务事务里写入（与状态变更同生共死），send-sms 任务投递；
+    验证码同步发送，只记录结果、不存验证码。终态后号码只留脱敏值。"""
+
+    __tablename__ = "sms_message"
+    __table_args__ = (
+        Index(
+            "ix_sms_message_pending", "next_attempt_at", postgresql_where=text("status = 'pending'")
+        ),
+        Index("ix_sms_message_org", "customer_org_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    customer_org_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("customer_org.id"))
+    # 业务模板名（verify_code、statement_issued…），各厂商在配置里换算成自己的模板 ID
+    template: Mapped[str] = mapped_column(String(50))
+    # 投递完成后清空，只留 phone_masked
+    phone: Mapped[str | None] = mapped_column(String(20))
+    phone_masked: Mapped[str] = mapped_column(String(20))
+    params: Mapped[dict[str, str]] = mapped_column(JSONB, default=dict)
+    status: Mapped[str] = mapped_column(String(10), default=SmsStatus.PENDING.value)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    next_attempt_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    config_id: Mapped[str | None] = mapped_column(String(64))  # 实际发送的厂商配置
+    result_code: Mapped[str | None] = mapped_column(String(100))
+    error: Mapped[str | None] = mapped_column(String(500))
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class PhoneVerification(Timestamped, Base):
+    """手机验证码：只存摘要；过期、用过或错误次数用尽即作废。"""
+
+    __tablename__ = "phone_verification"
+    __table_args__ = (Index("ix_phone_verification_org", "customer_org_id", "created_at"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    customer_org_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("customer_org.id"))
+    phone: Mapped[str] = mapped_column(String(20))
+    code_digest: Mapped[str] = mapped_column(String(64))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class SmsCounter(Base):
+    """短信限额计数（gw_sms SmsDao 的 PostgreSQL 实现）：键过期后下次自增从 1 重新计。"""
+
+    __tablename__ = "sms_counter"
+
+    key: Mapped[str] = mapped_column(String(200), primary_key=True)
+    value: Mapped[int] = mapped_column(Integer)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class SmsSetMember(Base):
+    """短信黑名单等集合（gw_sms SmsDao 的集合操作）。"""
+
+    __tablename__ = "sms_set_member"
+
+    key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    value: Mapped[str] = mapped_column(String(50), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

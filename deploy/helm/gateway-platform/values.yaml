@@ -85,6 +85,11 @@ secrets:
     alipayPrivateKeyKey: alipay-private-key
     wechatPrivateKeyKey: wechat-private-key
     wechatApiv3KeyKey: wechat-apiv3-key
+  # 短信厂商配置（白牌交付，gw_sms）：一个键里放 JSON 数组，含各厂商的密钥，格式见
+  # docs/deploy/whitelabel.md。name 为空表示不发短信（验证码接口 503，通知记为 skipped）
+  sms:
+    name: ""
+    key: suppliers.json
   # Langfuse 项目密钥（langfuse.host 非空时需要）
   langfuse:
     name: gateway-langfuse
@@ -135,6 +140,35 @@ litellm:
 # Langfuse 自托管实例（只收元数据，ADR-0015）。为空则不注册 Langfuse 回调
 langfuse:
   host: ""
+
+# ---------------------------------------------------------------------------
+# 品牌（方案 5.14、ADR-0003、ADR-0020）：同一镜像，换 values 即换品牌。
+# 前端在运行时读 /brand/brand.json；chart 用 ConfigMap 逐个文件挂到 /brand 下（镜像默认文件保留）。
+# ---------------------------------------------------------------------------
+brand:
+  # 产品名：页头、浏览器标题、Keycloak 登录页标题、邮件发件人名称
+  name: AI 网关
+  # 主色（#rrggbb），为空用主题默认色
+  primaryColor: ""
+  footerText: ""                  # 为空显示「© 年份 产品名」
+  icp: ""                         # ICP 备案号，显示在页脚并链接到工信部备案系统
+  links: []                       # [{ label: 服务条款, url: https://... }]
+  supportEmail: ""
+  supportPhone: ""
+  # /brand 下的文件。logo / favicon 填文件名（为空用镜像里的默认 Logo）。
+  # 文本文件（SVG）放 files，二进制（PNG、ICO）base64 后放 binaryFiles，例如
+  #   --set-file brand.files.logo\.svg=./logo.svg
+  #   --set brand.binaryFiles.favicon\.png=$(base64 -w0 favicon.png)
+  logo: ""
+  favicon: ""
+  files: {}
+  binaryFiles: {}
+
+# 内控模块（部门、员工、项目、部门预算、内容留存与调阅、成本分摊、离职断权）。
+# 白牌实例关闭（ADR-0003）：门户内控接口 404、前端不显示内控后台、不部署相关定时任务；
+# staff realm 仍保留，只给品牌运营人员登录运营后台
+internalControl:
+  enabled: true
 
 # ---------------------------------------------------------------------------
 # 门户
@@ -197,8 +231,16 @@ portal:
     # 渠道投影与成本价同步（兜底重试；接口改动与价目表发布时已即时投影）、内部实验隔离巡检（ADR-0018）
     projectChannelsSchedule: "*/10 * * * *"
     experimentGuardSchedule: "*/5 * * * *"
+    # 短信发件箱投递（出账、逾期停用、违规冻结等通知）；有重试用尽的即 Job 失败告警
+    sendSmsSchedule: "* * * * *"
     # 用量明细归档（portal_worker）：每月 3 日 UTC 05:07，导出到对象存储后删除 ClickHouse 分区
     archiveUsageSchedule: "7 5 3 * *"
+  # 短信（白牌交付）：单号码每日、每分钟条数上限，验证码有效期（秒）与可试次数
+  sms:
+    dailyLimit: 10
+    minuteLimit: 1
+    codeTtlSeconds: 300
+    codeMaxAttempts: 5
   # 资金入口（方案 5.8、7.3）。回调地址 = notifyBaseUrl + /api/v1/payments/<渠道>/notify，须公网可达。
   # 渠道私钥与微信 APIv3 密钥放在 secrets.payments；不填 appId / mchid 即不启用该渠道。
   # 沙箱渠道在生产（PORTAL_ENV=prod）一律不启用

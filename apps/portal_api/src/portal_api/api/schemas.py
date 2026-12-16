@@ -212,6 +212,9 @@ class CustomerOrgOut(_Out):
     litellm_team_id: str | None
     opened_at: datetime | None
     created_at: datetime
+    # 联系手机（脱敏）与验证时间：通知短信发到这里
+    contact_phone_masked: str | None = None
+    contact_phone_verified_at: datetime | None = None
 
 
 class MemberIn(BaseModel):
@@ -549,6 +552,7 @@ class WebConfigOut(BaseModel):
     customer_issuer: str | None
     payment_channels: list[str]  # 已启用的线上支付渠道（alipay / wechat / sandbox）
     gateway_base_url: str | None  # 客户调用网关的公开地址（OpenAI 兼容 base URL）
+    internal_control_enabled: bool  # 白牌实例为 false：前端不显示内控后台
 
 
 Capability = Literal["chat", "vision", "tools", "reasoning", "json", "embedding", "audio"]
