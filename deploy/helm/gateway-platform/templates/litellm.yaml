@@ -64,7 +64,98 @@ spec:
     metadata:
       labels: {{- include "gw.selector" (list . "litellm") | nindent 8 }}
       annotations:
-        checksum/config: {{ list .Values.litellm .Values.langfuse.host .Values.valkey | toJson | sha256sum }}
+        checksum/config: {{ list (omit .Values.litellm "canary") .Values.langfuse.host .Values.valkey | toJson | sha256sum }}
+{{- include "gw.litellmPodSpec" (dict "root" . "image" (include "gw.image" (list .Values.images.litellm .))) }}
+{{- with .Values.litellm.canary }}
+{{- if .enabled }}
+---
+# 灰度（CD 生产发布第一步）：新镜像的少量副本与稳定副本同挂一个 Service，按副本数分得流量。
+# 选择器比稳定 Deployment 多一个 track 标签，互不接管对方的 ReplicaSet；稳定版选择器不变，
+# 已有实例升级不受影响。观察期过后 CD 把稳定版换成新镜像并关闭灰度
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $fullname }}-litellm-canary
+  labels:
+    {{- include "gw.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: litellm
+    gateway-platform/track: canary
+spec:
+  replicas: {{ .replicas }}
+  strategy:
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  selector:
+    matchLabels:
+      {{- include "gw.selector" (list $ "litellm") | nindent 6 }}
+      gateway-platform/track: canary
+  template:
+    metadata:
+      labels:
+        {{- include "gw.selector" (list $ "litellm") | nindent 8 }}
+        gateway-platform/track: canary
+      annotations:
+        checksum/config: {{ list (omit $.Values.litellm "canary") $.Values.langfuse.host $.Values.valkey | toJson | sha256sum }}
+{{- include "gw.litellmPodSpec" (dict "root" $ "image" (printf "%s:%s" $.Values.images.litellm.repository (required "litellm.canary.tag 必填" .tag))) }}
+{{- end }}
+{{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $fullname }}-litellm
+  labels: {{- include "gw.labels" . | nindent 4 }}
+spec:
+  selector: {{- include "gw.selector" (list . "litellm") | nindent 4 }}
+  ports:
+    - { name: http, port: {{ .Values.litellm.port }}, targetPort: http }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $fullname }}-litellm
+  labels: {{- include "gw.labels" . | nindent 4 }}
+spec:
+  minAvailable: {{ .Values.litellm.pdb.minAvailable }}
+  selector:
+    matchLabels: {{- include "gw.selector" (list . "litellm") | nindent 6 }}
+{{- with .Values.litellm.autoscaling }}
+{{- if .enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $fullname }}-litellm
+  labels: {{- include "gw.labels" $ | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ $fullname }}-litellm
+  minReplicas: {{ $.Values.litellm.replicas }}
+  maxReplicas: {{ .maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .targetCPUUtilizationPercentage }}
+  behavior:
+    # 扩容要快（LLM 流量突发），缩容要慢（长流式连接在 pod 退出时会被切断）
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies:
+        - { type: Percent, value: 100, periodSeconds: 30 }
+    scaleDown:
+      stabilizationWindowSeconds: 600
+      policies:
+        - { type: Pods, value: 1, periodSeconds: 120 }
+{{- end }}
+{{- end }}
+
+{{/* LiteLLM Pod 规格：稳定版与灰度版共用，只有镜像不同。参数 dict：root（根上下文）、image */}}
+{{- define "gw.litellmPodSpec" -}}
+{{- with .root }}
     spec:
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets: {{- toYaml . | nindent 8 }}
@@ -94,7 +185,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: litellm
-          image: {{ include "gw.image" (list .Values.images.litellm .) }}
+          image: {{ $.image }}
           imagePullPolicy: {{ .Values.images.litellm.pullPolicy }}
           args: ["--config", "/app/gateway/config.yaml", "--port", "{{ .Values.litellm.port }}"]
           ports:
@@ -153,58 +244,6 @@ spec:
             {{- include "gw.containerSecurity" . | nindent 12 }}
       volumes:
         - name: config
-          configMap: { name: {{ $fullname }}-litellm }
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: {{ $fullname }}-litellm
-  labels: {{- include "gw.labels" . | nindent 4 }}
-spec:
-  selector: {{- include "gw.selector" (list . "litellm") | nindent 4 }}
-  ports:
-    - { name: http, port: {{ .Values.litellm.port }}, targetPort: http }
----
-apiVersion: policy/v1
-kind: PodDisruptionBudget
-metadata:
-  name: {{ $fullname }}-litellm
-  labels: {{- include "gw.labels" . | nindent 4 }}
-spec:
-  minAvailable: {{ .Values.litellm.pdb.minAvailable }}
-  selector:
-    matchLabels: {{- include "gw.selector" (list . "litellm") | nindent 6 }}
-{{- with .Values.litellm.autoscaling }}
-{{- if .enabled }}
----
-apiVersion: autoscaling/v2
-kind: HorizontalPodAutoscaler
-metadata:
-  name: {{ $fullname }}-litellm
-  labels: {{- include "gw.labels" $ | nindent 4 }}
-spec:
-  scaleTargetRef:
-    apiVersion: apps/v1
-    kind: Deployment
-    name: {{ $fullname }}-litellm
-  minReplicas: {{ $.Values.litellm.replicas }}
-  maxReplicas: {{ .maxReplicas }}
-  metrics:
-    - type: Resource
-      resource:
-        name: cpu
-        target:
-          type: Utilization
-          averageUtilization: {{ .targetCPUUtilizationPercentage }}
-  behavior:
-    # 扩容要快（LLM 流量突发），缩容要慢（长流式连接在 pod 退出时会被切断）
-    scaleUp:
-      stabilizationWindowSeconds: 0
-      policies:
-        - { type: Percent, value: 100, periodSeconds: 30 }
-    scaleDown:
-      stabilizationWindowSeconds: 600
-      policies:
-        - { type: Pods, value: 1, periodSeconds: 120 }
+          configMap: { name: {{ include "gw.fullname" . }}-litellm }
 {{- end }}
-{{- end }}
+{{- end -}}

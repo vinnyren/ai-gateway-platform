@@ -223,6 +223,10 @@ class Member(Timestamped, Base):
         Enum(MemberStatus, name="member_status", values_callable=lambda e: [m.value for m in e]),
         default=MemberStatus.ACTIVE,
     )
+    # customer realm 已验证的邮箱，登录时（GET /me）从令牌同步；组织管理员的邮箱收通知邮件
+    email: Mapped[str | None] = mapped_column(String(320))
+    # 站内信已读水位：此刻之前的通知对该成员算已读
+    notifications_read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class PlatformFlag(Base):
@@ -1055,6 +1059,66 @@ class SmsMessage(Timestamped, Base):
     )
     config_id: Mapped[str | None] = mapped_column(String(64))  # 实际发送的厂商配置
     result_code: Mapped[str | None] = mapped_column(String(100))
+    error: Mapped[str | None] = mapped_column(String(500))
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class CustomerNotification(Timestamped, Base):
+    """站内信：发给客户组织的业务通知（出账、逾期停用、违规冻结）。与业务状态同一事务写入，
+    组织全体成员可见；已读按成员的水位（member.notifications_read_at）算。"""
+
+    __tablename__ = "customer_notification"
+    __table_args__ = (Index("ix_customer_notification_org", "customer_org_id", "created_at"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    customer_org_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("customer_org.id"))
+    # 通知类别，与短信业务模板同名：statement_issued、overdue_suspended、frozen
+    kind: Mapped[str] = mapped_column(String(50))
+    title: Mapped[str] = mapped_column(String(200))
+    body: Mapped[str] = mapped_column(Text)
+
+
+class EmailStatus(enum.StrEnum):
+    PENDING = "pending"  # 待发（发件箱）
+    SENT = "sent"
+    FAILED = "failed"  # 重试用尽
+    SKIPPED = "skipped"  # 邮件未配置或组织管理员都没有已验证邮箱
+
+
+class EmailMessage(Timestamped, Base):
+    """通知邮件发件箱兼发送记录：与站内信同一事务写入，send-email 任务投递。
+    收件人在投递时取组织当前在职管理员的已验证邮箱；终态后只留脱敏地址。"""
+
+    __tablename__ = "email_message"
+    __table_args__ = (
+        Index(
+            "ix_email_message_pending",
+            "next_attempt_at",
+            postgresql_where=text("status = 'pending'"),
+        ),
+        Index("ix_email_message_org", "customer_org_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    customer_org_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("customer_org.id"))
+    notification_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("customer_notification.id"))
+    kind: Mapped[str] = mapped_column(String(50))
+    recipients_masked: Mapped[list[str]] = mapped_column(
+        JSONB, default=list, server_default=text("'[]'::jsonb")
+    )
+    # 已了结的收件人（已送达或被永久拒收）的 SHA-256 摘要：重试时不再重复发给他们
+    done_recipients: Mapped[list[str]] = mapped_column(
+        JSONB, default=list, server_default=text("'[]'::jsonb")
+    )
+    # 被永久拒收（5xx）的收件人，脱敏地址＋应答码
+    refused_masked: Mapped[list[str]] = mapped_column(
+        JSONB, default=list, server_default=text("'[]'::jsonb")
+    )
+    status: Mapped[str] = mapped_column(String(10), default=EmailStatus.PENDING.value)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    next_attempt_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
     error: Mapped[str | None] = mapped_column(String(500))
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 

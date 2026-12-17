@@ -213,9 +213,13 @@ OPS = Menu(
         ),
         Menu(
             "ops.sms",
-            "短信",
+            "通知",
             "/ops/sms",
-            points=(_p("sms:read", "查看发送记录"), _p("sms:manage", "维护黑名单")),
+            points=(
+                _p("sms:read", "查看短信发送记录"),
+                _p("sms:manage", "维护短信黑名单"),
+                _p("notification:read", "查看通知邮件发送记录"),
+            ),
         ),
         Menu(
             "ops.system",

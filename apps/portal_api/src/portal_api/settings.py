@@ -110,3 +110,19 @@ class Settings(BaseSettings):
     sms_code_max_attempts: int = 5
     # 通知投递失败的重试次数（send-sms 任务，间隔逐次加倍）
     sms_max_attempts: int = 5
+
+    # 通知邮件（方案 5.9、5.14）：出账、逾期停用、违规冻结时发给组织管理员的已验证邮箱。
+    # smtp_host 为空表示不发邮件（站内信照写，邮件记为 skipped）。
+    # smtp_security：ssl（465 隐式 TLS）、starttls（587）或 none（仅限集群内中继）
+    smtp_host: str = ""
+    smtp_port: int = 465
+    smtp_security: str = "ssl"
+    smtp_username: str = ""
+    smtp_password: SecretStr = SecretStr("")
+    smtp_from: str = ""
+    smtp_timeout_s: float = 15.0
+    email_max_attempts: int = 5
+    # 发件人显示名与邮件正文里的产品名（白牌：与 brand.name 一致）
+    brand_name: str = "AI 网关"
+    # 客户控制台地址，写在邮件末尾，为空则不写
+    console_url: str = ""

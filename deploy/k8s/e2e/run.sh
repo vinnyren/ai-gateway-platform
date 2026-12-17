@@ -234,11 +234,13 @@ for task in prune-usage-records prune-moderation-events archive-usage; do
   kubectl -n "$NS" logs "job/e2e-$task" | tail -1
 done
 
-step "短信发件箱：send-sms 在真实环境里能跑通（e2e 未配短信厂商：待发通知记为 skipped，Job 成功）"
-kubectl -n "$NS" create job --from="cronjob/$RELEASE-gateway-platform-send-sms" e2e-send-sms
-kubectl -n "$NS" wait --for=condition=complete job/e2e-send-sms --timeout=300s \
-  || { kubectl -n "$NS" logs job/e2e-send-sms; exit 1; }
-kubectl -n "$NS" logs job/e2e-send-sms | tail -1
+step "通知发件箱：send-sms、send-email 在真实环境里能跑通（e2e 未配短信厂商与 SMTP：待发通知记为 skipped，Job 成功）"
+for task in send-sms send-email; do
+  kubectl -n "$NS" create job --from="cronjob/$RELEASE-gateway-platform-$task" "e2e-$task"
+  kubectl -n "$NS" wait --for=condition=complete "job/e2e-$task" --timeout=300s \
+    || { kubectl -n "$NS" logs "job/e2e-$task"; exit 1; }
+  kubectl -n "$NS" logs "job/e2e-$task" | tail -1
+done
 
 step "内容加密销毁演练：真实调用留存 → 可解密 → shred-content 演练 → 密钥销毁、对象删除、入审计"
 kubectl -n "$NS" exec -i "$api" -- python - < "$HERE/content_shred_drill.py"
@@ -379,5 +381,20 @@ for i in $(seq 1 40); do  # worker 每 60 秒复制一次；之后新增的行�
 done
 echo "PG 链尾 [$pg_tail]，ClickHouse 同 id 的哈希 [$ch_hash]"
 [ "$ch_hash" = "${pg_tail#* }" ] || { echo "审计日志未复制到 ClickHouse"; exit 1; }
+
+step "生产灰度动作（tools/cd/release.sh）：灰度 LiteLLM 副本进入 Service 后端、核对通过、关闭后只剩稳定版"
+export RELEASE NAMESPACE="$NS" CHART TIMEOUT=10m
+"$REPO/tools/cd/release.sh" canary e2e
+"$REPO/tools/cd/release.sh" check
+"$REPO/tools/cd/release.sh" abort
+# 没有匹配的 Pod 时 kubectl wait 会报错，所以轮询
+for _ in $(seq 60); do
+  [[ -z "$(kubectl -n "$NS" get pods -l gateway-platform/track=canary -o name)" ]] && break
+  sleep 3
+done
+[[ -z "$(kubectl -n "$NS" get pods -l gateway-platform/track=canary -o name)" ]] || { echo "灰度 Pod 未退出"; exit 1; }
+if kubectl -n "$NS" get deploy "$RELEASE-gateway-platform-litellm-canary" >/dev/null 2>&1; then
+  echo "关闭灰度后灰度 Deployment 仍在"; exit 1
+fi
 
 step "通过"

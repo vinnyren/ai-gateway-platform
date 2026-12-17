@@ -136,6 +136,8 @@ class IdP:
             "exp": now + ttl,
             "preferred_username": username,
             "email": f"{username}@e2e.invalid",
+            # 模拟 customer realm 已验证邮箱（门户同步到成员，管理员收通知邮件）
+            "email_verified": True,
         }
         if realm == "staff":
             claims["realm_access"] = {"roles": STAFF_ROLES.get(username, [])}

@@ -20,7 +20,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from portal_api import audit, platform_settings, sms
+from portal_api import audit, notifications, platform_settings
 from portal_api.approvals import ApprovalError, ApprovalKind, register
 from portal_api.models import Approval, CustomerOrg, CustomerOrgStatus, ModerationEvent
 
@@ -83,7 +83,7 @@ async def freeze(
         after=freeze_state(org),
         note=note,
     )
-    await sms.notify(session, org, "frozen", {})
+    await notifications.notify(session, org, "frozen", {})
     return org
 
 

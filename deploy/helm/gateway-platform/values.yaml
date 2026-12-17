@@ -114,6 +114,13 @@ litellm:
     targetCPUUtilizationPercentage: 60
   pdb:
     minAvailable: 2
+  # 灰度：新镜像以 replicas 个副本与稳定版同挂一个 Service，按副本数分流量。
+  # 由 CD 生产发布（.github/workflows/cd.yml）打开、观察后关闭，平时保持关闭。
+  # tag 填镜像标签（可带 @sha256: 摘要），仓库同 images.litellm.repository
+  canary:
+    enabled: false
+    replicas: 1
+    tag: ""
   # 内容安全（方案 5.12）：客户令牌的输入审核与输出按句送审截断，关键词表由门户维护。
   # 审核不可用时默认 fail-closed（输入 503、流式输出截断）；只有监管允许时才设 failOpen
   moderation:
@@ -233,6 +240,8 @@ portal:
     experimentGuardSchedule: "*/5 * * * *"
     # 短信发件箱投递（出账、逾期停用、违规冻结等通知）；有重试用尽的即 Job 失败告警
     sendSmsSchedule: "* * * * *"
+    # 通知邮件发件箱（SMTP 见 keycloak.customerRealm.smtp，未配置时记为 skipped）
+    sendEmailSchedule: "* * * * *"
     # 用量明细归档（portal_worker）：每月 3 日 UTC 05:07，导出到对象存储后删除 ClickHouse 分区
     archiveUsageSchedule: "7 5 3 * *"
   # 短信（白牌交付）：单号码每日、每分钟条数上限，验证码有效期（秒）与可试次数
@@ -280,6 +289,8 @@ portal:
     dailyAttempts: 5
   # 客户调用网关的公开地址（控制台「接入」示例用）；为空时由 ingress.apiHost 推出 https://<apiHost>/v1
   publicGatewayUrl: ""
+  # 客户控制台地址，写在通知邮件末尾；为空时由 ingress.portalHost 推出 https://<portalHost>
+  consoleUrl: ""
   oidc:
     # 为空时由 keycloak.hostname 推出 {hostname}/realms/staff
     issuer: ""
@@ -439,6 +450,7 @@ keycloak:
     import: true
     portalRedirectUris: []
     portalWebOrigins: []
+    # 同一套 SMTP 也用于门户的通知邮件（出账、授信暂停、冻结），发件人显示名取 brand.name
     smtp:
       host: ""
       port: 465
@@ -488,6 +500,7 @@ monitoring:
       prune-usage-records: 30h
       prune-moderation-events: 30h
       send-sms: 15m
+      send-email: 15m
       archive-usage: 32d
   dashboards:
     enabled: false

@@ -30,10 +30,20 @@ class Principal:
     realm: str
     platform_roles: frozenset[str]
     name: str | None = None
+    # 只取 IdP 已验证过的邮箱（email_verified 为真），否则为空
+    email: str | None = None
 
 
 class AuthError(Exception):
     pass
+
+
+def _verified_email(claims: dict[str, Any]) -> str | None:
+    email = claims.get("email")
+    if claims.get("email_verified") is not True or not isinstance(email, str):
+        return None
+    email = email.strip()
+    return email if 3 <= len(email) <= 320 and "@" in email else None
 
 
 def _signing_keys(jwks: dict[str, Any]) -> dict[str, Any]:
@@ -128,6 +138,7 @@ class TokenVerifier:
             realm=self._realm,
             platform_roles=roles,
             name=claims.get("preferred_username"),
+            email=_verified_email(claims),
         )
 
 

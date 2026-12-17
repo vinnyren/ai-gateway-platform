@@ -278,6 +278,15 @@ app.kubernetes.io/component: {{ index . 1 }}
 {{- printf "postgresql+asyncpg://$(DB_USER):$(DB_PASSWORD)@%s:%s/portal?ssl=%s" (include "gw.pgHost" .) (include "gw.pgPort" .) .Values.postgres.sslmode -}}
 {{- end -}}
 
+{{/* 客户控制台地址（通知邮件里的链接）：portal.consoleUrl，为空时由 ingress.portalHost 推出 */}}
+{{- define "gw.consoleUrl" -}}
+{{- if .Values.portal.consoleUrl -}}
+{{- .Values.portal.consoleUrl -}}
+{{- else if .Values.ingress.portalHost -}}
+{{- printf "https://%s" .Values.ingress.portalHost -}}
+{{- end -}}
+{{- end -}}
+
 {{/* 门户进程（api、迁移、维护任务）共用的环境变量 */}}
 {{- define "gw.portalEnv" -}}
 {{ include "gw.dbCredentialEnv" .Values.secrets.dbPortal }}
@@ -298,6 +307,29 @@ app.kubernetes.io/component: {{ index . 1 }}
 - name: PORTAL_SMS_SUPPLIERS
   valueFrom:
     secretKeyRef: { name: {{ .Values.secrets.sms.name }}, key: {{ .Values.secrets.sms.key }} }
+{{- end }}
+{{- /* 通知邮件：与 customer realm 共用一套 SMTP（keycloak.customerRealm.smtp），发件人显示名取品牌名 */}}
+{{- $smtp := .Values.keycloak.customerRealm.smtp }}
+- name: PORTAL_BRAND_NAME
+  value: {{ .Values.brand.name | quote }}
+- name: PORTAL_CONSOLE_URL
+  value: {{ include "gw.consoleUrl" . | quote }}
+{{- if $smtp.host }}
+- name: PORTAL_SMTP_HOST
+  value: {{ $smtp.host | quote }}
+- name: PORTAL_SMTP_PORT
+  value: {{ $smtp.port | quote }}
+- name: PORTAL_SMTP_SECURITY
+  value: {{ ternary "ssl" "starttls" (eq (toString $smtp.ssl) "true") | quote }}
+- name: PORTAL_SMTP_FROM
+  value: {{ required "keycloak.customerRealm.smtp.from 必填" $smtp.from | quote }}
+{{- if $smtp.user }}
+- name: PORTAL_SMTP_USERNAME
+  value: {{ $smtp.user | quote }}
+- name: PORTAL_SMTP_PASSWORD
+  valueFrom:
+    secretKeyRef: { name: {{ required "keycloak.customerRealm.smtp.passwordSecret.name 必填" $smtp.passwordSecret.name }}, key: {{ $smtp.passwordSecret.key }} }
+{{- end }}
 {{- end }}
 - name: PORTAL_DATABASE_URL
   value: {{ include "gw.portalDatabaseUrl" . | quote }}
