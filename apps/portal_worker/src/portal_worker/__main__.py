@@ -19,18 +19,21 @@ import contextlib
 import logging
 import signal
 import sys
-from datetime import date, datetime, timedelta
+from collections.abc import Coroutine
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from gw_contracts import job_runs
+from gw_contracts import metrics as metrics_port
 from gw_contracts.clickhouse import ClickHouse
 from gw_contracts.clickhouse_migrate import migrate
 from gw_contracts.content_archive import ContentKeyStore, KeyRing, ObjectStore
 from gw_contracts.litellm_admin import LiteLLMAdmin
 from gw_contracts.valkey import connect
-from portal_worker import audit_mirror, billing_sync, moderation_sink, price_sync
+from portal_worker import audit_mirror, billing_sync, metrics, moderation_sink, price_sync
 from portal_worker.content_sink import ContentSink
 from portal_worker.rollup import rollup, run_periodic
 from portal_worker.settings import WorkerSettings
@@ -113,9 +116,19 @@ async def run(settings: WorkerSettings, stop: asyncio.Event | None = None) -> No
             ", ".join(sink.stream for sink in sinks),
             settings.consumer_name,
         )
+        metrics_port.serve()
         async with asyncio.TaskGroup() as group:
             for sink in sinks:
                 group.create_task(sink.run(stop))
+            group.create_task(
+                metrics.run_periodic(
+                    valkey,
+                    [sink.stream for sink in sinks],
+                    settings.consumer_group,
+                    stop,
+                    interval=settings.metrics_interval_s,
+                )
+            )
             group.create_task(
                 run_periodic(
                     ch,
@@ -201,6 +214,22 @@ async def archive_usage_task(settings: WorkerSettings) -> int:
     return 0
 
 
+async def _recorded(task: str, settings: WorkerSettings, work: Coroutine[Any, Any, int]) -> int:
+    """运行定时任务并把结果记入门户库 maintenance_run（gw_contracts.job_runs）。"""
+    started, code = datetime.now(UTC), 1
+    try:
+        code = await work
+        return code
+    finally:
+        engine = create_async_engine(settings.database_url, pool_size=1)
+        try:
+            await job_runs.record(
+                engine, task, started_at=started, finished_at=datetime.now(UTC), exit_code=code
+            )
+        finally:
+            await engine.dispose()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="portal_worker")
     parser.add_argument(
@@ -219,7 +248,7 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("rollup-usage requires --since")
         asyncio.run(rollup_usage(settings, args.since, args.until))
     elif args.command == "archive-usage":
-        return asyncio.run(archive_usage_task(settings))
+        return asyncio.run(_recorded("archive-usage", settings, archive_usage_task(settings)))
     else:
         asyncio.run(migrate_clickhouse(settings))
     return 0

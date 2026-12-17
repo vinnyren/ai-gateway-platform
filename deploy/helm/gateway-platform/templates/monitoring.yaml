@@ -1,0 +1,188 @@
+{{- /*
+监控（方案 11.1，docs/ops/monitoring.md）：PodMonitor 采集三类工作负载的指标端口；
+PrometheusRule 告警；Grafana 看板以 ConfigMap 交给 sidecar 发现。均默认关闭。
+告警描述里的 Prometheus 模板用 $l / $v 两个变量输出，避免与 Helm 模板语法冲突。
+*/ -}}
+{{- $fullname := include "gw.fullname" . -}}
+{{- $m := .Values.monitoring -}}
+{{- $l := "{{ $labels.task }}" -}}
+{{- $s := "{{ $labels.stream }}" -}}
+{{- $v := "{{ $value | humanize }}" -}}
+{{- if $m.podMonitor.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "gw.labels" . | nindent 4 }}
+    {{- with $m.podMonitor.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "gw.name" . }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: In
+        values: [litellm, portal-api, portal-worker]
+  podMetricsEndpoints:
+    - port: metrics
+      path: /metrics
+      interval: {{ $m.podMonitor.interval }}
+{{- end }}
+{{- if $m.rules.enabled }}
+{{- $r := $m.rules }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ $fullname }}
+  labels:
+    {{- include "gw.labels" . | nindent 4 }}
+    {{- with $r.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: gateway-platform.gateway
+      rules:
+        - alert: GatewayBillingCircuitOpen
+          expr: max(gw_billing_circuit_open{namespace="{{ .Release.Namespace }}"}) == 1
+          for: 1m
+          labels: { severity: critical }
+          annotations:
+            summary: 计费熔断已打开，客户组织请求被拒绝
+            description: 结算消费组积压超过 GATEWAY_BILLING_MAX_LAG，检查 portal-worker 与 PostgreSQL。
+        - alert: GatewayBillingUnavailable
+          expr: |
+            sum(rate(gw_reserve_total{namespace="{{ .Release.Namespace }}",result="billing_unavailable"}[5m]))
+              / sum(rate(gw_reserve_total{namespace="{{ .Release.Namespace }}"}[5m])) > {{ $r.billingUnavailableRatio }}
+          for: 5m
+          labels: { severity: critical }
+          annotations:
+            summary: 预扣因计费系统不可用被拒的比例过高（{{ $v }}）
+            description: Valkey 不可用、价目快照缺失或计费熔断。客户组织 fail-closed，服务已受影响。
+        - alert: GatewayRejectRatioHigh
+          expr: |
+            sum(rate(gw_reserve_total{namespace="{{ .Release.Namespace }}",result!~"ok|plan"}[15m]))
+              / sum(rate(gw_reserve_total{namespace="{{ .Release.Namespace }}"}[15m])) > {{ $r.rejectRatio }}
+          for: 15m
+          labels: { severity: warning }
+          annotations:
+            summary: 客户组织预扣拒绝率偏高（{{ $v }}）
+            description: 按 result 分组看拒绝原因；model_not_found 多见于价目表未上架，account_inactive 多见于余额副本未同步。
+        - alert: GatewayPriceSnapshotDiverged
+          expr: count(count_values("version", gw_price_snapshot_version{namespace="{{ .Release.Namespace }}"} > 0)) > 1
+          for: 10m
+          labels: { severity: warning }
+          annotations:
+            summary: 网关副本使用的售价快照版本不一致
+            description: 正常情况下新版本发布后 5 秒内各副本一致；持续不一致说明部分副本读不到 Valkey。
+        - alert: ModerationErrorRatioHigh
+          expr: |
+            sum(rate(gw_moderation_checks_total{namespace="{{ .Release.Namespace }}",outcome="error"}[5m]))
+              / sum(rate(gw_moderation_checks_total{namespace="{{ .Release.Namespace }}"}[5m])) > {{ $r.moderationErrorRatio }}
+          for: 5m
+          labels: { severity: critical }
+          annotations:
+            summary: 内容安全送审失败率过高（{{ $v }}）
+            description: fail-closed 时客户请求被拒（503 moderation_unavailable）；检查内容安全厂商接口与配额。
+        - alert: ModerationInputSlow
+          expr: |
+            histogram_quantile(0.99, sum by (le) (rate(gw_moderation_seconds_bucket{namespace="{{ .Release.Namespace }}",stage="input"}[10m])))
+              > {{ $r.moderationInputP99Seconds }}
+          for: 15m
+          labels: { severity: warning }
+          annotations:
+            summary: 输入审核 P99 {{ $v }} 秒，直接拖慢首字时延
+    - name: gateway-platform.worker
+      rules:
+        - alert: StreamBacklogHigh
+          expr: |
+            max by (stream) (gw_stream_lag{namespace="{{ .Release.Namespace }}"} + gw_stream_pending{namespace="{{ .Release.Namespace }}"})
+              > {{ $r.streamBacklog }}
+          for: 10m
+          labels: { severity: warning }
+          annotations:
+            summary: "{{ $s }} 积压 {{ $v }} 条"
+            description: usage_events 积压会触发计费熔断；content_events 积压即内容归档积压，Valkey 内存随之上涨。
+        - alert: StreamDeadLetters
+          expr: sum by (stream) (increase(gw_stream_dead_letters_total{namespace="{{ .Release.Namespace }}"}[15m])) > 0
+          labels: { severity: warning }
+          annotations:
+            summary: "{{ $s }} 出现死信"
+            description: 无法解析的消息已转入 <stream>:dead，需人工核对（结算事件进死信意味着该笔未结算）。
+        - alert: StreamConsumerFailing
+          expr: sum by (stream) (increase(gw_stream_failures_total{namespace="{{ .Release.Namespace }}"}[10m])) > 3
+          labels: { severity: warning }
+          annotations:
+            summary: "{{ $s }} 消费循环反复失败"
+            description: 消息未确认、不会丢失，但会积压；看 portal-worker 日志。
+        - alert: SettlementDelayHigh
+          expr: |
+            histogram_quantile(0.95, sum by (le) (rate(gw_settlement_delay_seconds_bucket{namespace="{{ .Release.Namespace }}"}[10m])))
+              > {{ $r.settlementDelayP95Seconds }}
+          for: 10m
+          labels: { severity: warning }
+          annotations:
+            summary: 结算延迟 P95 {{ $v }} 秒
+            description: 延迟期间预扣不释放，客户可用余额偏低。
+        - alert: CostDeviationHigh
+          expr: |
+            sum(rate(gw_cost_deviation_total{namespace="{{ .Release.Namespace }}"}[1h]))
+              / sum(rate(gw_cost_compared_total{namespace="{{ .Release.Namespace }}"}[1h])) > {{ $r.costDeviationRatio }}
+          for: 1h
+          labels: { severity: warning }
+          annotations:
+            summary: 自有成本价与 LiteLLM response_cost 偏差超过 5% 的比例为 {{ $v }}
+            description: 渠道成本价可能已过期，核对价目表的渠道成本与上游现价（D3）。
+    - name: gateway-platform.portal
+      rules:
+        - alert: Portal5xxRatioHigh
+          expr: |
+            sum(rate(gw_http_requests_total{namespace="{{ .Release.Namespace }}",status=~"5.."}[5m]))
+              / sum(rate(gw_http_requests_total{namespace="{{ .Release.Namespace }}"}[5m])) > {{ $r.portal5xxRatio }}
+          for: 10m
+          labels: { severity: warning }
+          annotations:
+            summary: 门户接口 5xx 比例 {{ $v }}
+        - alert: ReconcileDifference
+          expr: |
+            max by (task) (gw_reconcile_differences{namespace="{{ .Release.Namespace }}"}) > 0
+              or max by (task) (gw_reconcile_difference_micros{namespace="{{ .Release.Namespace }}"}) > 0
+          labels: { severity: critical }
+          annotations:
+            summary: "{{ $l }} 发现对账差异"
+            description: 账本或三方对账差额不为零（方案 11.1 一致性目标）；看该任务日志中的差异明细。
+        - alert: MaintenanceJobFailed
+          expr: max by (task) (gw_job_last_exit_code{namespace="{{ .Release.Namespace }}"}) != 0
+          labels: { severity: warning }
+          annotations:
+            summary: "定时任务 {{ $l }} 最近一次失败"
+            description: 看对应 CronJob 最近一次 Job 的日志。
+        {{- range $task, $after := $r.jobStaleness }}
+        - alert: MaintenanceJobStale
+          expr: time() - max(gw_job_last_success_timestamp_seconds{namespace="{{ $.Release.Namespace }}",task="{{ $task }}"}) > {{ include "gw.durationSeconds" $after }}
+          labels: { severity: warning, task: {{ $task | quote }} }
+          annotations:
+            summary: "定时任务 {{ $task }} 超过 {{ $after }} 没有成功"
+            description: CronJob 可能被挂起、调度失败或持续失败。
+        {{- end }}
+{{- end }}
+{{- if $m.dashboards.enabled }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $fullname }}-dashboards
+  labels:
+    {{- include "gw.labels" . | nindent 4 }}
+    {{- with $m.dashboards.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+data:
+  gateway-platform.json: |-
+    {{- .Files.Get "dashboards/gateway-platform.json" | nindent 4 }}
+{{- end }}

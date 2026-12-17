@@ -8,6 +8,7 @@
 #   6. 部门硬预算：team 花费超过 max_budget 后返回 429（budget_exceeded）
 #   7. 门户配额停用：/team/block 后该 team 的令牌被拒，再投影（/team/update）不会解封，/team/unblock 恢复
 #   8. 内部实验模型隔离（ADR-0018）：access group 与插件硬过滤各自挡住客户组织
+#   9. 网关指标端口（GW_METRICS_PORT）暴露 gw_* 指标，且不在业务端口上
 set -euo pipefail
 IMAGE="${1:?usage: smoke_test.sh <image>}"
 
@@ -29,7 +30,7 @@ docker run -d --name gw-valkey --network gw-smoke valkey/valkey:8 >/dev/null
 docker run -d --name gw-otlp --network gw-smoke \
   -v "$(cd "$(dirname "$0")" && pwd)/fake_otlp_collector.py:/collector.py:ro" \
   python:3.12-slim python /collector.py 4318 /tmp/otlp.bin >/dev/null
-docker run -d --name gw-litellm --network gw-smoke -p 4000:4000 \
+docker run -d --name gw-litellm --network gw-smoke -p 4000:4000 -p 9100:9100 -e GW_METRICS_PORT=9100 \
   -e LITELLM_MASTER_KEY=sk-smoke -e DATABASE_URL=postgresql://postgres:pw@gw-pg:5432/litellm \
   -e GATEWAY_VALKEY_URL=redis://gw-valkey:6379/0 \
   -e LANGFUSE_OTEL_HOST=http://gw-otlp:4318 -e LANGFUSE_PUBLIC_KEY=pk-lf-smoke -e LANGFUSE_SECRET_KEY=sk-lf-smoke \
@@ -166,4 +167,11 @@ echo "ok"
 echo "== 8. 内部实验模型隔离"
 "$(dirname "$0")/experiment_isolation_check.sh" http://localhost:4000 sk-smoke \
   || { docker logs gw-litellm | tail -50; exit 1; }
+echo "ok"
+
+echo "== 9. 网关指标"
+metrics=$(curl -sf localhost:9100/metrics) || { docker logs gw-litellm | tail -50; echo "指标端口无响应"; exit 1; }
+for name in gw_reserve_total gw_billing_circuit_open gw_price_snapshot_version gw_moderation_checks_total gw_moderation_seconds; do
+  echo "$metrics" | grep -q "^# TYPE $name " || { echo "缺少指标 $name"; exit 1; }
+done
 echo "ok"

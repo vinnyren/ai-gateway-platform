@@ -23,6 +23,8 @@ class WorkerSettings(BaseSettings):
     clickhouse_replicas: int = 0
 
     batch_size: int = 500
+    # Streams 积压指标的采样间隔（秒）
+    metrics_interval_s: float = 15.0
     block_ms: int = 1000
     # 其他消费者崩溃后，其未确认消息闲置超过此时长即被接管
     claim_idle_ms: int = 300_000

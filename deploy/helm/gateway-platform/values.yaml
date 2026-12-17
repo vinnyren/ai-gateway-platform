@@ -449,6 +449,52 @@ keycloak:
       passwordSecret: { name: "", key: password }
 
 # ---------------------------------------------------------------------------
+# 监控（方案 11.1）：网关、门户 API、worker 在 monitoring.port 暴露 /metrics（不经 Ingress）。
+# 采集、告警规则与看板依赖 Prometheus Operator（monitoring.coreos.com/v1）与
+# Grafana 看板 sidecar，默认关闭；集群已装 kube-prometheus-stack 时按需打开。
+# 指标与告警说明见 docs/ops/monitoring.md
+# ---------------------------------------------------------------------------
+monitoring:
+  port: 9100
+  podMonitor:
+    enabled: false
+    interval: 30s
+    labels: {}          # 按 Prometheus 的 podMonitorSelector 补标签，如 release: kube-prometheus-stack
+  rules:
+    enabled: false
+    labels: {}          # 按 Prometheus 的 ruleSelector 补标签
+    # 系统性拒绝（计费不可用）占客户组织请求的比例
+    billingUnavailableRatio: 0.01
+    # 全部拒绝（含余额不足等业务拒绝）占比，持续偏高往往是价目或同步问题
+    rejectRatio: 0.2
+    moderationErrorRatio: 0.01
+    moderationInputP99Seconds: 0.5
+    # Streams 积压（未读＋未确认）；content 流即内容归档积压
+    streamBacklog: 10000
+    settlementDelayP95Seconds: 60
+    costDeviationRatio: 0.01
+    portal5xxRatio: 0.02
+    # 定时任务多久没有成功即告警（任务名 → 时长）；未列出的任务不做停摆告警
+    jobStaleness:
+      reconcile: 30m
+      reconcile-ledger: 3h
+      reconcile-payments: 30h
+      poll-payments: 30m
+      anchor-audit: 30h
+      shred-content: 30h
+      budget-guard: 3h
+      overdue-guard: 3h
+      moderation-guard: 15m
+      prune-usage-records: 30h
+      prune-moderation-events: 30h
+      send-sms: 15m
+      archive-usage: 32d
+  dashboards:
+    enabled: false
+    labels:
+      grafana_dashboard: "1"   # kube-prometheus-stack 中 Grafana sidecar 的默认发现标签
+
+# ---------------------------------------------------------------------------
 # 入口（TLS 在 Ingress 终止）
 # ---------------------------------------------------------------------------
 ingress:

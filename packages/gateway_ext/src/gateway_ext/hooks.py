@@ -25,10 +25,14 @@ from gateway_ext.content import MAX_BYTES, build_content_record, mark_retention
 from gateway_ext.moderation import CONTENT_FILTER, ModerationGate
 from gateway_ext.publisher import ContentPublisher, UsagePublisher
 from gateway_ext.usage import build_usage_event, token_principal
+from gw_contracts import metrics
 from gw_contracts.events import ContentRecord, UsageEvent, UsageSource, UsageTokens
 from gw_domain.moderation import estimate_tokens
 
 logger = logging.getLogger("gateway_ext.hooks")
+
+# LiteLLM 导入本模块即挂载回调：此时开启指标端口（GW_METRICS_PORT，未设置则不开）
+metrics.serve()
 
 
 def _count_tokens(model: str, *, messages: Any = None, text: str | None = None) -> int:

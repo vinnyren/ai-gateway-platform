@@ -24,6 +24,7 @@ from typing import Any
 import redis.asyncio as redis
 from litellm.proxy._types import ProxyException
 
+from gateway_ext.metrics import BILLING_CIRCUIT_OPEN, PRICE_SNAPSHOT_VERSION, RESERVE
 from gateway_ext.publisher import _shared_client
 from gw_contracts.billing_state import BillingState, HoldRequest, ReserveResult, billing_lag
 from gw_contracts.events import CUSTOMER_ORG_FIELD, USAGE_STREAM
@@ -88,6 +89,8 @@ class Reserver:
                 self._snapshot is None or self._snapshot.version != version
             ):
                 self._snapshot = await load(self._valkey(), version) or self._snapshot
+                if self._snapshot is not None:
+                    PRICE_SNAPSHOT_VERSION.set(self._snapshot.version)
             self._snapshot_checked = now
         return self._snapshot
 
@@ -96,6 +99,7 @@ class Reserver:
         if now - self._lag_checked >= self.refresh_s:
             lag = await billing_lag(self._valkey(), self.stream, self.group)
             self._lag_ok = lag is None or lag <= self.max_lag
+            BILLING_CIRCUIT_OPEN.set(0 if self._lag_ok else 1)
             if not self._lag_ok:
                 logger.error("billing circuit open: %s lag %s > %s", self.stream, lag, self.max_lag)
             self._lag_checked = now
@@ -103,13 +107,23 @@ class Reserver:
 
     async def reserve(self, user_api_key_dict: Any, data: dict[str, Any]) -> None:
         """客户组织令牌预扣；其他令牌直接返回。预扣失败时抛 ProxyException。"""
+        try:
+            outcome = await self._reserve(user_api_key_dict, data)
+        except ProxyException as exc:
+            RESERVE.labels(str(exc.type)).inc()
+            raise
+        if outcome is not None:
+            RESERVE.labels(outcome).inc()
+
+    async def _reserve(self, user_api_key_dict: Any, data: dict[str, Any]) -> str | None:
+        """返回放行结果（ok / plan）；不是客户组织令牌时返回 None。"""
         for field in _METADATA_FIELDS:
             metadata = data.get(field)
             if isinstance(metadata, dict):
                 metadata.pop(BILLING_FIELD, None)
         key_meta = getattr(user_api_key_dict, "metadata", None) or {}
         if key_meta.get("kind") != "customer":
-            return
+            return None
         org_id = str(key_meta.get(CUSTOMER_ORG_FIELD) or "")
         token_id = str(key_meta.get("token_id") or "")
         if not org_id or not token_id:
@@ -165,6 +179,7 @@ class Reserver:
         data.setdefault("metadata", {})[BILLING_FIELD] = stash
         if isinstance(data.get("litellm_metadata"), dict):
             data["litellm_metadata"][BILLING_FIELD] = stash
+        return "plan" if result is ReserveResult.PLAN else "ok"
 
     async def release_unused(self, kwargs: dict[str, Any]) -> None:
         """调用结束却没有任何用量（上游报错、被拒）：不会有结算事件，直接释放预扣。

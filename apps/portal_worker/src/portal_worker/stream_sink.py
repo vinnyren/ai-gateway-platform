@@ -17,6 +17,8 @@ from typing import Any
 import redis.asyncio as redis
 from pydantic import ValidationError
 
+from portal_worker.metrics import STREAM_DEAD_LETTERS, STREAM_FAILURES, STREAM_WRITTEN
+
 logger = logging.getLogger("portal_worker.stream_sink")
 
 DEAD_LETTER_SUFFIX = ":dead"
@@ -98,6 +100,7 @@ class StreamSink[T](ABC):
             if self.dead_letter_keeps_body:
                 entry["event"] = _decode(raw) if raw is not None else ""
             await self.valkey.xadd(self.stream + DEAD_LETTER_SUFFIX, entry)
+            STREAM_DEAD_LETTERS.labels(self.stream).inc()
         if self.delete_after_ack:
             # MULTI/EXEC：确认与删除要么都生效要么都不生效。若先确认后崩溃，
             # 消息已不在待确认列表里，再也不会被处理，明文会一直留在流中
@@ -107,6 +110,7 @@ class StreamSink[T](ABC):
                 await pipe.execute()
         else:
             await self.valkey.xack(self.stream, self.group, *ack_ids)
+        STREAM_WRITTEN.labels(self.stream).inc(written)
         return written
 
     async def drain_own_pending(self) -> int:
@@ -170,6 +174,7 @@ class StreamSink[T](ABC):
                 await self.poll_once()
             except Exception:  # 未确认的消息不会丢，退避后从恢复步骤重来
                 logger.exception("%s sink iteration failed; retrying", self.stream)
+                STREAM_FAILURES.labels(self.stream).inc()
                 recovered = False
                 with contextlib.suppress(TimeoutError):
                     await asyncio.wait_for(stop.wait(), self.retry_delay)

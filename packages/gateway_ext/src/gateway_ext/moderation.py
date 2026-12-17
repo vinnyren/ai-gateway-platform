@@ -16,6 +16,7 @@
 import copy
 import logging
 import os
+import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import UTC, datetime
@@ -23,6 +24,7 @@ from typing import Any
 
 from litellm.proxy._types import ProxyException
 
+from gateway_ext.metrics import MODERATION, MODERATION_SECONDS
 from gateway_ext.publisher import STREAM_MAXLEN, StreamPublisher, _shared_client
 from gw_contracts.events import CUSTOMER_ORG_FIELD
 from gw_contracts.moderation import (
@@ -120,13 +122,19 @@ class ModerationGate:
     async def _moderate(self, text: str, stage: Stage) -> ModerationResult:
         if not text.strip():
             return PASS
+        started = time.perf_counter()
         try:
-            return await self.moderator.moderate(text, stage)
+            result = await self.moderator.moderate(text, stage)
         except Exception as exc:
+            MODERATION.labels(stage.value, "error").inc()
             logger.exception("moderation unavailable (%s)", stage)
             if self.fail_open:
                 return PASS
             raise ModerationUnavailable(str(exc)) from exc
+        finally:
+            MODERATION_SECONDS.labels(stage.value).observe(time.perf_counter() - started)
+        MODERATION.labels(stage.value, "blocked" if result.blocked else "pass").inc()
+        return result
 
     async def _record(
         self, key: dict[str, Any], data: dict[str, Any], stage: Stage, result: ModerationResult

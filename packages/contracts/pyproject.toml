@@ -12,6 +12,8 @@ dependencies = [
     "cryptography>=43",
     "sqlalchemy[asyncio]>=2.0.30",
     "boto3>=1.34",
+    # 指标端口（gw_contracts.metrics），Apache-2.0；LiteLLM 镜像自带
+    "prometheus-client>=0.20",
 ]
 
 [build-system]

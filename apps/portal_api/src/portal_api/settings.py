@@ -10,6 +10,8 @@ class Settings(BaseSettings):
     # 这些接口返回 404，前端不显示内控后台；staff realm 只留给品牌运营人员
     internal_control_enabled: bool = True
     database_url: str = "postgresql+asyncpg://postgres@localhost:5432/portal"
+    # 定时任务运行结果（maintenance_run）读出为指标的间隔（秒）
+    job_metrics_interval_s: float = 30.0
     valkey_url: str = "redis://localhost:6379/1"
 
     litellm_base_url: str = "http://localhost:4000"

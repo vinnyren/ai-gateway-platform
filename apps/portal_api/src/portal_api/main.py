@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -5,11 +6,12 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from gw_contracts import metrics as metrics_port
 from gw_contracts.clickhouse import ClickHouse
 from gw_contracts.content_archive import ContentKeyStore, KeyRing, ObjectStore
 from gw_contracts.litellm_admin import LiteLLMAdmin
 from gw_domain.payments import Channel
-from portal_api import channels, kyc, sms
+from portal_api import channels, kyc, metrics, sms
 from portal_api.api import (
     approval_routes,
     audit_routes,
@@ -143,9 +145,18 @@ def create_app(
                 settings.clickhouse_password.get_secret_value(),
             )
             app.state.clickhouse = owned_clickhouse
+        metrics_port.serve()
+        stop_metrics = asyncio.Event()
+        job_metrics = asyncio.create_task(
+            metrics.run_periodic(
+                app.state.sessionmaker, stop_metrics, interval=settings.job_metrics_interval_s
+            )
+        )
         try:
             yield
         finally:
+            stop_metrics.set()
+            await job_metrics
             for gateway in owned_gateways:
                 await gateway.aclose()
             if owned_sms is not None:
@@ -160,6 +171,7 @@ def create_app(
                 await app.state.content.keys.engine.dispose()
 
     app = FastAPI(title="AI Gateway Portal", version="0.0.0", lifespan=lifespan)
+    metrics.instrument(app)
     app.state.settings = settings
     app.state.enforcer = load_enforcer()
     app.state.sessionmaker = sessionmaker

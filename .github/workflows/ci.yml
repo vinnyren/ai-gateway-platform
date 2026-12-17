@@ -170,6 +170,9 @@ jobs:
             -f "$CHART/ci/external-sentinel-values.yaml" > rendered-external-sentinel.yaml
           helm template gw "$CHART" -f "$CHART/ci/external-values.yaml" \
             -f "$CHART/ci/whitelabel-values.yaml" > rendered-whitelabel.yaml
+          helm template gw "$CHART" -f "$CHART/ci/external-values.yaml" \
+            --set monitoring.podMonitor.enabled=true --set monitoring.rules.enabled=true \
+            --set monitoring.dashboards.enabled=true > rendered-monitoring.yaml
           for f in rendered-*.yaml; do
             # Operator 自定义资源由 kind 端到端在真实 API Server 上校验
             kubeconform -strict -summary -ignore-missing-schemas -kubernetes-version 1.33.0 "$f"
@@ -202,6 +205,24 @@ jobs:
           grep -q 'hostnossl all all all reject' rendered-sentinel.yaml
           # 部门硬预算超限须返回 429（LiteLLM 新版默认 422）
           grep -q 'budget_exceeded_status_code: 429' rendered-sentinel.yaml
+      - name: 监控（指标端口、告警规则、看板）
+        run: |
+          curl -sSL https://github.com/prometheus/prometheus/releases/download/v3.5.0/prometheus-3.5.0.linux-amd64.tar.gz \
+            | tar xz --strip-components=1 prometheus-3.5.0.linux-amd64/promtool
+          # 三类工作负载都开指标端口，且只在 Pod 上，不进 Service/Ingress 的业务端口
+          for c in litellm api worker; do
+            yq -e "select(.kind == \"Deployment\") | .spec.template.spec.containers[] | select(.name == \"$c\")
+              | .ports[] | select(.name == \"metrics\" and .containerPort == 9100)" rendered-external.yaml > /dev/null
+          done
+          yq 'select(.kind == "PrometheusRule") | .spec' rendered-monitoring.yaml > "$CHART/ci/rules.yaml"
+          ./promtool check rules "$CHART/ci/rules.yaml"
+          (cd "$CHART/ci" && "$GITHUB_WORKSPACE/promtool" test rules rules-test.yaml)
+          yq 'select(.kind == "ConfigMap" and .metadata.name == "gw-gateway-platform-dashboards")
+            | .data["gateway-platform.json"]' rendered-monitoring.yaml | jq -e '.panels | length > 10' > /dev/null
+          # 默认关闭：不装 Prometheus Operator 的集群照常安装
+          if grep -qE 'kind: (PodMonitor|PrometheusRule)' rendered-external.yaml; then
+            echo "默认渲染了监控 CRD"; exit 1
+          fi
       - name: 白牌实例（ADR-0003）
         run: |
           # 关闭内控：门户收到开关，内控定时任务不部署；自营实例照常部署

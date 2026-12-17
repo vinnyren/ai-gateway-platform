@@ -32,6 +32,7 @@ from gw_domain.money import MICRO_PER_YUAN
 from gw_domain.plans import Unit, actual_units, billing_date, from_ms
 from gw_domain.price_book import PriceBook
 from gw_domain.pricing import Usage, compute_amount
+from portal_worker import metrics
 
 logger = logging.getLogger("portal_worker.settlement")
 
@@ -139,6 +140,8 @@ class Settler:
         cost_rule = book.cost_rule(event.channel_id) if book else None
         response_cost = _response_cost_micros(event.response_cost)
         cost = compute_amount(cost_rule, usage) if cost_rule is not None else response_cost
+        if cost_rule is not None and response_cost is not None and cost is not None:
+            metrics.compare_cost(cost, response_cost)
         if rule is None:
             logger.error(
                 "unpriced customer usage: model=%s tier=%s version=%s call=%s",
