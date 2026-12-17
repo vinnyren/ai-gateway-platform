@@ -1,0 +1,294 @@
+"""客户通知（方案 5.9、5.14）：出账、逾期停用、违规冻结时通知客户组织。
+
+一次通知在调用方的业务事务里同时写三处，与状态变更同生共死：
+- 站内信（customer_notification）：组织全体成员在控制台看到，按成员的已读水位算未读；
+- 通知邮件发件箱（email_message）：send-email 任务投递给组织在职管理员的已验证邮箱；
+- 短信发件箱（sms_message，见 portal_api.sms）：发到组织已验证的联系手机。
+
+邮件与短信都在投递时才取收件人，排队期间换了邮箱或号码不会发到旧地址；
+SMTP 或短信厂商故障只影响投递，不影响出账、停用、冻结本身。
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import smtplib
+import ssl
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from email.headerregistry import Address
+from email.message import EmailMessage as MimeMessage
+from typing import Protocol
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from portal_api import sms
+from portal_api.models import (
+    CustomerNotification,
+    CustomerOrg,
+    EmailMessage,
+    EmailStatus,
+    Member,
+    MemberRole,
+    MemberStatus,
+)
+from portal_api.settings import Settings
+
+logger = logging.getLogger("portal_api.notifications")
+
+# 通知类别 → (标题, 正文)。变量与短信模板同名（sms.TEMPLATES），org 由 notify 填入
+TEMPLATES: dict[str, tuple[str, str]] = {
+    "statement_issued": (
+        "{period} 月结账单已出",
+        "{org}：{period} 月结账单已出，应付 ¥{amount}，请在 {due_date} 前付款。"
+        "可在控制台「充值与账单」查看账单明细并付款。",
+    ),
+    "overdue_suspended": (
+        "授信额度已暂停",
+        "{org}：月结账单逾期未结清，授信额度已暂停，当前仅可使用余额。结清逾期账单后自动恢复。",
+    ),
+    "frozen": (
+        "组织已被冻结",
+        "{org}：组织因内容安全违规被冻结，全部调用已暂停。如有异议请联系平台运营复核。",
+    ),
+}
+
+
+def render(kind: str, values: dict[str, str]) -> tuple[str, str]:
+    title, body = TEMPLATES[kind]
+    try:
+        return title.format(**values), body.format(**values)
+    except KeyError as exc:
+        raise ValueError(f"通知 {kind} 缺少变量：{exc.args[0]}") from exc
+
+
+async def notify(
+    session: AsyncSession, org: CustomerOrg, kind: str, values: dict[str, str]
+) -> CustomerNotification:
+    """在调用方的事务里写站内信、通知邮件与短信发件箱。"""
+    title, body = render(kind, {"org": org.name, **values})
+    notification = CustomerNotification(customer_org_id=org.id, kind=kind, title=title, body=body)
+    session.add(notification)
+    await session.flush()
+    session.add(
+        EmailMessage(
+            customer_org_id=org.id,
+            notification_id=notification.id,
+            kind=kind,
+            recipients_masked=[],
+            status=EmailStatus.PENDING.value,
+            attempts=0,
+        )
+    )
+    await sms.notify(session, org, kind, values)
+    await session.flush()
+    return notification
+
+
+# ---- 站内信 ----
+
+
+async def unread_count(session: AsyncSession, member: Member) -> int:
+    query = select(func.count()).where(
+        CustomerNotification.customer_org_id == member.customer_org_id
+    )
+    if member.notifications_read_at is not None:
+        query = query.where(CustomerNotification.created_at > member.notifications_read_at)
+    return int(await session.scalar(query) or 0)
+
+
+async def mark_read(session: AsyncSession, member: Member) -> None:
+    """把已读水位推到组织最新一条通知（而不是当前时间，避免时钟偏差吞掉刚写入的通知）。"""
+    latest = await session.scalar(
+        select(func.max(CustomerNotification.created_at)).where(
+            CustomerNotification.customer_org_id == member.customer_org_id
+        )
+    )
+    if latest is not None and (
+        member.notifications_read_at is None or latest > member.notifications_read_at
+    ):
+        member.notifications_read_at = latest
+
+
+def sync_member_email(member: Member, email: str | None) -> bool:
+    """登录时把 IdP 已验证的邮箱同步到成员；令牌里没有已验证邮箱时保留原值。"""
+    if email and member.email != email:
+        member.email = email
+        return True
+    return False
+
+
+# ---- 邮件投递 ----
+
+
+class MailError(Exception):
+    def __init__(self, message: str, *, permanent: bool = False) -> None:
+        super().__init__(message)
+        self.permanent = permanent
+
+
+class Mailer(Protocol):
+    async def send(self, to: Sequence[str], subject: str, body: str) -> None: ...
+
+
+@dataclass
+class SmtpMailer:
+    """标准库 smtplib，放到线程里跑；不引入第三方 SMTP 依赖。"""
+
+    settings: Settings
+
+    @classmethod
+    def create(cls, settings: Settings) -> SmtpMailer | None:
+        if not settings.smtp_host:
+            return None
+        if not settings.smtp_from:
+            raise ValueError("PORTAL_SMTP_FROM 必填")
+        if settings.smtp_security not in ("ssl", "starttls", "none"):
+            raise ValueError("PORTAL_SMTP_SECURITY 只能是 ssl、starttls 或 none")
+        return cls(settings)
+
+    def message(self, to: Sequence[str], subject: str, body: str) -> MimeMessage:
+        s = self.settings
+        message = MimeMessage()
+        message["From"] = Address(display_name=s.brand_name, addr_spec=s.smtp_from)
+        message["To"] = ", ".join(to)
+        message["Subject"] = subject
+        message.set_content(body)
+        return message
+
+    async def send(self, to: Sequence[str], subject: str, body: str) -> None:
+        await asyncio.to_thread(self._send, self.message(to, subject, body))
+
+    def _send(self, message: MimeMessage) -> None:
+        s = self.settings
+        context = ssl.create_default_context()
+        try:
+            smtp: smtplib.SMTP
+            if s.smtp_security == "ssl":
+                smtp = smtplib.SMTP_SSL(
+                    s.smtp_host, s.smtp_port, timeout=s.smtp_timeout_s, context=context
+                )
+            else:
+                smtp = smtplib.SMTP(s.smtp_host, s.smtp_port, timeout=s.smtp_timeout_s)
+            with smtp:
+                if s.smtp_security == "starttls":
+                    smtp.starttls(context=context)
+                if s.smtp_username:
+                    smtp.login(s.smtp_username, s.smtp_password.get_secret_value())
+                smtp.send_message(message)
+        except smtplib.SMTPRecipientsRefused as exc:
+            raise MailError("收件人被拒绝", permanent=True) from exc
+        except smtplib.SMTPResponseException as exc:
+            # 5xx 是永久错误（认证失败、发件人被拒），重试无用
+            raise MailError(f"SMTP {exc.smtp_code}", permanent=500 <= exc.smtp_code < 600) from exc
+        except (smtplib.SMTPException, OSError) as exc:
+            raise MailError(type(exc).__name__) from exc
+
+
+def mask_email(email: str) -> str:
+    local, _, domain = email.partition("@")
+    return f"{local[:1]}***@{domain}"
+
+
+def compose(settings: Settings, notification: CustomerNotification) -> tuple[str, str]:
+    subject = f"[{settings.brand_name}] {notification.title}"
+    lines = [notification.body, ""]
+    if settings.console_url:
+        lines.append(f"登录控制台查看：{settings.console_url.rstrip('/')}/console")
+    lines.append(f"此邮件由 {settings.brand_name} 系统自动发送，请勿直接回复。")
+    return subject, "\n".join(lines)
+
+
+@dataclass
+class DeliveryRun:
+    sent: int = 0
+    failed: list[str] = field(default_factory=list)  # 放弃的 email_message.id
+    retrying: int = 0
+    skipped: int = 0
+
+
+async def admin_emails(session: AsyncSession, org_id: object) -> list[str]:
+    rows = await session.scalars(
+        select(Member.email)
+        .where(
+            Member.customer_org_id == org_id,
+            Member.role == MemberRole.ORG_ADMIN,
+            Member.status == MemberStatus.ACTIVE,
+            Member.email.is_not(None),
+        )
+        .order_by(Member.created_at)
+    )
+    return list(dict.fromkeys(e for e in rows if e))
+
+
+async def deliver(
+    sessionmaker: async_sessionmaker[AsyncSession],
+    mailer: Mailer | None,
+    settings: Settings,
+    *,
+    batch: int = 100,
+    now: datetime | None = None,
+) -> DeliveryRun:
+    """投递到期的通知邮件（send-email 任务）。每封一个事务，多副本并发时 SKIP LOCKED 互不重复。"""
+    now = now or datetime.now(UTC)
+    run = DeliveryRun()
+    for _ in range(batch):
+        async with sessionmaker() as session, session.begin():
+            message = await session.scalar(
+                select(EmailMessage)
+                .where(
+                    EmailMessage.status == EmailStatus.PENDING.value,
+                    EmailMessage.next_attempt_at <= now,
+                )
+                .order_by(EmailMessage.next_attempt_at)
+                .limit(1)
+                .with_for_update(skip_locked=True)
+            )
+            if message is None:
+                break
+            await _deliver_one(session, message, mailer, settings, run, now)
+    return run
+
+
+async def _deliver_one(
+    session: AsyncSession,
+    message: EmailMessage,
+    mailer: Mailer | None,
+    settings: Settings,
+    run: DeliveryRun,
+    now: datetime,
+) -> None:
+    message.attempts += 1
+    recipients = await admin_emails(session, message.customer_org_id)
+    if mailer is None or not recipients:
+        message.error = "邮件未配置" if mailer is None else "组织管理员都没有已验证的邮箱"
+        message.status = EmailStatus.SKIPPED.value
+        run.skipped += 1
+        return
+    message.recipients_masked = [mask_email(r) for r in recipients]
+    notification = await session.get(CustomerNotification, message.notification_id)
+    if notification is None:  # 外键保证存在；防御性处理
+        message.error = "通知不存在"
+        message.status = EmailStatus.SKIPPED.value
+        run.skipped += 1
+        return
+    subject, body = compose(settings, notification)
+    try:
+        await mailer.send(recipients, subject, body)
+    except MailError as exc:
+        message.error = str(exc)[:500]
+        if exc.permanent or message.attempts >= settings.email_max_attempts:
+            message.status = EmailStatus.FAILED.value
+            run.failed.append(str(message.id))
+            logger.error("email %s failed after %d attempts: %s", message.id, message.attempts, exc)
+        else:
+            message.next_attempt_at = now + timedelta(minutes=2**message.attempts)
+            run.retrying += 1
+        return
+    message.status = EmailStatus.SENT.value
+    message.sent_at = now
+    message.error = None
+    run.sent += 1

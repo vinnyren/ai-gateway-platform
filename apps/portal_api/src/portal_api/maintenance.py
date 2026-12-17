@@ -79,7 +79,7 @@ from gw_contracts.content_archive import ObjectStore
 from gw_contracts.litellm_admin import LiteLLMAdmin
 from gw_domain.plans import BILLING_TZ
 from gw_domain.statements import Period, last_closed_period
-from portal_api import channels, sms
+from portal_api import channels, notifications, sms
 from portal_api import experiment_guard as guard
 from portal_api.approvals import reapply_approved
 from portal_api.audit_anchor import anchor_store, anchor_tail
@@ -452,6 +452,27 @@ async def send_sms_task(settings: Settings) -> int:
     return 1 if run.failed else 0
 
 
+async def send_email_task(settings: Settings) -> int:
+    """投递通知邮件发件箱里到期的邮件；放弃的记为 failed 并让 Job 失败告警。"""
+    engine = make_engine(settings.database_url)
+    try:
+        run = await notifications.deliver(
+            make_sessionmaker(engine), notifications.SmtpMailer.create(settings), settings
+        )
+    finally:
+        await engine.dispose()
+    for message_id in run.failed:
+        logger.error("send-email: %s gave up", message_id)
+    logger.info(
+        "send-email done: sent=%d retrying=%d skipped=%d failed=%d",
+        run.sent,
+        run.retrying,
+        run.skipped,
+        len(run.failed),
+    )
+    return 1 if run.failed else 0
+
+
 async def experiment_guard_task(settings: Settings) -> int:
     engine = make_engine(settings.database_url)
     litellm = LiteLLMAdmin.create(
@@ -509,6 +530,7 @@ def main(argv: list[str] | None = None) -> int:
             "project-channels",
             "experiment-guard",
             "send-sms",
+            "send-email",
         ],
     )
     parser.add_argument("--period", type=Period.parse, help="issue-statements：账期 YYYY-MM")
@@ -583,6 +605,8 @@ def _dispatch(args: argparse.Namespace) -> int:
         return asyncio.run(experiment_guard_task(Settings()))
     if args.task == "send-sms":
         return asyncio.run(send_sms_task(Settings()))
+    if args.task == "send-email":
+        return asyncio.run(send_email_task(Settings()))
     return asyncio.run(reconcile(Settings()))
 
 

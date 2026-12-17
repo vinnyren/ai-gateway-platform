@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 
 from gw_contracts.litellm_admin import LiteLLMAdminError
 from gw_domain.catalog import ChannelRuleError, check_token_models
-from portal_api import audit, staff, token_issue
+from portal_api import audit, notifications, staff, token_issue
 from portal_api.api.deps import (
     INTERNAL_CONTROL,
     ActorDep,
@@ -77,6 +77,9 @@ async def me(request: Request, session: SessionDep, principal: PrincipalDep) -> 
     await session.commit()
     employee = await employee_of(session, principal)
     member = await member_of(session, principal)
+    # 客户成员：同步 IdP 已验证的邮箱（组织管理员的邮箱收通知邮件）
+    if member is not None and notifications.sync_member_email(member, principal.email):
+        await session.commit()
     permissions = await all_permissions(session, request.app.state.enforcer, principal)
     return MeOut(
         subject=principal.subject,

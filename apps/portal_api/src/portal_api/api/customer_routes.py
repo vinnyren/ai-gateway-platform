@@ -95,6 +95,7 @@ async def signup(
         idp_subject=principal.subject,
         display_name=body.display_name,
         role=MemberRole.ORG_ADMIN,
+        email=principal.email,
     )
     session.add(org)
     await session.flush()

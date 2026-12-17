@@ -34,7 +34,7 @@ from gw_domain.statements import (
     due_date,
     is_overdue,
 )
-from portal_api import audit, bank_reference, platform_settings, sms
+from portal_api import audit, bank_reference, notifications, platform_settings, sms
 from portal_api.approvals import ApprovalError, ApprovalKind, register
 from portal_api.ledger import post
 from portal_api.models import (
@@ -205,7 +205,7 @@ async def overdue_guard(
                     + ", ".join(f"{s.period} due {s.due_date}" for s in overdue)
                     + f"; grace {grace} days",
                 )
-                await sms.notify(session, org, "overdue_suspended", {})
+                await notifications.notify(session, org, "overdue_suspended", {})
                 run.suspended.append(str(org.id))
                 logger.warning("customer org %s suspended for overdue statements", org.id)
             elif not overdue and await restore_if_clear(
@@ -351,7 +351,7 @@ async def _issue_one(session: AsyncSession, org_id: uuid.UUID, period: Period) -
         after={**statement_state(statement), "customer_org_id": str(org_id)},
     )
     if not settled:
-        await sms.notify(
+        await notifications.notify(
             session,
             org,
             "statement_issued",

@@ -232,6 +232,8 @@ class MemberOut(_Out):
     id: uuid.UUID
     customer_org_id: uuid.UUID
     idp_subject: str
+    # IdP 已验证的邮箱（登录时同步）；组织管理员的邮箱收通知邮件
+    email: str | None = None
     display_name: str
     role: str
     status: str
