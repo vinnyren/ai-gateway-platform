@@ -114,6 +114,13 @@ litellm:
     targetCPUUtilizationPercentage: 60
   pdb:
     minAvailable: 2
+  # 灰度：新镜像以 replicas 个副本与稳定版同挂一个 Service，按副本数分流量。
+  # 由 CD 生产发布（.github/workflows/cd.yml）打开、观察后关闭，平时保持关闭。
+  # tag 填镜像标签（可带 @sha256: 摘要），仓库同 images.litellm.repository
+  canary:
+    enabled: false
+    replicas: 1
+    tag: ""
   # 内容安全（方案 5.12）：客户令牌的输入审核与输出按句送审截断，关键词表由门户维护。
   # 审核不可用时默认 fail-closed（输入 503、流式输出截断）；只有监管允许时才设 failOpen
   moderation:

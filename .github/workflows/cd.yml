@@ -1,0 +1,283 @@
+# 主干 CD（方案 10.3）：镜像构建与签名 → 预发 → 计费回归＋契约测试 → 审批 → 生产灰度 → 全量。
+#
+# 默认什么都不发布：仓库变量 CD_REGISTRY 为空时只在摘要里说明跳过。各阶段按仓库变量开关，
+# 集群凭据放在 GitHub Environment 的密钥里（审批后才发给生产作业）。配置步骤见 docs/deploy/cd.md。
+#
+# 仓库变量（Settings → Secrets and variables → Actions → Variables）
+#   CD_REGISTRY              镜像仓库前缀，如 ghcr.io/acme 或 registry.example.com/gateway
+#   CD_STAGING_ENABLED       true 时部署预发（Environment「staging」）
+#   CD_PRODUCTION_ENABLED    true 时部署生产（Environment「production」，在其设置里加 Required reviewers 即审批）
+#   CD_CANARY_MINUTES        灰度观察分钟数，默认 15
+#   CD_CANARY_REPLICAS       灰度副本数，默认 1
+# 仓库密钥：CD_REGISTRY_USERNAME / CD_REGISTRY_PASSWORD（仓库不是 ghcr.io 时）
+# 各 Environment 的变量：CD_NAMESPACE、CD_RELEASE、CD_VALUES（仓库内 values 文件，空格分隔）、
+#   CD_PROMETHEUS_URL（可选，灰度核对用）；密钥：CD_KUBECONFIG（kubeconfig 全文）
+name: CD
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# 同一时间只跑一条发布列车，后来的排队、不取消在途发布
+concurrency:
+  group: cd
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  config:
+    name: 发布配置
+    runs-on: ubuntu-latest
+    outputs:
+      registry: ${{ steps.c.outputs.registry }}
+      tag: ${{ steps.c.outputs.tag }}
+      staging: ${{ steps.c.outputs.staging }}
+      production: ${{ steps.c.outputs.production }}
+    steps:
+      - id: c
+        env:
+          REGISTRY: ${{ vars.CD_REGISTRY }}
+          STAGING: ${{ vars.CD_STAGING_ENABLED }}
+          PRODUCTION: ${{ vars.CD_PRODUCTION_ENABLED }}
+        run: |
+          registry=${REGISTRY%/}
+          staging=false; production=false
+          if [[ -n "$registry" ]]; then
+            [[ "$STAGING" == true ]] && staging=true
+            # 生产必须先过预发
+            [[ "$staging" == true && "$PRODUCTION" == true ]] && production=true
+          fi
+          {
+            echo "registry=$registry"
+            echo "tag=sha-${GITHUB_SHA::12}"
+            echo "staging=$staging"
+            echo "production=$production"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "### 发布配置"
+            echo "| 阶段 | 状态 |"
+            echo "| --- | --- |"
+            echo "| 构建、推送、签名镜像 | $([[ -n "$registry" ]] && echo "$registry" || echo '跳过：未设置 CD_REGISTRY') |"
+            echo "| 预发 | $([[ "$staging" == true ]] && echo 部署 || echo '跳过：CD_STAGING_ENABLED 不是 true') |"
+            echo "| 生产（审批＋灰度） | $([[ "$production" == true ]] && echo 部署 || echo '跳过：CD_PRODUCTION_ENABLED 不是 true 或预发未开') |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  images:
+    name: 镜像（${{ matrix.name }}）
+    needs: config
+    if: needs.config.outputs.registry != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write   # 推送到 ghcr.io
+      id-token: write   # cosign 无密钥签名（Sigstore，身份即本工作流）
+    strategy:
+      matrix:
+        include:
+          - { name: gateway-litellm, key: litellm, dockerfile: deploy/litellm/Dockerfile }
+          - { name: gateway-portal, key: portal, dockerfile: deploy/portal/Dockerfile }
+          - { name: gateway-portal-web, key: portal-web, dockerfile: deploy/portal-web/Dockerfile }
+    env:
+      REF: ${{ needs.config.outputs.registry }}/${{ matrix.name }}:${{ needs.config.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        if: matrix.key == 'litellm'
+        with:
+          python-version: "3.12"
+      - name: 工作区 wheel（LiteLLM 派生镜像装 gateway_ext 用）
+        if: matrix.key == 'litellm'
+        run: uv build --all-packages -o dist/
+      - name: 登录镜像仓库
+        env:
+          REGISTRY: ${{ needs.config.outputs.registry }}
+          USERNAME: ${{ secrets.CD_REGISTRY_USERNAME }}
+          PASSWORD: ${{ secrets.CD_REGISTRY_PASSWORD }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          host=${REGISTRY%%/*}
+          if [[ "$host" == ghcr.io ]]; then
+            echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          else
+            echo "$PASSWORD" | docker login "$host" -u "$USERNAME" --password-stdin
+          fi
+      - uses: docker/setup-buildx-action@v3
+      - name: 构建并推送
+        run: |
+          docker buildx build --push -f "${{ matrix.dockerfile }}" -t "$REF" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --metadata-file "$RUNNER_TEMP/meta.json" .
+          digest=$(jq -r '."containerimage.digest"' "$RUNNER_TEMP/meta.json")
+          [[ "$digest" == sha256:* ]] || { echo "拿不到镜像摘要"; exit 1; }
+          mkdir -p digests && echo "$digest" > "digests/${{ matrix.key }}"
+          echo "$REF@$digest" >> "$GITHUB_STEP_SUMMARY"
+      - uses: sigstore/cosign-installer@v3
+      - name: 签名（按摘要）
+        run: cosign sign --yes "$REF@$(cat digests/${{ matrix.key }})"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: digest-${{ matrix.key }}
+          path: digests/${{ matrix.key }}
+
+  staging:
+    name: 预发部署
+    needs: [config, images]
+    if: needs.config.outputs.staging == 'true'
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - &digests
+        uses: actions/download-artifact@v4
+        with:
+          pattern: digest-*
+          path: digests
+          merge-multiple: true
+      - &cosign
+        uses: sigstore/cosign-installer@v3
+      - uses: azure/setup-helm@v4
+      - uses: azure/setup-kubectl@v4
+      - &verify
+        name: 校验镜像签名（只接受本仓库 main 上的本工作流签出的镜像）
+        env:
+          REGISTRY: ${{ needs.config.outputs.registry }}
+          TAG: ${{ needs.config.outputs.tag }}
+        run: |
+          for key in litellm portal portal-web; do
+            ref="$REGISTRY/gateway-$key:$TAG@$(cat "digests/$key")"
+            cosign verify "$ref" \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+              --certificate-identity "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/.github/workflows/cd.yml@refs/heads/main" \
+              > /dev/null
+            echo "签名有效：$ref"
+          done
+      - &kubeconfig
+        name: 集群凭据
+        env:
+          KUBECONFIG_DATA: ${{ secrets.CD_KUBECONFIG }}
+        run: |
+          [[ -n "$KUBECONFIG_DATA" ]] || { echo "Environment 缺少密钥 CD_KUBECONFIG"; exit 1; }
+          install -m 600 /dev/null "$RUNNER_TEMP/kubeconfig"
+          printf '%s\n' "$KUBECONFIG_DATA" > "$RUNNER_TEMP/kubeconfig"
+          echo "KUBECONFIG=$RUNNER_TEMP/kubeconfig" >> "$GITHUB_ENV"
+      - &release-env
+        name: 发布参数
+        env:
+          REGISTRY: ${{ needs.config.outputs.registry }}
+          TAG: ${{ needs.config.outputs.tag }}
+          NS: ${{ vars.CD_NAMESPACE }}
+          REL: ${{ vars.CD_RELEASE }}
+          VALUES: ${{ vars.CD_VALUES }}
+        run: |
+          [[ -n "$NS" && -n "$REL" ]] || { echo "Environment 缺少变量 CD_NAMESPACE / CD_RELEASE"; exit 1; }
+          {
+            echo "REGISTRY=$REGISTRY"
+            echo "NAMESPACE=$NS"
+            echo "RELEASE=$REL"
+            echo "VALUES=$VALUES"
+            echo "TAG_LITELLM=$TAG@$(cat digests/litellm)"
+            echo "TAG_PORTAL=$TAG@$(cat digests/portal)"
+            echo "TAG_PORTAL_WEB=$TAG@$(cat digests/portal-web)"
+          } >> "$GITHUB_ENV"
+      - name: 部署（迁移随 chart 的 Job 执行，只允许向后兼容的迁移）
+        run: tools/cd/release.sh deploy "${{ needs.config.outputs.tag }}"
+      - name: 冒烟（helm test）
+        run: helm test "$RELEASE" -n "$NAMESPACE" --logs --timeout 5m
+
+  staging-verify:
+    name: 计费回归＋契约测试
+    needs: [config, staging]
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: pw
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+      valkey:
+        image: valkey/valkey:8
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "valkey-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      PORTAL_TEST_ADMIN_URL: postgresql://postgres:pw@localhost:5432/postgres
+      PORTAL_REQUIRE_DB: "1"
+      WORKER_TEST_VALKEY_URL: redis://localhost:6379/15
+      # 服务连不上时失败而不是跳过
+      WORKER_REQUIRE_SERVICES: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - run: uv sync --locked
+      - name: 计费回归（人工核算金标准，docs/drills/P2-billing-regression.md）
+        run: uv run pytest -q apps/portal_worker/tests/test_billing_regression.py
+      - uses: azure/setup-kubectl@v4
+      - *kubeconfig
+      - name: LiteLLM Admin API 契约（预发上的锁定版本）
+        env:
+          NS: ${{ vars.CD_NAMESPACE }}
+          REL: ${{ vars.CD_RELEASE }}
+          KEY_SECRET: ${{ vars.CD_LITELLM_SECRET || 'gateway-litellm' }}
+        run: |
+          case "$REL" in *gateway-platform*) svc="$REL-litellm" ;; *) svc="$REL-gateway-platform-litellm" ;; esac
+          kubectl -n "$NS" port-forward "svc/$svc" 14000:4000 > "$RUNNER_TEMP/pf.log" 2>&1 &
+          for i in $(seq 30); do curl -fsS -o /dev/null http://127.0.0.1:14000/health/liveliness && break; sleep 1; done
+          key=$(kubectl -n "$NS" get secret "$KEY_SECRET" -o jsonpath='{.data.master-key}' | base64 -d)
+          echo "::add-mask::$key"
+          LITELLM_CONTRACT_URL=http://127.0.0.1:14000 LITELLM_CONTRACT_KEY="$key" \
+            uv run pytest -q -rs packages/contracts/tests/test_litellm_admin_contract.py | tee "$RUNNER_TEMP/contract.log"
+          # 契约用例未设置地址时会跳过；这里必须真正跑过
+          if grep -q "SKIPPED" "$RUNNER_TEMP/contract.log"; then echo "契约测试被跳过"; exit 1; fi
+
+  production:
+    name: 生产（审批 → 灰度 → 全量）
+    needs: [config, images, staging-verify]
+    if: needs.config.outputs.production == 'true'
+    runs-on: ubuntu-latest
+    # 在 Environment「production」的设置里配置 Required reviewers：作业在此等待审批
+    environment: production
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - *digests
+      - *cosign
+      - uses: azure/setup-helm@v4
+      - uses: azure/setup-kubectl@v4
+      - *verify
+      - *kubeconfig
+      - *release-env
+      - name: 灰度：新镜像的 LiteLLM 副本按副本数分流量
+        id: canary
+        env:
+          CANARY_REPLICAS: ${{ vars.CD_CANARY_REPLICAS || '1' }}
+        run: |
+          if helm status "$RELEASE" -n "$NAMESPACE" > /dev/null 2>&1; then
+            tools/cd/release.sh canary "${{ needs.config.outputs.tag }}"
+            echo "started=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "首次安装，不灰度" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: 观察期后核对灰度
+        if: steps.canary.outputs.started == 'true'
+        env:
+          MINUTES: ${{ vars.CD_CANARY_MINUTES || '15' }}
+          PROMETHEUS_URL: ${{ vars.CD_PROMETHEUS_URL }}
+        run: |
+          sleep $((MINUTES * 60))
+          tools/cd/release.sh check
+      - name: 核对失败：关闭灰度
+        if: failure() && steps.canary.outputs.started == 'true'
+        run: tools/cd/release.sh abort
+      - name: 全量（同时关闭灰度）
+        run: tools/cd/release.sh deploy "${{ needs.config.outputs.tag }}"

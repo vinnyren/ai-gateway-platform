@@ -382,4 +382,19 @@ done
 echo "PG 链尾 [$pg_tail]，ClickHouse 同 id 的哈希 [$ch_hash]"
 [ "$ch_hash" = "${pg_tail#* }" ] || { echo "审计日志未复制到 ClickHouse"; exit 1; }
 
+step "生产灰度动作（tools/cd/release.sh）：灰度 LiteLLM 副本进入 Service 后端、核对通过、关闭后只剩稳定版"
+export RELEASE NAMESPACE="$NS" CHART TIMEOUT=10m
+"$REPO/tools/cd/release.sh" canary e2e
+"$REPO/tools/cd/release.sh" check
+"$REPO/tools/cd/release.sh" abort
+# 没有匹配的 Pod 时 kubectl wait 会报错，所以轮询
+for _ in $(seq 60); do
+  [[ -z "$(kubectl -n "$NS" get pods -l gateway-platform/track=canary -o name)" ]] && break
+  sleep 3
+done
+[[ -z "$(kubectl -n "$NS" get pods -l gateway-platform/track=canary -o name)" ]] || { echo "灰度 Pod 未退出"; exit 1; }
+if kubectl -n "$NS" get deploy "$RELEASE-gateway-platform-litellm-canary" >/dev/null 2>&1; then
+  echo "关闭灰度后灰度 Deployment 仍在"; exit 1
+fi
+
 step "通过"

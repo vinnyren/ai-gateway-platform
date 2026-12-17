@@ -240,6 +240,16 @@ jobs:
             # Operator 自定义资源由 kind 端到端在真实 API Server 上校验
             kubeconform -strict -summary -ignore-missing-schemas -kubernetes-version 1.33.0 "$f"
           done
+          # 灰度（CD）：多一个带 track 标签的 LiteLLM Deployment，稳定版一字不变；未给标签须渲染失败
+          helm template gw "$CHART" -f deploy/k8s/e2e/values-e2e.yaml --set litellm.canary.enabled=true \
+            --set-string 'litellm.canary.tag=sha-0@sha256:00' > rendered-canary.yaml
+          kubeconform -strict -summary -ignore-missing-schemas -kubernetes-version 1.33.0 rendered-canary.yaml
+          stable='select(.kind == "Deployment" and .metadata.name == "gw-gateway-platform-litellm")'
+          diff <(yq "$stable" rendered-sentinel.yaml) <(yq "$stable" rendered-canary.yaml)
+          yq -e 'select(.metadata.name == "gw-gateway-platform-litellm-canary") | .spec.selector.matchLabels["gateway-platform/track"] == "canary"' \
+            rendered-canary.yaml
+          if helm template gw "$CHART" -f deploy/k8s/e2e/values-e2e.yaml --set litellm.canary.enabled=true \
+              > /dev/null 2>&1; then echo "灰度未给镜像标签却渲染成功"; exit 1; fi
           # 非法的 Sentinel、Keeper 拓扑须渲染失败
           if helm template gw "$CHART" -f deploy/k8s/e2e/values-e2e.yaml --set valkey.sentinel.replicas=2 \
               > /dev/null 2>&1; then echo "偶数个 Sentinel 节点却渲染成功"; exit 1; fi
