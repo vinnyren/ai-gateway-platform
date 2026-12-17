@@ -12,6 +12,7 @@ SMTP 或短信厂商故障只影响投递，不影响出账、停用、冻结本
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import smtplib
 import ssl
@@ -130,8 +131,14 @@ class MailError(Exception):
         self.permanent = permanent
 
 
+# 被拒收的收件人 → SMTP 应答码。4xx 是暂时拒收（灰名单、限流），下次重试；5xx 是永久拒收
+Refused = dict[str, int]
+
+
 class Mailer(Protocol):
-    async def send(self, to: Sequence[str], subject: str, body: str) -> None: ...
+    async def send(self, to: Sequence[str], subject: str, body: str) -> Refused:
+        """发一封邮件；返回被拒收的收件人（全部接受时为空）。整封发不出去时抛 MailError。"""
+        ...
 
 
 @dataclass
@@ -159,10 +166,10 @@ class SmtpMailer:
         message.set_content(body)
         return message
 
-    async def send(self, to: Sequence[str], subject: str, body: str) -> None:
-        await asyncio.to_thread(self._send, self.message(to, subject, body))
+    async def send(self, to: Sequence[str], subject: str, body: str) -> Refused:
+        return await asyncio.to_thread(self._send, self.message(to, subject, body))
 
-    def _send(self, message: MimeMessage) -> None:
+    def _send(self, message: MimeMessage) -> Refused:
         s = self.settings
         context = ssl.create_default_context()
         try:
@@ -178,14 +185,21 @@ class SmtpMailer:
                     smtp.starttls(context=context)
                 if s.smtp_username:
                     smtp.login(s.smtp_username, s.smtp_password.get_secret_value())
-                smtp.send_message(message)
+                # 部分收件人被拒收时不抛异常，而是返回被拒收的那些
+                refused = smtp.send_message(message)
         except smtplib.SMTPRecipientsRefused as exc:
-            raise MailError("收件人被拒绝", permanent=True) from exc
+            # 全部被拒收：按各自的应答码区分暂时与永久
+            refused = exc.recipients
         except smtplib.SMTPResponseException as exc:
             # 5xx 是永久错误（认证失败、发件人被拒），重试无用
             raise MailError(f"SMTP {exc.smtp_code}", permanent=500 <= exc.smtp_code < 600) from exc
         except (smtplib.SMTPException, OSError) as exc:
             raise MailError(type(exc).__name__) from exc
+        return {addr: int(code) for addr, (code, _) in refused.items()}
+
+
+def _digest(email: str) -> str:
+    return hashlib.sha256(email.strip().lower().encode()).hexdigest()
 
 
 def mask_email(email: str) -> str:
@@ -275,20 +289,46 @@ async def _deliver_one(
         message.status = EmailStatus.SKIPPED.value
         run.skipped += 1
         return
-    subject, body = compose(settings, notification)
-    try:
-        await mailer.send(recipients, subject, body)
-    except MailError as exc:
-        message.error = str(exc)[:500]
-        if exc.permanent or message.attempts >= settings.email_max_attempts:
-            message.status = EmailStatus.FAILED.value
-            run.failed.append(str(message.id))
-            logger.error("email %s failed after %d attempts: %s", message.id, message.attempts, exc)
-        else:
+    # 上次已送达或已被永久拒收的不再发；新增的管理员照发
+    done = set(message.done_recipients)
+    pending = [r for r in recipients if _digest(r) not in done]
+    refused: Refused = {}
+    if pending:
+        subject, body = compose(settings, notification)
+        try:
+            refused = await mailer.send(pending, subject, body)
+        except MailError as exc:
+            message.error = str(exc)[:500]
+            if exc.permanent or message.attempts >= settings.email_max_attempts:
+                message.status = EmailStatus.FAILED.value
+                run.failed.append(str(message.id))
+                logger.error(
+                    "email %s failed after %d attempts: %s", message.id, message.attempts, exc
+                )
+            else:
+                message.next_attempt_at = now + timedelta(minutes=2**message.attempts)
+                run.retrying += 1
+            return
+    temporary = {r: c for r, c in refused.items() if not 500 <= c < 600}
+    permanent = [f"{mask_email(r)} {c}" for r, c in refused.items() if 500 <= c < 600]
+    message.done_recipients = sorted(done | {_digest(r) for r in pending if r not in temporary})
+    message.refused_masked = [*message.refused_masked, *permanent]
+    if pending and len(refused) < len(pending):
+        message.sent_at = now  # 至少送达了一位
+    if temporary:
+        waiting = "、".join(f"{mask_email(r)} {c}" for r, c in temporary.items())
+        if message.attempts < settings.email_max_attempts:
+            message.error = f"暂时被拒收，稍后重试：{waiting}"[:500]
             message.next_attempt_at = now + timedelta(minutes=2**message.attempts)
             run.retrying += 1
+            return
+        message.refused_masked = [*message.refused_masked, *waiting.split("、")]
+    if message.refused_masked:
+        message.error = f"收件人被拒收：{'、'.join(message.refused_masked)}"[:500]
+        message.status = EmailStatus.FAILED.value
+        run.failed.append(str(message.id))
+        logger.error("email %s refused for some recipients", message.id)
         return
     message.status = EmailStatus.SENT.value
-    message.sent_at = now
     message.error = None
     run.sent += 1

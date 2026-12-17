@@ -263,8 +263,9 @@ jobs:
           CANARY_REPLICAS: ${{ vars.CD_CANARY_REPLICAS || '1' }}
         run: |
           if helm status "$RELEASE" -n "$NAMESPACE" > /dev/null 2>&1; then
-            tools/cd/release.sh canary "${{ needs.config.outputs.tag }}"
+            # 先记下要清理：灰度 Deployment 建好后启动超时也算失败，失败时须关闭灰度
             echo "started=true" >> "$GITHUB_OUTPUT"
+            tools/cd/release.sh canary "${{ needs.config.outputs.tag }}"
           else
             echo "首次安装，不灰度" | tee -a "$GITHUB_STEP_SUMMARY"
           fi
@@ -276,7 +277,7 @@ jobs:
         run: |
           sleep $((MINUTES * 60))
           tools/cd/release.sh check
-      - name: 核对失败：关闭灰度
+      - name: 灰度启动或核对失败：关闭灰度
         if: failure() && steps.canary.outputs.started == 'true'
         run: tools/cd/release.sh abort
       - name: 全量（同时关闭灰度）

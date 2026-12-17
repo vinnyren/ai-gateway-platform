@@ -27,14 +27,20 @@ SETTINGS = Settings(
 
 
 class FakeMailer:
-    def __init__(self, fail: list[notifications.MailError] | None = None) -> None:
+    def __init__(
+        self,
+        fail: list[notifications.MailError] | None = None,
+        refuse: list[dict[str, int]] | None = None,
+    ) -> None:
         self.sent: list[tuple[list[str], str, str]] = []
         self.fail = fail or []
+        self.refuse = refuse or []  # 每次投递被拒收的收件人与应答码
 
-    async def send(self, to: Sequence[str], subject: str, body: str) -> None:
+    async def send(self, to: Sequence[str], subject: str, body: str) -> dict[str, int]:
         if self.fail:
             raise self.fail.pop(0)
         self.sent.append((list(to), subject, body))
+        return self.refuse.pop(0) if self.refuse else {}
 
 
 async def _signup(client: httpx.AsyncClient, idp: FakeIdP, sub: str, **claims: Any) -> str:
@@ -224,6 +230,84 @@ async def test_statement_notification_text(
     assert "应付 ¥12.30，请在 2026-12-16 前付款" in item["body"]
 
 
+async def _add_admin(
+    client: httpx.AsyncClient, idp: FakeIdP, org_id: str, admin: dict[str, str], sub: str
+) -> None:
+    r = await client.post(
+        f"/api/v1/customer-orgs/{org_id}/members",
+        json={"idp_subject": sub, "display_name": sub, "role": "org_admin"},
+        headers=admin,
+    )
+    assert r.status_code == 201, r.text
+    headers = idp.customer_headers(sub, email=f"{sub}@example.com", email_verified=True)
+    assert (await client.get("/api/v1/me", headers=headers)).status_code == 200
+
+
+async def _message(sm: async_sessionmaker[AsyncSession]) -> EmailMessage:
+    async with sm() as session:
+        message = (await session.scalars(select(EmailMessage))).one()
+        return message
+
+
+async def test_partially_refused_recipients(
+    client: httpx.AsyncClient, idp: FakeIdP, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    claims = {"email": "lark@example.com", "email_verified": True}
+    org_id = await _signup(client, idp, "lark", **claims)
+    await _add_admin(client, idp, org_id, idp.customer_headers("lark", **claims), "lark-cfo")
+    await _queue(sessionmaker, org_id)
+
+    # 第二位管理员暂时被拒收（灰名单 450）：已送达的那位不再重发，只重试被拒的
+    mailer = FakeMailer(refuse=[{"lark-cfo@example.com": 450}])
+    run = await notifications.deliver(sessionmaker, mailer, SETTINGS)
+    assert run.retrying == 1 and run.failed == []
+    message = await _message(sessionmaker)
+    assert message.status == "pending" and message.sent_at is not None
+    assert message.error == "暂时被拒收，稍后重试：l***@example.com 450"
+    later = datetime.now(UTC) + timedelta(hours=1)
+    run = await notifications.deliver(sessionmaker, mailer, SETTINGS, now=later)
+    assert run.sent == 1
+    assert [to for to, _, _ in mailer.sent] == [
+        ["lark@example.com", "lark-cfo@example.com"],
+        ["lark-cfo@example.com"],
+    ]
+    message = await _message(sessionmaker)
+    assert (message.status, message.error, message.refused_masked) == ("sent", None, [])
+
+
+async def test_permanently_refused_recipient_fails_without_retry(
+    client: httpx.AsyncClient, idp: FakeIdP, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    claims = {"email": "mole@example.com", "email_verified": True}
+    org_id = await _signup(client, idp, "mole", **claims)
+    await _add_admin(client, idp, org_id, idp.customer_headers("mole", **claims), "mole-cfo")
+    await _queue(sessionmaker, org_id)
+
+    mailer = FakeMailer(refuse=[{"mole-cfo@example.com": 550}])
+    run = await notifications.deliver(sessionmaker, mailer, SETTINGS)
+    assert len(run.failed) == 1
+    message = await _message(sessionmaker)
+    assert message.status == "failed" and message.sent_at is not None  # 另一位已送达
+    assert message.refused_masked == ["m***@example.com 550"]
+    assert message.error == "收件人被拒收：m***@example.com 550"
+    assert len(mailer.sent) == 1
+
+
+async def test_temporary_refusal_exhausts_retries(
+    client: httpx.AsyncClient, idp: FakeIdP, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    org_id = await _signup(client, idp, "newt", email="newt@example.com", email_verified=True)
+    await _queue(sessionmaker, org_id)
+    mailer = FakeMailer(refuse=[{"newt@example.com": 451}, {"newt@example.com": 451}])
+    assert (await notifications.deliver(sessionmaker, mailer, SETTINGS)).retrying == 1
+    later = datetime.now(UTC) + timedelta(hours=1)
+    run = await notifications.deliver(sessionmaker, mailer, SETTINGS, now=later)
+    assert len(run.failed) == 1  # email_max_attempts=2
+    message = await _message(sessionmaker)
+    assert (message.status, message.sent_at) == ("failed", None)
+    assert message.error == "收件人被拒收：n***@example.com 451"
+
+
 def test_render_requires_all_values() -> None:
     with pytest.raises(ValueError, match="period"):
         notifications.render("statement_issued", {"org": "x"})
@@ -236,6 +320,7 @@ def test_render_requires_all_values() -> None:
 class _FakeSmtp:
     instances: ClassVar[list["_FakeSmtp"]] = []
     fail: ClassVar[Exception | None] = None
+    refused: ClassVar[dict[str, tuple[int, bytes]]] = {}
 
     def __init__(self, host: str, port: int, **kwargs: Any) -> None:
         self.calls: list[tuple[str, Any]] = [("connect", (host, port))]
@@ -253,15 +338,16 @@ class _FakeSmtp:
     def login(self, user: str, password: str) -> None:
         self.calls.append(("login", (user, password)))
 
-    def send_message(self, message: Any) -> None:
+    def send_message(self, message: Any) -> dict[str, tuple[int, bytes]]:
         if _FakeSmtp.fail is not None:
             raise _FakeSmtp.fail
         self.calls.append(("send", message))
+        return _FakeSmtp.refused
 
 
 @pytest.mark.parametrize(("security", "cls"), [("ssl", "SMTP_SSL"), ("starttls", "SMTP")])
 async def test_smtp_mailer(monkeypatch: pytest.MonkeyPatch, security: str, cls: str) -> None:
-    _FakeSmtp.instances, _FakeSmtp.fail = [], None
+    _FakeSmtp.instances, _FakeSmtp.fail, _FakeSmtp.refused = [], None, {}
     monkeypatch.setattr(smtplib, cls, _FakeSmtp)
     settings = SETTINGS.model_copy(
         update={
@@ -272,7 +358,7 @@ async def test_smtp_mailer(monkeypatch: pytest.MonkeyPatch, security: str, cls: 
     )
     mailer = notifications.SmtpMailer.create(settings)
     assert mailer is not None
-    await mailer.send(["a@example.com", "b@example.com"], "[星河智算] 测试", "正文")
+    assert await mailer.send(["a@example.com", "b@example.com"], "[星河智算] 测试", "正文") == {}
     [smtp] = _FakeSmtp.instances
     names = [c[0] for c in smtp.calls]
     expected = ["connect", "starttls", "login", "send", "quit"]
@@ -284,6 +370,17 @@ async def test_smtp_mailer(monkeypatch: pytest.MonkeyPatch, security: str, cls: 
     assert message["Subject"] == "[星河智算] 测试"
     assert "星河智算" in str(message["From"]) and "noreply@example.com" in str(message["From"])
 
+    # 部分拒收：smtplib 不抛异常、返回被拒的收件人；全部拒收时抛 SMTPRecipientsRefused
+    _FakeSmtp.refused = {"b@example.com": (450, b"greylisted")}
+    assert await mailer.send(["a@example.com", "b@example.com"], "s", "b") == {"b@example.com": 450}
+    _FakeSmtp.refused = {}
+    _FakeSmtp.fail = smtplib.SMTPRecipientsRefused(
+        {"a@example.com": (451, b"try later"), "b@example.com": (550, b"no such user")}
+    )
+    assert await mailer.send(["a@example.com", "b@example.com"], "s", "b") == {
+        "a@example.com": 451,
+        "b@example.com": 550,
+    }
     _FakeSmtp.fail = smtplib.SMTPResponseException(535, b"auth failed")
     with pytest.raises(notifications.MailError) as permanent:
         await mailer.send(["a@example.com"], "s", "b")

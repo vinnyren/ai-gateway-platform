@@ -1106,6 +1106,14 @@ class EmailMessage(Timestamped, Base):
     recipients_masked: Mapped[list[str]] = mapped_column(
         JSONB, default=list, server_default=text("'[]'::jsonb")
     )
+    # 已了结的收件人（已送达或被永久拒收）的 SHA-256 摘要：重试时不再重复发给他们
+    done_recipients: Mapped[list[str]] = mapped_column(
+        JSONB, default=list, server_default=text("'[]'::jsonb")
+    )
+    # 被永久拒收（5xx）的收件人，脱敏地址＋应答码
+    refused_masked: Mapped[list[str]] = mapped_column(
+        JSONB, default=list, server_default=text("'[]'::jsonb")
+    )
     status: Mapped[str] = mapped_column(String(10), default=EmailStatus.PENDING.value)
     attempts: Mapped[int] = mapped_column(Integer, default=0)
     next_attempt_at: Mapped[datetime] = mapped_column(
