@@ -4,7 +4,7 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from portal_api import approvals, channels
 from portal_api.api.deps import (
@@ -21,9 +21,9 @@ from portal_api.api.schemas import (
     DecisionIn,
     RejectIn,
 )
-from portal_api.authz import allowed, employee_of, roles_in
+from portal_api.authz import departments_allowing, staff_account
 from portal_api.budget import DEPARTMENT_BUDGET
-from portal_api.models import Approval, ApprovalStatus, Department, RoleBinding
+from portal_api.models import Approval, ApprovalStatus, Department
 from portal_api.price_book import PRICE_BOOK_PUBLISH
 
 router = APIRouter(prefix="/api/v1")
@@ -63,6 +63,16 @@ async def request_budget_change(
     return approval
 
 
+_DEPARTMENT_APPROVAL_POINTS = (
+    ("budget", "request"),
+    ("budget", "approve"),
+    ("content_retention", "request"),
+    ("content_retention", "approve"),
+    ("content", "request_access"),
+    ("content", "approve_access"),
+)
+
+
 @router.get("/approvals", response_model=list[ApprovalOut])
 async def list_approvals(
     request: Request,
@@ -73,22 +83,24 @@ async def list_approvals(
     query = select(Approval).order_by(Approval.created_at.desc()).limit(500)
     if status_ is not None:
         query = query.where(Approval.status == status_)
-    roles = await roles_in(session, principal, None)
-    if allowed(request.app.state.enforcer, roles, "approval", "read"):
-        pass
-    else:
-        # 部门管理员：只看自己管理的部门
-        employee = await employee_of(session, principal)
-        if employee is None:
+    enforcer = request.app.state.enforcer
+    visible = await departments_allowing(session, enforcer, principal, "approval", "read")
+    if visible is not None:
+        account = await staff_account(session, principal)
+        if account is not None and account.disabled:
             return []
-        managed = (
-            await session.scalars(
-                select(RoleBinding.department_id).where(
-                    RoleBinding.employee_id == employee.id, RoleBinding.role == "dept_admin"
-                )
-            )
-        ).all()
-        query = query.where(Approval.department_id.in_(managed))
+        # 能在部门里发起或审批部门类申请的，看得到这些部门的审批单（含数据范围授予的自定义角色）
+        for obj, act in _DEPARTMENT_APPROVAL_POINTS:
+            more = await departments_allowing(session, enforcer, principal, obj, act)
+            if more is None:
+                visible = None
+                break
+            visible |= more
+    if visible is not None:
+        # 自己提交的申请总能看到（撤回、看结果、调阅）
+        query = query.where(
+            or_(Approval.department_id.in_(visible), Approval.maker == principal.subject)
+        )
     return list((await session.scalars(query)).all())
 
 

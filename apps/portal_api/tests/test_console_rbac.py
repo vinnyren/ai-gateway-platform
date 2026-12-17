@@ -272,3 +272,98 @@ async def test_employee_move_and_disable(
     assert [x["id"] for x in listed] == [binding]
     r = await client.delete(f"/api/v1/departments/{b}/role-bindings/{binding}", headers=h)
     assert r.status_code == 204
+
+
+async def test_disabled_account_loses_department_fallbacks(
+    client: httpx.AsyncClient, idp: FakeIdP
+) -> None:
+    """列表接口的部门兜底（员工、部门、审批）同样不给停用账号放行；不能任命自己。"""
+    h = _admin(idp)
+    a, _, _ = await _tree(client, h)
+    boss = (
+        await client.post(
+            f"/api/v1/departments/{a}/employees",
+            json={"idp_subject": "boss", "display_name": "Boss"},
+            headers=h,
+        )
+    ).json()
+    r = await client.post(
+        f"/api/v1/departments/{a}/role-bindings",
+        json={"employee_id": boss["id"], "role": "dept_admin"},
+        headers=h,
+    )
+    assert r.status_code == 201
+    boss_h = idp.headers("boss")
+    budget = {"amount_micros": 1_000_000, "period": "1mo", "reason": "扩容"}
+    r = await client.post(f"/api/v1/departments/{a}/budget-requests", json=budget, headers=boss_h)
+    assert r.status_code == 201, r.text
+    assert (await client.get("/api/v1/employees", headers=boss_h)).json()["total"] == 1
+    assert [d["id"] for d in (await client.get("/api/v1/departments", headers=boss_h)).json()] == [
+        a
+    ]
+    assert len((await client.get("/api/v1/approvals", headers=boss_h)).json()) == 1
+
+    # 部门管理员也不能任命自己（任免权只有内置角色才有，见下）
+    admin_emp = (
+        await client.post(
+            f"/api/v1/departments/{a}/employees",
+            json={"idp_subject": ADMIN, "display_name": "Admin"},
+            headers=h,
+        )
+    ).json()
+    r = await client.post(
+        f"/api/v1/departments/{a}/role-bindings",
+        json={"employee_id": admin_emp["id"], "role": "dept_admin"},
+        headers=h,
+    )
+    assert r.status_code == 403
+    bad = {"code": "appointer", "name": "任免", "permissions": ["role_binding:manage"]}
+    assert (await client.post("/api/v1/staff/roles", json=bad, headers=h)).status_code == 422
+
+    boss_account = await _account(client, idp, "boss")
+    r = await client.post(
+        f"/api/v1/staff/accounts/{boss_account}/disable", json={"reason": "停职"}, headers=h
+    )
+    assert r.status_code == 200
+    assert (await client.get("/api/v1/employees", headers=boss_h)).status_code == 403
+    assert (await client.get("/api/v1/departments", headers=boss_h)).json() == []
+    assert (await client.get("/api/v1/approvals", headers=boss_h)).json() == []
+
+
+async def test_scoped_role_sees_department_approvals(
+    client: httpx.AsyncClient, idp: FakeIdP
+) -> None:
+    """按数据范围授予「发起预算申请」的员工，看得到本部门的审批单（含自己提交的），看不到别的部门。"""
+    h = _admin(idp)
+    a, _, c = await _tree(client, h)
+    for dept, sub in ((a, "req"), (c, "other")):
+        r = await client.post(
+            f"/api/v1/departments/{dept}/employees",
+            json={"idp_subject": sub, "display_name": sub},
+            headers=h,
+        )
+        assert r.status_code == 201
+    req = await _account(client, idp, "req")
+    role = (
+        await client.post(
+            "/api/v1/staff/roles",
+            json={
+                "code": "budget_req",
+                "name": "预算申请",
+                "data_scope": "department",
+                "permissions": ["budget:request"],
+            },
+            headers=h,
+        )
+    ).json()
+    await client.post(
+        f"/api/v1/staff/roles/{role['id']}/members", json={"account_ids": [req]}, headers=h
+    )
+    budget = {"amount_micros": 2_000_000, "period": "1mo", "reason": "新项目"}
+    req_h = idp.headers("req")
+    mine = await client.post(f"/api/v1/departments/{a}/budget-requests", json=budget, headers=req_h)
+    assert mine.status_code == 201, mine.text
+    theirs = await client.post(f"/api/v1/departments/{c}/budget-requests", json=budget, headers=h)
+    assert theirs.status_code == 201, theirs.text
+    listed = {x["id"] for x in (await client.get("/api/v1/approvals", headers=req_h)).json()}
+    assert listed == {mine.json()["id"]}

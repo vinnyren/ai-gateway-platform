@@ -34,12 +34,10 @@ from portal_api.api.schemas import (
 )
 from portal_api.auth import Principal
 from portal_api.authz import (
-    allowed,
     ancestors,
+    departments_allowing,
     descendants,
     employee_of,
-    roles_in,
-    scoped_departments,
 )
 from portal_api.models import (
     ApiToken,
@@ -206,24 +204,11 @@ async def delete_role_binding(
 async def _manageable(
     request: Request, session: AsyncSession, principal: Principal
 ) -> set[uuid.UUID] | None:
-    """可管理员工的部门；None 表示全部。一个都没有时 403。"""
-    roles = await roles_in(session, principal, None)
-    if allowed(_enforcer(request), roles, "employee", "manage"):
-        return None
-    visible: set[uuid.UUID] = set()
-    me = await employee_of(session, principal)
-    if me is not None:
-        visible.update(
-            (
-                await session.scalars(
-                    select(RoleBinding.department_id).where(
-                        RoleBinding.employee_id == me.id, RoleBinding.role == "dept_admin"
-                    )
-                )
-            ).all()
-        )
-    visible |= await scoped_departments(session, principal, "employee:manage")
-    if not visible:
+    """可管理员工的部门；None 表示全部。一个都没有时 403（账号停用同样如此）。"""
+    visible = await departments_allowing(
+        session, _enforcer(request), principal, "employee", "manage"
+    )
+    if visible is not None and not visible:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "forbidden")
     return visible
 

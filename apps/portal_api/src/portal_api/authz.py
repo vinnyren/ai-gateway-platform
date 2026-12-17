@@ -159,6 +159,39 @@ async def scoped_departments(
     return {employee.department_id}
 
 
+async def departments_allowing(
+    session: AsyncSession,
+    enforcer: casbin.Enforcer,
+    principal: Principal,
+    obj: str,
+    act: str,
+) -> set[uuid.UUID] | None:
+    """该功能点生效的部门：None 表示全局都有；账号停用或一个都没有时为空集。
+
+    列表类接口用它裁剪可见范围。候选部门取本人所在部门、被任命的部门与自定义角色的数据范围，
+    逐个用 roles_in 复核，所以停用、数据范围与内置角色的规则都只在 roles_in 一处。"""
+    account = await staff_account(session, principal)
+    if account is not None and account.disabled:
+        return set()
+    if allowed(enforcer, await roles_in(session, principal, None), obj, act):
+        return None
+    candidates: set[uuid.UUID] = set()
+    employee = await employee_of(session, principal)
+    if employee is not None:
+        candidates.add(employee.department_id)
+        candidates.update(
+            (
+                await session.scalars(
+                    select(RoleBinding.department_id).where(RoleBinding.employee_id == employee.id)
+                )
+            ).all()
+        )
+    candidates |= await scoped_departments(session, principal, f"{obj}:{act}")
+    return {
+        d for d in candidates if allowed(enforcer, await roles_in(session, principal, d), obj, act)
+    }
+
+
 async def roles_in(
     session: AsyncSession, principal: Principal, department_id: uuid.UUID | None
 ) -> set[str]:

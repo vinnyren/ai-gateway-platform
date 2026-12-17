@@ -44,8 +44,8 @@ def _p(permission: str, label: str, **kw: object) -> Point:
     return Point(permission, label, **kw)  # type: ignore[arg-type]
 
 
-def _d(permission: str, label: str) -> Point:
-    return Point(permission, label, domain="department")
+def _d(permission: str, label: str, *, grantable: bool = True) -> Point:
+    return Point(permission, label, domain="department", grantable=grantable)
 
 
 OPS = Menu(
@@ -270,7 +270,7 @@ CONTROL = Menu(
                 _p("department:create", "新建部门"),
                 _p("department:update", "修改部门与上级"),
                 _d("project:manage", "管理项目"),
-                _d("role_binding:manage", "任免部门管理员"),
+                _d("role_binding:manage", "任免部门管理员", grantable=False),
                 _d("token:manage", "管理部门令牌"),
                 _d("token:issue_own", "为自己签发令牌"),
                 _d("token:revoke_own", "吊销自己的令牌"),
