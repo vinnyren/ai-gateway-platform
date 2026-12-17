@@ -28,6 +28,10 @@ class _Echo(StreamSink[str]):
 
 async def test_backlog_written_and_dead_letters(valkey: "redis.Redis", stream: str) -> None:
     sink = _Echo(valkey, stream=stream, group="g", consumer="c1")
+    # 计数器在消费前就以 0 出现，告警的 increase() 才看得到第一条死信
+    for name in ("written", "failures", "dead_letters"):
+        sample = REGISTRY.get_sample_value(f"gw_stream_{name}_total", {"stream": stream})
+        assert sample == 0.0
     await sink.ensure_group()
     for body in ("a", "b", "poison", "c"):
         await valkey.xadd(stream, {"event": body})

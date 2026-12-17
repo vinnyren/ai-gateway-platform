@@ -272,3 +272,17 @@ async def test_reserve_results_and_circuit_are_measured(valkey: "redis.Redis") -
     )
     assert REGISTRY.get_sample_value("gw_price_snapshot_version") == VERSION
     assert REGISTRY.get_sample_value("gw_billing_circuit_open") == 0
+
+
+def test_labeled_series_exist_before_first_event() -> None:
+    """带标签的序列在导入时就以 0 存在：告警的 increase()/rate() 才能看到第一次拒绝或送审失败。"""
+    from prometheus_client import REGISTRY
+
+    from gateway_ext import metrics
+
+    for result in metrics.RESERVE_RESULTS:
+        assert REGISTRY.get_sample_value("gw_reserve_total", {"result": result}) is not None
+    for stage in ("input", "output"):
+        for outcome in ("pass", "blocked", "error"):
+            labels = {"stage": stage, "outcome": outcome}
+            assert REGISTRY.get_sample_value("gw_moderation_checks_total", labels) is not None

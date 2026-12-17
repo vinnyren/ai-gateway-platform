@@ -8,6 +8,8 @@ LiteLLM 自带的 Prometheus 回调属于 enterprise（ADR-0007 禁用），这�
 
 from prometheus_client import Counter, Gauge, Histogram
 
+from gw_contracts.moderation import Stage
+
 RESERVE = Counter(
     "gw_reserve_total",
     "客户组织预扣结果（ok/plan 为放行，其余为拒绝原因）",
@@ -32,3 +34,21 @@ MODERATION_SECONDS = Histogram(
     ["stage"],
     buckets=(0.005, 0.01, 0.025, 0.05, 0.1, 0.2, 0.3, 0.5, 1.0, 2.0, 5.0),
 )
+
+# 带标签的计数器要等第一次 inc() 才出现，Prometheus 看不到 0→1 的跳变，increase()/rate() 会漏掉
+# 第一批事件。已知的标签组合在导入时就建好（值为 0）
+RESERVE_RESULTS = (
+    "ok",
+    "plan",
+    "insufficient_quota",
+    "token_limit_exceeded",
+    "account_inactive",
+    "model_not_found",
+    "billing_unavailable",
+)
+for _result in RESERVE_RESULTS:
+    RESERVE.labels(_result)
+for _stage in Stage:
+    MODERATION_SECONDS.labels(_stage.value)
+    for _outcome in ("pass", "blocked", "error"):
+        MODERATION.labels(_stage.value, _outcome)

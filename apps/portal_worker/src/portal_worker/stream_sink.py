@@ -56,6 +56,9 @@ class StreamSink[T](ABC):
         self.block_ms = block_ms
         self.claim_idle_ms = claim_idle_ms
         self.retry_delay = retry_delay
+        # 带标签的计数器第一次 inc() 才出现；先建成 0，告警的 increase() 才能看到第一条死信
+        for counter in (STREAM_WRITTEN, STREAM_FAILURES, STREAM_DEAD_LETTERS):
+            counter.labels(stream)
 
     async def ensure_group(self) -> None:
         try:
