@@ -1,0 +1,357 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { useQuery, useQueryClient } from '@tanstack/vue-query'
+
+import { api, errorText, send, unwrap } from '../../api/client'
+import type { Schemas } from '../../api/client'
+import { formatMicros, formatTime, statusLabel } from '../../format'
+import ActionDialog from '../../staff/ActionDialog.vue'
+import { parseAmount, toYuanInput } from '../../staff/money'
+import { useStaff } from '../../staff/perms'
+
+type Department = Schemas['DepartmentOut']
+
+const props = defineProps<{ department: Department; departments: Department[]; parentItems: { label: string; value: string }[] }>()
+
+const queryClient = useQueryClient()
+const { can, me } = useStaff()
+const id = computed(() => props.department.id)
+const path = computed(() => ({ params: { path: { department_id: id.value } } }))
+
+const tab = ref('employees')
+const on = (t: string) => computed(() => tab.value === t)
+const employees = useQuery({
+  queryKey: ['dept-employees', id],
+  queryFn: () => unwrap(api.GET('/api/v1/departments/{department_id}/employees', path.value))
+})
+const projects = useQuery({
+  queryKey: ['dept-projects', id],
+  queryFn: () => unwrap(api.GET('/api/v1/departments/{department_id}/projects', path.value))
+})
+const bindings = useQuery({
+  queryKey: ['dept-bindings', id],
+  queryFn: () => unwrap(api.GET('/api/v1/departments/{department_id}/role-bindings', path.value)),
+  enabled: on('admins')
+})
+const tokens = useQuery({
+  queryKey: ['dept-tokens', id],
+  queryFn: () => unwrap(api.GET('/api/v1/departments/{department_id}/tokens', path.value)),
+  enabled: on('tokens')
+})
+const employeeName = computed(() => new Map((employees.data.value ?? []).map(e => [e.id, e.display_name])))
+const projectName = computed(() => new Map((projects.data.value ?? []).map(p => [p.id, p.name])))
+const parentName = computed(() => props.departments.find(d => d.id === props.department.parent_id)?.name ?? null)
+
+const refresh = (...keys: string[]) => Promise.all(keys.map(k => queryClient.invalidateQueries({ queryKey: [k] })))
+
+// —— 部门本身 ——
+const newName = ref('')
+const NONE = 'none' // 下拉选项的值不能是空串
+const newParent = ref(NONE)
+async function update() {
+  const body: Schemas['DepartmentPatch'] = { clear_parent: false }
+  if (newName.value.trim() !== props.department.name) body.name = newName.value.trim()
+  if (newParent.value !== (props.department.parent_id ?? NONE)) {
+    if (newParent.value !== NONE) body.parent_id = newParent.value
+    else body.clear_parent = true
+  }
+  await unwrap(api.PATCH('/api/v1/departments/{department_id}', { ...path.value, body }))
+  await refresh('departments')
+}
+
+const budget = ref('')
+const period = ref<'1d' | '1w' | '1mo'>('1mo')
+const cancelBudget = ref(false)
+const budgetMicros = computed(() => parseAmount(budget.value))
+async function requestBudget(reason: string) {
+  await unwrap(
+    api.POST('/api/v1/departments/{department_id}/budget-requests', {
+      ...path.value,
+      body: cancelBudget.value ? { amount_micros: null, period: null, reason } : { amount_micros: budgetMicros.value as number, period: period.value, reason }
+    })
+  )
+}
+async function requestRetention(reason: string) {
+  await unwrap(api.POST('/api/v1/departments/{department_id}/content-retention-requests', { ...path.value, body: { retain: !props.department.retain_content, reason } }))
+}
+async function setExperiment(note: string) {
+  await unwrap(api.PUT('/api/v1/departments/{department_id}/experiment-access', { ...path.value, body: { enabled: !props.department.experiment_access, note } }))
+  await refresh('departments')
+}
+
+// —— 员工 / 项目 / 管理员 ——
+const subject = ref('')
+const displayName = ref('')
+async function addEmployee() {
+  await unwrap(api.POST('/api/v1/departments/{department_id}/employees', { ...path.value, body: { idp_subject: subject.value.trim(), display_name: displayName.value.trim() } }))
+  await refresh('dept-employees', 'employees')
+}
+const projectNameInput = ref('')
+async function addProject() {
+  await unwrap(api.POST('/api/v1/departments/{department_id}/projects', { ...path.value, body: { name: projectNameInput.value.trim() } }))
+  await refresh('dept-projects')
+}
+const adminEmployee = ref('')
+async function addAdmin() {
+  await unwrap(api.POST('/api/v1/departments/{department_id}/role-bindings', { ...path.value, body: { employee_id: adminEmployee.value, role: 'dept_admin' } }))
+  await refresh('dept-bindings')
+}
+const bindingError = ref<string | null>(null)
+async function removeAdmin(b: Schemas['RoleBindingOut']) {
+  bindingError.value = null
+  try {
+    await send(api.DELETE('/api/v1/departments/{department_id}/role-bindings/{binding_id}', { params: { path: { department_id: id.value, binding_id: b.id } } }))
+    await refresh('dept-bindings')
+  } catch (e) {
+    bindingError.value = errorText(e)
+  }
+}
+
+// —— 令牌 ——
+const alias = ref('')
+const tokenEmployee = ref(NONE)
+const tokenProject = ref(NONE)
+const tokenModels = ref('')
+const issuedKey = ref<string | null>(null)
+async function issueToken() {
+  const issued = await unwrap(
+    api.POST('/api/v1/departments/{department_id}/tokens', {
+      ...path.value,
+      body: {
+        alias: alias.value.trim(),
+        employee_id: tokenEmployee.value === NONE ? null : tokenEmployee.value,
+        project_id: tokenProject.value === NONE ? null : tokenProject.value,
+        models: tokenModels.value.split(/[\s,，]+/).filter(Boolean)
+      }
+    })
+  )
+  issuedKey.value = issued.key
+  await refresh('dept-tokens')
+}
+const tokenError = ref<string | null>(null)
+async function revoke(t: Schemas['TokenOut']) {
+  tokenError.value = null
+  try {
+    await unwrap(api.POST('/api/v1/tokens/{token_id}/revoke', { params: { path: { token_id: t.id } } }))
+    await refresh('dept-tokens')
+  } catch (e) {
+    tokenError.value = errorText(e)
+  }
+}
+const ownToken = (t: Schemas['TokenOut']) => t.employee_id !== null && t.employee_id === me.data.value?.employee?.id
+
+const PERIODS: Record<string, string> = { '1d': '每天', '1w': '每周', '1mo': '每月' }
+const activeEmployees = computed(() => (employees.data.value ?? []).filter(e => e.status === 'active'))
+</script>
+
+<template>
+  <div class="flex flex-col gap-4">
+    <SCard>
+      <div class="flex flex-col gap-3">
+        <div class="flex flex-wrap items-center gap-2">
+          <h2 class="text-lg font-semibold">{{ department.name }}</h2>
+          <STag size="sm" variant="soft" :color="department.status === 'active' ? 'success' : 'secondary'" :content="statusLabel(department.status)" />
+          <STag v-if="department.budget_suspended" size="sm" color="destructive" variant="soft" content="超预算停用中" />
+          <STag v-if="department.retain_content" size="sm" color="warning" variant="soft" content="留存调用内容" />
+          <STag v-if="department.experiment_access" size="sm" color="info" variant="soft" content="可用实验渠道" />
+        </div>
+        <dl class="grid grid-cols-1 gap-1 text-sm md:grid-cols-2">
+          <div><dt class="inline text-muted-foreground">上级部门：</dt><dd class="inline">{{ parentName ?? '—' }}</dd></div>
+          <div>
+            <dt class="inline text-muted-foreground">预算：</dt>
+            <dd class="inline">{{ department.budget_micros ? `${PERIODS[department.budget_period ?? ''] ?? department.budget_period} ${formatMicros(department.budget_micros)}` : '不限' }}</dd>
+          </div>
+        </dl>
+        <div class="flex flex-wrap gap-2">
+          <ActionDialog
+            v-if="can('department:update')"
+            label="改名 / 调整上级"
+            :field="null"
+            confirm-text="保存"
+            :ready="newName.trim() !== '' && (newName.trim() !== department.name || newParent !== (department.parent_id ?? NONE))"
+            :action="update"
+            @open="newName = department.name; newParent = department.parent_id ?? NONE"
+          >
+            <label class="flex flex-col gap-1 text-sm">部门名称<SInput v-model="newName" :maxlength="100" /></label>
+            <label class="flex flex-col gap-1 text-sm">上级部门<SSelect v-model="newParent" :items="parentItems" /></label>
+          </ActionDialog>
+          <ActionDialog
+            v-if="can('budget:request')"
+            label="申请调整预算"
+            description="周期内成本超出预算时，部门全部令牌自动停用，新周期恢复。需审批。"
+            :ready="cancelBudget || budgetMicros != null"
+            :action="requestBudget"
+            @open="budget = toYuanInput(department.budget_micros); period = (department.budget_period as '1d' | '1w' | '1mo' | null) ?? '1mo'; cancelBudget = false"
+          >
+            <label class="flex items-center gap-2 text-sm"><SSwitch v-model="cancelBudget" />取消预算（不限额）</label>
+            <template v-if="!cancelBudget">
+              <label class="flex flex-col gap-1 text-sm">预算（元）<SInput v-model="budget" /></label>
+              <label class="flex flex-col gap-1 text-sm">
+                周期
+                <SSelect v-model="period" :items="Object.entries(PERIODS).map(([value, label]) => ({ value, label }))" />
+              </label>
+            </template>
+          </ActionDialog>
+          <ActionDialog
+            v-if="can('content_retention:request')"
+            :label="department.retain_content ? '申请关闭内容留存' : '申请开启内容留存'"
+            description="开启后该部门的调用内容加密留存，可在审批后调阅；关闭后到期销毁。需审批。"
+            :action="requestRetention"
+          />
+          <ActionDialog
+            v-if="can('department:set_experiment_access')"
+            :label="department.experiment_access ? '关闭实验渠道' : '开通实验渠道'"
+            field="备注"
+            description="实验渠道（内部实验等级）只对开通的部门可用。"
+            :action="setExperiment"
+          />
+        </div>
+      </div>
+    </SCard>
+
+    <STabs
+      v-model="tab"
+      :items="[
+        { value: 'employees', label: `员工（${employees.data.value?.length ?? 0}）` },
+        { value: 'projects', label: '项目' },
+        { value: 'admins', label: '部门管理员' },
+        { value: 'tokens', label: '令牌' }
+      ]"
+    />
+
+    <template v-if="tab === 'employees'">
+      <div v-if="can('employee:manage')" class="flex justify-end">
+        <ActionDialog
+          label="添加员工"
+          :field="null"
+          confirm-text="添加"
+          description="员工先用工作账号登录一次本站，再把「账号 ID」发给你。"
+          :ready="subject.trim() !== '' && displayName.trim() !== ''"
+          :action="addEmployee"
+          @open="subject = ''; displayName = ''"
+        >
+          <label class="flex flex-col gap-1 text-sm">账号 ID<SInput v-model="subject" :maxlength="255" /></label>
+          <label class="flex flex-col gap-1 text-sm">姓名<SInput v-model="displayName" :maxlength="100" /></label>
+        </ActionDialog>
+      </div>
+      <SAlert v-if="employees.isError.value" color="destructive" :description="errorText(employees.error.value)" />
+      <STable
+        :columns="[
+          { accessorKey: 'display_name', header: '姓名' },
+          { accessorKey: 'idp_subject', header: '账号 ID' },
+          { accessorKey: 'status', header: '状态' }
+        ]"
+        :data="employees.data.value ?? []"
+        :row-key="(r: Schemas['EmployeeOut']) => r.id"
+        :multiple="false"
+      >
+        <template #idp_subject="{ value }"><code class="text-xs">{{ value }}</code></template>
+        <template #status="{ value }">{{ statusLabel(String(value)) }}</template>
+      </STable>
+      <p class="text-xs text-muted-foreground">调岗、停用请到「员工」页。</p>
+    </template>
+
+    <template v-else-if="tab === 'projects'">
+      <div v-if="can('project:manage')" class="flex justify-end">
+        <ActionDialog label="新建项目" :field="null" confirm-text="创建" :ready="projectNameInput.trim() !== ''" :action="addProject" @open="projectNameInput = ''">
+          <label class="flex flex-col gap-1 text-sm">项目名称<SInput v-model="projectNameInput" :maxlength="100" /></label>
+        </ActionDialog>
+      </div>
+      <STable :columns="[{ accessorKey: 'name', header: '项目' }, { accessorKey: 'id', header: 'ID' }]" :data="projects.data.value ?? []" :row-key="(r: Schemas['ProjectOut']) => r.id" :multiple="false">
+        <template #id="{ value }"><code class="text-xs">{{ value }}</code></template>
+      </STable>
+    </template>
+
+    <template v-else-if="tab === 'admins'">
+      <div v-if="can('role_binding:manage')" class="flex justify-end">
+        <ActionDialog label="设为部门管理员" :field="null" confirm-text="添加" :ready="adminEmployee !== ''" :action="addAdmin" @open="adminEmployee = ''">
+          <SSelect v-model="adminEmployee" :items="activeEmployees.map(e => ({ label: e.display_name, value: e.id }))" placeholder="选择员工" aria-label="员工" />
+        </ActionDialog>
+      </div>
+      <SAlert v-if="bindingError" color="destructive" :description="bindingError" />
+      <STable
+        :columns="[{ accessorKey: 'employee_id', header: '员工' }, { accessorKey: 'role', header: '角色' }, { accessorKey: 'id', header: '' }]"
+        :data="bindings.data.value ?? []"
+        :row-key="(r: Schemas['RoleBindingOut']) => r.id"
+        :multiple="false"
+      >
+        <template #employee_id="{ value }">{{ employeeName.get(String(value)) ?? value }}</template>
+        <template #role>部门管理员</template>
+        <template #id="{ row }">
+          <SPopconfirm
+            v-if="can('role_binding:manage') && row.employee_id !== me.data.value?.employee?.id"
+            title="撤销该员工的部门管理员身份？"
+            confirm-text="撤销"
+            type="warning"
+            @confirm="removeAdmin(row)"
+          >
+            <template #trigger><SButton size="sm" variant="ghost" color="destructive">撤销</SButton></template>
+          </SPopconfirm>
+        </template>
+      </STable>
+    </template>
+
+    <template v-else-if="tab === 'tokens'">
+      <div v-if="can('token:manage', 'token:issue_own')" class="flex justify-end">
+        <ActionDialog
+          label="签发令牌"
+          :field="null"
+          confirm-text="签发"
+          :ready="alias.trim() !== ''"
+          :action="issueToken"
+          @open="alias = ''; tokenEmployee = NONE; tokenProject = NONE; tokenModels = ''"
+        >
+          <label class="flex flex-col gap-1 text-sm">名称<SInput v-model="alias" :maxlength="100" /></label>
+          <label v-if="can('token:manage')" class="flex flex-col gap-1 text-sm">
+            持有人
+            <SSelect v-model="tokenEmployee" :items="[{ label: '我自己', value: NONE }, ...activeEmployees.map(e => ({ label: e.display_name, value: e.id }))]" />
+          </label>
+          <label class="flex flex-col gap-1 text-sm">
+            项目（选填）
+            <SSelect v-model="tokenProject" :items="[{ label: '不归属项目', value: NONE }, ...(projects.data.value ?? []).map(p => ({ label: p.name, value: p.id }))]" />
+          </label>
+          <label class="flex flex-col gap-1 text-sm">限定模型（逗号分隔，留空不限）<SInput v-model="tokenModels" /></label>
+        </ActionDialog>
+      </div>
+      <SAlert v-if="tokenError" color="destructive" :description="tokenError" />
+      <STable
+        :columns="[
+          { accessorKey: 'alias', header: '令牌' },
+          { accessorKey: 'employee_id', header: '持有人' },
+          { accessorKey: 'project_id', header: '项目' },
+          { accessorKey: 'status', header: '状态' },
+          { accessorKey: 'created_at', header: '签发时间' },
+          { accessorKey: 'id', header: '' }
+        ]"
+        :data="tokens.data.value ?? []"
+        :row-key="(r: Schemas['TokenOut']) => r.id"
+        :multiple="false"
+      >
+        <template #employee_id="{ value }">{{ value ? employeeName.get(String(value)) ?? value : '—' }}</template>
+        <template #project_id="{ value }">{{ value ? projectName.get(String(value)) ?? value : '—' }}</template>
+        <template #status="{ value }">{{ statusLabel(String(value)) }}</template>
+        <template #created_at="{ value }">{{ formatTime(value as string) }}</template>
+        <template #id="{ row }">
+          <SPopconfirm
+            v-if="row.status === 'active' && (can('token:manage') || (can('token:revoke_own') && ownToken(row)))"
+            title="吊销后该令牌立即失效，不可恢复。"
+            confirm-text="吊销"
+            type="warning"
+            @confirm="revoke(row)"
+          >
+            <template #trigger><SButton size="sm" variant="ghost" color="destructive">吊销</SButton></template>
+          </SPopconfirm>
+        </template>
+      </STable>
+    </template>
+
+    <SDialog
+      :open="issuedKey !== null"
+      title="令牌已签发"
+      description="这是唯一一次显示完整令牌。关闭后无法再次查看。"
+      @update:open="(v: boolean) => { if (!v) issuedKey = null }"
+    >
+      <code class="block break-all rounded bg-muted p-3 text-sm">{{ issuedKey }}</code>
+    </SDialog>
+  </div>
+</template>

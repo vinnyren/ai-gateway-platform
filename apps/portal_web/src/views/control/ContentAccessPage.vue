@@ -1,0 +1,125 @@
+<script setup lang="ts">
+/** 内容调阅（方案 P1-7）：按调用 ID 申请，审批通过后可查看一次解密内容，全程留痕。 */
+import { computed, reactive, ref } from 'vue'
+import { useQuery } from '@tanstack/vue-query'
+
+import { api, errorText, unwrap } from '../../api/client'
+import type { Schemas } from '../../api/client'
+import { formatTime } from '../../format'
+import ActionDialog from '../../staff/ActionDialog.vue'
+import { flattenTree } from '../../staff/departments'
+import JsonView from '../../staff/JsonView.vue'
+import { staffStatus, statusColor } from '../../staff/labels'
+import { useStaff } from '../../staff/perms'
+
+type Approval = Schemas['ApprovalOut']
+type Purpose = Schemas['AccessPurpose']
+
+const PURPOSES: Record<Purpose, string> = { regulator: '监管调取', moderation_review: '内容安全复核', owner_request: '部门负责人申请' }
+
+const { can, me } = useStaff()
+const departments = useQuery({ queryKey: ['departments'], queryFn: () => unwrap(api.GET('/api/v1/departments')) })
+const deptItems = computed(() =>
+  flattenTree(departments.data.value ?? [])
+    .filter(n => n.dept.retain_content)
+    .map(n => ({ label: n.dept.name, value: n.dept.id }))
+)
+const approvals = useQuery({ queryKey: ['approvals', 'all'], queryFn: () => unwrap(api.GET('/api/v1/approvals')) })
+const mine = computed(() => (approvals.data.value ?? []).filter(a => a.type === 'content_access' && a.maker === me.data.value?.subject))
+
+const form = reactive({ department_id: '', call_id: '', day: '', purpose: 'owner_request' as Purpose })
+async function request(reason: string) {
+  await unwrap(
+    api.POST('/api/v1/content-access-requests', {
+      body: { department_id: form.department_id, call_id: form.call_id.trim(), day: form.day, purpose: form.purpose, reason }
+    })
+  )
+  await approvals.refetch()
+}
+
+// 审批单 target_id 写作「部门 id/日期/调用 ID」
+const target = (a: Approval) => {
+  const [, day = '', ...rest] = a.target_id.split('/')
+  return { day, call_id: rest.join('/') }
+}
+
+const content = ref<{ id: string; value: unknown } | null>(null)
+const readError = ref<string | null>(null)
+async function read(a: Approval) {
+  readError.value = null
+  try {
+    content.value = { id: a.id, value: await unwrap(api.GET('/api/v1/content-access/{approval_id}', { params: { path: { approval_id: a.id } } })) }
+  } catch (e) {
+    readError.value = errorText(e)
+  }
+}
+
+const columns = [
+  { accessorKey: 'payload', header: '调用' },
+  { accessorKey: 'reason', header: '理由' },
+  { accessorKey: 'created_at', header: '申请时间' },
+  { accessorKey: 'status', header: '状态' },
+  { accessorKey: 'id', header: '' }
+]
+</script>
+
+<template>
+  <section class="flex flex-col gap-4">
+    <div class="flex items-start justify-between gap-4">
+      <div>
+        <h1 class="text-xl font-semibold">内容调阅</h1>
+        <p class="text-sm text-muted-foreground">只有开启了内容留存的部门可以调阅；每次查看都记入审计日志。</p>
+      </div>
+      <ActionDialog
+        v-if="can('content:request_access')"
+        label="申请调阅"
+        variant="solid"
+        description="提交后需另一位有审批权限的同事批准。"
+        :ready="form.department_id !== '' && form.call_id.trim() !== '' && form.day !== ''"
+        :action="request"
+        @open="form.call_id = ''"
+      >
+        <label class="flex flex-col gap-1 text-sm">部门<SSelect v-model="form.department_id" :items="deptItems" placeholder="开启了留存的部门" /></label>
+        <label class="flex flex-col gap-1 text-sm">调用 ID<SInput v-model="form.call_id" /></label>
+        <label class="flex flex-col gap-1 text-sm">调用日期<input v-model="form.day" type="date" class="h-9 rounded border bg-card px-2" /></label>
+        <label class="flex flex-col gap-1 text-sm">
+          用途
+          <SSelect v-model="form.purpose" :items="Object.entries(PURPOSES).map(([value, label]) => ({ value, label }))" />
+        </label>
+      </ActionDialog>
+    </div>
+    <SAlert v-if="approvals.isError.value" color="destructive" :description="errorText(approvals.error.value)" />
+    <SAlert v-if="readError" color="destructive" :description="readError" />
+    <h2 class="text-sm font-medium">我的调阅申请</h2>
+    <STable :columns="columns" :data="mine" :row-key="(row: Approval) => row.id" :multiple="false">
+      <template #payload="{ row }">
+        <div class="flex flex-col text-xs">
+          <code>{{ target(row).call_id }}</code>
+          <span class="text-muted-foreground">{{ target(row).day }} · {{ PURPOSES[(row.payload as Record<string, Purpose>).purpose] ?? '' }}</span>
+        </div>
+      </template>
+      <template #reason="{ value }"><span class="line-clamp-2 text-sm">{{ value }}</span></template>
+      <template #created_at="{ value }">{{ formatTime(value as string) }}</template>
+      <template #status="{ value }">
+        <STag size="sm" variant="soft" :color="statusColor(String(value))" :content="staffStatus(String(value))" />
+      </template>
+      <template #id="{ row }">
+        <SButton v-if="row.status === 'approved' || row.status === 'applied'" size="sm" variant="ghost" @click="read(row)">查看内容</SButton>
+      </template>
+    </STable>
+    <SEmpty v-if="approvals.data.value && mine.length === 0" title="还没有调阅申请" />
+
+    <SDrawer
+      :open="content !== null"
+      side="right"
+      class="w-full sm:max-w-3xl"
+      title="调用内容"
+      description="内容已解密展示，请勿外传。本次查看已记入审计日志。"
+      :show-fullscreen="false"
+      :show-confirm="false"
+      @update:open="(v: boolean) => { if (!v) content = null }"
+    >
+      <JsonView v-if="content" :value="content.value" />
+    </SDrawer>
+  </section>
+</template>

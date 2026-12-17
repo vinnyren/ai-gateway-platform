@@ -168,3 +168,10 @@ p, operations, sms, read
 p, auditor, sms, read
 p, platform_admin, sms, manage
 p, operations, sms, manage
+p, platform_admin, department, update
+p, platform_admin, staff_account, read
+p, platform_admin, staff_account, manage
+p, auditor, staff_account, read
+p, platform_admin, staff_role, read
+p, platform_admin, staff_role, manage
+p, auditor, staff_role, read

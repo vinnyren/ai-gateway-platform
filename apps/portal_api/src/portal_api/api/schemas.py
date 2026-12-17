@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from gw_domain.catalog import ComplianceLevel, Provider
 from gw_domain.identity import SubjectType
+from portal_api.models import DataScope
 
 
 class _Out(BaseModel):
@@ -19,6 +20,7 @@ class DepartmentIn(BaseModel):
 class DepartmentOut(_Out):
     id: uuid.UUID
     name: str
+    parent_id: uuid.UUID | None = None
     status: str
     litellm_team_id: str | None
     budget_micros: int | None
@@ -97,6 +99,9 @@ class MeOut(BaseModel):
     platform_roles: list[str]
     employee: EmployeeOut | None
     member: "MemberOut | None" = None
+    # 员工侧：内置、部门域与自定义角色的功能点并集（obj:act），用于渲染菜单与按钮（ADR-0022）
+    permissions: list[str] = []
+    account_disabled: bool = False
 
 
 class AnchorReportOut(BaseModel):
@@ -771,3 +776,98 @@ class ChannelHealthOut(BaseModel):
 class ExperimentAccessIn(BaseModel):
     enabled: bool
     note: str = Field(min_length=1, max_length=500)
+
+
+# ---- 后台权限（ADR-0022）----
+
+
+class Page[T](BaseModel):
+    """分页结果（参考 foundation-platform 的 PageResult：list + total）。"""
+
+    items: list[T]
+    total: int
+
+
+class MenuNodeOut(BaseModel):
+    key: str
+    label: str
+    path: str | None
+    children: list["MenuNodeOut"] = []
+
+
+class PointOut(BaseModel):
+    permission: str
+    label: str
+    domain: str
+    grantable: bool
+
+
+class CatalogMenuOut(BaseModel):
+    key: str
+    label: str
+    path: str | None
+    points: list[PointOut]
+    children: list["CatalogMenuOut"] = []
+    internal_control: bool
+
+
+class RoleRef(BaseModel):
+    id: uuid.UUID
+    code: str
+    name: str
+
+
+class AccountEmployeeOut(BaseModel):
+    id: uuid.UUID
+    display_name: str
+    department_id: uuid.UUID
+    department_name: str
+    status: str
+
+
+class StaffAccountOut(BaseModel):
+    id: uuid.UUID
+    idp_subject: str
+    username: str | None
+    idp_roles: list[str]
+    disabled: bool
+    last_login_at: datetime | None
+    created_at: datetime
+    roles: list[RoleRef]
+    employee: AccountEmployeeOut | None
+
+
+class BuiltinRoleOut(BaseModel):
+    code: str
+    permissions: list[str]
+
+
+class StaffRoleIn(BaseModel):
+    code: str = Field(min_length=2, max_length=50)
+    name: str = Field(min_length=1, max_length=100)
+    remark: str | None = Field(default=None, max_length=500)
+    data_scope: DataScope = DataScope.ALL
+    permissions: list[str] = Field(default_factory=list, max_length=300)
+
+
+class StaffRolePatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    remark: str | None = Field(default=None, max_length=500)
+    data_scope: DataScope | None = None
+    permissions: list[str] | None = Field(default=None, max_length=300)
+
+
+class StaffRoleOut(BaseModel):
+    id: uuid.UUID
+    code: str
+    name: str
+    remark: str | None
+    data_scope: DataScope
+    permissions: list[str]
+    scoped_permissions: list[str]  # 受数据范围约束的部门域功能点
+    member_count: int
+    updated_at: datetime
+
+
+class AccountIdsIn(BaseModel):
+    account_ids: list[uuid.UUID] = Field(min_length=1, max_length=200)

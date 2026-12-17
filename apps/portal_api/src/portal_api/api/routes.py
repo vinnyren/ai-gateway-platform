@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 
 from gw_contracts.litellm_admin import LiteLLMAdminError
 from gw_domain.catalog import ChannelRuleError, check_token_models
-from portal_api import audit, token_issue
+from portal_api import audit, staff, token_issue
 from portal_api.api.deps import (
     INTERNAL_CONTROL,
     ActorDep,
@@ -34,7 +34,13 @@ from portal_api.api.schemas import (
     TokenIn,
     TokenOut,
 )
-from portal_api.authz import employee_of, member_of
+from portal_api.authz import (
+    all_permissions,
+    allowed,
+    departments_allowing,
+    employee_of,
+    member_of,
+)
 from portal_api.models import (
     ApiToken,
     Department,
@@ -65,15 +71,21 @@ async def _department(session: SessionDep, department_id: uuid.UUID) -> Departme
 
 
 @router.get("/me", response_model=MeOut)
-async def me(session: SessionDep, principal: PrincipalDep) -> MeOut:
+async def me(request: Request, session: SessionDep, principal: PrincipalDep) -> MeOut:
+    # 员工侧第一次调用即登记账号、刷新最近登录时间（ADR-0022）
+    account = await staff.register_login(session, principal)
+    await session.commit()
     employee = await employee_of(session, principal)
     member = await member_of(session, principal)
+    permissions = await all_permissions(session, request.app.state.enforcer, principal)
     return MeOut(
         subject=principal.subject,
         realm=principal.realm,
         platform_roles=sorted(principal.platform_roles),
         employee=EmployeeOut.model_validate(employee) if employee else None,
         member=MemberOut.model_validate(member) if member else None,
+        permissions=sorted(permissions),
+        account_disabled=bool(account and account.disabled),
     )
 
 
@@ -123,24 +135,16 @@ async def create_department(
 async def list_departments(
     request: Request, session: SessionDep, principal: PrincipalDep
 ) -> list[Department]:
-    if principal.platform_roles:
-        await require(request, session, principal, None, "department", "read")
-        return list((await session.scalars(select(Department).order_by(Department.name))).all())
-    employee = await employee_of(session, principal)
-    if employee is None:
-        return []
-    visible = {employee.department_id}
-    visible.update(
-        (
-            await session.scalars(
-                select(RoleBinding.department_id).where(RoleBinding.employee_id == employee.id)
-            )
-        ).all()
+    # 停用账号得到空集；部门成员、部门管理员与按数据范围授权的自定义角色各见其部门
+    visible = await departments_allowing(
+        session, request.app.state.enforcer, principal, "department", "read"
     )
-    rows = await session.scalars(
-        select(Department).where(Department.id.in_(visible)).order_by(Department.name)
-    )
-    return list(rows.all())
+    query = select(Department).order_by(Department.name)
+    if visible is not None:
+        if not visible:
+            return []
+        query = query.where(Department.id.in_(visible))
+    return list((await session.scalars(query)).all())
 
 
 # ---- 员工 ----
@@ -257,6 +261,9 @@ async def create_role_binding(
     await require(request, session, principal, department_id, "role_binding", "manage")
     if await session.get(Employee, body.employee_id) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "employee not found")
+    me = await employee_of(session, principal)
+    if me is not None and me.id == body.employee_id:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "cannot appoint yourself")
     binding = RoleBinding(employee_id=body.employee_id, department_id=department_id, role=body.role)
     session.add(binding)
     try:
@@ -328,7 +335,12 @@ async def issue_token(
     holder_now = await session.get(
         Employee, holder.id, with_for_update={"read": True}, populate_existing=True
     )
-    if holder_now is None or holder_now.status != EmployeeStatus.ACTIVE:
+    # 部门也要复核：调岗（org_routes.update_employee）持排他锁检查「无有效令牌」后才改部门
+    if (
+        holder_now is None
+        or holder_now.status != EmployeeStatus.ACTIVE
+        or holder_now.department_id != department_id
+    ):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "employee not found in department")
 
     token = ApiToken(
@@ -356,7 +368,10 @@ async def list_tokens(
     await _department(session, department_id)
     roles = await require(request, session, principal, department_id, "department", "read")
     query = select(ApiToken).where(ApiToken.department_id == department_id)
-    if not (roles & {"platform_admin", "dept_admin", "auditor"}):
+    if not (
+        roles & {"platform_admin", "dept_admin", "auditor"}
+        or allowed(request.app.state.enforcer, roles, "token", "manage")
+    ):
         me = await employee_of(session, principal)
         query = query.where(ApiToken.employee_id == (me.id if me else None))
     return list((await session.scalars(query.order_by(ApiToken.created_at))).all())

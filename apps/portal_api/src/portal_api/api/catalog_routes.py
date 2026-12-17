@@ -17,7 +17,7 @@ from portal_api.api.schemas import (
     UsageRecordOut,
     WebConfigOut,
 )
-from portal_api.authz import member_of
+from portal_api.authz import ORG_READ, member_of
 from portal_api.models import ApiToken, ModelListing, UsageRecord
 
 router = APIRouter(prefix="/api/v1")
@@ -126,7 +126,7 @@ async def usage_records(
     await customer.load_org(session, org_id)
     roles = await require_org(request, session, principal, org_id, "customer_org", "read")
     query = select(UsageRecord).where(UsageRecord.customer_org_id == org_id)
-    if not roles & _ORG_WIDE:
+    if not (roles & _ORG_WIDE or ORG_READ in roles):
         me = await member_of(session, principal)
         own = select(ApiToken.id).where(ApiToken.member_id == (me.id if me else None))
         query = query.where(
