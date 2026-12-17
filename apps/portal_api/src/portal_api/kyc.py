@@ -31,7 +31,7 @@ from gw_domain.identity import (
     normalize_name,
     validate_id,
 )
-from portal_api import audit
+from portal_api import audit, notifications
 from portal_api.customer import load_org
 from portal_api.models import (
     CustomerOrg,
@@ -325,6 +325,13 @@ async def decide(
         after=submission_state(row, org),
         note=note,
     )
+    # 人工审核的结果是异步的，通知组织；自动核验的结果提交当时就返回给了提交人
+    if org.kyc_status == KycStatus.VERIFIED:
+        await notifications.notify(session, org, "kyc_verified", {})
+    else:
+        await notifications.notify(
+            session, org, "kyc_rejected", {"reason": row.reason or "资料未通过审核"}
+        )
     return row
 
 

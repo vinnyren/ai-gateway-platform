@@ -1,10 +1,11 @@
 <script setup lang="ts">
-/** 站内信：出账、授信暂停、冻结等通知。组织管理员的已验证邮箱同时收到邮件。 */
+/** 站内信：出账、到账、实名结果、余额与套餐提醒等通知。组织管理员的已验证邮箱同时收到邮件。 */
 import { computed } from 'vue'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
 
 import { errorText } from '../../api/client'
 import { useNotifications } from '../../composables/notifications'
+import AlertSettingsCard from './AlertSettingsCard.vue'
 import { useOrg } from '../../composables/org'
 import { formatTime } from '../../format'
 
@@ -39,6 +40,7 @@ const read = useMutation({
         全部标为已读
       </SButton>
     </div>
+    <AlertSettingsCard />
     <SAlert v-if="list.isError.value" color="destructive" :description="errorText(list.error.value)" />
     <SAlert v-if="read.isError.value" color="destructive" :description="errorText(read.error.value)" />
     <div v-if="list.isPending.value" class="flex justify-center py-8"><SSpinner /></div>

@@ -79,7 +79,7 @@ from gw_contracts.content_archive import ObjectStore
 from gw_contracts.litellm_admin import LiteLLMAdmin
 from gw_domain.plans import BILLING_TZ
 from gw_domain.statements import Period, last_closed_period
-from portal_api import channels, notifications, sms
+from portal_api import alerts, channels, notifications, sms
 from portal_api import experiment_guard as guard
 from portal_api.approvals import reapply_approved
 from portal_api.audit_anchor import anchor_store, anchor_tail
@@ -473,6 +473,23 @@ async def send_email_task(settings: Settings) -> int:
     return 1 if run.failed else 0
 
 
+async def notify_alerts_task(settings: Settings) -> int:
+    """余额不足、授信将用尽、套餐将到期提醒（只写通知，投递由 send-email、send-sms 负责）。"""
+    engine = make_engine(settings.database_url)
+    try:
+        run = await alerts.scan(make_sessionmaker(engine), settings)
+    finally:
+        await engine.dispose()
+    logger.info(
+        "notify-alerts done: balance_low=%d credit_near_limit=%d plan_expiring=%d rearmed=%d",
+        len(run.balance_low),
+        len(run.credit_near_limit),
+        len(run.plan_expiring),
+        run.rearmed,
+    )
+    return 0
+
+
 async def experiment_guard_task(settings: Settings) -> int:
     engine = make_engine(settings.database_url)
     litellm = LiteLLMAdmin.create(
@@ -531,6 +548,7 @@ def main(argv: list[str] | None = None) -> int:
             "experiment-guard",
             "send-sms",
             "send-email",
+            "notify-alerts",
         ],
     )
     parser.add_argument("--period", type=Period.parse, help="issue-statements：账期 YYYY-MM")
@@ -607,6 +625,8 @@ def _dispatch(args: argparse.Namespace) -> int:
         return asyncio.run(send_sms_task(Settings()))
     if args.task == "send-email":
         return asyncio.run(send_email_task(Settings()))
+    if args.task == "notify-alerts":
+        return asyncio.run(notify_alerts_task(Settings()))
     return asyncio.run(reconcile(Settings()))
 
 

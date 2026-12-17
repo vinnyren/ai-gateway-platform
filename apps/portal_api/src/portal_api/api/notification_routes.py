@@ -1,17 +1,18 @@
-"""客户通知：站内信（组织成员查看、标记已读）与通知邮件发送记录（运营排查）。"""
+"""客户通知：站内信（组织成员查看、标记已读）、提醒设置（组织管理员）与通知邮件发送记录（运营排查）。"""
 
 import uuid
 from datetime import datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
-from portal_api import customer, notifications
-from portal_api.api.deps import PrincipalDep, SessionDep, require, require_org
+from portal_api import alerts, audit, customer, notifications
+from portal_api.api.deps import ActorDep, PrincipalDep, SessionDep, require, require_org
 from portal_api.authz import member_of
-from portal_api.models import CustomerNotification, EmailMessage
+from portal_api.models import CustomerNotification, CustomerOrg, EmailMessage
+from portal_api.settings import Settings
 
 router = APIRouter(prefix="/api/v1", tags=["notifications"])
 
@@ -94,6 +95,70 @@ async def mark_notifications_read(
         raise HTTPException(status.HTTP_403_FORBIDDEN, "only members can mark notifications read")
     await notifications.mark_read(session, member)
     await session.commit()
+
+
+class NotificationSettingsOut(BaseModel):
+    # 组织自设的余额提醒阈值（微元）：空表示用平台默认，0 表示不提醒
+    low_balance_threshold_micros: int | None
+    default_low_balance_threshold_micros: int
+    effective_low_balance_threshold_micros: int
+    # 余额提醒只对没有授信的组织生效；有授信的组织改为授信将用尽提醒
+    low_balance_applies: bool
+    credit_alert_ratio: float
+    plan_expiry_notice_days: int
+
+
+class NotificationSettingsIn(BaseModel):
+    low_balance_threshold_micros: int | None = Field(default=None, ge=0, le=10_000_000_000_000)
+
+
+def _settings_out(org: CustomerOrg, settings: Settings) -> NotificationSettingsOut:
+    return NotificationSettingsOut(
+        low_balance_threshold_micros=org.low_balance_threshold_micros,
+        default_low_balance_threshold_micros=settings.low_balance_threshold_micros,
+        effective_low_balance_threshold_micros=alerts.low_balance_threshold(org, settings),
+        low_balance_applies=org.credit_limit_micros == 0,
+        credit_alert_ratio=settings.credit_alert_ratio,
+        plan_expiry_notice_days=settings.plan_expiry_notice_days,
+    )
+
+
+@router.get("/customer-orgs/{org_id}/notification-settings", response_model=NotificationSettingsOut)
+async def get_notification_settings(
+    org_id: uuid.UUID, request: Request, session: SessionDep, principal: PrincipalDep
+) -> NotificationSettingsOut:
+    org = await customer.load_org(session, org_id)
+    await require_org(request, session, principal, org_id, "customer_org", "read")
+    return _settings_out(org, request.app.state.settings)
+
+
+@router.put("/customer-orgs/{org_id}/notification-settings", response_model=NotificationSettingsOut)
+async def put_notification_settings(
+    org_id: uuid.UUID,
+    body: NotificationSettingsIn,
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    actor: ActorDep,
+) -> NotificationSettingsOut:
+    """组织管理员设余额提醒阈值；改了阈值重新计提醒，低于新阈值的下次扫描时提醒一次。"""
+    await require_org(request, session, principal, org_id, "customer_org", "manage_contact")
+    org = await customer.load_org(session, org_id, lock=True)
+    before = {"low_balance_threshold_micros": org.low_balance_threshold_micros}
+    if body.low_balance_threshold_micros != org.low_balance_threshold_micros:
+        org.low_balance_threshold_micros = body.low_balance_threshold_micros
+        org.low_balance_alerted_at = None
+        await audit.append(
+            session,
+            actor,
+            "customer_org.notification_settings",
+            "customer_org",
+            str(org.id),
+            before=before,
+            after={"low_balance_threshold_micros": org.low_balance_threshold_micros},
+        )
+    await session.commit()
+    return _settings_out(org, request.app.state.settings)
 
 
 @router.get("/customer-orgs/{org_id}/email-messages", response_model=list[EmailMessageOut])

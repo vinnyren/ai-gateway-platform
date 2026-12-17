@@ -214,6 +214,9 @@ async def test_online_payment_notice_is_verified_idempotent_and_amount_checked(
     assert (await _balance(pay, idp, org))["paid_micros"] == 100_500_000
     orders = (await pay.get(f"/api/v1/customer-orgs/{org}/payment-orders", headers=ann)).json()
     assert sorted(o["status"] for o in orders) == ["credited", "credited"]
+    # 每笔到账通知一次：重复的渠道通知不重复通知，审批入账按实收金额
+    notices = (await pay.get(f"/api/v1/customer-orgs/{org}/notifications", headers=ann)).json()
+    assert [n["title"] for n in notices["items"]] == ["充值 ¥0.50 已到账", "充值 ¥100.00 已到账"]
 
 
 async def test_poll_pending_credits_and_closes(

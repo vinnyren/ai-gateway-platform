@@ -242,6 +242,8 @@ portal:
     sendSmsSchedule: "* * * * *"
     # 通知邮件发件箱（SMTP 见 keycloak.customerRealm.smtp，未配置时记为 skipped）
     sendEmailSchedule: "* * * * *"
+    # 阈值提醒：余额不足、授信将用尽、套餐将到期（只写站内信与发件箱，投递由上面两个任务负责）
+    notifyAlertsSchedule: "*/10 * * * *"
     # 用量明细归档（portal_worker）：每月 3 日 UTC 05:07，导出到对象存储后删除 ClickHouse 分区
     archiveUsageSchedule: "7 5 3 * *"
   # 短信（白牌交付）：单号码每日、每分钟条数上限，验证码有效期（秒）与可试次数
@@ -250,6 +252,12 @@ portal:
     minuteLimit: 1
     codeTtlSeconds: 300
     codeMaxAttempts: 5
+  # 阈值提醒（notify-alerts）：没有授信的组织可消费余额低于阈值提醒（默认值，组织管理员可在
+  # 控制台自设，0 关闭）；有授信的组织授信已用到额度的比例；套餐到期前多少天提醒
+  alerts:
+    lowBalanceThresholdYuan: 10
+    creditAlertRatio: "0.8"
+    planExpiryNoticeDays: 3
   # 资金入口（方案 5.8、7.3）。回调地址 = notifyBaseUrl + /api/v1/payments/<渠道>/notify，须公网可达。
   # 渠道私钥与微信 APIv3 密钥放在 secrets.payments；不填 appId / mchid 即不启用该渠道。
   # 沙箱渠道在生产（PORTAL_ENV=prod）一律不启用
@@ -501,6 +509,7 @@ monitoring:
       prune-moderation-events: 30h
       send-sms: 15m
       send-email: 15m
+      notify-alerts: 1h
       archive-usage: 32d
   dashboards:
     enabled: false

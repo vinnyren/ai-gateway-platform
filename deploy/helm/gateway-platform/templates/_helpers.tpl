@@ -303,6 +303,12 @@ app.kubernetes.io/component: {{ index . 1 }}
   value: {{ .Values.portal.sms.codeTtlSeconds | quote }}
 - name: PORTAL_SMS_CODE_MAX_ATTEMPTS
   value: {{ .Values.portal.sms.codeMaxAttempts | quote }}
+- name: PORTAL_LOW_BALANCE_THRESHOLD_MICROS
+  value: {{ mul (int .Values.portal.alerts.lowBalanceThresholdYuan) 1000000 | quote }}
+- name: PORTAL_CREDIT_ALERT_RATIO
+  value: {{ .Values.portal.alerts.creditAlertRatio | quote }}
+- name: PORTAL_PLAN_EXPIRY_NOTICE_DAYS
+  value: {{ .Values.portal.alerts.planExpiryNoticeDays | quote }}
 {{- if .Values.secrets.sms.name }}
 - name: PORTAL_SMS_SUPPLIERS
   valueFrom:

@@ -647,6 +647,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/customer-orgs/{org_id}/notification-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Notification Settings */
+        get: operations["get_notification_settings_api_v1_customer_orgs__org_id__notification_settings_get"];
+        /**
+         * Put Notification Settings
+         * @description 组织管理员设余额提醒阈值；改了阈值重新计提醒，低于新阈值的下次扫描时提醒一次。
+         */
+        put: operations["put_notification_settings_api_v1_customer_orgs__org_id__notification_settings_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/customer-orgs/{org_id}/notifications": {
         parameters: {
             query?: never;
@@ -3338,6 +3359,26 @@ export interface components {
             /** Unread */
             unread: boolean;
         };
+        /** NotificationSettingsIn */
+        NotificationSettingsIn: {
+            /** Low Balance Threshold Micros */
+            low_balance_threshold_micros?: number | null;
+        };
+        /** NotificationSettingsOut */
+        NotificationSettingsOut: {
+            /** Credit Alert Ratio */
+            credit_alert_ratio: number;
+            /** Default Low Balance Threshold Micros */
+            default_low_balance_threshold_micros: number;
+            /** Effective Low Balance Threshold Micros */
+            effective_low_balance_threshold_micros: number;
+            /** Low Balance Applies */
+            low_balance_applies: boolean;
+            /** Low Balance Threshold Micros */
+            low_balance_threshold_micros: number | null;
+            /** Plan Expiry Notice Days */
+            plan_expiry_notice_days: number;
+        };
         /** NotificationsOut */
         NotificationsOut: {
             /** Items */
@@ -5570,6 +5611,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ModerationEventOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_notification_settings_api_v1_customer_orgs__org_id__notification_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationSettingsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_notification_settings_api_v1_customer_orgs__org_id__notification_settings_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationSettingsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationSettingsOut"];
                 };
             };
             /** @description Validation Error */

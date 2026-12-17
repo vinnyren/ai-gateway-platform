@@ -1,4 +1,4 @@
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -126,3 +126,8 @@ class Settings(BaseSettings):
     brand_name: str = "AI 网关"
     # 客户控制台地址，写在邮件末尾，为空则不写
     console_url: str = ""
+    # 阈值提醒（notify-alerts 任务）：没有授信的组织可消费余额低于阈值（组织可自设，
+    # 此为默认，0 关闭）；有授信的组织授信已用到额度的这个比例；套餐到期前这么多天
+    low_balance_threshold_micros: int = Field(default=10_000_000, ge=0)
+    credit_alert_ratio: float = Field(default=0.8, gt=0, le=1)
+    plan_expiry_notice_days: int = Field(default=3, ge=1, le=30)
