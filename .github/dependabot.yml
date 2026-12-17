@@ -1,0 +1,15 @@
+# 工作流里的 Action 都钉在提交 SHA 上（tools/supply_chain/check_action_pins.py 在 CI 里检查），
+# Dependabot 每周提 PR 同时更新 SHA 和版本注释。合并前审阅上游这一版的变更。
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      actions:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    commit-message:
+      prefix: "ci"
