@@ -299,6 +299,9 @@ jobs:
           done
           grep -q 'name: gw-gateway-platform-budget-guard$' rendered-external.yaml
           grep -q 'name: gw-gateway-platform-send-sms$' rendered-whitelabel.yaml
+          grep -q 'name: gw-gateway-platform-send-email$' rendered-whitelabel.yaml
+          # 通知邮件与 customer realm 共用 SMTP；未配 SMTP 时不注入
+          if grep -q PORTAL_SMTP_HOST rendered-external.yaml; then echo "未配 SMTP 却注入了邮件配置"; exit 1; fi
           # 短信厂商配置只从 Secret 注入
           grep -A2 PORTAL_SMS_SUPPLIERS rendered-whitelabel.yaml | grep -q 'name: brand-sms'
           if grep -q PORTAL_SMS_SUPPLIERS rendered-external.yaml; then echo "未配短信却注入了厂商配置"; exit 1; fi

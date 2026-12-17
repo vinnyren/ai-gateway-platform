@@ -15,7 +15,7 @@
 | 短信账号 | 品牌自己的短信厂商账号、已报备的签名与四个模板（见第 4 节） |
 | 内容安全、实名 | 品牌自己的云厂商账号（`litellm.moderation`、`portal.kyc`） |
 | 对象存储 | 必须有；无现成的启用 SeaweedFS（`contentStore`） |
-| 邮件 | 客户注册邮箱验证用的 SMTP（`keycloak.customerRealm.smtp`），发件人名称自动取品牌名 |
+| 邮件 | 客户注册邮箱验证与通知邮件（出账、授信暂停、冻结，发给组织管理员已验证的登录邮箱）共用一套 SMTP（`keycloak.customerRealm.smtp`），发件人名称自动取品牌名；邮件末尾的控制台链接取 `portal.consoleUrl`，为空时由 `ingress.portalHost` 推出 |
 
 ## 2. 品牌 values
 

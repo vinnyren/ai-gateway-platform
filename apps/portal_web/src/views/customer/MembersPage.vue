@@ -50,6 +50,7 @@ const disable = useMutation({
 const columns = [
   { accessorKey: 'display_name', header: '称呼' },
   { accessorKey: 'role', header: '角色' },
+  { accessorKey: 'email', header: '已验证邮箱' },
   { accessorKey: 'status', header: '状态' },
   { accessorKey: 'id', header: '操作' }
 ]
@@ -58,6 +59,7 @@ const columns = [
 <template>
   <section class="flex flex-col gap-4">
     <h1 class="text-xl font-semibold">成员</h1>
+    <p class="text-sm text-muted-foreground">账单、授信暂停、冻结等通知会发到管理员已验证的登录邮箱（成员登录后自动同步）。</p>
     <SCard title="添加成员" description="对方先在本站注册并登录，在「概览」页复制账号 ID 发给你。">
       <form class="flex flex-wrap items-end gap-2" @submit.prevent="add.mutate()">
         <SInput v-model="subject" placeholder="账号 ID" class="w-80" aria-label="账号 ID" />
@@ -76,6 +78,7 @@ const columns = [
     <STable :columns="columns" :data="members.data.value ?? []" :row-key="(row: Member) => row.id" :multiple="false">
       <template #role="{ value }">{{ statusLabel(String(value)) }}</template>
       <template #status="{ value }">{{ statusLabel(String(value)) }}</template>
+      <template #email="{ value }">{{ value ?? '—' }}</template>
       <template #id="{ row }">
         <SPopconfirm
           v-if="row.status === 'active' && row.id !== me.data.value?.member?.id"

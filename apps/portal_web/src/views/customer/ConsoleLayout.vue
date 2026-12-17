@@ -5,18 +5,22 @@ import { useMutation, useQueryClient } from '@tanstack/vue-query'
 
 import { api, errorText, unwrap } from '../../api/client'
 import { login, session } from '../../auth'
+import { useNotifications } from '../../composables/notifications'
 import { useOrg } from '../../composables/org'
 import { statusLabel } from '../../format'
 
 const route = useRoute()
 const queryClient = useQueryClient()
-const { me, org, isAdmin } = useOrg()
+const { me, org, orgId, isAdmin } = useOrg()
+const { list: notifications } = useNotifications(orgId)
+const unread = computed(() => notifications.data.value?.unread ?? 0)
 
 const nav = computed(() => [
   { to: '/console', label: '概览' },
   { to: '/console/models', label: '模型广场' },
   { to: '/console/tokens', label: '令牌' },
   { to: '/console/usage', label: '调用明细' },
+  { to: '/console/notifications', label: '通知', badge: true },
   ...(isAdmin.value
     ? [
         { to: '/console/billing', label: '充值与账单' },
@@ -103,6 +107,15 @@ const signup = useMutation({
         exact-active-class="bg-primary/10"
       >
         {{ item.label }}
+        <STag
+          v-if="item.badge && unread"
+          size="sm"
+          variant="solid"
+          color="destructive"
+          class="ml-auto"
+          :content="unread > 99 ? '99+' : String(unread)"
+          :aria-label="`${unread} 条未读`"
+        />
       </SButton>
     </nav>
     <div class="flex min-w-0 flex-1 flex-col gap-4">

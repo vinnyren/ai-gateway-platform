@@ -1,5 +1,6 @@
 /**
- * 客户自助旅程：注册 → 实名 → 平台开户 → 充值 → 签发令牌 → 调用 → 调用明细与余额。
+ * 客户自助旅程：注册 → 实名 → 平台开户 → 充值 → 签发令牌 → 调用 → 调用明细与余额
+ * → 平台冻结 → 客户收到站内信。
  *
  * 平台侧前提（合规确认单、开户开关、价目表、模型上架）由测试台通过真实接口预置；
  * 价目：e2e-chat 成本 2 / 8 元每百万 token，加价 1.5 倍 → 售价 3 / 12 元每百万 token。
@@ -105,4 +106,40 @@ test('客户从注册到调用计费的完整旅程', async ({ page, browser, re
 
   await nav(page, '概览').click()
   await expect(page.getByText('¥99.9928').first()).toBeVisible()
+
+  // 8. 平台运营冻结组织 → 客户控制台出现未读站内信，管理员的已验证邮箱排上通知邮件
+  const staff2 = await browser.newContext()
+  const ops2 = await staff2.newPage()
+  await ops2.goto('/ops/customer-orgs')
+  await signIn(ops2, '员工登录', 'ops')
+  await ops2.getByRole('row', { name: new RegExp(ORG) }).getByRole('button', { name: '管理' }).click()
+  // 抽屉滑入动画结束、数据加载完再点，否则按钮还在移动
+  await expect(ops2.getByText('开户时间')).toBeVisible()
+  const freezeButton = ops2.getByRole('button', { name: '冻结', exact: true })
+  const freeze = ops2.getByRole('dialog', { name: '冻结', exact: true })
+  await expect(async () => {
+    await freezeButton.click()
+    await expect(freeze).toBeVisible({ timeout: 1_000 })
+  }).toPass({ timeout: 10_000 })
+  await freeze.getByLabel('冻结说明').fill('端到端测试')
+  await freeze.getByRole('button', { name: '提交', exact: true }).click()
+  await expect(freeze).toBeHidden()
+  await ops2.goto('/ops/sms')
+  await ops2.getByRole('tab', { name: '通知邮件' }).click()
+  await expect(ops2.getByRole('row', { name: /frozen/ }).first()).toBeVisible()
+  await staff2.close()
+
+  await page.reload()
+  await expect(page.getByText('组织因内容安全违规被冻结').first()).toBeVisible()
+  await expect(page.getByLabel('1 条未读')).toBeVisible()
+  // 带未读角标时链接名是「通知 1 条未读」
+  await page.getByRole('navigation', { name: '客户控制台' }).getByRole('link', { name: /^通知/ }).click()
+  await expect(page).toHaveURL(/\/console\/notifications$/)
+  const item = page.getByRole('list', { name: '通知列表' }).getByRole('listitem').first()
+  await expect(item).toContainText('组织已被冻结')
+  await expect(item).toContainText('未读')
+  await expect(page.getByText(`通知同时发送到你的邮箱 customer-${RUN}@e2e.invalid。`)).toBeVisible()
+  await page.getByRole('button', { name: '全部标为已读' }).click()
+  await expect(item).not.toContainText('未读')
+  await expect(page.getByLabel('1 条未读')).toBeHidden()
 })
