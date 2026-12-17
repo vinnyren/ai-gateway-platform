@@ -38,13 +38,15 @@ async def test_requires_valid_token(client: httpx.AsyncClient, idp: FakeIdP) -> 
     forged = FakeIdP().headers("x")
     assert (await client.get("/api/v1/me", headers=forged)).status_code == 401
     me = await client.get("/api/v1/me", headers=idp.headers("x", ["auditor", "ignored"]))
-    assert me.json() == {
+    body = me.json()
+    assert {k: body[k] for k in ("subject", "realm", "platform_roles", "employee", "member")} == {
         "subject": "x",
         "realm": "staff",
         "platform_roles": ["auditor"],
         "employee": None,
         "member": None,
     }
+    assert "audit:read" in body["permissions"] and not body["account_disabled"]
     # 不受信的 issuer（即便签名密钥相同）一律拒绝
     other_realm = idp.headers("x", iss="http://idp.test/realms/other")
     assert (await client.get("/api/v1/me", headers=other_realm)).status_code == 401

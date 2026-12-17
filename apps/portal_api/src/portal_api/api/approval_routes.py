@@ -21,7 +21,7 @@ from portal_api.api.schemas import (
     DecisionIn,
     RejectIn,
 )
-from portal_api.authz import employee_of
+from portal_api.authz import allowed, employee_of, roles_in
 from portal_api.budget import DEPARTMENT_BUDGET
 from portal_api.models import Approval, ApprovalStatus, Department, RoleBinding
 from portal_api.price_book import PRICE_BOOK_PUBLISH
@@ -73,8 +73,9 @@ async def list_approvals(
     query = select(Approval).order_by(Approval.created_at.desc()).limit(500)
     if status_ is not None:
         query = query.where(Approval.status == status_)
-    if principal.platform_roles:
-        await require(request, session, principal, None, "approval", "read")
+    roles = await roles_in(session, principal, None)
+    if allowed(request.app.state.enforcer, roles, "approval", "read"):
+        pass
     else:
         # 部门管理员：只看自己管理的部门
         employee = await employee_of(session, principal)

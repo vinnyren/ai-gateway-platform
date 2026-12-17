@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 
 from gw_contracts.litellm_admin import LiteLLMAdminError
 from gw_domain.catalog import ChannelRuleError, check_token_models
-from portal_api import audit, token_issue
+from portal_api import audit, staff, token_issue
 from portal_api.api.deps import (
     INTERNAL_CONTROL,
     ActorDep,
@@ -34,7 +34,14 @@ from portal_api.api.schemas import (
     TokenIn,
     TokenOut,
 )
-from portal_api.authz import employee_of, member_of
+from portal_api.authz import (
+    all_permissions,
+    allowed,
+    employee_of,
+    member_of,
+    roles_in,
+    scoped_departments,
+)
 from portal_api.models import (
     ApiToken,
     Department,
@@ -65,15 +72,21 @@ async def _department(session: SessionDep, department_id: uuid.UUID) -> Departme
 
 
 @router.get("/me", response_model=MeOut)
-async def me(session: SessionDep, principal: PrincipalDep) -> MeOut:
+async def me(request: Request, session: SessionDep, principal: PrincipalDep) -> MeOut:
+    # 员工侧第一次调用即登记账号、刷新最近登录时间（ADR-0022）
+    account = await staff.register_login(session, principal)
+    await session.commit()
     employee = await employee_of(session, principal)
     member = await member_of(session, principal)
+    permissions = await all_permissions(session, request.app.state.enforcer, principal)
     return MeOut(
         subject=principal.subject,
         realm=principal.realm,
         platform_roles=sorted(principal.platform_roles),
         employee=EmployeeOut.model_validate(employee) if employee else None,
         member=MemberOut.model_validate(member) if member else None,
+        permissions=sorted(permissions),
+        account_disabled=bool(account and account.disabled),
     )
 
 
@@ -123,8 +136,8 @@ async def create_department(
 async def list_departments(
     request: Request, session: SessionDep, principal: PrincipalDep
 ) -> list[Department]:
-    if principal.platform_roles:
-        await require(request, session, principal, None, "department", "read")
+    roles = await roles_in(session, principal, None)
+    if allowed(request.app.state.enforcer, roles, "department", "read"):
         return list((await session.scalars(select(Department).order_by(Department.name))).all())
     employee = await employee_of(session, principal)
     if employee is None:
@@ -137,6 +150,8 @@ async def list_departments(
             )
         ).all()
     )
+    # 数据范围为「本部门及下属」的自定义角色还能看到下级部门
+    visible.update(await scoped_departments(session, principal, "department:read"))
     rows = await session.scalars(
         select(Department).where(Department.id.in_(visible)).order_by(Department.name)
     )
@@ -356,7 +371,10 @@ async def list_tokens(
     await _department(session, department_id)
     roles = await require(request, session, principal, department_id, "department", "read")
     query = select(ApiToken).where(ApiToken.department_id == department_id)
-    if not (roles & {"platform_admin", "dept_admin", "auditor"}):
+    if not (
+        roles & {"platform_admin", "dept_admin", "auditor"}
+        or allowed(request.app.state.enforcer, roles, "token", "manage")
+    ):
         me = await employee_of(session, principal)
         query = query.where(ApiToken.employee_id == (me.id if me else None))
     return list((await session.scalars(query.order_by(ApiToken.created_at))).all())

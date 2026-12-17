@@ -51,6 +51,60 @@
         "title": "AccessRequestIn",
         "type": "object"
       },
+      "AccountEmployeeOut": {
+        "properties": {
+          "department_id": {
+            "format": "uuid",
+            "title": "Department Id",
+            "type": "string"
+          },
+          "department_name": {
+            "title": "Department Name",
+            "type": "string"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "display_name",
+          "department_id",
+          "department_name",
+          "status"
+        ],
+        "title": "AccountEmployeeOut",
+        "type": "object"
+      },
+      "AccountIdsIn": {
+        "properties": {
+          "account_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 200,
+            "minItems": 1,
+            "title": "Account Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "account_ids"
+        ],
+        "title": "AccountIdsIn",
+        "type": "object"
+      },
       "AnchorReportOut": {
         "properties": {
           "checked": {
@@ -566,6 +620,78 @@
           "reason"
         ],
         "title": "BudgetRequestIn",
+        "type": "object"
+      },
+      "BuiltinRoleOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "permissions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Permissions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "code",
+          "permissions"
+        ],
+        "title": "BuiltinRoleOut",
+        "type": "object"
+      },
+      "CatalogMenuOut": {
+        "properties": {
+          "children": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CatalogMenuOut"
+            },
+            "title": "Children",
+            "type": "array"
+          },
+          "internal_control": {
+            "title": "Internal Control",
+            "type": "boolean"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/PointOut"
+            },
+            "title": "Points",
+            "type": "array"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "path",
+          "points",
+          "internal_control"
+        ],
+        "title": "CatalogMenuOut",
         "type": "object"
       },
       "ChainReportOut": {
@@ -1562,6 +1688,16 @@
         "title": "CustomerTokenOut",
         "type": "object"
       },
+      "DataScope": {
+        "description": "自定义角色在部门域权限上的生效范围（参考 foundation-platform 的数据范围）。",
+        "enum": [
+          "all",
+          "department_tree",
+          "department"
+        ],
+        "title": "DataScope",
+        "type": "string"
+      },
       "DecisionIn": {
         "properties": {
           "note": {
@@ -1647,6 +1783,18 @@
             "title": "Name",
             "type": "string"
           },
+          "parent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
           "retain_content": {
             "title": "Retain Content",
             "type": "boolean"
@@ -1668,6 +1816,42 @@
           "experiment_access"
         ],
         "title": "DepartmentOut",
+        "type": "object"
+      },
+      "DepartmentPatch": {
+        "properties": {
+          "clear_parent": {
+            "default": false,
+            "title": "Clear Parent",
+            "type": "boolean"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          }
+        },
+        "title": "DepartmentPatch",
         "type": "object"
       },
       "Dimension": {
@@ -1739,6 +1923,90 @@
         ],
         "title": "EmployeeOut",
         "type": "object"
+      },
+      "EmployeePatch": {
+        "properties": {
+          "department_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Department Id"
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          }
+        },
+        "title": "EmployeePatch",
+        "type": "object"
+      },
+      "EmployeeRowOut": {
+        "properties": {
+          "active_tokens": {
+            "title": "Active Tokens",
+            "type": "integer"
+          },
+          "department_id": {
+            "format": "uuid",
+            "title": "Department Id",
+            "type": "string"
+          },
+          "department_name": {
+            "title": "Department Name",
+            "type": "string"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "idp_subject": {
+            "title": "Idp Subject",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "department_id",
+          "idp_subject",
+          "display_name",
+          "status",
+          "department_name",
+          "active_tokens"
+        ],
+        "title": "EmployeeRowOut",
+        "type": "object"
+      },
+      "EmployeeStatus": {
+        "enum": [
+          "active",
+          "disabled"
+        ],
+        "title": "EmployeeStatus",
+        "type": "string"
       },
       "ExperimentAccessIn": {
         "properties": {
@@ -2422,6 +2690,11 @@
       },
       "MeOut": {
         "properties": {
+          "account_disabled": {
+            "default": false,
+            "title": "Account Disabled",
+            "type": "boolean"
+          },
           "employee": {
             "anyOf": [
               {
@@ -2441,6 +2714,14 @@
                 "type": "null"
               }
             ]
+          },
+          "permissions": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Permissions",
+            "type": "array"
           },
           "platform_roles": {
             "items": {
@@ -2536,6 +2817,44 @@
           "status"
         ],
         "title": "MemberOut",
+        "type": "object"
+      },
+      "MenuNodeOut": {
+        "properties": {
+          "children": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/MenuNodeOut"
+            },
+            "title": "Children",
+            "type": "array"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "path"
+        ],
+        "title": "MenuNodeOut",
         "type": "object"
       },
       "ModelListingIn": {
@@ -2879,6 +3198,48 @@
         "title": "OnboardingOut",
         "type": "object"
       },
+      "Page_EmployeeRowOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EmployeeRowOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "Page[EmployeeRowOut]",
+        "type": "object"
+      },
+      "Page_StaffAccountOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StaffAccountOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "Page[StaffAccountOut]",
+        "type": "object"
+      },
       "PaymentCreditIn": {
         "properties": {
           "bank_reference": {
@@ -3203,6 +3564,34 @@
           "buckets"
         ],
         "title": "PlanSubscriptionOut",
+        "type": "object"
+      },
+      "PointOut": {
+        "properties": {
+          "domain": {
+            "title": "Domain",
+            "type": "string"
+          },
+          "grantable": {
+            "title": "Grantable",
+            "type": "boolean"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "permission": {
+            "title": "Permission",
+            "type": "string"
+          }
+        },
+        "required": [
+          "permission",
+          "label",
+          "domain",
+          "grantable"
+        ],
+        "title": "PointOut",
         "type": "object"
       },
       "PriceBookOut": {
@@ -3974,6 +4363,30 @@
         "title": "RoleBindingOut",
         "type": "object"
       },
+      "RoleRef": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name"
+        ],
+        "title": "RoleRef",
+        "type": "object"
+      },
       "SandboxPayIn": {
         "properties": {
           "amount_micros": {
@@ -4217,6 +4630,257 @@
           "sent_at"
         ],
         "title": "SmsMessageOut",
+        "type": "object"
+      },
+      "StaffAccountOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "disabled": {
+            "title": "Disabled",
+            "type": "boolean"
+          },
+          "employee": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AccountEmployeeOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "idp_roles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Idp Roles",
+            "type": "array"
+          },
+          "idp_subject": {
+            "title": "Idp Subject",
+            "type": "string"
+          },
+          "last_login_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Login At"
+          },
+          "roles": {
+            "items": {
+              "$ref": "#/components/schemas/RoleRef"
+            },
+            "title": "Roles",
+            "type": "array"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          }
+        },
+        "required": [
+          "id",
+          "idp_subject",
+          "username",
+          "idp_roles",
+          "disabled",
+          "last_login_at",
+          "created_at",
+          "roles",
+          "employee"
+        ],
+        "title": "StaffAccountOut",
+        "type": "object"
+      },
+      "StaffRoleIn": {
+        "properties": {
+          "code": {
+            "maxLength": 50,
+            "minLength": 2,
+            "title": "Code",
+            "type": "string"
+          },
+          "data_scope": {
+            "$ref": "#/components/schemas/DataScope",
+            "default": "all"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "permissions": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 300,
+            "title": "Permissions",
+            "type": "array"
+          },
+          "remark": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remark"
+          }
+        },
+        "required": [
+          "code",
+          "name"
+        ],
+        "title": "StaffRoleIn",
+        "type": "object"
+      },
+      "StaffRoleOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "data_scope": {
+            "$ref": "#/components/schemas/DataScope"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "member_count": {
+            "title": "Member Count",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "permissions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Permissions",
+            "type": "array"
+          },
+          "remark": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remark"
+          },
+          "scoped_permissions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Scoped Permissions",
+            "type": "array"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name",
+          "remark",
+          "data_scope",
+          "permissions",
+          "scoped_permissions",
+          "member_count",
+          "updated_at"
+        ],
+        "title": "StaffRoleOut",
+        "type": "object"
+      },
+      "StaffRolePatch": {
+        "properties": {
+          "data_scope": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DataScope"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "permissions": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 300,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Permissions"
+          },
+          "remark": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remark"
+          }
+        },
+        "title": "StaffRolePatch",
         "type": "object"
       },
       "StatementOut": {
@@ -5662,6 +6326,58 @@
           }
         },
         "summary": "Revoke Item"
+      }
+    },
+    "/api/v1/console/catalog": {
+      "get": {
+        "description": "完整的菜单与功能点目录，供角色编辑页勾选。",
+        "operationId": "console_catalog_api_v1_console_catalog_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CatalogMenuOut"
+                  },
+                  "title": "Response Console Catalog Api V1 Console Catalog Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Console Catalog",
+        "tags": [
+          "console"
+        ]
+      }
+    },
+    "/api/v1/console/menus": {
+      "get": {
+        "description": "当前账号可见的后台菜单树（只决定显示，接口照旧逐个校验）。",
+        "operationId": "console_menus_api_v1_console_menus_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/MenuNodeOut"
+                  },
+                  "title": "Response Console Menus Api V1 Console Menus Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Console Menus",
+        "tags": [
+          "console"
+        ]
       }
     },
     "/api/v1/content-access-requests": {
@@ -7492,6 +8208,60 @@
         "summary": "Create Department"
       }
     },
+    "/api/v1/departments/{department_id}": {
+      "patch": {
+        "description": "改名或调整上级。上级不能是自己或自己的下级（不允许成环）。",
+        "operationId": "update_department_api_v1_departments__department_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "department_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Department Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DepartmentPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DepartmentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Department",
+        "tags": [
+          "organization"
+        ]
+      }
+    },
     "/api/v1/departments/{department_id}/budget-requests": {
       "post": {
         "operationId": "request_budget_change_api_v1_departments__department_id__budget_requests_post",
@@ -7735,6 +8505,51 @@
       }
     },
     "/api/v1/departments/{department_id}/projects": {
+      "get": {
+        "operationId": "list_projects_api_v1_departments__department_id__projects_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "department_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Department Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ProjectOut"
+                  },
+                  "title": "Response List Projects Api V1 Departments  Department Id  Projects Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Projects",
+        "tags": [
+          "organization"
+        ]
+      },
       "post": {
         "operationId": "create_project_api_v1_departments__department_id__projects_post",
         "parameters": [
@@ -7785,6 +8600,51 @@
       }
     },
     "/api/v1/departments/{department_id}/role-bindings": {
+      "get": {
+        "operationId": "list_role_bindings_api_v1_departments__department_id__role_bindings_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "department_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Department Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RoleBindingOut"
+                  },
+                  "title": "Response List Role Bindings Api V1 Departments  Department Id  Role Bindings Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Role Bindings",
+        "tags": [
+          "organization"
+        ]
+      },
       "post": {
         "operationId": "create_role_binding_api_v1_departments__department_id__role_bindings_post",
         "parameters": [
@@ -7832,6 +8692,52 @@
           }
         },
         "summary": "Create Role Binding"
+      }
+    },
+    "/api/v1/departments/{department_id}/role-bindings/{binding_id}": {
+      "delete": {
+        "operationId": "delete_role_binding_api_v1_departments__department_id__role_bindings__binding_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "department_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Department Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "binding_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Binding Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Role Binding",
+        "tags": [
+          "organization"
+        ]
       }
     },
     "/api/v1/departments/{department_id}/tokens": {
@@ -7924,6 +8830,285 @@
           }
         },
         "summary": "Issue Token"
+      }
+    },
+    "/api/v1/employees": {
+      "get": {
+        "description": "员工分页检索（参考 foundation-platform 的员工查询：按部门含下级、关键字、状态）。",
+        "operationId": "search_employees_api_v1_employees_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "department_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Department Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_sub",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Include Sub",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/EmployeeStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_EmployeeRowOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Search Employees",
+        "tags": [
+          "organization"
+        ]
+      }
+    },
+    "/api/v1/employees/{employee_id}": {
+      "patch": {
+        "description": "改名或调动部门。调动须同时有原部门与新部门的员工管理权限；有效令牌须先吊销。",
+        "operationId": "update_employee_api_v1_employees__employee_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "employee_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Employee Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmployeePatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Employee",
+        "tags": [
+          "organization"
+        ]
+      }
+    },
+    "/api/v1/employees/{employee_id}/disable": {
+      "post": {
+        "description": "手工停用员工：与离职断权相同，先吊销全部令牌（含签发中的）再停用。",
+        "operationId": "disable_employee_api_v1_employees__employee_id__disable_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "employee_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Employee Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Disable Employee",
+        "tags": [
+          "organization"
+        ]
+      }
+    },
+    "/api/v1/employees/{employee_id}/enable": {
+      "post": {
+        "description": "重新开通（离职断权后在 Keycloak 重新启用的员工不会自动恢复，由此处人工开通）。",
+        "operationId": "enable_employee_api_v1_employees__employee_id__enable_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "employee_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Employee Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmployeeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Enable Employee",
+        "tags": [
+          "organization"
+        ]
       }
     },
     "/api/v1/kyc-submissions": {
@@ -9639,6 +10824,502 @@
         "summary": "List Messages",
         "tags": [
           "sms"
+        ]
+      }
+    },
+    "/api/v1/staff/accounts": {
+      "get": {
+        "operationId": "list_accounts_api_v1_staff_accounts_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "disabled",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Disabled"
+            }
+          },
+          {
+            "in": "query",
+            "name": "role_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Role Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_StaffAccountOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Accounts",
+        "tags": [
+          "console"
+        ]
+      }
+    },
+    "/api/v1/staff/accounts/{account_id}/disable": {
+      "post": {
+        "description": "门户内停用账号（不动 Keycloak、不吊销网关令牌；员工离职仍走离职断权）。",
+        "operationId": "disable_account_api_v1_staff_accounts__account_id__disable_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffAccountOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Disable Account",
+        "tags": [
+          "console"
+        ]
+      }
+    },
+    "/api/v1/staff/accounts/{account_id}/enable": {
+      "post": {
+        "operationId": "enable_account_api_v1_staff_accounts__account_id__enable_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Account Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReasonIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffAccountOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Enable Account",
+        "tags": [
+          "console"
+        ]
+      }
+    },
+    "/api/v1/staff/builtin-roles": {
+      "get": {
+        "description": "内置角色（Keycloak 授予）及其在 policy.csv 里的功能点，只读。",
+        "operationId": "builtin_roles_api_v1_staff_builtin_roles_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/BuiltinRoleOut"
+                  },
+                  "title": "Response Builtin Roles Api V1 Staff Builtin Roles Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Builtin Roles",
+        "tags": [
+          "console"
+        ]
+      }
+    },
+    "/api/v1/staff/roles": {
+      "get": {
+        "operationId": "list_roles_api_v1_staff_roles_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/StaffRoleOut"
+                  },
+                  "title": "Response List Roles Api V1 Staff Roles Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Roles",
+        "tags": [
+          "console"
+        ]
+      },
+      "post": {
+        "operationId": "create_role_api_v1_staff_roles_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StaffRoleIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffRoleOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Role",
+        "tags": [
+          "console"
+        ]
+      }
+    },
+    "/api/v1/staff/roles/{role_id}": {
+      "delete": {
+        "operationId": "delete_role_api_v1_staff_roles__role_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "role_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Role Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Role",
+        "tags": [
+          "console"
+        ]
+      },
+      "patch": {
+        "operationId": "update_role_api_v1_staff_roles__role_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "role_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Role Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StaffRolePatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffRoleOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Role",
+        "tags": [
+          "console"
+        ]
+      }
+    },
+    "/api/v1/staff/roles/{role_id}/members": {
+      "post": {
+        "operationId": "grant_role_api_v1_staff_roles__role_id__members_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "role_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Role Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountIdsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffRoleOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Grant Role",
+        "tags": [
+          "console"
+        ]
+      }
+    },
+    "/api/v1/staff/roles/{role_id}/members/remove": {
+      "post": {
+        "operationId": "revoke_role_api_v1_staff_roles__role_id__members_remove_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "role_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Role Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountIdsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffRoleOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke Role",
+        "tags": [
+          "console"
         ]
       }
     },

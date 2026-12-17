@@ -53,8 +53,43 @@ function describe(error: unknown): string | undefined {
 export function errorText(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.status === 401) return '登录已过期，请重新登录'
-    if (error.status === 403) return '没有权限执行此操作'
+    if (error.status === 403) {
+      return error.message && error.message !== 'forbidden' ? `没有权限：${error.message}` : '没有权限执行此操作'
+    }
     return error.message
   }
   return error instanceof Error ? error.message : String(error)
+}
+
+/** 无响应体的写操作（204）：只检查状态码。 */
+export async function send(call: Promise<{ error?: unknown; response: Response }>): Promise<void> {
+  const { error, response } = await call
+  if (!response.ok) {
+    throw new ApiError(response.status, describe(error) ?? `请求失败（${response.status}）`)
+  }
+}
+
+/** 带登录令牌下载文件（CSV、回单等），浏览器另存。 */
+export async function download(path: string, filename: string, method: 'GET' | 'POST' = 'GET'): Promise<void> {
+  const token = accessToken()
+  const response = await fetch(path, {
+    method,
+    headers: token ? { Authorization: `Bearer ${token}` } : {}
+  })
+  if (!response.ok) {
+    let detail: unknown
+    try {
+      detail = await response.json()
+    } catch {
+      detail = undefined
+    }
+    throw new ApiError(response.status, describe(detail) ?? `下载失败（${response.status}）`)
+  }
+  const blob = await response.blob()
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  a.click()
+  URL.revokeObjectURL(url)
 }

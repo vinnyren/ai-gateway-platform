@@ -25,6 +25,14 @@ pnpm gen:icons    # 重新抽取组件用到的图标 src/ui/icons.generated.jso
 授权码＋PKCE（oidc-client-ts），`/auth/callback` 为回调地址；客户控制台走 customer realm，
 运营与内控后台走 staff realm。配置在启动时读 `GET /api/v1/web-config`。
 
+## 运营与内控后台
+
+两个后台共用 `src/staff/StaffLayout.vue`：员工登录（staff realm）后，侧边菜单取自 `GET /api/v1/console/menus`，
+按钮显隐按 `/me` 的 `permissions`（`src/staff/perms.ts` 的 `can()`），接口照旧在服务端逐个校验（ADR-0022）。
+页面路径与服务端菜单目录 `portal_api/console_menu.py` 一致，路由见 `src/router.ts`；页面在 `src/views/ops`、
+`src/views/control`、`src/views/system`。写操作统一走 `src/staff/ActionDialog.vue`（填写原因后提交，进审计）。
+VeanUI 的下拉选项值不能是空串，「全部」「无」一类选项用 `all`、`none` 等占位值。
+
 ## 图标
 
 组件库默认在运行时向 api.iconify.design 取图标，生产 CSP 与内网部署都不允许。`scripts/icons.mjs`

@@ -59,7 +59,7 @@ helm upgrade --install brand-a deploy/helm/gateway-platform -n brand-a \
 - 门户的部门、员工、项目、部门令牌、部门预算、内容留存开关与调阅、成本分摊接口返回 404；前端不显示「内控后台」。
 - 不部署 `budget-guard`、`shred-content`、`sync-staff` 定时任务（`portal.idpSync.enabled` 也应保持关闭）。
 - `staff` realm 保留，只给品牌方运营人员用：在 Keycloak 里建账号并分配 `operations`、`finance`、`compliance`、`platform_admin`、`auditor` 等角色，登录强制 2FA。
-- 价目表、开户、授信、内容安全处置、渠道管理、对账等运营能力照常可用（目前经门户 API 操作，运营前端界面尚未实现）；合规确认单（方案 13.2）须由品牌方合规人员签齐后才能打开开户。
+- 价目表、开户、授信、内容安全处置、渠道管理、对账等运营能力照常可用，在运营后台（`/ops`）操作；员工首次登录后出现在「系统管理 → 员工账号」，可在「角色」页用自定义角色细分权限（ADR-0022）；合规确认单（方案 13.2）须由品牌方合规人员签齐后才能打开开户。
 
 ## 4. 短信
 

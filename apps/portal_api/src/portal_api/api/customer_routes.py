@@ -32,7 +32,7 @@ from portal_api.api.schemas import (
     SignupIn,
 )
 from portal_api.auth import CUSTOMER_REALM
-from portal_api.authz import member_of
+from portal_api.authz import ORG_READ, member_of
 from portal_api.models import (
     ApiToken,
     CustomerOrg,
@@ -347,7 +347,8 @@ async def list_tokens(
     await customer.load_org(session, org_id)
     roles = await require_org(request, session, principal, org_id, "customer_org", "read")
     query = select(ApiToken).where(ApiToken.customer_org_id == org_id)
-    if not (roles & {"platform_admin", "operations", "auditor", "org_admin"}):
+    # 员工侧自定义角色持有「查看客户组织」也算组织级可见（ADR-0022）
+    if not (roles & {"platform_admin", "operations", "auditor", "org_admin"} or ORG_READ in roles):
         me = await member_of(session, principal)
         query = query.where(ApiToken.member_id == (me.id if me else None))
     return list((await session.scalars(query.order_by(ApiToken.created_at))).all())

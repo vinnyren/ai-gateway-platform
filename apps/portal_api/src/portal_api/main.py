@@ -21,11 +21,13 @@ from portal_api.api import (
     customer_routes,
     ledger_routes,
     moderation_routes,
+    org_routes,
     payment_routes,
     plan_routes,
     price_routes,
     report_routes,
     sms_routes,
+    staff_routes,
 )
 from portal_api.api.routes import router
 from portal_api.audit_anchor import AnchorStore, anchor_store
@@ -191,6 +193,8 @@ def create_app(
     app.include_router(compliance_routes.router)
     app.include_router(channel_routes.router)
     app.include_router(sms_routes.router)
+    app.include_router(staff_routes.router)
+    app.include_router(org_routes.router)
 
     @app.get("/healthz", tags=["ops"])
     async def healthz() -> dict[str, str]:

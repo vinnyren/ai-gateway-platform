@@ -268,6 +268,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/console/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Console Catalog
+         * @description 完整的菜单与功能点目录，供角色编辑页勾选。
+         */
+        get: operations["console_catalog_api_v1_console_catalog_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/console/menus": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Console Menus
+         * @description 当前账号可见的后台菜单树（只决定显示，接口照旧逐个校验）。
+         */
+        get: operations["console_menus_api_v1_console_menus_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/content-access-requests": {
         parameters: {
             query?: never;
@@ -817,6 +857,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/departments/{department_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Department
+         * @description 改名或调整上级。上级不能是自己或自己的下级（不允许成环）。
+         */
+        patch: operations["update_department_api_v1_departments__department_id__patch"];
+        trace?: never;
+    };
     "/api/v1/departments/{department_id}/budget-requests": {
         parameters: {
             query?: never;
@@ -893,7 +953,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** List Projects */
+        get: operations["list_projects_api_v1_departments__department_id__projects_get"];
         put?: never;
         /** Create Project */
         post: operations["create_project_api_v1_departments__department_id__projects_post"];
@@ -910,11 +971,29 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** List Role Bindings */
+        get: operations["list_role_bindings_api_v1_departments__department_id__role_bindings_get"];
         put?: never;
         /** Create Role Binding */
         post: operations["create_role_binding_api_v1_departments__department_id__role_bindings_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/departments/{department_id}/role-bindings/{binding_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Role Binding */
+        delete: operations["delete_role_binding_api_v1_departments__department_id__role_bindings__binding_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -932,6 +1011,86 @@ export interface paths {
         put?: never;
         /** Issue Token */
         post: operations["issue_token_api_v1_departments__department_id__tokens_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/employees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search Employees
+         * @description 员工分页检索（参考 foundation-platform 的员工查询：按部门含下级、关键字、状态）。
+         */
+        get: operations["search_employees_api_v1_employees_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/employees/{employee_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Employee
+         * @description 改名或调动部门。调动须同时有原部门与新部门的员工管理权限；有效令牌须先吊销。
+         */
+        patch: operations["update_employee_api_v1_employees__employee_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/employees/{employee_id}/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Disable Employee
+         * @description 手工停用员工：与离职断权相同，先吊销全部令牌（含签发中的）再停用。
+         */
+        post: operations["disable_employee_api_v1_employees__employee_id__disable_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/employees/{employee_id}/enable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Enable Employee
+         * @description 重新开通（离职断权后在 Keycloak 重新启用的员工不会自动恢复，由此处人工开通）。
+         */
+        post: operations["enable_employee_api_v1_employees__employee_id__enable_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1580,6 +1739,150 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/staff/accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Accounts */
+        get: operations["list_accounts_api_v1_staff_accounts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/staff/accounts/{account_id}/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Disable Account
+         * @description 门户内停用账号（不动 Keycloak、不吊销网关令牌；员工离职仍走离职断权）。
+         */
+        post: operations["disable_account_api_v1_staff_accounts__account_id__disable_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/staff/accounts/{account_id}/enable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Enable Account */
+        post: operations["enable_account_api_v1_staff_accounts__account_id__enable_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/staff/builtin-roles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Builtin Roles
+         * @description 内置角色（Keycloak 授予）及其在 policy.csv 里的功能点，只读。
+         */
+        get: operations["builtin_roles_api_v1_staff_builtin_roles_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/staff/roles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Roles */
+        get: operations["list_roles_api_v1_staff_roles_get"];
+        put?: never;
+        /** Create Role */
+        post: operations["create_role_api_v1_staff_roles_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/staff/roles/{role_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete Role */
+        delete: operations["delete_role_api_v1_staff_roles__role_id__delete"];
+        options?: never;
+        head?: never;
+        /** Update Role */
+        patch: operations["update_role_api_v1_staff_roles__role_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/staff/roles/{role_id}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Grant Role */
+        post: operations["grant_role_api_v1_staff_roles__role_id__members_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/staff/roles/{role_id}/members/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Revoke Role */
+        post: operations["revoke_role_api_v1_staff_roles__role_id__members_remove_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/statements": {
         parameters: {
             query?: never;
@@ -1733,6 +2036,30 @@ export interface components {
             purpose: components["schemas"]["AccessPurpose"];
             /** Reason */
             reason: string;
+        };
+        /** AccountEmployeeOut */
+        AccountEmployeeOut: {
+            /**
+             * Department Id
+             * Format: uuid
+             */
+            department_id: string;
+            /** Department Name */
+            department_name: string;
+            /** Display Name */
+            display_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Status */
+            status: string;
+        };
+        /** AccountIdsIn */
+        AccountIdsIn: {
+            /** Account Ids */
+            account_ids: string[];
         };
         /** AnchorReportOut */
         AnchorReportOut: {
@@ -1911,6 +2238,31 @@ export interface components {
             period?: string | null;
             /** Reason */
             reason: string;
+        };
+        /** BuiltinRoleOut */
+        BuiltinRoleOut: {
+            /** Code */
+            code: string;
+            /** Permissions */
+            permissions: string[];
+        };
+        /** CatalogMenuOut */
+        CatalogMenuOut: {
+            /**
+             * Children
+             * @default []
+             */
+            children: components["schemas"]["CatalogMenuOut"][];
+            /** Internal Control */
+            internal_control: boolean;
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Path */
+            path: string | null;
+            /** Points */
+            points: components["schemas"]["PointOut"][];
         };
         /** ChainReportOut */
         ChainReportOut: {
@@ -2240,6 +2592,12 @@ export interface components {
             /** Status */
             status: string;
         };
+        /**
+         * DataScope
+         * @description 自定义角色在部门域权限上的生效范围（参考 foundation-platform 的数据范围）。
+         * @enum {string}
+         */
+        DataScope: "all" | "department_tree" | "department";
         /** DecisionIn */
         DecisionIn: {
             /** Note */
@@ -2269,10 +2627,24 @@ export interface components {
             litellm_team_id: string | null;
             /** Name */
             name: string;
+            /** Parent Id */
+            parent_id?: string | null;
             /** Retain Content */
             retain_content: boolean;
             /** Status */
             status: string;
+        };
+        /** DepartmentPatch */
+        DepartmentPatch: {
+            /**
+             * Clear Parent
+             * @default false
+             */
+            clear_parent: boolean;
+            /** Name */
+            name?: string | null;
+            /** Parent Id */
+            parent_id?: string | null;
         };
         /**
          * Dimension
@@ -2305,6 +2677,41 @@ export interface components {
             /** Status */
             status: string;
         };
+        /** EmployeePatch */
+        EmployeePatch: {
+            /** Department Id */
+            department_id?: string | null;
+            /** Display Name */
+            display_name?: string | null;
+        };
+        /** EmployeeRowOut */
+        EmployeeRowOut: {
+            /** Active Tokens */
+            active_tokens: number;
+            /**
+             * Department Id
+             * Format: uuid
+             */
+            department_id: string;
+            /** Department Name */
+            department_name: string;
+            /** Display Name */
+            display_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Idp Subject */
+            idp_subject: string;
+            /** Status */
+            status: string;
+        };
+        /**
+         * EmployeeStatus
+         * @enum {string}
+         */
+        EmployeeStatus: "active" | "disabled";
         /** ExperimentAccessIn */
         ExperimentAccessIn: {
             /** Enabled */
@@ -2567,8 +2974,18 @@ export interface components {
         };
         /** MeOut */
         MeOut: {
+            /**
+             * Account Disabled
+             * @default false
+             */
+            account_disabled: boolean;
             employee: components["schemas"]["EmployeeOut"] | null;
             member?: components["schemas"]["MemberOut"] | null;
+            /**
+             * Permissions
+             * @default []
+             */
+            permissions: string[];
             /** Platform Roles */
             platform_roles: string[];
             /** Realm */
@@ -2609,6 +3026,20 @@ export interface components {
             role: string;
             /** Status */
             status: string;
+        };
+        /** MenuNodeOut */
+        MenuNodeOut: {
+            /**
+             * Children
+             * @default []
+             */
+            children: components["schemas"]["MenuNodeOut"][];
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Path */
+            path: string | null;
         };
         /** ModelListingIn */
         ModelListingIn: {
@@ -2746,6 +3177,20 @@ export interface components {
             /** Enabled */
             enabled: boolean;
         };
+        /** Page[EmployeeRowOut] */
+        Page_EmployeeRowOut_: {
+            /** Items */
+            items: components["schemas"]["EmployeeRowOut"][];
+            /** Total */
+            total: number;
+        };
+        /** Page[StaffAccountOut] */
+        Page_StaffAccountOut_: {
+            /** Items */
+            items: components["schemas"]["StaffAccountOut"][];
+            /** Total */
+            total: number;
+        };
         /** PaymentCreditIn */
         PaymentCreditIn: {
             /** Bank Reference */
@@ -2874,6 +3319,17 @@ export interface components {
              * Format: date-time
              */
             starts_at: string;
+        };
+        /** PointOut */
+        PointOut: {
+            /** Domain */
+            domain: string;
+            /** Grantable */
+            grantable: boolean;
+            /** Label */
+            label: string;
+            /** Permission */
+            permission: string;
         };
         /** PriceBookOut */
         PriceBookOut: {
@@ -3175,6 +3631,18 @@ export interface components {
             /** Role */
             role: string;
         };
+        /** RoleRef */
+        RoleRef: {
+            /** Code */
+            code: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+        };
         /** SandboxPayIn */
         SandboxPayIn: {
             /** Amount Micros */
@@ -3246,6 +3714,81 @@ export interface components {
             status: string;
             /** Template */
             template: string;
+        };
+        /** StaffAccountOut */
+        StaffAccountOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Disabled */
+            disabled: boolean;
+            employee: components["schemas"]["AccountEmployeeOut"] | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Idp Roles */
+            idp_roles: string[];
+            /** Idp Subject */
+            idp_subject: string;
+            /** Last Login At */
+            last_login_at: string | null;
+            /** Roles */
+            roles: components["schemas"]["RoleRef"][];
+            /** Username */
+            username: string | null;
+        };
+        /** StaffRoleIn */
+        StaffRoleIn: {
+            /** Code */
+            code: string;
+            /** @default all */
+            data_scope: components["schemas"]["DataScope"];
+            /** Name */
+            name: string;
+            /** Permissions */
+            permissions?: string[];
+            /** Remark */
+            remark?: string | null;
+        };
+        /** StaffRoleOut */
+        StaffRoleOut: {
+            /** Code */
+            code: string;
+            data_scope: components["schemas"]["DataScope"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Member Count */
+            member_count: number;
+            /** Name */
+            name: string;
+            /** Permissions */
+            permissions: string[];
+            /** Remark */
+            remark: string | null;
+            /** Scoped Permissions */
+            scoped_permissions: string[];
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** StaffRolePatch */
+        StaffRolePatch: {
+            data_scope?: components["schemas"]["DataScope"] | null;
+            /** Name */
+            name?: string | null;
+            /** Permissions */
+            permissions?: string[] | null;
+            /** Remark */
+            remark?: string | null;
         };
         /** StatementOut */
         StatementOut: {
@@ -4041,6 +4584,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    console_catalog_api_v1_console_catalog_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogMenuOut"][];
+                };
+            };
+        };
+    };
+    console_menus_api_v1_console_menus_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MenuNodeOut"][];
                 };
             };
         };
@@ -5291,6 +5874,41 @@ export interface operations {
             };
         };
     };
+    update_department_api_v1_departments__department_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                department_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DepartmentPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DepartmentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     request_budget_change_api_v1_departments__department_id__budget_requests_post: {
         parameters: {
             query?: never;
@@ -5462,6 +6080,37 @@ export interface operations {
             };
         };
     };
+    list_projects_api_v1_departments__department_id__projects_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                department_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     create_project_api_v1_departments__department_id__projects_post: {
         parameters: {
             query?: never;
@@ -5484,6 +6133,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_role_bindings_api_v1_departments__department_id__role_bindings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                department_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleBindingOut"][];
                 };
             };
             /** @description Validation Error */
@@ -5520,6 +6200,36 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["RoleBindingOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_role_binding_api_v1_departments__department_id__role_bindings__binding_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                department_id: string;
+                binding_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -5585,6 +6295,147 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IssuedTokenOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    search_employees_api_v1_employees_get: {
+        parameters: {
+            query?: {
+                q?: string | null;
+                department_id?: string | null;
+                include_sub?: boolean;
+                status?: components["schemas"]["EmployeeStatus"] | null;
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_EmployeeRowOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_employee_api_v1_employees__employee_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeePatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    disable_employee_api_v1_employees__employee_id__disable_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReasonIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    enable_employee_api_v1_employees__employee_id__enable_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReasonIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmployeeOut"];
                 };
             };
             /** @description Validation Error */
@@ -6755,6 +7606,318 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SmsMessageOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_accounts_api_v1_staff_accounts_get: {
+        parameters: {
+            query?: {
+                q?: string | null;
+                disabled?: boolean | null;
+                role_id?: string | null;
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_StaffAccountOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    disable_account_api_v1_staff_accounts__account_id__disable_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReasonIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffAccountOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    enable_account_api_v1_staff_accounts__account_id__enable_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                account_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReasonIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffAccountOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    builtin_roles_api_v1_staff_builtin_roles_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuiltinRoleOut"][];
+                };
+            };
+        };
+    };
+    list_roles_api_v1_staff_roles_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffRoleOut"][];
+                };
+            };
+        };
+    };
+    create_role_api_v1_staff_roles_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StaffRoleIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffRoleOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_role_api_v1_staff_roles__role_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                role_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_role_api_v1_staff_roles__role_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                role_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StaffRolePatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffRoleOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    grant_role_api_v1_staff_roles__role_id__members_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                role_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountIdsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffRoleOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revoke_role_api_v1_staff_roles__role_id__members_remove_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                role_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountIdsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffRoleOut"];
                 };
             };
             /** @description Validation Error */

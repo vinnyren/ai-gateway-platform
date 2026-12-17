@@ -4,6 +4,7 @@ P1：内控侧主体（部门、员工、项目、令牌）、审计、角色绑
 P2：价目表；客户组织、成员，令牌归属扩展为「部门＋员工」或「客户组织＋成员」；账本；套餐。
 P3：渠道（合规等级、凭证密文、投影状态）；部门的内部实验权限。
 白牌：客户组织联系手机、短信发件箱（兼发送记录）、手机验证码、短信限额计数与黑名单。
+后台：员工账号、自定义角色（功能点、成员、数据范围）、部门上级（ADR-0022）。
 """
 
 import enum
@@ -76,6 +77,10 @@ class Department(Timestamped, Base):
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
     name: Mapped[str] = mapped_column(String(100), unique=True)
+    # 上级部门（树形，ADR-0022 数据范围「本部门及下属」）；不允许成环，由接口校验
+    parent_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("department.id"), index=True, default=None
+    )
     status: Mapped[DepartmentStatus] = mapped_column(
         Enum(DepartmentStatus, name="department_status"), default=DepartmentStatus.ACTIVE
     )
@@ -1089,3 +1094,73 @@ class SmsSetMember(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+
+
+# ---- 后台权限（ADR-0022）----
+
+
+class DataScope(enum.StrEnum):
+    """自定义角色在部门域权限上的生效范围（参考 foundation-platform 的数据范围）。"""
+
+    ALL = "all"
+    DEPARTMENT_TREE = "department_tree"
+    DEPARTMENT = "department"
+
+
+class StaffAccount(Timestamped, Base):
+    """员工侧登录门户的身份：首次调用门户时登记，可停用、可授予自定义角色。"""
+
+    __tablename__ = "staff_account"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    idp_subject: Mapped[str] = mapped_column(String(255), unique=True)
+    username: Mapped[str | None] = mapped_column(String(255))
+    # 最近一次登录时令牌里的内置角色（只用于展示；授权以每次请求的令牌为准）
+    idp_roles: Mapped[list[str]] = mapped_column(
+        ARRAY(String(50)), server_default=text("'{}'"), default=list
+    )
+    # 门户内停用：停用后该账号在门户里没有任何角色（内置角色也不认）
+    disabled: Mapped[bool] = mapped_column(Boolean, server_default=false(), default=False)
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class StaffRole(Timestamped, Base):
+    """自定义角色。内置角色不入此表（来自 IdP，权限见 policy.csv）。"""
+
+    __tablename__ = "staff_role"
+    __table_args__ = (
+        CheckConstraint(
+            "data_scope IN ('all', 'department_tree', 'department')", name="data_scope_known"
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    code: Mapped[str] = mapped_column(String(50), unique=True)
+    name: Mapped[str] = mapped_column(String(100), unique=True)
+    remark: Mapped[str | None] = mapped_column(String(500))
+    data_scope: Mapped[str] = mapped_column(String(20), default=DataScope.ALL.value)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
+class StaffRolePermission(Base):
+    __tablename__ = "staff_role_permission"
+
+    role_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("staff_role.id", ondelete="CASCADE"), primary_key=True
+    )
+    # 功能点 obj:act，取值限定在 console_menu 的可授予功能点
+    permission: Mapped[str] = mapped_column(String(100), primary_key=True)
+
+
+class StaffRoleMember(Timestamped, Base):
+    __tablename__ = "staff_role_member"
+
+    role_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("staff_role.id", ondelete="CASCADE"), primary_key=True
+    )
+    account_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("staff_account.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    granted_by: Mapped[str] = mapped_column(String(255))
