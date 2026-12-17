@@ -127,6 +127,8 @@ jobs:
         working-directory: apps/portal_web
       - name: npm 运行时依赖
         run: python3 tools/license_gate/check.py npm
+      - name: 第三方许可声明（/about/licenses）与依赖一致
+        run: uv run python tools/license_gate/notices.py --check
 
   cleanroom:
     name: 净室记录
@@ -207,8 +209,9 @@ jobs:
           grep -q 'budget_exceeded_status_code: 429' rendered-sentinel.yaml
       - name: 监控（指标端口、告警规则、看板）
         run: |
-          curl -sSL https://github.com/prometheus/prometheus/releases/download/v3.5.0/prometheus-3.5.0.linux-amd64.tar.gz \
-            | tar xz --strip-components=1 prometheus-3.5.0.linux-amd64/promtool
+          curl -sSL -o prometheus.tar.gz https://github.com/prometheus/prometheus/releases/download/v3.5.0/prometheus-3.5.0.linux-amd64.tar.gz
+          echo "e811827af26d822afb09a4f28314f61b618b12cff5369835a67f674d8b46f39a  prometheus.tar.gz" | sha256sum -c -
+          tar xzf prometheus.tar.gz --strip-components=1 prometheus-3.5.0.linux-amd64/promtool
           # 三类工作负载都开指标端口，且只在 Pod 上，不进 Service/Ingress 的业务端口
           for c in litellm api worker; do
             yq -e "select(.kind == \"Deployment\") | .spec.template.spec.containers[] | select(.name == \"$c\")

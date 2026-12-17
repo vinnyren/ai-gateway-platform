@@ -45,3 +45,16 @@ def test_unregistered_or_denied_images_fail() -> None:
     assert set(found) == {"valkey/valkey", "minio/minio", "ghcr.io/cloudnative-pg/postgresql"}
     assert verdict(found["valkey/valkey"].license) is None
     assert verdict(found["minio/minio"].license) == "许可证未知"
+
+
+def test_notice_texts_are_deduplicated_and_platform_bindings_skipped() -> None:
+    import notices
+
+    texts: dict[str, str] = {}
+    first = notices._text_id(texts, "MIT License\n\nCopyright (c) A\n")
+    assert first == notices._text_id(texts, "  MIT License\n\nCopyright (c) A")
+    assert notices._text_id(texts, "UNKNOWN") is None
+    assert notices._text_id(texts, "   ") is None
+    assert len(texts) == 1
+    assert notices.PLATFORM_BINDING.search("@rolldown/binding-linux-x64-gnu")
+    assert not notices.PLATFORM_BINDING.search("vue-router")

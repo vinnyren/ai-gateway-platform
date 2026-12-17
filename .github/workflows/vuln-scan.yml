@@ -1,0 +1,29 @@
+name: 依赖漏洞扫描
+
+# 方案 11.1 安全：pip-audit、osv-scanner。依赖不变也可能出现新披露的漏洞，所以除 PR 与主干推送外每周跑一次
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 1 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    name: 依赖漏洞扫描
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - name: 下载 osv-scanner（校验 sha256）
+        run: |
+          curl -sSL -o osv-scanner https://github.com/google/osv-scanner/releases/download/v2.2.4/osv-scanner_linux_amd64
+          echo "7702cd1e5d9f5059dd9570f4ad967f27d3c5f5391b371ec937b384c238177f55  osv-scanner" | sha256sum -c -
+          chmod +x osv-scanner
+      - run: tools/vuln/scan.sh ./osv-scanner
