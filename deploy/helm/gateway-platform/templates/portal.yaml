@@ -83,7 +83,11 @@ spec:
           command: ["uvicorn", "portal_api.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]
           ports:
             - { name: http, containerPort: 8000 }
-          env: {{- include "gw.portalEnv" . | nindent 12 }}
+            - { name: metrics, containerPort: {{ .Values.monitoring.port }} }
+          env:
+            {{- include "gw.portalEnv" . | nindent 12 }}
+            - name: GW_METRICS_PORT
+              value: {{ .Values.monitoring.port | quote }}
           readinessProbe:
             httpGet: { path: /healthz, port: http }
             periodSeconds: 10
@@ -131,7 +135,12 @@ spec:
           image: {{ $image }}
           imagePullPolicy: {{ .Values.images.portal.pullPolicy }}
           command: ["python", "-m", "portal_worker", "run"]
-          env: {{- include "gw.workerEnv" . | nindent 12 }}
+          ports:
+            - { name: metrics, containerPort: {{ .Values.monitoring.port }} }
+          env:
+            {{- include "gw.workerEnv" . | nindent 12 }}
+            - name: GW_METRICS_PORT
+              value: {{ .Values.monitoring.port | quote }}
           resources: {{- toYaml .Values.portal.worker.resources | nindent 12 }}
           securityContext: {{- include "gw.containerSecurity" . | nindent 12 }}
 {{- range $task := list (dict "name" "reconcile" "schedule" .Values.portal.maintenance.reconcileSchedule) (dict "name" "shred-content" "schedule" .Values.portal.maintenance.shredContentSchedule) (dict "name" "budget-guard" "schedule" .Values.portal.maintenance.budgetGuardSchedule) (dict "name" "sync-staff" "schedule" .Values.portal.maintenance.syncStaffSchedule) (dict "name" "anchor-audit" "schedule" .Values.portal.maintenance.anchorAuditSchedule) (dict "name" "reconcile-ledger" "schedule" .Values.portal.maintenance.reconcileLedgerSchedule) (dict "name" "poll-payments" "schedule" .Values.portal.maintenance.pollPaymentsSchedule) (dict "name" "reconcile-payments" "schedule" .Values.portal.maintenance.reconcilePaymentsSchedule) (dict "name" "issue-statements" "schedule" .Values.portal.maintenance.issueStatementsSchedule) (dict "name" "overdue-guard" "schedule" .Values.portal.maintenance.overdueGuardSchedule) (dict "name" "moderation-guard" "schedule" .Values.portal.maintenance.moderationGuardSchedule) (dict "name" "prune-usage-records" "schedule" .Values.portal.maintenance.pruneUsageRecordsSchedule) (dict "name" "prune-moderation-events" "schedule" .Values.portal.maintenance.pruneModerationEventsSchedule) (dict "name" "project-channels" "schedule" .Values.portal.maintenance.projectChannelsSchedule) (dict "name" "experiment-guard" "schedule" .Values.portal.maintenance.experimentGuardSchedule) (dict "name" "send-sms" "schedule" .Values.portal.maintenance.sendSmsSchedule) }}

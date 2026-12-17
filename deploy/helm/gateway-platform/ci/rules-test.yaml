@@ -1,0 +1,44 @@
+# promtool 告警规则单元测试（CI：helm template 渲染 PrometheusRule → rules.yaml 后运行）
+rule_files:
+  - rules.yaml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'gw_billing_circuit_open{namespace="default",pod="litellm-a"}'
+        values: '0 0 1 1 1 1'
+      - series: 'gw_reconcile_differences{namespace="default",pod="api-a",task="reconcile-ledger"}'
+        values: '0 0 2 2'
+      - series: 'gw_reconcile_difference_micros{namespace="default",pod="api-a",task="reconcile-ledger"}'
+        values: '0 0 1500 1500'
+      # 每分钟抓取到的「最近一次成功时间」停在 0 时刻：3 小时后告警
+      - series: 'gw_job_last_success_timestamp_seconds{namespace="default",pod="api-a",task="reconcile-ledger"}'
+        values: '0x240'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: GatewayBillingCircuitOpen
+        exp_alerts: []
+      - eval_time: 4m
+        alertname: GatewayBillingCircuitOpen
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations:
+              summary: 计费熔断已打开，客户组织请求被拒绝
+              description: 结算消费组积压超过 GATEWAY_BILLING_MAX_LAG，检查 portal-worker 与 PostgreSQL。
+      - eval_time: 3m
+        alertname: ReconcileDifference
+        exp_alerts:
+          - exp_labels: { severity: critical, task: reconcile-ledger }
+            exp_annotations:
+              summary: reconcile-ledger 发现对账差异
+              description: 账本或三方对账差额不为零（方案 11.1 一致性目标）；看该任务日志中的差异明细。
+      - eval_time: 170m
+        alertname: MaintenanceJobStale
+        exp_alerts: []
+      - eval_time: 190m
+        alertname: MaintenanceJobStale
+        exp_alerts:
+          - exp_labels: { severity: warning, task: reconcile-ledger }
+            exp_annotations:
+              summary: 定时任务 reconcile-ledger 超过 3h 没有成功
+              description: CronJob 可能被挂起、调度失败或持续失败。

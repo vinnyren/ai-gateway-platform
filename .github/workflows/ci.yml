@@ -71,7 +71,7 @@ jobs:
           uv run ruff check .
           uv run ruff format --check .
       - name: mypy
-        run: uv run mypy packages apps
+        run: uv run mypy packages apps tools/e2e
       - name: 分层与依赖约束
         run: uv run lint-imports
       - name: 等待 SeaweedFS
@@ -106,6 +106,67 @@ jobs:
       - run: pnpm test
       - run: pnpm build
 
+  web-e2e:
+    name: Web E2E
+    runs-on: ubuntu-latest
+    # 真实后端（portal_api＋portal_worker）＋构建产物＋浏览器；OIDC 与 LiteLLM 是测试台里的替身
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: pw
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+      valkey:
+        image: valkey/valkey:8
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "valkey-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
+      clickhouse:
+        image: clickhouse/clickhouse-server:25.8
+        env:
+          CLICKHOUSE_SKIP_USER_SETUP: "1"
+        ports: ["8123:8123"]
+        options: >-
+          --health-cmd "clickhouse-client --query 'SELECT 1'" --health-interval 5s
+          --health-timeout 5s --health-retries 20
+    env:
+      E2E_ADMIN_URL: postgresql://postgres:pw@localhost:5432/postgres
+      E2E_VALKEY_URL: redis://localhost:6379/7
+      E2E_CLICKHOUSE_URL: http://localhost:8123
+    defaults:
+      run:
+        working-directory: apps/portal_web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - run: uv sync --locked
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: apps/portal_web/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: apps/portal_web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm e2e
+      - name: 失败时保留报告与录像
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            apps/portal_web/playwright-report
+            apps/portal_web/test-results
+          retention-days: 7
+
   license-gate:
     name: 许可门禁
     runs-on: ubuntu-latest
@@ -127,6 +188,8 @@ jobs:
         working-directory: apps/portal_web
       - name: npm 运行时依赖
         run: python3 tools/license_gate/check.py npm
+      - name: 第三方许可声明（/about/licenses）与依赖一致
+        run: uv run python tools/license_gate/notices.py --check
 
   cleanroom:
     name: 净室记录
@@ -170,6 +233,9 @@ jobs:
             -f "$CHART/ci/external-sentinel-values.yaml" > rendered-external-sentinel.yaml
           helm template gw "$CHART" -f "$CHART/ci/external-values.yaml" \
             -f "$CHART/ci/whitelabel-values.yaml" > rendered-whitelabel.yaml
+          helm template gw "$CHART" -f "$CHART/ci/external-values.yaml" \
+            --set monitoring.podMonitor.enabled=true --set monitoring.rules.enabled=true \
+            --set monitoring.dashboards.enabled=true > rendered-monitoring.yaml
           for f in rendered-*.yaml; do
             # Operator 自定义资源由 kind 端到端在真实 API Server 上校验
             kubeconform -strict -summary -ignore-missing-schemas -kubernetes-version 1.33.0 "$f"
@@ -202,6 +268,25 @@ jobs:
           grep -q 'hostnossl all all all reject' rendered-sentinel.yaml
           # 部门硬预算超限须返回 429（LiteLLM 新版默认 422）
           grep -q 'budget_exceeded_status_code: 429' rendered-sentinel.yaml
+      - name: 监控（指标端口、告警规则、看板）
+        run: |
+          curl -sSL -o prometheus.tar.gz https://github.com/prometheus/prometheus/releases/download/v3.5.0/prometheus-3.5.0.linux-amd64.tar.gz
+          echo "e811827af26d822afb09a4f28314f61b618b12cff5369835a67f674d8b46f39a  prometheus.tar.gz" | sha256sum -c -
+          tar xzf prometheus.tar.gz --strip-components=1 prometheus-3.5.0.linux-amd64/promtool
+          # 三类工作负载都开指标端口，且只在 Pod 上，不进 Service/Ingress 的业务端口
+          for c in litellm api worker; do
+            yq -e "select(.kind == \"Deployment\") | .spec.template.spec.containers[] | select(.name == \"$c\")
+              | .ports[] | select(.name == \"metrics\" and .containerPort == 9100)" rendered-external.yaml > /dev/null
+          done
+          yq 'select(.kind == "PrometheusRule") | .spec' rendered-monitoring.yaml > "$CHART/ci/rules.yaml"
+          ./promtool check rules "$CHART/ci/rules.yaml"
+          (cd "$CHART/ci" && "$GITHUB_WORKSPACE/promtool" test rules rules-test.yaml)
+          yq 'select(.kind == "ConfigMap" and .metadata.name == "gw-gateway-platform-dashboards")
+            | .data["gateway-platform.json"]' rendered-monitoring.yaml | jq -e '.panels | length > 10' > /dev/null
+          # 默认关闭：不装 Prometheus Operator 的集群照常安装
+          if grep -qE 'kind: (PodMonitor|PrometheusRule)' rendered-external.yaml; then
+            echo "默认渲染了监控 CRD"; exit 1
+          fi
       - name: 白牌实例（ADR-0003）
         run: |
           # 关闭内控：门户收到开关，内控定时任务不部署；自营实例照常部署

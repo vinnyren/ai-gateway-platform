@@ -32,6 +32,18 @@ app.kubernetes.io/instance: {{ $ctx.Release.Name }}
 app.kubernetes.io/component: {{ index . 1 }}
 {{- end -}}
 
+{{/* "30m" / "3h" / "32d" → 秒数（告警阈值用） */}}
+{{- define "gw.durationSeconds" -}}
+{{- $d := toString . -}}
+{{- $unit := substr (int (sub (len $d) 1)) (len $d) $d -}}
+{{- $n := int (trimSuffix $unit $d) -}}
+{{- $mult := dict "s" 1 "m" 60 "h" 3600 "d" 86400 -}}
+{{- if not (hasKey $mult $unit) -}}
+{{- fail (printf "时长 %q 须以 s/m/h/d 结尾" $d) -}}
+{{- end -}}
+{{- mul $n (get $mult $unit) -}}
+{{- end -}}
+
 {{- define "gw.image" -}}
 {{- $img := index . 0 -}}
 {{- $ctx := index . 1 -}}

@@ -7,12 +7,14 @@ call_id 去重，重放安全。
 部门事件不结算：成本直接采用 LiteLLM 的 response_cost（渠道成本价注册在 model_info，方案 5.15）。
 """
 
+from datetime import UTC, datetime
 from typing import Any
 
 import redis.asyncio as redis
 
 from gw_contracts.clickhouse import ClickHouse
 from gw_contracts.events import USAGE_STREAM, PrincipalKind, UsageEvent
+from portal_worker.metrics import SETTLEMENT_DELAY
 from portal_worker.settlement import Settled, Settler, cost_micros
 from portal_worker.stream_sink import DEAD_LETTER_SUFFIX, StreamSink
 
@@ -67,6 +69,9 @@ class UsageSink(StreamSink[UsageEvent]):
             settled = None
             if event.principal_kind is PrincipalKind.CUSTOMER_ORG and self.settler is not None:
                 settled = await self.settler.settle(event)
+                SETTLEMENT_DELAY.observe(
+                    max((datetime.now(UTC) - event.occurred_at).total_seconds(), 0.0)
+                )
             rows.append(to_row(event, settled))
         await self.ch.insert("usage_event", rows)
         return len(rows)

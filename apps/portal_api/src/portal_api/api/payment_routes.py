@@ -23,7 +23,10 @@ from portal_api.api.schemas import (
     BankTransferIn,
     CheckoutOut,
     NoteIn,
+    OrgPaymentLimitsOut,
     PaymentCreditIn,
+    PaymentLimitsIn,
+    PaymentLimitsOut,
     PaymentOrderIn,
     PaymentOrderOut,
     ReasonIn,
@@ -38,7 +41,7 @@ from portal_api.api.schemas import (
 )
 from portal_api.customer import load_org
 from portal_api.models import Approval, PaymentOrder, RedeemBatch, RefundOrder
-from portal_api.payments import redeem, service
+from portal_api.payments import limits, redeem, service
 from portal_api.payments.approvals import PAYMENT_CREDIT, REFUND_APPROVE
 from portal_api.payments.base import NoticeError, PaymentChannelError, PaymentGateway
 from portal_api.payments.redeem import REDEEM_BATCH_CREATE
@@ -198,6 +201,10 @@ async def submit_bank_transfer(
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "voucher is not base64") from exc
     if not data or len(data) > request.app.state.settings.voucher_max_bytes:
         raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "voucher is empty or too large")
+    # 先按单日充值上限提前拒绝，免得超限的回单也传进对象存储；下单时还会在锁内再查一次
+    await limits.check_topup(
+        session, actor, org_id, body.amount_micros, Channel.BANK_TRANSFER.value
+    )
     order_id = uuid.uuid4()
     key = f"{org_id}/{order_id}"
     await vouchers.put(key, data)
@@ -479,3 +486,47 @@ async def complete_refund(
     refund = await service.complete_bank_refund(session, actor, refund_id, body.bank_reference)
     await session.commit()
     return refund
+
+
+# ---- 单日充值与退款上限 ----
+
+
+@router.get("/billing-settings/payment-limits", response_model=PaymentLimitsOut)
+async def get_payment_limits(
+    request: Request, session: SessionDep, principal: PrincipalDep
+) -> PaymentLimitsOut:
+    await require(request, session, principal, None, "payment", "read")
+    return PaymentLimitsOut(
+        topup_daily_micros=await limits.topup_limit(session),
+        refund_daily_micros=await limits.refund_limit(session),
+    )
+
+
+@router.put("/billing-settings/payment-limits", response_model=PaymentLimitsOut)
+async def put_payment_limits(
+    body: PaymentLimitsIn,
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    actor: ActorDep,
+) -> PaymentLimitsOut:
+    await require(request, session, principal, None, "payment", "configure")
+    topup, refund = await limits.set_limits(
+        session, actor, body.topup_daily_micros, body.refund_daily_micros, body.note
+    )
+    await session.commit()
+    return PaymentLimitsOut(topup_daily_micros=topup, refund_daily_micros=refund)
+
+
+@router.get("/customer-orgs/{org_id}/payment-limits", response_model=OrgPaymentLimitsOut)
+async def get_org_payment_limits(
+    org_id: uuid.UUID, request: Request, session: SessionDep, principal: PrincipalDep
+) -> OrgPaymentLimitsOut:
+    await load_org(session, org_id)
+    await require_org(request, session, principal, org_id, "ledger", "read")
+    return OrgPaymentLimitsOut(
+        topup_daily_micros=await limits.topup_limit(session),
+        refund_daily_micros=await limits.refund_limit(session),
+        topup_used_micros=await limits.topped_up_today(session, org_id),
+        refund_used_micros=await limits.refunded_today(session, org_id),
+    )

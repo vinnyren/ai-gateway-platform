@@ -92,6 +92,7 @@ p, finance, payment, credit_request
 p, finance, payment, credit_approve
 p, platform_admin, payment, credit_approve
 p, finance, payment, reject
+p, finance, payment, configure
 p, operations, redeem, request
 p, finance, redeem, approve
 p, platform_admin, redeem, approve

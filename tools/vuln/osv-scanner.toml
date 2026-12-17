@@ -1,0 +1,9 @@
+# 已知漏洞的豁免清单（tools/vuln/scan.sh 同时用于 osv-scanner 与 pip-audit）。
+# 只有经评估确认不可利用、且暂时无法升级时才加，每条必须写明原因与到期日；
+# 到期后豁免自动失效，扫描重新报出。格式：
+#
+# [[IgnoredVulns]]
+# id = "GHSA-xxxx-xxxx-xxxx"
+# ignoreUntil = 2027-03-31T00:00:00Z
+# reason = "只在构建期由 xxx 使用，不处理外部输入；等 yyy 发布兼容版本后升级"
+

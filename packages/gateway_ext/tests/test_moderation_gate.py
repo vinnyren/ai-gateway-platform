@@ -260,3 +260,28 @@ async def test_hooks_self_report_truncated_call() -> None:
     [record] = content.events
     assert isinstance(record, ContentRecord) and record.error == "content_filter"
     assert record.response["choices"][0]["message"]["content"] == "好的，这是第一句。"
+
+
+async def test_moderation_outcomes_and_latency_are_measured() -> None:
+    from prometheus_client import REGISTRY
+
+    def sample(name: str, **labels: str) -> float:
+        return REGISTRY.get_sample_value(name, labels) or 0.0
+
+    before = {
+        o: sample("gw_moderation_checks_total", stage="input", outcome=o)
+        for o in ("pass", "blocked", "error")
+    }
+    timed = sample("gw_moderation_seconds_count", stage="input")
+    gate = ModerationGate(_Rules("banned"), _Recorder(), enabled=True, fail_open=False)
+    await gate.check_input(_auth(CUSTOMER), {"messages": [{"role": "user", "content": "hi"}]})
+    banned = {"messages": [{"role": "user", "content": "banned"}]}
+    with pytest.raises(ProxyException):
+        await gate.check_input(_auth(CUSTOMER), banned)
+    broken = ModerationGate(_Rules(broken=True), _Recorder(), enabled=True, fail_open=False)
+    with pytest.raises(ProxyException):
+        await broken.check_input(_auth(CUSTOMER), {"messages": [{"role": "user", "content": "x"}]})
+    for outcome in ("pass", "blocked", "error"):
+        after = sample("gw_moderation_checks_total", stage="input", outcome=outcome)
+        assert after == before[outcome] + 1, outcome
+    assert sample("gw_moderation_seconds_count", stage="input") == timed + 3

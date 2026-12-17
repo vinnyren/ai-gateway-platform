@@ -1,0 +1,108 @@
+/**
+ * 客户自助旅程：注册 → 实名 → 平台开户 → 充值 → 签发令牌 → 调用 → 调用明细与余额。
+ *
+ * 平台侧前提（合规确认单、开户开关、价目表、模型上架）由测试台通过真实接口预置；
+ * 价目：e2e-chat 成本 2 / 8 元每百万 token，加价 1.5 倍 → 售价 3 / 12 元每百万 token。
+ */
+import { expect, test } from '@playwright/test'
+import type { Page } from '@playwright/test'
+
+// 每次运行唯一：本地可复用同一个测试台（reuseExistingServer），证件号与组织名不能重复
+const RUN = Date.now().toString(36)
+const ORG = `端到端测试科技有限公司-${RUN}`
+// 一次调用：1200 输入 token × 3 元 + 300 输出 token × 12 元（每百万 token）= 0.0072 元
+const CALL = { prompt_tokens: 1200, completion_tokens: 300 }
+
+async function signIn(page: Page, button: string, username: string): Promise<void> {
+  await page.getByRole('button', { name: button }).click()
+  await page.getByLabel('用户名').fill(username)
+  await page.getByRole('button', { name: '登录' }).click()
+}
+
+/** 合法的 18 位居民身份证号（GB 11643 校验位），顺序码随机。 */
+function idNumber(): string {
+  const pick = (n: number) => Math.floor(Math.random() * n)
+  const birth = new Date(Date.UTC(1960 + pick(40), pick(12), 1 + pick(28))).toISOString().slice(0, 10).replaceAll('-', '')
+  const body = `110105${birth}${String(pick(1000)).padStart(3, '0')}`
+  const weights = [7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2]
+  const sum = [...body].reduce((acc, digit, i) => acc + Number(digit) * weights[i], 0)
+  return body + '10X98765432'[sum % 11]
+}
+
+function nav(page: Page, label: string) {
+  return page.getByRole('navigation', { name: '客户控制台' }).getByRole('link', { name: label, exact: true })
+}
+
+test('客户从注册到调用计费的完整旅程', async ({ page, browser, request }) => {
+  // 1. 客户登录（customer realm）并注册组织
+  await page.goto('/console')
+  await signIn(page, '登录 / 注册', `customer-${RUN}`)
+  await expect(page.getByText('注册客户组织')).toBeVisible()
+  await page.getByLabel('组织名称（与实名主体一致）').fill(ORG)
+  await page.getByLabel('你的称呼').fill('测试管理员')
+  await page.getByRole('button', { name: '注册', exact: true }).click()
+  await expect(page.getByText('待开户').first()).toBeVisible()
+
+  // 2. 实名认证（模拟核验，提交即出结果）
+  await nav(page, '实名认证').click()
+  await page.getByLabel('姓名').fill('张三')
+  await page.getByLabel('身份证号').fill(idNumber())
+  await page.getByRole('button', { name: '提交', exact: true }).click()
+  await expect(page.getByText('已实名')).toBeVisible()
+
+  // 3. 平台运营在运营后台开户（staff realm，另一个浏览器上下文）
+  const staff = await browser.newContext()
+  const ops = await staff.newPage()
+  await ops.goto('/ops/customer-orgs')
+  await signIn(ops, '员工登录', 'ops')
+  await ops.getByRole('row', { name: new RegExp(ORG) }).getByRole('button', { name: '管理' }).click()
+  await ops.getByRole('button', { name: '开户', exact: true }).click()
+  await ops.getByRole('dialog', { name: '开户', exact: true }).getByRole('button', { name: '开户', exact: true }).click()
+  await expect(ops.getByText('开户时间')).toBeVisible()
+  await staff.close()
+
+  // 4. 在线充值 100 元（沙箱渠道），在充值记录里模拟付款
+  await nav(page, '充值与账单').click()
+  await page.getByLabel('充值金额').fill('100')
+  await page.getByRole('button', { name: '去支付' }).click()
+  const order = page.getByRole('row', { name: /沙箱（测试）/ })
+  await expect(order).toContainText('待支付')
+  await order.getByRole('button', { name: '模拟支付' }).click()
+  await expect(order).toContainText('已入账')
+  // 单日充值上限（平台默认 20 万元）与今日累计
+  await expect(page.getByText('单日充值上限 ¥200,000.00，今日已充值 ¥100.00。')).toBeVisible()
+
+  // 5. 签发令牌，记下只显示一次的明文
+  await nav(page, '令牌').click()
+  await page.getByLabel('名称').fill('生产环境')
+  await page.getByRole('button', { name: '签发', exact: true }).click()
+  const issued = page.getByRole('dialog', { name: '令牌已签发' })
+  const apiKey = (await issued.locator('code').textContent())?.trim() ?? ''
+  expect(apiKey).toMatch(/^sk-/)
+  await issued.press('Escape')
+  await expect(issued).toBeHidden()
+  await expect(page.getByRole('row', { name: /生产环境/ })).toBeVisible()
+
+  // 6. 用令牌经网关调用：开户与余额由 worker 下发到 Valkey 后预扣才会通过
+  await expect
+    .poll(
+      async () => (await request.post('/e2e/call', { data: { api_key: apiKey, model: 'e2e-chat', ...CALL } })).status(),
+      { timeout: 30_000, intervals: [500] }
+    )
+    .toBe(200)
+
+  // 7. worker 结算后：调用明细出现这次调用，余额扣掉 0.0072 元
+  await nav(page, '调用明细').click()
+  await expect(page).toHaveURL(/\/console\/usage$/)
+  const record = page.getByRole('row', { name: /e2e-chat/ })
+  await expect(async () => {
+    await page.reload()
+    await expect(record).toBeVisible({ timeout: 2_000 })
+  }).toPass({ timeout: 30_000 })
+  await expect(record).toContainText('1,200 / 300')
+  await expect(record).toContainText('¥0.0072')
+  await expect(record).toContainText('成功')
+
+  await nav(page, '概览').click()
+  await expect(page.getByText('¥99.9928').first()).toBeVisible()
+})

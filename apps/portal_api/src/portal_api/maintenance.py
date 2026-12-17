@@ -73,6 +73,7 @@ import sys
 import uuid
 from datetime import UTC, date, datetime, timedelta
 
+from gw_contracts import job_runs
 from gw_contracts.clickhouse import ClickHouse
 from gw_contracts.content_archive import ObjectStore
 from gw_contracts.litellm_admin import LiteLLMAdmin
@@ -266,6 +267,10 @@ async def reconcile_ledger(settings: Settings) -> int:
             check = await reconcile_ledger_check(session)
     finally:
         await engine.dispose()
+    FINDINGS.differences = len(check.drifted_accounts) + len(check.unbalanced_txns)
+    FINDINGS.difference_micros = abs(check.total_micros) + sum(
+        abs(cached - actual) for _, cached, actual in check.drifted_accounts
+    )
     if not check.ok:
         logger.error(
             "reconcile-ledger: differences found: drifted_accounts=%s unbalanced_txns=%s total=%d",
@@ -314,6 +319,7 @@ async def reconcile_payments(settings: Settings, day: date | None) -> int:
         await engine.dispose()
     if report.skipped_channels:
         logger.info("reconcile-payments: channels not enabled: %s", report.skipped_channels)
+    FINDINGS.differences = len(report.differences)
     if not report.ok:
         for diff in report.differences:
             logger.error("reconcile-payments %s: %s", day, diff)
@@ -473,6 +479,10 @@ async def experiment_guard_task(settings: Settings) -> int:
     return 1 if report.violations else 0
 
 
+# 对账类任务在运行中填写，main 结束时随运行结果一起记入 maintenance_run
+FINDINGS = job_runs.Findings()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="portal_api.maintenance")
     # 加密销毁演练：把「今天」设到未来让指定部门的内容提前到期；必须同时指定部门，避免误销毁全部内容
@@ -511,6 +521,38 @@ def main(argv: list[str] | None = None) -> int:
         args.task != "shred-content" or not (args.as_of and args.department)
     ):
         parser.error("--as-of 与 --department 只用于 shred-content 演练，且必须同时给出")
+    # 演练单独记一行，不冒充例行的 shred-content 成功
+    task = f"{args.task}-drill" if args.as_of else args.task
+    FINDINGS.differences = FINDINGS.difference_micros = None
+    started = datetime.now(UTC)
+    code = 1
+    try:
+        code = _dispatch(args)
+        return code
+    finally:
+        asyncio.run(_record_run(task, started, code))
+
+
+async def _record_run(task: str, started: datetime, code: int) -> None:
+    try:
+        engine = make_engine(Settings().database_url)
+    except Exception:  # 配置不全时任务本身已失败，监控记录不再追加异常
+        logger.exception("cannot record run of %s", task)
+        return
+    try:
+        await job_runs.record(
+            engine,
+            task,
+            started_at=started,
+            finished_at=datetime.now(UTC),
+            exit_code=code,
+            findings=FINDINGS,
+        )
+    finally:
+        await engine.dispose()
+
+
+def _dispatch(args: argparse.Namespace) -> int:
     if args.task == "shred-content":
         return asyncio.run(shred_content(Settings(), args.as_of, args.department))
     if args.task == "budget-guard":

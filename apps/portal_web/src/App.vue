@@ -54,6 +54,7 @@ const year = new Date().getFullYear()
           rel="noopener noreferrer"
           class="hover:underline"
         >{{ l.label }}</a>
+        <RouterLink to="/about/licenses" class="hover:underline">开源许可</RouterLink>
         <span v-if="site.brand.supportEmail">客服邮箱 {{ site.brand.supportEmail }}</span>
         <span v-if="site.brand.supportPhone">客服电话 {{ site.brand.supportPhone }}</span>
         <a

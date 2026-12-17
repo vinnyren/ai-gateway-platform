@@ -246,3 +246,43 @@ async def test_plan_bucket_and_token_limit(valkey: "redis.Redis") -> None:
     )
     limited = await _rejected(reserver, _auth(org, token=token), _data())
     assert (limited.code, limited.type) == ("402", "token_limit_exceeded")
+
+
+async def test_reserve_results_and_circuit_are_measured(valkey: "redis.Redis") -> None:
+    from prometheus_client import REGISTRY
+
+    def count(result: str) -> float:
+        return REGISTRY.get_sample_value("gw_reserve_total", {"result": result}) or 0.0
+
+    ok, poor_before, missing_before = (
+        count("ok"),
+        count("insufficient_quota"),
+        count("model_not_found"),
+    )
+    reserver = Reserver(valkey, refresh_s=0)
+    await reserver.reserve(_auth(await _funded(valkey, 10_000)), _data())
+    await _rejected(reserver, _auth(await _funded(valkey, 3_000)), _data())
+    await _rejected(reserver, _auth(await _funded(valkey, 10_000)), _data(model="nope"))
+    # 部门令牌不经预扣，不计数
+    await reserver.reserve(SimpleNamespace(metadata={"kind": "internal"}), _data())
+    assert (count("ok"), count("insufficient_quota"), count("model_not_found")) == (
+        ok + 1,
+        poor_before + 1,
+        missing_before + 1,
+    )
+    assert REGISTRY.get_sample_value("gw_price_snapshot_version") == VERSION
+    assert REGISTRY.get_sample_value("gw_billing_circuit_open") == 0
+
+
+def test_labeled_series_exist_before_first_event() -> None:
+    """带标签的序列在导入时就以 0 存在：告警的 increase()/rate() 才能看到第一次拒绝或送审失败。"""
+    from prometheus_client import REGISTRY
+
+    from gateway_ext import metrics
+
+    for result in metrics.RESERVE_RESULTS:
+        assert REGISTRY.get_sample_value("gw_reserve_total", {"result": result}) is not None
+    for stage in ("input", "output"):
+        for outcome in ("pass", "blocked", "error"):
+            labels = {"stage": stage, "outcome": outcome}
+            assert REGISTRY.get_sample_value("gw_moderation_checks_total", labels) is not None

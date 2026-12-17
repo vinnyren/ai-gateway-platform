@@ -1,0 +1,573 @@
+"""前端端到端测试台（上线准备 R-3）：一个源站上跑真实的门户后端、前端构建产物与最小 OIDC。
+
+真实的部分：portal_api（全部路由与中间件）、PostgreSQL（每次新建库并迁移到 head）、Valkey、
+ClickHouse，以及子进程里的 ``python -m portal_worker run``（价目快照与余额下发、结算、用量入库）。
+
+替身只有两处，都在外部系统边界上：
+- OIDC：/idp/realms/{staff,customer} 下的授权码＋PKCE 提供方，登录页只要求输入用户名。
+  员工用户名决定平台角色（见 STAFF_ROLES）；客户 realm 不带角色，与 Keycloak 部署一致。
+- LiteLLM：门户测试共用的内存替身 FakeLiteLLM（team 与 key 记录）。网关一侧的调用由
+  ``POST /e2e/call`` 代替：用真实的 gateway_ext 预扣（Reserver）与结算事件构建
+  （build_usage_event），把事件写进真实的用量流，由 worker 结算。
+
+只给本地与 CI 用：令牌签名密钥每次启动随机生成，进程退出即作废。
+
+用法（先 ``pnpm build``）::
+
+    E2E_ADMIN_URL=postgresql://postgres:pw@localhost:5432/postgres \\
+    uv run python tools/e2e/harness.py --port 8790
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import base64
+import contextlib
+import hashlib
+import html
+import json
+import logging
+import os
+import secrets
+import signal
+import sys
+import time
+import uuid
+from collections.abc import AsyncIterator, Iterator
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+from urllib.parse import parse_qs, urlencode, urlsplit
+
+import asyncpg
+import jwt
+import redis.asyncio as redis
+import uvicorn
+from alembic import command
+from alembic.config import Config
+from cryptography.hazmat.primitives.asymmetric import rsa
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
+from litellm.proxy._types import ProxyException
+from pydantic import BaseModel, SecretStr
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "apps" / "portal_api" / "tests"))
+
+from portal_fakes import FakeLiteLLM  # noqa: E402
+
+from gateway_ext.billing import Reserver  # noqa: E402
+from gateway_ext.publisher import UsagePublisher  # noqa: E402
+from gateway_ext.usage import build_usage_event  # noqa: E402
+from gw_contracts.clickhouse import ClickHouse  # noqa: E402
+from gw_contracts.litellm_admin import hash_key  # noqa: E402
+from portal_api.auth import (  # noqa: E402
+    CUSTOMER_REALM,
+    STAFF_REALM,
+    JwksCache,
+    MultiRealmVerifier,
+    TokenVerifier,
+)
+from portal_api.main import create_app  # noqa: E402
+from portal_api.settings import Settings  # noqa: E402
+
+logger = logging.getLogger("e2e")
+
+AUDIENCE = "portal"
+CLIENT_ID = "portal-web"
+# 员工用户名 → 平台角色。规格里用 ops 开户；其余供种子数据（合规签字、价目审批）使用
+STAFF_ROLES: dict[str, list[str]] = {
+    "ops": ["operations"],
+    "finance": ["finance"],
+    "compliance": ["compliance"],
+    "admin": ["platform_admin"],
+}
+MODEL = "e2e-chat"
+
+
+class IdP:
+    """最小授权码＋PKCE 提供方。授权码一次性、60 秒有效；不发刷新令牌。"""
+
+    def __init__(self, base_url: str) -> None:
+        self.base_url = base_url.rstrip("/")
+        self._key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+        self.kid = uuid.uuid4().hex
+        public = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(self._key.public_key()))
+        self.jwks = {"keys": [public | {"kid": self.kid, "alg": "RS256", "use": "sig"}]}
+        self._codes: dict[str, dict[str, Any]] = {}
+
+    def issuer(self, realm: str) -> str:
+        return f"{self.base_url}/idp/realms/{realm}"
+
+    def verifier(self) -> MultiRealmVerifier:
+        async def fetch() -> dict[str, Any]:
+            return self.jwks
+
+        return MultiRealmVerifier(
+            [
+                TokenVerifier(
+                    JwksCache(fetch, min_refresh=0),
+                    issuer=self.issuer("staff"),
+                    audience=AUDIENCE,
+                    realm=STAFF_REALM,
+                ),
+                TokenVerifier(
+                    JwksCache(fetch, min_refresh=0),
+                    issuer=self.issuer("customer"),
+                    audience=AUDIENCE,
+                    trust_roles=False,
+                    realm=CUSTOMER_REALM,
+                ),
+            ]
+        )
+
+    def _sign(self, claims: dict[str, Any]) -> str:
+        return jwt.encode(claims, self._key, algorithm="RS256", headers={"kid": self.kid})
+
+    def access_token(self, realm: str, username: str, ttl: int = 3600) -> str:
+        now = int(time.time())
+        claims: dict[str, Any] = {
+            "sub": _subject(realm, username),
+            "iss": self.issuer(realm),
+            "aud": AUDIENCE,
+            "azp": CLIENT_ID,
+            "iat": now,
+            "exp": now + ttl,
+            "preferred_username": username,
+            "email": f"{username}@e2e.invalid",
+        }
+        if realm == "staff":
+            claims["realm_access"] = {"roles": STAFF_ROLES.get(username, [])}
+        return self._sign(claims)
+
+    def headers(self, realm: str, username: str) -> dict[str, str]:
+        return {"Authorization": f"Bearer {self.access_token(realm, username)}"}
+
+    def mount(self, app: FastAPI) -> None:
+        prefix = "/idp/realms/{realm}"
+
+        @app.get(prefix + "/.well-known/openid-configuration", include_in_schema=False)
+        async def discovery(realm: str) -> dict[str, Any]:
+            iss = self.issuer(_realm(realm))
+            oidc = f"{iss}/protocol/openid-connect"
+            return {
+                "issuer": iss,
+                "authorization_endpoint": f"{oidc}/auth",
+                "token_endpoint": f"{oidc}/token",
+                "jwks_uri": f"{oidc}/certs",
+                "end_session_endpoint": f"{oidc}/logout",
+                "response_types_supported": ["code"],
+                "subject_types_supported": ["public"],
+                "id_token_signing_alg_values_supported": ["RS256"],
+                "code_challenge_methods_supported": ["S256"],
+                "grant_types_supported": ["authorization_code"],
+            }
+
+        @app.get(prefix + "/protocol/openid-connect/certs", include_in_schema=False)
+        async def certs(realm: str) -> dict[str, Any]:
+            _realm(realm)
+            return self.jwks
+
+        @app.get(prefix + "/protocol/openid-connect/auth", include_in_schema=False)
+        async def authorize_form(realm: str, request: Request) -> HTMLResponse:
+            _realm(realm)
+            params = dict(request.query_params)
+            pkce = params.get("code_challenge_method") == "S256"
+            if params.get("response_type") != "code" or not pkce:
+                raise HTTPException(400, "only authorization code + PKCE S256")
+            hidden = "".join(
+                f'<input type="hidden" name="{html.escape(k)}" value="{html.escape(v)}">'
+                for k, v in params.items()
+            )
+            title = "员工登录" if realm == "staff" else "客户登录 / 注册"
+            return HTMLResponse(
+                f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<title>{title}（测试身份提供方）</title></head><body>
+<h1>{title}</h1><form method="post">{hidden}
+<label>用户名 <input name="username" autocomplete="off" required></label>
+<button type="submit">登录</button></form></body></html>"""
+            )
+
+        @app.post(prefix + "/protocol/openid-connect/auth", include_in_schema=False)
+        async def authorize(realm: str, request: Request) -> RedirectResponse:
+            form = _form(await request.body())
+            username = form.get("username", "").strip()
+            redirect_uri = form.get("redirect_uri", "")
+            if not username or form.get("client_id") != CLIENT_ID:
+                raise HTTPException(400, "username and client_id are required")
+            if urlsplit(redirect_uri).netloc != urlsplit(self.base_url).netloc:
+                raise HTTPException(400, "redirect_uri must be on this origin")
+            code = secrets.token_urlsafe(24)
+            self._codes[code] = {
+                "realm": _realm(realm),
+                "username": username,
+                "redirect_uri": redirect_uri,
+                "challenge": form.get("code_challenge", ""),
+                "nonce": form.get("nonce"),
+                "expires": time.monotonic() + 60,
+            }
+            query = urlencode({"code": code, "state": form.get("state", "")})
+            return RedirectResponse(f"{redirect_uri}?{query}", status_code=302)
+
+        @app.post(prefix + "/protocol/openid-connect/token", include_in_schema=False)
+        async def token(realm: str, request: Request) -> JSONResponse:
+            form = _form(await request.body())
+            grant = self._codes.pop(form.get("code", ""), None)
+            if (
+                form.get("grant_type") != "authorization_code"
+                or grant is None
+                or grant["realm"] != _realm(realm)
+                or grant["expires"] < time.monotonic()
+                or grant["redirect_uri"] != form.get("redirect_uri")
+                or _challenge(form.get("code_verifier", "")) != grant["challenge"]
+            ):
+                return JSONResponse({"error": "invalid_grant"}, status_code=400)
+            now = int(time.time())
+            id_claims: dict[str, Any] = {
+                "sub": _subject(grant["realm"], grant["username"]),
+                "iss": self.issuer(grant["realm"]),
+                "aud": CLIENT_ID,
+                "iat": now,
+                "exp": now + 3600,
+                "preferred_username": grant["username"],
+                "name": grant["username"],
+            }
+            if grant["nonce"]:
+                id_claims["nonce"] = grant["nonce"]
+            return JSONResponse(
+                {
+                    "access_token": self.access_token(grant["realm"], grant["username"]),
+                    "id_token": self._sign(id_claims),
+                    "token_type": "Bearer",
+                    "expires_in": 3600,
+                    "scope": "openid profile email",
+                },
+                headers={"Cache-Control": "no-store"},
+            )
+
+        @app.get(prefix + "/protocol/openid-connect/logout", include_in_schema=False)
+        async def logout(realm: str, request: Request) -> RedirectResponse:
+            _realm(realm)
+            target = request.query_params.get("post_logout_redirect_uri") or self.base_url + "/"
+            if urlsplit(target).netloc != urlsplit(self.base_url).netloc:
+                target = self.base_url + "/"
+            return RedirectResponse(target, status_code=302)
+
+
+def _realm(realm: str) -> str:
+    if realm not in ("staff", "customer"):
+        raise HTTPException(404, "unknown realm")
+    return realm
+
+
+def _subject(realm: str, username: str) -> str:
+    # 同一用户名在两个 realm 是两个账号，与 Keycloak 一致
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"e2e:{realm}:{username}"))
+
+
+def _challenge(verifier: str) -> str:
+    digest = hashlib.sha256(verifier.encode()).digest()
+    return base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
+
+
+def _form(body: bytes) -> dict[str, str]:
+    return {k: v[0] for k, v in parse_qs(body.decode(), keep_blank_values=True).items()}
+
+
+class _Server(uvicorn.Server):
+    """uvicorn 收到信号后会在 serve() 返回前重新抛出该信号，进程就此退出，清理代码来不及执行
+    （worker 子进程成了孤儿、测试库没删）。这里改由测试台自己接信号，让 serve() 正常返回。"""
+
+    @contextlib.contextmanager
+    def capture_signals(self) -> Iterator[None]:
+        yield
+
+    def request_exit(self) -> None:
+        self.should_exit = True
+
+
+class CallIn(BaseModel):
+    api_key: str
+    model: str = MODEL
+    prompt: str = "你好"
+    prompt_tokens: int = 1200
+    completion_tokens: int = 300
+
+
+def mount_gateway(app: FastAPI, litellm: FakeLiteLLM, valkey: redis.Redis) -> None:
+    """``POST /e2e/call``：模拟一次经网关的调用（LiteLLM 鉴权 → 预扣 → 上游 → 结算事件）。"""
+    reserver = Reserver(valkey, refresh_s=0)
+    publisher = UsagePublisher(valkey, min_replicas=0)
+
+    @app.post("/e2e/call", include_in_schema=False)
+    async def call(body: CallIn) -> JSONResponse:
+        key = litellm.keys.get(hash_key(body.api_key))
+        if key is None:
+            return _error(401, "invalid_api_key", "令牌无效或已吊销")
+        team = litellm.teams.get(str(key.get("team_id")), {})
+        auth = SimpleNamespace(
+            metadata=key.get("metadata") or {}, team_metadata=team.get("metadata") or {}
+        )
+        call_id = str(uuid.uuid4())
+        data: dict[str, Any] = {
+            "model": body.model,
+            "messages": [{"role": "user", "content": body.prompt}],
+            "max_tokens": body.completion_tokens,
+            "litellm_call_id": call_id,
+            "metadata": {},
+        }
+        try:
+            await reserver.reserve(auth, data)
+        except ProxyException as exc:
+            return _error(int(exc.code or 500), str(exc.type), str(exc.message))
+        usage = {"prompt_tokens": body.prompt_tokens, "completion_tokens": body.completion_tokens}
+        event = build_usage_event(
+            {
+                "litellm_call_id": call_id,
+                "litellm_params": {"metadata": data["metadata"]},
+                "standard_logging_object": {
+                    "id": call_id,
+                    "model_group": body.model,
+                    "model_id": "e2e-upstream",
+                    "status": "success",
+                    "endTime": time.time(),
+                    "metadata": {
+                        "user_api_key_auth_metadata": auth.metadata,
+                        "usage_object": usage,
+                    },
+                },
+            }
+        )
+        if event is None or not await publisher.publish(event):
+            return _error(500, "e2e_publish_failed", "结算事件写入失败")
+        return JSONResponse(
+            {
+                "id": call_id,
+                "object": "chat.completion",
+                "model": body.model,
+                "choices": [{"index": 0, "message": {"role": "assistant", "content": "你好！"}}],
+                "usage": usage | {"total_tokens": sum(usage.values())},
+            }
+        )
+
+
+def _error(code: int, kind: str, message: str) -> JSONResponse:
+    return JSONResponse({"error": {"type": kind, "message": message}}, status_code=code)
+
+
+def mount_spa(app: FastAPI, dist: Path) -> None:
+    """构建产物；不带扩展名的路径回落到 index.html（前端路由），找不到的静态文件 404。"""
+    index = dist / "index.html"
+    if not index.is_file():
+        raise SystemExit(f"{index} not found: run `pnpm build` in apps/portal_web first")
+    root = dist.resolve()
+
+    @app.get("/{path:path}", include_in_schema=False)
+    async def spa(path: str) -> Response:
+        target = (root / path).resolve()
+        if target.is_file() and target.is_relative_to(root):
+            return FileResponse(target)
+        if "." in path.rsplit("/", 1)[-1]:
+            return Response(status_code=404)
+        return FileResponse(index, headers={"Cache-Control": "no-cache"})
+
+
+async def seed(app: FastAPI, idp: IdP) -> None:
+    """平台侧前提：合规签齐确认单并打开开户开关、发布价目表、模型上架（都走真实接口）。"""
+    import httpx
+
+    from portal_api.compliance import ITEMS
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://e2e") as client:
+
+        async def ok(r: httpx.Response) -> dict[str, Any]:
+            if r.status_code >= 300:
+                where = f"{r.request.method} {r.request.url}"
+                raise RuntimeError(f"seed {where}: {r.status_code} {r.text}")
+            return dict(r.json()) if r.content else {}
+
+        compliance = idp.headers("staff", "compliance")
+        for item in ITEMS:
+            await ok(
+                await client.put(
+                    f"/api/v1/compliance/checklist/{item.key}",
+                    json={
+                        "reference": f"E2E-{item.key}",
+                        "value": 6 if item.numeric else None,
+                        "note": "端到端测试签字",
+                    },
+                    headers=compliance,
+                )
+            )
+        await ok(
+            await client.put(
+                "/api/v1/onboarding",
+                json={"enabled": True, "note": "端到端测试"},
+                headers=compliance,
+            )
+        )
+        rule = {"currency": "CNY", "input": 2_000_000, "output": 8_000_000}
+        request = await ok(
+            await client.post(
+                "/api/v1/price-books/publish-requests",
+                json={
+                    "content": {
+                        "fx_rates": {},
+                        "tiers": {"standard": 1_000_000},
+                        "models": {MODEL: {"base_cost": rule, "ratio_ppm": 1_500_000}},
+                        "channels": {},
+                        "exclusive": {},
+                    },
+                    "reason": "端到端测试价目",
+                },
+                headers=idp.headers("staff", "ops"),
+            )
+        )
+        await ok(
+            await client.post(
+                f"/api/v1/approvals/{request['id']}/approve",
+                json={},
+                headers=idp.headers("staff", "finance"),
+            )
+        )
+        await ok(
+            await client.put(
+                f"/api/v1/model-listings/{MODEL}",
+                json={
+                    "display_name": "E2E Chat",
+                    "vendor": "测试",
+                    "description": "端到端测试用模型",
+                    "context_tokens": 32000,
+                    "capabilities": ["chat"],
+                    "sort_order": 0,
+                },
+                headers=idp.headers("staff", "ops"),
+            )
+        )
+
+
+@contextlib.asynccontextmanager
+async def database(admin_url: str) -> AsyncIterator[str]:
+    name = f"portal_e2e_{uuid.uuid4().hex[:8]}"
+    conn = await asyncpg.connect(admin_url)
+    try:
+        await conn.execute(f'CREATE DATABASE "{name}"')
+    finally:
+        await conn.close()
+    base = admin_url.rsplit("/", 1)[0].replace("postgresql://", "postgresql+asyncpg://", 1)
+    url = f"{base}/{name}"
+    try:
+        cfg = Config(str(ROOT / "apps" / "portal_api" / "alembic.ini"))
+        cfg.attributes["database_url"] = url
+        await asyncio.to_thread(command.upgrade, cfg, "head")
+        yield url
+    finally:
+        conn = await asyncpg.connect(admin_url)
+        try:
+            await conn.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+        finally:
+            await conn.close()
+
+
+def worker_env(
+    database_url: str, valkey_url: str, clickhouse_url: str, ch_db: str
+) -> dict[str, str]:
+    env = {k: v for k, v in os.environ.items() if not k.startswith("WORKER_")}
+    env.pop("GW_METRICS_PORT", None)
+    return env | {
+        "WORKER_DATABASE_URL": database_url,
+        "WORKER_VALKEY_URL": valkey_url,
+        "WORKER_CLICKHOUSE_URL": clickhouse_url,
+        "WORKER_CLICKHOUSE_DATABASE": ch_db,
+        "WORKER_CONTENT_ARCHIVE": "false",
+        "WORKER_CONSUMER_NAME": "e2e",
+        "WORKER_BLOCK_MS": "200",
+        "WORKER_PRICE_SYNC_INTERVAL_S": "1",
+        "WORKER_BALANCE_SYNC_INTERVAL_S": "1",
+        "WORKER_HOLD_SWEEP_INTERVAL_S": "5",
+    }
+
+
+async def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--port", type=int, default=int(os.environ.get("E2E_PORT", "8790")))
+    parser.add_argument("--dist", type=Path, default=ROOT / "apps" / "portal_web" / "dist")
+    args = parser.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
+    logging.getLogger("casbin").setLevel(logging.WARNING)  # 每次鉴权一行，淹没其余日志
+
+    admin_url = os.environ.get("E2E_ADMIN_URL", "postgresql://postgres@localhost:5432/postgres")
+    valkey_url = os.environ.get("E2E_VALKEY_URL", "redis://localhost:6379/7")
+    clickhouse_url = os.environ.get("E2E_CLICKHOUSE_URL", "http://localhost:8123")
+    ch_db = f"e2e_{uuid.uuid4().hex[:8]}"
+    base_url = f"http://localhost:{args.port}"
+
+    valkey = redis.from_url(valkey_url)
+    await valkey.flushdb()  # 专用库：上一次运行留下的价目快照与余额会干扰本次
+    async with database(admin_url) as database_url:
+        env = worker_env(database_url, valkey_url, clickhouse_url, ch_db)
+        worker_cmd = [sys.executable, "-m", "portal_worker"]
+        migrate = await asyncio.create_subprocess_exec(*worker_cmd, "migrate-clickhouse", env=env)
+        if await migrate.wait() != 0:
+            raise SystemExit("portal_worker migrate-clickhouse failed")
+        worker = await asyncio.create_subprocess_exec(*worker_cmd, "run", env=env)
+        try:
+            idp = IdP(base_url)
+            fake = FakeLiteLLM()
+            settings = Settings(
+                env="e2e",
+                database_url=database_url,
+                valkey_url=valkey_url,
+                clickhouse_url=clickhouse_url,
+                clickhouse_database=ch_db,
+                oidc_issuer=idp.issuer("staff"),
+                oidc_customer_issuer=idp.issuer("customer"),
+                web_client_id=CLIENT_ID,
+                public_gateway_url=f"{base_url}/v1",
+                kyc_provider="sandbox",
+                kyc_kek=SecretStr(f"k1:{base64.b64encode(secrets.token_bytes(32)).decode()}"),
+                kyc_digest_key=SecretStr(secrets.token_hex(32)),
+                payment_sandbox_secret=SecretStr(secrets.token_hex(16)),
+                job_metrics_interval_s=3600,
+            )
+            app = create_app(settings, token_verifier=idp.verifier(), litellm=fake.admin())
+            idp.mount(app)
+            mount_gateway(app, fake, valkey)
+            wrapped = app.router.lifespan_context
+
+            @contextlib.asynccontextmanager
+            async def lifespan(app: FastAPI) -> AsyncIterator[Any]:
+                # 原 lifespan 建好数据库连接与支付渠道后，种子数据再走真实接口；完成前不接受请求
+                async with wrapped(app) as state:
+                    await seed(app, idp)
+                    logger.info("e2e harness ready on %s", base_url)
+                    yield state
+
+            app.router.lifespan_context = lifespan
+            mount_spa(app, args.dist)  # 兜底路由，必须最后注册
+            server = _Server(
+                uvicorn.Config(app, host="127.0.0.1", port=args.port, log_level="warning")
+            )
+            loop = asyncio.get_running_loop()
+            for sig in (signal.SIGINT, signal.SIGTERM):
+                loop.add_signal_handler(sig, server.request_exit)
+            await server.serve()
+        finally:
+            if worker.returncode is None:
+                worker.send_signal(signal.SIGTERM)
+                try:
+                    await asyncio.wait_for(worker.wait(), 15)
+                except TimeoutError:
+                    worker.kill()
+            await valkey.aclose()
+            ch = ClickHouse.create(clickhouse_url, ch_db)
+            with contextlib.suppress(Exception):
+                await ch.command(f"DROP DATABASE IF EXISTS {ch_db}", use_db=False)
+            await ch.aclose()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(asyncio.run(main()))

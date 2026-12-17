@@ -147,6 +147,7 @@ OPS = Menu(
                         _p("payment:credit_request", "发起对公转账入账"),
                         _p("payment:credit_approve", "审批对公转账入账"),
                         _p("payment:reject", "驳回转账回单"),
+                        _p("payment:configure", "设置单日充值与退款上限"),
                     ),
                 ),
                 Menu(
