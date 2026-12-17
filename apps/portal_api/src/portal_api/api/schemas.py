@@ -480,6 +480,25 @@ class GraceDaysOut(BaseModel):
     days: int
 
 
+class PaymentLimitsIn(NoteIn):
+    """单日充值与退款上限（每个客户组织、北京时间自然日，微元）；0 表示不限。"""
+
+    topup_daily_micros: int = Field(ge=0, le=10**17)
+    refund_daily_micros: int = Field(ge=0, le=10**17)
+
+
+class PaymentLimitsOut(BaseModel):
+    topup_daily_micros: int
+    refund_daily_micros: int
+
+
+class OrgPaymentLimitsOut(PaymentLimitsOut):
+    """客户组织视角：上限与今日已用（已关单、已驳回的不计）。"""
+
+    topup_used_micros: int
+    refund_used_micros: int
+
+
 class ModerationTermIn(NoteIn):
     term: str = Field(min_length=1, max_length=200)
     label: str = Field(min_length=1, max_length=64)

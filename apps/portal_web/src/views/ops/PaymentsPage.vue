@@ -50,6 +50,31 @@ async function voucher(o: Order) {
   }
 }
 
+const limits = useQuery({
+  queryKey: ['payment-limits'],
+  queryFn: () => unwrap(api.GET('/api/v1/billing-settings/payment-limits'))
+})
+const topupInput = ref('')
+const refundInput = ref('')
+const topupMicros = computed(() => parseAmount(topupInput.value, { allowZero: true }))
+const refundMicros = computed(() => parseAmount(refundInput.value, { allowZero: true }))
+function openLimits() {
+  topupInput.value = toYuanInput(limits.data.value?.topup_daily_micros)
+  refundInput.value = toYuanInput(limits.data.value?.refund_daily_micros)
+}
+async function setLimits(note: string) {
+  await unwrap(
+    api.PUT('/api/v1/billing-settings/payment-limits', {
+      body: { topup_daily_micros: topupMicros.value as number, refund_daily_micros: refundMicros.value as number, note }
+    })
+  )
+  await queryClient.invalidateQueries({ queryKey: ['payment-limits'] })
+}
+function limitText(micros: number | undefined): string {
+  if (micros === undefined) return '—'
+  return micros === 0 ? '不限' : formatMicros(micros)
+}
+
 const CHANNELS: Record<string, string> = { alipay: '支付宝', wechat: '微信支付', sandbox: '沙箱', bank_transfer: '对公转账' }
 const columns = [
   { accessorKey: 'out_trade_no', header: '订单' },
@@ -63,9 +88,27 @@ const columns = [
 
 <template>
   <section class="flex flex-col gap-4">
-    <div>
-      <h1 class="text-xl font-semibold">收款</h1>
-      <p class="text-sm text-muted-foreground">线上支付由渠道回调自动入账；对公转账须核对银行回单后申请入账，审批通过后到账。</p>
+    <div class="flex items-start justify-between gap-4">
+      <div>
+        <h1 class="text-xl font-semibold">收款</h1>
+        <p class="text-sm text-muted-foreground">线上支付由渠道回调自动入账；对公转账须核对银行回单后申请入账，审批通过后到账。</p>
+        <p class="text-sm text-muted-foreground">
+          每个客户组织单日充值上限 {{ limitText(limits.data.value?.topup_daily_micros) }}、退款上限
+          {{ limitText(limits.data.value?.refund_daily_micros) }}（北京时间自然日），超限的下单与退款申请会被拒绝并记审计。
+        </p>
+      </div>
+      <ActionDialog
+        v-if="can('payment:configure')"
+        label="设置单日上限"
+        description="按客户组织、北京时间自然日累计；填 0 表示不限。"
+        field="备注"
+        :ready="typeof topupMicros === 'number' && typeof refundMicros === 'number'"
+        :action="setLimits"
+        @open="openLimits"
+      >
+        <label class="flex flex-col gap-1 text-sm">单日充值上限（元）<SInput v-model="topupInput" inputmode="decimal" /></label>
+        <label class="flex flex-col gap-1 text-sm">单日退款上限（元）<SInput v-model="refundInput" inputmode="decimal" /></label>
+      </ActionDialog>
     </div>
     <div class="flex gap-2">
       <SSelect

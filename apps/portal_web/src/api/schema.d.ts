@@ -144,6 +144,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/billing-settings/payment-limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Payment Limits */
+        get: operations["get_payment_limits_api_v1_billing_settings_payment_limits_get"];
+        /** Put Payment Limits */
+        put: operations["put_payment_limits_api_v1_billing_settings_payment_limits_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/channels": {
         parameters: {
             query?: never;
@@ -620,6 +638,23 @@ export interface paths {
         put?: never;
         /** Open Org */
         post: operations["open_org_api_v1_customer_orgs__org_id__open_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/customer-orgs/{org_id}/payment-limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Org Payment Limits */
+        get: operations["get_org_payment_limits_api_v1_customer_orgs__org_id__payment_limits_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3177,6 +3212,20 @@ export interface components {
             /** Enabled */
             enabled: boolean;
         };
+        /**
+         * OrgPaymentLimitsOut
+         * @description 客户组织视角：上限与今日已用（已关单、已驳回的不计）。
+         */
+        OrgPaymentLimitsOut: {
+            /** Refund Daily Micros */
+            refund_daily_micros: number;
+            /** Refund Used Micros */
+            refund_used_micros: number;
+            /** Topup Daily Micros */
+            topup_daily_micros: number;
+            /** Topup Used Micros */
+            topup_used_micros: number;
+        };
         /** Page[EmployeeRowOut] */
         Page_EmployeeRowOut_: {
             /** Items */
@@ -3199,6 +3248,25 @@ export interface components {
             reason: string;
             /** Received Micros */
             received_micros: number;
+        };
+        /**
+         * PaymentLimitsIn
+         * @description 单日充值与退款上限（每个客户组织、北京时间自然日，微元）；0 表示不限。
+         */
+        PaymentLimitsIn: {
+            /** Note */
+            note: string;
+            /** Refund Daily Micros */
+            refund_daily_micros: number;
+            /** Topup Daily Micros */
+            topup_daily_micros: number;
+        };
+        /** PaymentLimitsOut */
+        PaymentLimitsOut: {
+            /** Refund Daily Micros */
+            refund_daily_micros: number;
+            /** Topup Daily Micros */
+            topup_daily_micros: number;
         };
         /** PaymentOrderIn */
         PaymentOrderIn: {
@@ -4313,6 +4381,59 @@ export interface operations {
             };
         };
     };
+    get_payment_limits_api_v1_billing_settings_payment_limits_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentLimitsOut"];
+                };
+            };
+        };
+    };
+    put_payment_limits_api_v1_billing_settings_payment_limits_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaymentLimitsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentLimitsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_channels_api_v1_channels_get: {
         parameters: {
             query?: never;
@@ -5304,6 +5425,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CustomerOrgOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_org_payment_limits_api_v1_customer_orgs__org_id__payment_limits_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrgPaymentLimitsOut"];
                 };
             };
             /** @description Validation Error */

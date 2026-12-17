@@ -69,6 +69,8 @@ test('客户从注册到调用计费的完整旅程', async ({ page, browser, re
   await expect(order).toContainText('待支付')
   await order.getByRole('button', { name: '模拟支付' }).click()
   await expect(order).toContainText('已入账')
+  // 单日充值上限（平台默认 20 万元）与今日累计
+  await expect(page.getByText('单日充值上限 ¥200,000.00，今日已充值 ¥100.00。')).toBeVisible()
 
   // 5. 签发令牌，记下只显示一次的明文
   await nav(page, '令牌').click()

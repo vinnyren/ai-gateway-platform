@@ -42,6 +42,7 @@ from portal_api.models import (
     PaymentOrder,
     RefundOrder,
 )
+from portal_api.payments import limits
 from portal_api.payments.base import (
     BillKind,
     BillRow,
@@ -108,7 +109,8 @@ async def new_order(
         check_amount(amount_micros)
     except PaymentError as exc:
         raise _http(exc) from exc
-    await _usable_org(session, org_id)
+    await _usable_org(session, org_id, lock=True)  # 锁组织行：单日充值上限按组织累计
+    await limits.check_topup(session, actor, org_id, amount_micros, channel.value)
     order = PaymentOrder(
         id=order_id or uuid.uuid4(),
         out_trade_no=new_out_trade_no(datetime.now(BILLING_TZ)),
@@ -394,6 +396,7 @@ async def request_refund(
     except PaymentError as exc:
         raise _http(exc) from exc
     org = await _usable_org(session, org_id, lock=True)
+    await limits.check_refund(session, actor, org_id, amount_micros, route.value)
     current = await ledger_store.balances(session, org.id, lock=True)
     if current.paid_micros < amount_micros:
         raise HTTPException(status.HTTP_402_PAYMENT_REQUIRED, "refundable paid balance is short")

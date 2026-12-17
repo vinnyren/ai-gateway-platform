@@ -23,7 +23,7 @@ const path = computed(() => ({ path: { org_id: orgId.value as string } }))
 const enabled = computed(() => orgId.value !== null)
 
 function refresh() {
-  for (const key of ['orders', 'balance', 'subscriptions', 'statements']) {
+  for (const key of ['orders', 'balance', 'subscriptions', 'statements', 'org-payment-limits']) {
     void queryClient.invalidateQueries({ queryKey: [key] })
   }
 }
@@ -33,6 +33,17 @@ const config = useQuery({ queryKey: ['web-config'], queryFn: webConfig })
 const channels = computed(() => (config.data.value?.payment_channels ?? []).map(c => ({ label: CHANNELS[c] ?? c, value: c })))
 const channel = ref<string>('')
 const amount = ref('')
+const limits = useQuery({
+  queryKey: ['org-payment-limits', orgId],
+  queryFn: () => unwrap(api.GET('/api/v1/customer-orgs/{org_id}/payment-limits', { params: path.value })),
+  enabled
+})
+const topupHint = computed(() => {
+  const l = limits.data.value
+  if (!l || l.topup_daily_micros === 0) return null
+  return `单日充值上限 ${formatMicros(l.topup_daily_micros)}，今日已充值 ${formatMicros(l.topup_used_micros)}。`
+})
+
 const qr = ref<{ order: string; image: string } | null>(null)
 
 const checkout = useMutation({
@@ -184,6 +195,7 @@ const firstError = computed(() =>
         <form class="flex flex-col gap-3" @submit.prevent="checkout.mutate()">
           <SSelect v-if="channels.length > 1" v-model="channel" :items="channels" placeholder="支付方式" aria-label="支付方式" />
           <SInput v-model="amount" placeholder="金额（元）" inputmode="decimal" aria-label="充值金额" />
+          <p v-if="topupHint" class="text-xs text-muted-foreground">{{ topupHint }}</p>
           <SButton type="submit" :loading="checkout.isPending.value" :disabled="channels.length === 0 || org.data.value?.status === 'closed'">
             {{ channels.length === 0 ? '暂未开通在线支付' : '去支付' }}
           </SButton>
