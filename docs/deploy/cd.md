@@ -24,6 +24,8 @@ identity: https://github.com/<owner>/<repo>/.github/workflows/cd.yml@refs/heads/
 
 部署按摘要锁定镜像（`sha-xxx@sha256:…`），标签被覆盖也不影响已部署的版本。
 
+`cd.yml` 引用的所有第三方 Action 都钉在完整提交 SHA 上（注释里写对应版本）。这些步骤跑在能推镜像、能拿 OIDC 令牌签名的作业里，上游标签被改写不能让它们换代码。升级 Action 时先审阅新版本，再把 SHA 和注释一起改。
+
 ## 2. 预发
 
 1. 在仓库 Settings → Environments 新建 `staging`。
