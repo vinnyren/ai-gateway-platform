@@ -10,7 +10,8 @@
     "test": "vitest run",
     "preview": "vite preview",
     "gen:api": "openapi-typescript src/api/openapi.json -o src/api/schema.d.ts",
-    "gen:icons": "node scripts/icons.mjs"
+    "gen:icons": "node scripts/icons.mjs",
+    "e2e": "playwright test"
   },
   "dependencies": {
     "@iconify/vue": "^5.0.6",
@@ -30,6 +31,7 @@
     "@iconify-json/lucide": "^1.2.166",
     "@iconify-json/svg-spinners": "^1.2.4",
     "@iconify/utils": "^3.1.8",
+    "@playwright/test": "1.63.0",
     "@types/node": "^26.6.12",
     "@types/qrcode": "^1.5.6",
     "@vean/unocss": "^0.51.5",

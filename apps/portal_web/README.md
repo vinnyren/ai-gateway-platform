@@ -33,6 +33,23 @@ pnpm gen:icons    # 重新抽取组件用到的图标 src/ui/icons.generated.jso
 `src/views/control`、`src/views/system`。写操作统一走 `src/staff/ActionDialog.vue`（填写原因后提交，进审计）。
 VeanUI 的下拉选项值不能是空串，「全部」「无」一类选项用 `all`、`none` 等占位值。
 
+## 端到端测试
+
+`e2e/journey.e2e.ts` 用 Playwright 走一遍客户旅程：注册 → 实名 → 运营后台开户 → 沙箱充值 → 签发令牌 →
+调用 → 调用明细与余额。后端是真的（portal_api 全部路由、PostgreSQL、Valkey、ClickHouse，以及子进程里的
+`portal_worker run` 负责下发价目与余额、结算），只有两处替身：测试台自带的授权码＋PKCE 身份提供方
+（登录页只填用户名，`ops` / `finance` / `compliance` 是员工），和内存版 LiteLLM。网关调用由
+`POST /e2e/call` 代替：真实的预扣（gateway_ext `Reserver`）＋结算事件写进用量流。测试台见
+`tools/e2e/harness.py`，每次启动新建一个数据库并迁移到 head，退出时删除。
+
+```bash
+pnpm build
+E2E_ADMIN_URL=postgresql://postgres:pw@localhost:5432/postgres pnpm e2e
+```
+
+Valkey 默认用 `redis://localhost:6379/7`（启动时清空这个库），ClickHouse 默认 `http://localhost:8123`，
+分别可用 `E2E_VALKEY_URL`、`E2E_CLICKHOUSE_URL` 改。本地已有测试台在跑时 Playwright 直接复用它。
+
 ## 图标
 
 组件库默认在运行时向 api.iconify.design 取图标，生产 CSP 与内网部署都不允许。`scripts/icons.mjs`

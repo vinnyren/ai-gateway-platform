@@ -71,7 +71,7 @@ jobs:
           uv run ruff check .
           uv run ruff format --check .
       - name: mypy
-        run: uv run mypy packages apps
+        run: uv run mypy packages apps tools/e2e
       - name: 分层与依赖约束
         run: uv run lint-imports
       - name: 等待 SeaweedFS
@@ -105,6 +105,67 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+
+  web-e2e:
+    name: Web E2E
+    runs-on: ubuntu-latest
+    # 真实后端（portal_api＋portal_worker）＋构建产物＋浏览器；OIDC 与 LiteLLM 是测试台里的替身
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: pw
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+      valkey:
+        image: valkey/valkey:8
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "valkey-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
+      clickhouse:
+        image: clickhouse/clickhouse-server:25.8
+        env:
+          CLICKHOUSE_SKIP_USER_SETUP: "1"
+        ports: ["8123:8123"]
+        options: >-
+          --health-cmd "clickhouse-client --query 'SELECT 1'" --health-interval 5s
+          --health-timeout 5s --health-retries 20
+    env:
+      E2E_ADMIN_URL: postgresql://postgres:pw@localhost:5432/postgres
+      E2E_VALKEY_URL: redis://localhost:6379/7
+      E2E_CLICKHOUSE_URL: http://localhost:8123
+    defaults:
+      run:
+        working-directory: apps/portal_web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - run: uv sync --locked
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: apps/portal_web/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: apps/portal_web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm e2e
+      - name: 失败时保留报告与录像
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            apps/portal_web/playwright-report
+            apps/portal_web/test-results
+          retention-days: 7
 
   license-gate:
     name: 许可门禁

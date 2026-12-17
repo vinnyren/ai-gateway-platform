@@ -45,7 +45,8 @@ const checkout = useMutation({
   },
   onSuccess: async result => {
     refresh()
-    if (result.pay_url) {
+    // 沙箱渠道返回 sandbox:// 占位地址，不能跳转：留在本页，用充值记录里的「模拟支付」完成付款
+    if (result.pay_url && /^https?:\/\//.test(result.pay_url)) {
       window.location.assign(result.pay_url)
     } else if (result.code_url) {
       qr.value = { order: result.order.out_trade_no, image: await QRCode.toDataURL(result.code_url, { width: 240, margin: 1 }) }
