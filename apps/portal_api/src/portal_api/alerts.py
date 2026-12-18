@@ -52,7 +52,9 @@ async def _check_org(
     if org.credit_limit_micros > 0:
         used = current.receivable_micros
         limit = org.credit_limit_micros
-        if used >= limit * settings.credit_alert_ratio:
+        # 比例换成千分比，金额只做整数运算
+        permille = round(settings.credit_alert_ratio * 1000)
+        if used * 1000 >= limit * permille:
             if org.credit_alerted_at is None:
                 await notifications.notify(
                     session,
