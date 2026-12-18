@@ -86,12 +86,19 @@ TEMPLATES: dict[str, tuple[str, str]] = {
 }
 
 
+# customer_notification.title 的列宽；变量（如 200 字的套餐名）可能把标题撑超，截断而不是插入失败
+TITLE_MAX = 200
+
+
 def render(kind: str, values: dict[str, str]) -> tuple[str, str]:
     title, body = TEMPLATES[kind]
     try:
-        return title.format(**values), body.format(**values)
+        title, body = title.format(**values), body.format(**values)
     except KeyError as exc:
         raise ValueError(f"通知 {kind} 缺少变量：{exc.args[0]}") from exc
+    if len(title) > TITLE_MAX:
+        title = title[: TITLE_MAX - 1] + "…"
+    return title, body
 
 
 async def notify(

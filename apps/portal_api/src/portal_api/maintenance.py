@@ -481,13 +481,15 @@ async def notify_alerts_task(settings: Settings) -> int:
     finally:
         await engine.dispose()
     logger.info(
-        "notify-alerts done: balance_low=%d credit_near_limit=%d plan_expiring=%d rearmed=%d",
+        "notify-alerts done: balance_low=%d credit_near_limit=%d plan_expiring=%d rearmed=%d"
+        " failed=%d",
         len(run.balance_low),
         len(run.credit_near_limit),
         len(run.plan_expiring),
         run.rearmed,
+        len(run.failed),
     )
-    return 0
+    return 1 if run.failed else 0
 
 
 async def experiment_guard_task(settings: Settings) -> int:

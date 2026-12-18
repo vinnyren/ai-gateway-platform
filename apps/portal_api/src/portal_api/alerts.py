@@ -37,6 +37,8 @@ class AlertRun:
     credit_near_limit: list[uuid.UUID] = field(default_factory=list)
     plan_expiring: list[uuid.UUID] = field(default_factory=list)  # plan_subscription.id
     rearmed: int = 0
+    # 处理出错的组织或订阅 id：只回滚这一个，不挡后面的；任务据此失败告警
+    failed: list[uuid.UUID] = field(default_factory=list)
 
 
 def low_balance_threshold(org: CustomerOrg, settings: Settings) -> int:
@@ -97,14 +99,18 @@ async def _scan_orgs(
             )
         )
     for org_id in org_ids:
-        async with sessionmaker() as session, session.begin():
-            org = await session.scalar(
-                select(CustomerOrg)
-                .where(CustomerOrg.id == org_id, CustomerOrg.status == CustomerOrgStatus.ACTIVE)
-                .with_for_update(skip_locked=True)
-            )
-            if org is not None:
-                await _check_org(session, org, settings, now, run)
+        try:
+            async with sessionmaker() as session, session.begin():
+                org = await session.scalar(
+                    select(CustomerOrg)
+                    .where(CustomerOrg.id == org_id, CustomerOrg.status == CustomerOrgStatus.ACTIVE)
+                    .with_for_update(skip_locked=True)
+                )
+                if org is not None:
+                    await _check_org(session, org, settings, now, run)
+        except Exception:
+            logger.exception("notify-alerts: customer org %s failed", org_id)
+            run.failed.append(org_id)
 
 
 async def _scan_plans(
@@ -132,32 +138,38 @@ async def _scan_plans(
             )
         )
     for sub_id in due:
-        async with sessionmaker() as session, session.begin():
-            sub = await session.scalar(
-                select(PlanSubscription)
-                .where(PlanSubscription.id == sub_id, PlanSubscription.expiry_notified_at.is_(None))
-                .with_for_update(skip_locked=True)
-            )
-            if sub is None:
-                continue
-            org = await session.get(CustomerOrg, sub.customer_org_id)
-            plan = await session.get(Plan, sub.plan_id)
-            assert org is not None and plan is not None
-            await notifications.notify(
-                session,
-                org,
-                "plan_expiring",
-                {
-                    "plan": plan.name,
-                    # 有效期是左闭右开 [starts_at, expires_at)：最后可用的一天是到期时刻前一刻那天
-                    "expires_on": (sub.expires_at - timedelta(microseconds=1))
-                    .astimezone(BILLING_TZ)
-                    .date()
-                    .isoformat(),
-                },
-            )
-            sub.expiry_notified_at = now
-            run.plan_expiring.append(sub.id)
+        try:
+            async with sessionmaker() as session, session.begin():
+                sub = await session.scalar(
+                    select(PlanSubscription)
+                    .where(
+                        PlanSubscription.id == sub_id, PlanSubscription.expiry_notified_at.is_(None)
+                    )
+                    .with_for_update(skip_locked=True)
+                )
+                if sub is None:
+                    continue
+                org = await session.get(CustomerOrg, sub.customer_org_id)
+                plan = await session.get(Plan, sub.plan_id)
+                assert org is not None and plan is not None
+                await notifications.notify(
+                    session,
+                    org,
+                    "plan_expiring",
+                    {
+                        "plan": plan.name,
+                        # 有效期左闭右开 [starts_at, expires_at)：最后可用的是到期前一刻那天
+                        "expires_on": (sub.expires_at - timedelta(microseconds=1))
+                        .astimezone(BILLING_TZ)
+                        .date()
+                        .isoformat(),
+                    },
+                )
+                sub.expiry_notified_at = now
+                run.plan_expiring.append(sub.id)
+        except Exception:
+            logger.exception("notify-alerts: plan subscription %s failed", sub_id)
+            run.failed.append(sub_id)
 
 
 async def scan(
