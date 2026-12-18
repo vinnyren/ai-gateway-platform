@@ -30,7 +30,7 @@ from gw_domain.payments import (
     new_out_trade_no,
 )
 from gw_domain.plans import BILLING_TZ
-from portal_api import audit, ledger
+from portal_api import audit, ledger, notifications, sms
 from portal_api.customer import load_org
 from portal_api.models import (
     Approval,
@@ -180,6 +180,12 @@ async def credit(
         str(order.id),
         before=before,
         after=order_state(order),
+    )
+    await notifications.notify(
+        session,
+        await load_org(session, order.customer_org_id),
+        "top_up_credited",
+        {"amount": sms.yuan(amount_micros)},
     )
 
 

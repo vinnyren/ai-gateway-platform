@@ -1,6 +1,6 @@
 /**
  * 客户自助旅程：注册 → 实名 → 平台开户 → 充值 → 签发令牌 → 调用 → 调用明细与余额
- * → 平台冻结 → 客户收到站内信。
+ * → 平台冻结 → 客户收到站内信（充值到账、冻结）→ 管理员自设余额提醒阈值。
  *
  * 平台侧前提（合规确认单、开户开关、价目表、模型上架）由测试台通过真实接口预置；
  * 价目：e2e-chat 成本 2 / 8 元每百万 token，加价 1.5 倍 → 售价 3 / 12 元每百万 token。
@@ -131,15 +131,25 @@ test('客户从注册到调用计费的完整旅程', async ({ page, browser, re
 
   await page.reload()
   await expect(page.getByText('组织因内容安全违规被冻结').first()).toBeVisible()
-  await expect(page.getByLabel('1 条未读')).toBeVisible()
-  // 带未读角标时链接名是「通知 1 条未读」
+  // 充值到账与冻结各一条
+  await expect(page.getByLabel('2 条未读')).toBeVisible()
+  // 带未读角标时链接名是「通知 2 条未读」
   await page.getByRole('navigation', { name: '客户控制台' }).getByRole('link', { name: /^通知/ }).click()
   await expect(page).toHaveURL(/\/console\/notifications$/)
   const item = page.getByRole('list', { name: '通知列表' }).getByRole('listitem').first()
   await expect(item).toContainText('组织已被冻结')
   await expect(item).toContainText('未读')
+  await expect(page.getByRole('list', { name: '通知列表' })).toContainText('充值 ¥100.00 已到账')
   await expect(page.getByText(`通知同时发送到你的邮箱 customer-${RUN}@e2e.invalid。`)).toBeVisible()
   await page.getByRole('button', { name: '全部标为已读' }).click()
   await expect(item).not.toContainText('未读')
-  await expect(page.getByLabel('1 条未读')).toBeHidden()
+  await expect(page.getByLabel('2 条未读')).toBeHidden()
+
+  // 9. 组织管理员自设余额不足提醒阈值
+  await expect(page.getByTestId('alert-summary')).toContainText('可用余额低于 ¥10.00 时提醒')
+  await page.getByRole('combobox', { name: '余额不足提醒' }).click()
+  await page.getByRole('option', { name: '自定义' }).click()
+  await page.getByLabel('提醒阈值').fill('500')
+  await page.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(page.getByTestId('alert-summary')).toContainText('可用余额低于 ¥500.00 时提醒')
 })

@@ -110,6 +110,17 @@ kubectl -n brand-a create secret generic brand-sms --from-file=suppliers.json=./
 | `overdue_suspended` | `org` | ${org} 您好，您的账户因账单逾期已暂停调用，付清后自动恢复。 |
 | `frozen` | `org` | ${org} 您好，您的账户因违反内容安全规定已被冻结，请联系客服。 |
 
+下面几种是选报的：没在 `templates` 里配置的不发短信（记为 `skipped`，错误写「未报备短信模板」），站内信与通知邮件照发。实名驳回的原因只在站内信与邮件里，短信不带自由文本。
+
+| 业务模板名 | 变量（按顺序） | 建议文案 |
+| --- | --- | --- |
+| `top_up_credited` | `org`, `amount` | ${org} 您好，充值 ${amount} 元已到账。 |
+| `balance_low` | `org`, `balance`, `threshold` | ${org} 您好，您的可用余额 ${balance} 元，已低于提醒阈值 ${threshold} 元，请及时充值。 |
+| `credit_near_limit` | `org`, `used`, `limit` | ${org} 您好，您的授信额度已用 ${used} 元（额度 ${limit} 元），即将用尽。 |
+| `plan_expiring` | `org`, `plan`, `expires_on` | ${org} 您好，您的套餐「${plan}」有效期至 ${expires_on}，请及时续购。 |
+| `kyc_verified` | `org` | ${org} 您好，您的实名认证已通过。 |
+| `kyc_rejected` | `org` | ${org} 您好，您的实名认证未通过，请登录控制台查看原因。 |
+
 ### 4.3 上线前验证
 
 1. 客户控制台 → 概览 → 联系手机：发送验证码、填码保存，确认收到短信且页面显示脱敏号码。

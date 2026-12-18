@@ -61,7 +61,25 @@ TEMPLATES: dict[str, tuple[str, ...]] = {
     "statement_issued": ("org", "period", "amount", "due_date"),
     "overdue_suspended": ("org",),
     "frozen": ("org",),
+    "top_up_credited": ("org", "amount"),
+    "balance_low": ("org", "balance", "threshold"),
+    "credit_near_limit": ("org", "used", "limit"),
+    "plan_expiring": ("org", "plan", "expires_on"),
+    "kyc_verified": ("org",),
+    "kyc_rejected": ("org",),
 }
+# 后加的通知：部署没有为它报备厂商模板（短信配置 templates 里没有这个名字）时不发短信、
+# 记为 skipped，站内信与邮件照发。早期的几种是上线必报的模板，缺了照常按厂商失败重试告警
+OPTIONAL_TEMPLATES = frozenset(
+    {
+        "top_up_credited",
+        "balance_low",
+        "credit_near_limit",
+        "plan_expiring",
+        "kyc_verified",
+        "kyc_rejected",
+    }
+)
 
 
 # ---- 厂商与拦截器 ----
@@ -166,6 +184,12 @@ class Sms:
         )
         return cls(gateway, blacklist, settings)
 
+    def has_template(self, template: str) -> bool:
+        """有没有哪家厂商为这个业务模板名报备了模板 ID。"""
+        return self.gateway is not None and any(
+            template in blend.config.templates for blend in self.gateway.blends()
+        )
+
     async def aclose(self) -> None:
         if self.gateway is not None:
             await self.gateway.aclose()
@@ -264,6 +288,11 @@ async def _deliver_one(
     phone = org.contact_phone if org is not None and org.contact_phone_verified_at else None
     if sms.gateway is None or not phone:
         message.error = "短信未配置" if sms.gateway is None else "没有已验证的联系手机"
+        _finish(message, SmsStatus.SKIPPED)
+        run.skipped += 1
+        return
+    if message.template in OPTIONAL_TEMPLATES and not sms.has_template(message.template):
+        message.error = f"未报备短信模板 {message.template}"
         _finish(message, SmsStatus.SKIPPED)
         run.skipped += 1
         return

@@ -310,6 +310,11 @@ async def test_manual_review_then_open(
 
     r = await client.post(decision, json=approve, headers=staff["compliance"])
     assert r.status_code == 200 and r.json()["status"] == "verified"
+    # 人工审核结果是异步的：组织收到站内信
+    r = await client.get(
+        f"/api/v1/customer-orgs/{org_id}/notifications", headers=idp.customer_headers("alice")
+    )
+    assert [n["kind"] for n in r.json()["items"]] == ["kyc_verified"]
     assert (
         await client.post(decision, json=approve, headers=staff["compliance"])
     ).status_code == 409
@@ -367,6 +372,13 @@ async def test_manual_approval_of_an_already_verified_certificate_rejects(
         f"/api/v1/customer-orgs/{pending[1][0]}/kyc", headers=idp.customer_headers("alice2")
     )
     assert got.json()["kyc_status"] == "rejected"
+    # 批的是通过，落库是驳回：通知按实际结果发，带上驳回原因
+    r = await client.get(
+        f"/api/v1/customer-orgs/{pending[1][0]}/notifications",
+        headers=idp.customer_headers("alice2"),
+    )
+    [notice] = r.json()["items"]
+    assert notice["kind"] == "kyc_rejected" and kyc.DUPLICATE_REASON in notice["body"]
 
 
 async def test_verifier_outage_goes_to_review(

@@ -71,10 +71,11 @@ strict = true
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-testpaths = ["packages", "apps/portal_api", "apps/portal_worker", "tools/license_gate", "tools/loadtest"]
+testpaths = ["packages", "apps/portal_api", "apps/portal_worker", "tools/license_gate", "tools/loadtest", "tools/supply_chain"]
 pythonpath = [
     "tools/license_gate",
     "tools/loadtest",
+    "tools/supply_chain",
     "apps/portal_api/tests",
     "apps/portal_worker/tests",
 ]

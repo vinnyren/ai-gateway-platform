@@ -24,7 +24,7 @@ identity: https://github.com/<owner>/<repo>/.github/workflows/cd.yml@refs/heads/
 
 部署按摘要锁定镜像（`sha-xxx@sha256:…`），标签被覆盖也不影响已部署的版本。
 
-`cd.yml` 引用的所有第三方 Action 都钉在完整提交 SHA 上（注释里写对应版本）。这些步骤跑在能推镜像、能拿 OIDC 令牌签名的作业里，上游标签被改写不能让它们换代码。升级 Action 时先审阅新版本，再把 SHA 和注释一起改。
+所有工作流引用的第三方 Action 都钉在完整提交 SHA 上（注释里写对应版本），CI 的许可门禁作业用 `tools/supply_chain/check_action_pins.py` 拒绝可变标签。`cd.yml` 的步骤跑在能推镜像、能拿 OIDC 令牌签名的作业里，上游标签被改写不能让它们换代码。Dependabot（`.github/dependabot.yml`）每周提 PR 一并更新 SHA 和版本注释；合并前审阅上游这一版的变更。
 
 ## 2. 预发
 

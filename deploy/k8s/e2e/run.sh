@@ -234,8 +234,8 @@ for task in prune-usage-records prune-moderation-events archive-usage; do
   kubectl -n "$NS" logs "job/e2e-$task" | tail -1
 done
 
-step "通知发件箱：send-sms、send-email 在真实环境里能跑通（e2e 未配短信厂商与 SMTP：待发通知记为 skipped，Job 成功）"
-for task in send-sms send-email; do
+step "通知：notify-alerts 阈值提醒写站内信与发件箱，send-sms、send-email 在真实环境里能跑通（e2e 未配短信厂商与 SMTP：待发通知记为 skipped，Job 成功）"
+for task in notify-alerts send-sms send-email; do
   kubectl -n "$NS" create job --from="cronjob/$RELEASE-gateway-platform-$task" "e2e-$task"
   kubectl -n "$NS" wait --for=condition=complete "job/e2e-$task" --timeout=300s \
     || { kubectl -n "$NS" logs "job/e2e-$task"; exit 1; }

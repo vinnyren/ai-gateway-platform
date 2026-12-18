@@ -155,6 +155,10 @@ class CustomerOrg(Timestamped, Base):
     __table_args__ = (
         CheckConstraint("credit_limit_micros >= 0", name="credit_limit_non_negative"),
         CheckConstraint("payment_terms_days BETWEEN 0 AND 180", name="payment_terms_valid"),
+        CheckConstraint(
+            "low_balance_threshold_micros IS NULL OR low_balance_threshold_micros >= 0",
+            name="low_balance_threshold_non_negative",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
@@ -190,6 +194,11 @@ class CustomerOrg(Timestamped, Base):
     # 联系手机（短信验证码验证后写入）：出账、逾期停用、违规冻结等通知发到这里
     contact_phone: Mapped[str | None] = mapped_column(String(20))
     contact_phone_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # 余额提醒阈值（组织管理员自设）：空用平台默认，0 不提醒。只对没有授信的组织生效
+    low_balance_threshold_micros: Mapped[int | None] = mapped_column(BigInteger)
+    # 已发出的余额不足、授信将用尽提醒；回到阈值以上时清空，下次跌破再提醒（notify-alerts）
+    low_balance_alerted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    credit_alerted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     @property
     def contact_phone_masked(self) -> str | None:
@@ -648,6 +657,8 @@ class PlanSubscription(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+    # 到期提醒已发（notify-alerts），每份订阅只提醒一次
+    expiry_notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class EntitlementBucket(Base):
