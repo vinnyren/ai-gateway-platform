@@ -20,6 +20,7 @@ const errors: Record<Schemas['RouteRetry']['error'], string> = {
   BadRequestErrorRetries: '请求参数错误', AuthenticationErrorRetries: '上游鉴权失败',
   NotFoundErrorRetries: '资源不存在', DefaultRetries: '其他错误'
 }
+const terminal = ['BadRequestErrorRetries', 'NotFoundErrorRetries', 'AuthenticationErrorRetries', 'ContentPolicyViolationErrorRetries']
 const reasons = { fallbacks: '常规错误', context_window_fallbacks: '上下文超限', content_policy_fallbacks: '内容策略违规' }
 const borrowerTypes = { team: '团队', key: '令牌', customer_organization: '客户组织' }
 const backends = {
@@ -234,7 +235,7 @@ function newBudget(p: Policy) {
             <label><input v-model="policy.weighted" type="checkbox" :disabled="policy.strategy !== 'simple-shuffle'" />加权切换</label>
             <label><input v-model="policy.enforce_limits" type="checkbox" />预检部署 RPM / TPM</label>
           </div>
-          <p>会话亲和依赖异步请求中的 session_id。加权切换适用于加权随机策略。重试设为 0 后，仍可按优先级切换或跨模型降级。</p>
+          <p>会话亲和依赖异步请求中的 session_id。加权切换适用于加权随机策略。请求超时覆盖所有尝试和退避。参数、鉴权、资源不存在、内容拦截均不重试。</p>
           <p v-if="board.production">生产环境禁止使用按用量路由，分组同样受限。</p>
           <p v-else-if="policy.strategy.startsWith('usage-')" class="warning">按用量路由会增加共享计数开销，v1 不支持会话亲和。</p>
         </fieldset>
@@ -273,8 +274,8 @@ function newBudget(p: Policy) {
           <p v-if="!policy.retry_rules.length">未设置例外规则，使用同组重试次数。</p>
           <div v-for="(r,i) in policy.retry_rules" :key="i" class="rule fields">
             <label>适用模型<select v-model="r.model"><option :value="null">全局</option><option v-for="m in options.models" :key="m">{{ m }}</option></select></label>
-            <label>异常类型<select v-model="r.error"><option v-for="(text,key) in errors" :key="key" :value="key">{{ text }}</option></select></label>
-            <label>异常重试次数<input v-model.number="r.count" type="number" min="0" max="5" required /></label>
+            <label>异常类型<select v-model="r.error" @change="terminal.includes(r.error) && (r.count = 0)"><option v-for="(text,key) in errors" :key="key" :value="key">{{ text }}</option></select></label>
+            <label>异常重试次数<input v-model.number="r.count" type="number" min="0" :max="terminal.includes(r.error) ? 0 : 5" required /></label>
             <SButton v-if="editable" size="sm" type="button" variant="ghost" @click="policy.retry_rules.splice(i,1)">移除重试</SButton>
           </div>
         </fieldset>

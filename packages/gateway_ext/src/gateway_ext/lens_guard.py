@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from typing import Any
+from typing import Any, Never
 
 from litellm.proxy._types import ProxyException
 from prometheus_client import Counter
@@ -30,19 +30,23 @@ class ModelGuards:
             if raw is None and previous is None:
                 return None
             guard = LensGuard.model_validate_json(raw or b"")
-            if guard.model != model or (previous and previous.version > guard.version):
+            if guard.model != model or (
+                previous
+                and (
+                    previous.version > guard.version
+                    or (previous.version == guard.version and previous != guard)
+                )
+            ):
                 raise ValueError
             self._known[model] = guard
             return guard.rules
         except (RedisError, TimeoutError, ValueError):
-            # 缓存断连时保留已知的受控版本，未设置护栏的调用仍走原有全部校验。
-            _DECISIONS.labels("unavailable").inc()
-            logger.warning("Lens guard unavailable; retaining the last verified policy")
-            previous = self._known.get(model)
-            return previous.rules if previous else None
+            # 无法证实当前版本，旧规则可能比已批准的版本宽松，冷启动和热更新一致拒绝。
+            logger.warning("Lens guard verification unavailable")
+            _reject("unavailable", "无法核验模型护栏，请稍后重试", 503)
 
 
-def _reject(reason: str, message: str, code: int = 400) -> None:
+def _reject(reason: str, message: str, code: int = 400) -> Never:
     _DECISIONS.labels(reason).inc()
     raise ProxyException(message=message, type="lens_guard_" + reason, param=None, code=code)
 

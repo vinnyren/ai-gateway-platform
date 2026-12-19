@@ -13,6 +13,7 @@ from typing import Any
 
 from litellm.proxy._types import ProxyException
 
+from gateway_ext.http_contract import current
 from gateway_ext.metrics import TRACE_DROPPED
 from gateway_ext.publisher import STREAM_MAXLEN, StreamPublisher
 from gateway_ext.usage import token_principal
@@ -105,7 +106,7 @@ class Trace:
         return cls(
             publish,
             dict(
-                request_id=uuid.uuid4().hex,
+                request_id=ctx.request_id if (ctx := current.get()) else uuid.uuid4().hex,
                 call_id=_identifier(data.get("litellm_call_id")),
                 model=_identifier(data.get("model")),
                 principal_kind=principal[0],

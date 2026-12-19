@@ -22,8 +22,10 @@ def main() -> None:
     from litellm.proxy.proxy_server import app
 
     from gateway_ext.downstream import CustomerGate
+    from gateway_ext.http_contract import InferenceContract
 
     app.add_middleware(CustomerGate)
+    app.add_middleware(InferenceContract)
     run_server()
 
 

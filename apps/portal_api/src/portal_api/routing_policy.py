@@ -173,6 +173,18 @@ class RoutingPolicy(Rule):
             graph.prepare()
         except CycleError as exc:
             raise ValueError("降级路径不能自指或形成环路") from exc
+        if any(
+            r.count
+            and r.error
+            in {
+                "BadRequestErrorRetries",
+                "AuthenticationErrorRetries",
+                "NotFoundErrorRetries",
+                "ContentPolicyViolationErrorRetries",
+            }
+            for r in self.retry_rules
+        ):
+            raise ValueError("参数、鉴权、资源不存在和内容拦截不可重试，请将次数设为 0")
         if len({(r.model, r.error) for r in self.retry_rules}) != len(self.retry_rules):
             raise ValueError("同一模型的异常重试规则重复")
         if any(r.model is not None and r.model not in models for r in self.retry_rules):

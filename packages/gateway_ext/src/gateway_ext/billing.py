@@ -262,8 +262,11 @@ class Reserver:
         for name in ("max_completion_tokens", "max_tokens", "max_output_tokens"):
             value = data.get(name)
             if isinstance(value, int) and value > 0:
-                return value
-        return self.default_max_output_tokens
+                break
+        else:
+            value = self.default_max_output_tokens
+        count = data.get("n")
+        return value * (count if type(count) is int and count > 0 else 1)
 
 
 def _prompt_bytes(data: dict[str, Any]) -> int:
@@ -276,6 +279,8 @@ def _prompt_bytes(data: dict[str, Any]) -> int:
             "prompt",
             "system",
             "tools",
+            "functions",
+            "response_format",
             "query",
             "documents",
             "instruction",

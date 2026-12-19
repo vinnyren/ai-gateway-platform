@@ -22,6 +22,7 @@ from typing import Any
 
 from fastapi import APIRouter
 from litellm.integrations.custom_logger import CustomLogger
+from litellm.proxy._types import ProxyException
 
 from gateway_ext import (
     downstream,
@@ -32,8 +33,10 @@ from gateway_ext import (
     routing_policy,
     source_ip,
 )
+from gateway_ext.attempts import AttemptWindow
 from gateway_ext.billing import BILLING_FIELD, Reserver
 from gateway_ext.content import MAX_BYTES, build_content_record, mark_retention
+from gateway_ext.http_contract import current
 from gateway_ext.key_grants import check_grant
 from gateway_ext.moderation import CONTENT_FILTER, ModerationGate
 from gateway_ext.publisher import ContentPublisher, UsagePublisher
@@ -66,6 +69,9 @@ class GatewayHooks(CustomLogger):
 
         self.trace_publisher = trace_publisher
         self.trace: ContextVar[Trace | None] = ContextVar("gateway_trace", default=None)
+        self.attempts: ContextVar[AttemptWindow | None] = ContextVar(
+            "gateway_attempts", default=None
+        )
         self.proxy: Any = None
         self.customer_signer: asyncio.Task[None] | None = None
         self.policy_task: asyncio.Task[None] | None = None
@@ -124,6 +130,7 @@ class GatewayHooks(CustomLogger):
             else None
         )
         self.trace.set(trace)
+        self.attempts.set(None)
         release_routing.assign(user_api_key_dict)
         stage = "source_ip"
         try:
@@ -136,6 +143,7 @@ class GatewayHooks(CustomLogger):
             experiment.check(user_api_key_dict, data)
             stage = "routing"
             router = self.proxy.llm_router if self.proxy else None
+            self.attempts.set(AttemptWindow.begin(router, data))
             routing_policy.enforce(user_api_key_dict, data, call_type)
             input_only = routing.check_request(router, data, call_type)
             await routing_capacity.acquire(self.proxy)
@@ -145,6 +153,8 @@ class GatewayHooks(CustomLogger):
             stage = "billing"
             await self.reserver.reserve(user_api_key_dict, data, input_only=input_only)
         except (Exception, asyncio.CancelledError) as exc:
+            if isinstance(exc, ProxyException) and (ctx := current.get()):
+                ctx.local_error = (exc.type, exc.message)
             await routing_capacity.release()
             if trace:
                 trace.finish(stage, failure_code(exc))
@@ -156,6 +166,8 @@ class GatewayHooks(CustomLogger):
         return data
 
     async def async_pre_call_deployment_hook(self, kwargs: dict[str, Any], call_type: Any) -> None:
+        if attempts := self.attempts.get():
+            attempts.before(kwargs)
         release_routing.select_version(kwargs, self.proxy.llm_router if self.proxy else None)
         if trace := self.trace.get():
             trace.deploy(kwargs)
@@ -167,6 +179,8 @@ class GatewayHooks(CustomLogger):
         call_type: Any,
         fallback_depth: int | None = None,
     ) -> None:
+        if attempts := self.attempts.get():
+            attempts.failed(exception)
         if trace := self.trace.get():
             trace.end_attempt(failure_code(exception))
 
@@ -222,7 +236,15 @@ class GatewayHooks(CustomLogger):
                 trace.finish("stream", failure_code(exc))
             raise
         finally:
-            await routing_capacity.release()
+            # 断连或审核截断都要立刻关闭真实上游迭代器，不能等垃圾回收。
+            try:
+                if close := getattr(response, "aclose", None):
+                    async with asyncio.timeout(1):
+                        await close()
+            except Exception:
+                logger.warning("stream close failed")
+            finally:
+                await routing_capacity.release()
         if trace:
             trace.finish("complete")
 

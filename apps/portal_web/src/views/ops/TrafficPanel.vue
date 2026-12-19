@@ -14,14 +14,15 @@ const props = defineProps<{
 }>()
 const scope = ref<'' | 'department' | 'customer_org'>('')
 const { can } = useStaff()
-const draft = ref({ error: '', version: '', tenant: '' })
+const draft = ref({ request: '', error: '', version: '', tenant: '' })
 const criteria = ref({ ...draft.value })
 const query = computed(() => ({ ...props.filters, scope: scope.value || undefined,
+  request_id: criteria.value.request || undefined,
   error_code: criteria.value.error || undefined, upstream_version: criteria.value.version || undefined,
   tenant_ref: criteria.value.tenant || undefined
 }))
 function clear() {
-  draft.value = { error: '', version: '', tenant: '' }
+  draft.value = { request: '', error: '', version: '', tenant: '' }
   criteria.value = { ...draft.value }
   scope.value = ''
 }
@@ -43,6 +44,19 @@ const open = ref(false)
 const active = ref('')
 const saving = ref(false)
 const failure = ref('')
+const copied = ref('')
+async function copyRequest(id: string) {
+  try {
+    await navigator.clipboard.writeText(id)
+    copied.value = id
+  } catch { failure.value = '无法访问剪贴板，请手动复制请求号。' }
+}
+function hint(code: string) {
+  if (/429|rate_limit/.test(code)) return '请按 Retry-After 等待，检查令牌和渠道限额'
+  if (/timeout|http_5/.test(code)) return '请检查超时预算、渠道健康和后续重试结果'
+  if (/content|guard/.test(code)) return '请核对模型护栏和内容审核记录'
+  return '请核对请求参数、令牌权限和入口策略'
+}
 const percent = (a: number, b: number) => b ? (a * 100 / b).toFixed(2) + '%' : '—'
 const stage: Record<string, string> = {
   complete: '完成', source_ip: '来源限制', experiment: '实验授权', routing: '路由',
@@ -74,6 +88,7 @@ async function exportCsv() {
       <SButton size="sm" :disabled="!open && !data?.recent.length" :aria-expanded="open" @click="open = !open">{{ open ? '收起请求' : '查看请求链' }}</SButton>
     </header>
     <form v-if="open" class="flex flex-wrap items-end gap-3 my-3" @submit.prevent="criteria = { ...draft }">
+      <label>请求号<input v-model.trim="draft.request" pattern="[a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}" placeholder="x-request-id" maxlength="36" /></label>
       <label>错误码<input v-model.trim="draft.error" placeholder="例如 http_429" maxlength="64" /></label>
       <label>上游版本<input v-model.trim="draft.version" placeholder="精确匹配" maxlength="256" /></label>
       <label>租户摘要<input v-model.trim="draft.tenant" pattern="[a-f0-9]{16}" placeholder="16 位摘要" maxlength="16" /></label>
@@ -113,15 +128,21 @@ async function exportCsv() {
                   <td colspan="8" class="bg-muted/40">
                     <div class="flex items-center gap-2">
                       <span>租户摘要 <code>{{ r.tenant_ref }}</code></span>
+                      <template v-if="r.request_id">
+                        <span>请求号 <code>{{ r.request_id }}</code></span>
+                        <SButton size="sm" variant="ghost" @click="copyRequest(r.request_id)">{{ copied === r.request_id ? '已复制' : '复制请求号' }}</SButton>
+                      </template>
+                      <span v-if="r.first_byte_ms != null">首字节 {{ r.first_byte_ms }} ms</span>
                       <ActionDialog v-if="can('channel:manage') && (r.ok === false || r.steps.some(s => !s.ok))"
                         :label="r.incident === 'open' ? '标记解决' : r.incident ? '重新打开工单' : '登记异常'"
                         :action="note => incident(r, note)" field="处置说明" size="sm"
                         description="仅记录处置过程，不修改路由。请勿填写密钥或调用内容。" />
                     </div>
+                    <p v-if="r.error">{{ r.error }} · {{ hint(r.error) }}</p>
                     <p v-if="!r.steps.length">未收到上游尝试，先检查入口拒绝阶段及采集状态。</p>
                     <ol><li v-for="s in r.steps" :key="s.sequence" class="py-1">
                       {{ s.sequence }} · {{ stage[s.stage] || s.stage }} · {{ s.channel || '未知渠道' }} → {{ s.target || r.model }} · {{ s.version || '未报版本' }} · {{ s.duration == null ? '无耗时' : s.duration + ' ms' }}
-                      <strong :class="s.ok ? 'text-success' : 'text-destructive'">{{ s.ok ? '成功' : s.error || '失败' }}</strong>
+                      <strong :class="s.ok ? 'text-success' : 'text-destructive'">{{ s.ok ? '成功' : s.error || '失败' }}</strong> <span v-if="!s.ok">{{ hint(s.error) }}</span>
                     </li></ol>
                   </td>
                 </tr>

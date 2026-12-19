@@ -20,7 +20,14 @@ from portal_api.models import AuditLog
 router = APIRouter(prefix="/api/v1/insights")
 
 
+_REQUEST_ID = (
+    r"^([a-f0-9]{32}|"
+    r"[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})$"
+)
+
+
 class TrafficFilters(InsightFilters):
+    request_id: str | None = Field(None, pattern=_REQUEST_ID)
     error_code: str | None = Field(None, max_length=64)
     upstream_version: str | None = Field(None, max_length=256)
     tenant_ref: str | None = Field(None, pattern=r"^[a-f0-9]{16}$")
@@ -39,6 +46,8 @@ class Attempt(BaseModel):
 
 
 class Chain(BaseModel):
+    request_id: str | None = None
+    first_byte_ms: int | None = None
     ref: str
     model: str
     at_ms: int
@@ -89,6 +98,8 @@ maxOrNull(toUnixTimestamp64Milli(ingested_at)) AS updated_ms
 """
 _CHAINS = f"""
 SELECT {_REF} AS ref, {_TENANT} AS tenant_ref,
+if(match(request_id,'{_REQUEST_ID}'),request_id,NULL) AS public_id,
+argMaxIf(first_byte_ms,occurred_at,kind='request') AS first_byte_ms,
 argMaxIf({_COST_KEY},occurred_at,kind='request') AS cost_ref,
 argMax(model,occurred_at) AS alias, toUnixTimestamp64Milli(max(occurred_at)) AS at_ms,
 argMaxIf(stage,occurred_at,kind='request') AS final_stage,
@@ -146,6 +157,12 @@ async def _traffic(
         "end": filters.end.isoformat(),
     }
     source = " FROM request_trace FINAL WHERE " + _WINDOW
+    if filters.request_id:
+        source += " AND request_id={request_id:String}"
+        params["request_id"] = filters.request_id
+    if filters.tenant_ref:
+        source += " AND " + _TENANT + "={tenant_ref:String}"
+        params["tenant_ref"] = filters.tenant_ref
     if filters.scope:
         source += " AND principal_kind={scope:String}"
         params["scope"] = filters.scope
@@ -194,6 +211,7 @@ async def _traffic(
         linked = incidents.get(row["ref"])
         chains.append(
             Chain(
+                request_id=row.pop("public_id"),
                 model=row.pop("alias"),
                 cost_micros=costs.get(row.pop("cost_ref")),
                 incident=("open" if linked.action == "observability.open" else "resolved")

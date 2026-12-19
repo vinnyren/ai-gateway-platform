@@ -77,13 +77,32 @@ def request_text(data: dict[str, Any]) -> str:
         elif isinstance(value, list):
             for item in value:
                 collect(item)
-        elif isinstance(value, dict) and value.get("type") in (None, "text", "input_text"):
-            for field in ("content", "text"):
+        elif isinstance(value, dict) and value.get("type") in (
+            None,
+            "text",
+            "input_text",
+            "function",
+            "tool_result",
+            "message",
+            "function_call",
+            "function_call_output",
+        ):
+            for field in (
+                "content",
+                "text",
+                "tool_calls",
+                "function_call",
+                "arguments",
+                "function",
+                "description",
+            ):
                 if field in value:
                     collect(value[field])
 
     for field in (
         "messages",
+        "tools",
+        "functions",
         "prompt",
         "input",
         "system",
@@ -250,8 +269,8 @@ class ModerationGate:
             if getattr(chunk, "usage", None) is not None:
                 carried = True
             if ready and not await review(ready):
-                yield _filtered(chunk)
                 await on_truncate(released, channel)
+                yield _filtered(chunk)
                 return
             if ready or carried or not getattr(chunk, "choices", None):
                 yield chunk
@@ -261,8 +280,8 @@ class ModerationGate:
         if rest and last is not None:
             last = copy.deepcopy(last)  # 原块已下发，尾巴另起一块
             if not await review(rest):
-                yield _filtered(last)
                 await on_truncate(released, channel)
+                yield _filtered(last)
                 return
             for choice in getattr(last, "choices", None) or []:
                 delta = getattr(choice, "delta", None)

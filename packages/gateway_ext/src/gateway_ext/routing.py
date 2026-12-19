@@ -78,6 +78,83 @@ def _check_embeddings(data: dict[str, Any], dimensions: int | None) -> None:
         data["dimensions"] = dimensions
 
 
+_OUTPUT_FIELDS = {"max_tokens", "max_completion_tokens", "max_output_tokens"}
+
+
+def _check_chat(data: dict[str, Any], call_type: str) -> None:
+    extra = data.get("extra_body")
+    if isinstance(extra, dict) and extra.keys() & (
+        _OUTPUT_FIELDS
+        | {
+            "messages",
+            "input",
+            "prompt",
+            "instructions",
+            "system",
+            "tools",
+            "functions",
+            "model",
+            "stream",
+            "n",
+            "temperature",
+            "top_p",
+            "stop",
+            "tool_choice",
+            "response_format",
+            "timeout",
+            "max_retries",
+        }
+    ):
+        raise _reject(400, "invalid_request_error", "受管参数必须使用顶层字段")
+    if data.get("stream") is not None and type(data["stream"]) is not bool:
+        raise _reject(400, "invalid_request_error", "stream 必须为布尔值")
+    if data.get("stream") is None:
+        data["stream"] = False
+    if call_type in ("responses", "aresponses"):
+        if not data.get("input") and not data.get("previous_response_id"):
+            raise _reject(400, "invalid_request_error", "请提供 input 或上一轮响应 ID")
+    elif call_type in ("text_completion", "atext_completion"):
+        if not data.get("prompt"):
+            raise _reject(400, "invalid_request_error", "请提供非空 prompt")
+    else:
+        messages = data.get("messages")
+        if not isinstance(messages, list) or not messages:
+            raise _reject(400, "invalid_request_error", "请提供非空 messages 数组")
+        for msg in messages:
+            if not isinstance(msg, dict) or msg.get("role") not in (
+                "user",
+                "assistant",
+                "system",
+                "developer",
+                "tool",
+                "function",
+            ):
+                raise _reject(400, "invalid_request_error", "请检查消息和角色")
+            body = msg.get("content")
+            if not (
+                isinstance(body, str)
+                or (isinstance(body, list) and body and all(isinstance(v, dict) for v in body))
+                or (msg["role"] == "assistant"
+                and (msg.get("tool_calls") or msg.get("function_call")))
+            ):
+                raise _reject(400, "invalid_request_error", "消息应包含文本、内容块或工具调用")
+    bounds = [data[k] for k in _OUTPUT_FIELDS if data.get(k) is not None]
+    if len(bounds) > 1 or any(type(v) is not int or not 1 <= v <= 2**31 - 1 for v in bounds):
+        raise _reject(400, "invalid_request_error", "输出上限只允许指定一个正整数")
+    count = data.get("n")
+    if count is not None and (type(count) is not int or not 1 <= count <= 128):
+        raise _reject(400, "invalid_request_error", "n 应为 1 到 128 之间的整数")
+    for name, high in (("temperature", 2), ("top_p", 1)):
+        value = data.get(name)
+        if value is not None and (type(value) not in (int, float) or not 0 <= value <= high):
+            raise _reject(400, "invalid_request_error", f"{name} 应为 0 到 {high} 之间的数值")
+    stop = data.get("stop")
+    if stop is not None and not (
+        _positive_text(stop) or (isinstance(stop, list) and stop and all(map(_positive_text, stop)))
+    ):
+        raise _reject(400, "invalid_request_error", "stop 应为非空文本或文本数组")
+
+
 def _check_context(model: str, data: dict[str, Any], limit: int, mode: str) -> None:
     # 向量按每条文本，重排按每对查询与文档，对话计入显式输出上限。
     if mode == "embedding":
@@ -89,7 +166,15 @@ def _check_context(model: str, data: dict[str, Any], limit: int, mode: str) -> N
         )
     else:
         total = count_tokens(model, messages=data["messages"]) if data.get("messages") else 0
-        for field in ("input", "prompt", "system", "tools", "instructions"):
+        for field in (
+            "input",
+            "prompt",
+            "system",
+            "tools",
+            "functions",
+            "instructions",
+            "response_format",
+        ):
             if field in data:
                 total += count_tokens(
                     model, text=json.dumps(data[field], ensure_ascii=False, default=str)
@@ -157,6 +242,8 @@ def check_request(router: Any, data: dict[str, Any], call_type: str) -> bool:
     def minimum(name: str) -> int | None:
         return min((i[name] for i in managed if i.get(name) is not None), default=None)
 
+    if mode == "chat" and managed:
+        _check_chat(data, call_type)
     if mode != "chat":
         # 不能通过提供商的额外参数覆盖已经检查过的正文、维度或模型。
         extra = data.get("extra_body")
