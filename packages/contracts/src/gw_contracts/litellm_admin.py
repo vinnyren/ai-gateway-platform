@@ -100,6 +100,10 @@ class LiteLLMAdmin:
             raise LiteLLMAdminError(response.status_code, response.text)
         return response.json()
 
+    async def liveliness(self) -> None:
+        """仅检查代理进程，不发起模型调用。"""
+        await self._call("GET", "/health/liveliness")
+
     # ---- team ----
 
     async def team_info(self, team_id: str) -> dict[str, Any]:

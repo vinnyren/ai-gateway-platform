@@ -15,10 +15,10 @@ from portal_fakes import FakeIdP
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+import portal_api.payments.service as service
 from gw_domain.payments import Channel
 from gw_domain.plans import BILLING_TZ
 from portal_api.models import CustomerOrgStatus
-from portal_api.payments import service
 from portal_api.payments.base import (
     Ack,
     BillKind,

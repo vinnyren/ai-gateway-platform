@@ -4835,6 +4835,100 @@
         "title": "RetentionRequestIn",
         "type": "object"
       },
+      "Retry": {
+        "properties": {
+          "exit_code": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exit Code"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "requested_at": {
+            "format": "date-time",
+            "title": "Requested At",
+            "type": "string"
+          },
+          "requested_by": {
+            "title": "Requested By",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "integer"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "task",
+          "run_id",
+          "requested_at",
+          "requested_by",
+          "started_at",
+          "finished_at",
+          "exit_code"
+        ],
+        "title": "Retry",
+        "type": "object"
+      },
+      "RetryRequest": {
+        "properties": {
+          "note": {
+            "maxLength": 500,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Note",
+            "type": "string"
+          },
+          "run_id": {
+            "exclusiveMinimum": 0.0,
+            "title": "Run Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "run_id",
+          "note"
+        ],
+        "title": "RetryRequest",
+        "type": "object"
+      },
       "RevokeOut": {
         "properties": {
           "onboarding_closed": {
@@ -4923,6 +5017,78 @@
         "title": "RoleRef",
         "type": "object"
       },
+      "Run": {
+        "properties": {
+          "difference_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Difference Micros"
+          },
+          "differences": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Differences"
+          },
+          "exit_code": {
+            "title": "Exit Code",
+            "type": "integer"
+          },
+          "finished_at": {
+            "format": "date-time",
+            "title": "Finished At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "last_success_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Success At"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "task",
+          "started_at",
+          "finished_at",
+          "exit_code",
+          "last_success_at",
+          "differences",
+          "difference_micros"
+        ],
+        "title": "Run",
+        "type": "object"
+      },
       "SandboxPayIn": {
         "properties": {
           "amount_micros": {
@@ -5007,6 +5173,29 @@
           "per_request"
         ],
         "title": "SellPriceOut",
+        "type": "object"
+      },
+      "ServiceStatus": {
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "elapsed_ms": {
+            "title": "Elapsed Ms",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "available",
+          "elapsed_ms"
+        ],
+        "title": "ServiceStatus",
         "type": "object"
       },
       "SignoffIn": {
@@ -5560,6 +5749,66 @@
         ],
         "title": "SubjectType",
         "type": "string"
+      },
+      "TaskStatus": {
+        "properties": {
+          "group": {
+            "title": "Group",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "latest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Run"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "minutes": {
+            "title": "Minutes",
+            "type": "integer"
+          },
+          "retry": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Retry"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "retryable": {
+            "title": "Retryable",
+            "type": "boolean"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task",
+          "label",
+          "group",
+          "minutes",
+          "state",
+          "latest",
+          "retry",
+          "retryable"
+        ],
+        "title": "TaskStatus",
+        "type": "object"
       },
       "TokenCidrsIn": {
         "properties": {
@@ -10719,6 +10968,155 @@
           }
         },
         "summary": "Set Onboarding"
+      }
+    },
+    "/api/v1/operations/services": {
+      "get": {
+        "description": "仅探测预先配置的服务。响应中不传递地址、异常文本或运行参数。",
+        "operationId": "services_api_v1_operations_services_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ServiceStatus"
+                  },
+                  "title": "Response Services Api V1 Operations Services Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Services"
+      }
+    },
+    "/api/v1/operations/tasks": {
+      "get": {
+        "operationId": "task_overview_api_v1_operations_tasks_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TaskStatus"
+                  },
+                  "title": "Response Task Overview Api V1 Operations Tasks Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Task Overview"
+      }
+    },
+    "/api/v1/operations/tasks/{task}/history": {
+      "get": {
+        "operationId": "task_history_api_v1_operations_tasks__task__history_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task",
+            "required": true,
+            "schema": {
+              "title": "Task",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Run"
+                  },
+                  "title": "Response Task History Api V1 Operations Tasks  Task  History Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Task History"
+      }
+    },
+    "/api/v1/operations/tasks/{task}/retry": {
+      "post": {
+        "operationId": "retry_task_api_v1_operations_tasks__task__retry_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task",
+            "required": true,
+            "schema": {
+              "title": "Task",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Retry"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Retry Task"
       }
     },
     "/api/v1/payment-orders": {

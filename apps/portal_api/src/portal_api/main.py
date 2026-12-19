@@ -29,6 +29,7 @@ from portal_api.api import (
     plan_routes,
     price_routes,
     report_routes,
+    run_routes,
     sms_routes,
     staff_routes,
 )
@@ -191,6 +192,7 @@ def create_app(
     app.state.channel_box = channels.SecretBox.from_settings(settings)
     app.state.kyc_verifier = kyc.build_verifier(settings)
     app.include_router(router)
+    app.include_router(run_routes.router)
     app.include_router(approval_routes.router)
     app.include_router(content_routes.router)
     app.include_router(report_routes.router)

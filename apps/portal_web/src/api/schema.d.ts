@@ -1452,6 +1452,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/operations/services": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Services
+         * @description 仅探测预先配置的服务。响应中不传递地址、异常文本或运行参数。
+         */
+        get: operations["services_api_v1_operations_services_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Task Overview */
+        get: operations["task_overview_api_v1_operations_tasks_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/tasks/{task}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Task History */
+        get: operations["task_history_api_v1_operations_tasks__task__history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/tasks/{task}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retry Task */
+        post: operations["retry_task_api_v1_operations_tasks__task__retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/payment-orders": {
         parameters: {
             query?: never;
@@ -3974,6 +4045,35 @@ export interface components {
             /** Retain */
             retain: boolean;
         };
+        /** Retry */
+        Retry: {
+            /** Exit Code */
+            exit_code: number | null;
+            /** Finished At */
+            finished_at: string | null;
+            /** Id */
+            id: number;
+            /**
+             * Requested At
+             * Format: date-time
+             */
+            requested_at: string;
+            /** Requested By */
+            requested_by: string;
+            /** Run Id */
+            run_id: number;
+            /** Started At */
+            started_at: string | null;
+            /** Task */
+            task: string;
+        };
+        /** RetryRequest */
+        RetryRequest: {
+            /** Note */
+            note: string;
+            /** Run Id */
+            run_id: number;
+        };
         /** RevokeOut */
         RevokeOut: {
             /** Onboarding Closed */
@@ -4021,6 +4121,31 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** Run */
+        Run: {
+            /** Difference Micros */
+            difference_micros: number | null;
+            /** Differences */
+            differences: number | null;
+            /** Exit Code */
+            exit_code: number;
+            /**
+             * Finished At
+             * Format: date-time
+             */
+            finished_at: string;
+            /** Id */
+            id: number;
+            /** Last Success At */
+            last_success_at: string | null;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Task */
+            task: string;
+        };
         /** SandboxPayIn */
         SandboxPayIn: {
             /** Amount Micros */
@@ -4045,6 +4170,15 @@ export interface components {
             reasoning: number | null;
             /** Tiers */
             tiers: components["schemas"]["PriceTierOut"][];
+        };
+        /** ServiceStatus */
+        ServiceStatus: {
+            /** Available */
+            available: boolean;
+            /** Elapsed Ms */
+            elapsed_ms: number;
+            /** Name */
+            name: string;
         };
         /** SignoffIn */
         SignoffIn: {
@@ -4236,6 +4370,23 @@ export interface components {
          * @enum {string}
          */
         SubjectType: "individual" | "enterprise";
+        /** TaskStatus */
+        TaskStatus: {
+            /** Group */
+            group: string;
+            /** Label */
+            label: string;
+            latest: components["schemas"]["Run"] | null;
+            /** Minutes */
+            minutes: number;
+            retry: components["schemas"]["Retry"] | null;
+            /** Retryable */
+            retryable: boolean;
+            /** State */
+            state: string;
+            /** Task */
+            task: string;
+        };
         /** TokenCidrsIn */
         TokenCidrsIn: {
             /** Allowed Cidrs */
@@ -7523,6 +7674,114 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OnboardingOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    services_api_v1_operations_services_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceStatus"][];
+                };
+            };
+        };
+    };
+    task_overview_api_v1_operations_tasks_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskStatus"][];
+                };
+            };
+        };
+    };
+    task_history_api_v1_operations_tasks__task__history_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                task: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Run"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retry_task_api_v1_operations_tasks__task__retry_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RetryRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Retry"];
                 };
             };
             /** @description Validation Error */

@@ -60,6 +60,15 @@ OPS = Menu(
             points=(_p("approval:read", "查看审批单"),),
         ),
         Menu(
+            "ops.runtime",
+            "运行中心",
+            "/ops/runtime",
+            points=(
+                _p("maintenance:read", "查看任务与告警"),
+                _p("maintenance:retry", "重试只读对账", grantable=False),
+            ),
+        ),
+        Menu(
             "ops.customers",
             "客户",
             children=(

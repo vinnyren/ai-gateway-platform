@@ -233,6 +233,7 @@ portal:
     # 审计链尾锚定（每日，UTC 日期为锚点名）
     anchorAuditSchedule: "47 0 * * *"
     # 账本自洽对账：有差异即 Job 失败告警
+    retryChecksSchedule: "*/2 * * * *"
     reconcileLedgerSchedule: "53 * * * *"
     # 支付：回调迟到的订单主动查单、超时关单、执行已批准的原路退款；有挂起单或退款失败即 Job 失败告警
     pollPaymentsSchedule: "*/2 * * * *"
@@ -510,6 +511,7 @@ monitoring:
     # 定时任务多久没有成功即告警（任务名 → 时长）；未列出的任务不做停摆告警
     jobStaleness:
       reconcile: 30m
+      retry-checks: 15m
       reconcile-ledger: 3h
       reconcile-payments: 30h
       poll-payments: 30m

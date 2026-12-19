@@ -59,6 +59,8 @@ class FakeLiteLLM:
             return httpx.Response(self.fail_next.pop(path), json={"error": "injected"})
         body = json.loads(request.content) if request.content else {}
         match path:
+            case "/health/liveliness":
+                return httpx.Response(200, json={"status": "ok"})
             case "/team/info":
                 team_id = request.url.params["team_id"]
                 if team_id not in self.teams:

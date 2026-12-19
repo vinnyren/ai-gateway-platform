@@ -5,6 +5,7 @@
     python -m portal_api.maintenance budget-guard
     python -m portal_api.maintenance sync-staff
     python -m portal_api.maintenance anchor-audit
+    python -m portal_api.maintenance retry-checks
     python -m portal_api.maintenance reconcile-ledger
     python -m portal_api.maintenance poll-payments
     python -m portal_api.maintenance reconcile-payments [--date YYYY-MM-DD]
@@ -79,7 +80,7 @@ from gw_contracts.content_archive import ObjectStore
 from gw_contracts.litellm_admin import LiteLLMAdmin
 from gw_domain.plans import BILLING_TZ
 from gw_domain.statements import Period, last_closed_period
-from portal_api import alerts, channels, notifications, sms
+from portal_api import alerts, channels, notifications, run_center, sms
 from portal_api import experiment_guard as guard
 from portal_api.approvals import reapply_approved
 from portal_api.audit_anchor import anchor_store, anchor_tail
@@ -552,6 +553,7 @@ def main(argv: list[str] | None = None) -> int:
             "sync-staff",
             "anchor-audit",
             "reconcile-ledger",
+            "retry-checks",
             "poll-payments",
             "reconcile-payments",
             "issue-statements",
@@ -580,6 +582,11 @@ def main(argv: list[str] | None = None) -> int:
     task = f"{args.task}-drill" if args.as_of else args.task
     FINDINGS.differences = FINDINGS.difference_micros = None
     started = datetime.now(UTC)
+    if args.task == "reconcile-payments":
+        if args.date is not None:
+            task = "reconcile-payments-manual"
+        else:
+            args.date = started.astimezone(BILLING_TZ).date() - timedelta(days=1)
     code = 1
     try:
         code = _dispatch(args)
@@ -607,7 +614,28 @@ async def _record_run(task: str, started: datetime, code: int) -> None:
         await engine.dispose()
 
 
+async def retry_checks(settings: Settings) -> int:
+    """按原计划任务的账日核对。重试结果单独保存，避免掩盖定时任务停摆。"""
+    engine = make_engine(settings.database_url)
+
+    async def check(task: str, original: datetime) -> int:
+        if task == "reconcile-ledger":
+            return await reconcile_ledger(settings)
+        if task == "reconcile-payments":
+            day = original.astimezone(BILLING_TZ).date() - timedelta(days=1)
+            return await reconcile_payments(settings, day)
+        raise ValueError("unexpected retry task")
+
+    try:
+        return await run_center.process_one(make_sessionmaker(engine), check)
+    finally:
+        FINDINGS.differences = FINDINGS.difference_micros = None
+        await engine.dispose()
+
+
 def _dispatch(args: argparse.Namespace) -> int:
+    if args.task == "retry-checks":
+        return asyncio.run(retry_checks(Settings()))
     if args.task == "shred-content":
         return asyncio.run(shred_content(Settings(), args.as_of, args.department))
     if args.task == "budget-guard":

@@ -179,3 +179,8 @@ p, auditor, staff_account, read
 p, platform_admin, staff_role, read
 p, platform_admin, staff_role, manage
 p, auditor, staff_role, read
+p, platform_admin, maintenance, read
+p, platform_admin, maintenance, retry
+p, operations, maintenance, read
+p, auditor, maintenance, read
+p, finance, maintenance, read
