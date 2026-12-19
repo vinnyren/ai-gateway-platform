@@ -38,16 +38,16 @@
 | GW-16 | 网关运行配置后台 | P1 | 部分 | [/admin/gateway](http://localhost:8890/admin/gateway) · `admin` | 按资源类型填写参数、预检与发布。仅支持已适配的运行参数。 | [zz-gateway](../../apps/portal_web/e2e/zz-gateway.e2e.ts) |
 | CH-01 | 渠道 CRUD 与启停 | P0 | 本地 | [/admin/channels](http://localhost:8890/admin/channels) · `admin` | 按模型创建渠道，填写端点、密钥和权重。启停后检查投影结果再归档。 | [staff-products](../../apps/portal_web/e2e/staff-products.e2e.ts) |
 | CH-02 | 渠道健康探测 | P0 | 部分 | [/admin/channels](http://localhost:8890/admin/channels) · `admin` | 真实用量和主动试跑分开查看。反复假恢复后的自动工单仍缺。 | [model-releases](../../apps/portal_web/e2e/model-releases.e2e.ts) |
-| CH-03 | 模型目录 | P0 | 本地 | [/admin/catalog](http://localhost:8890/admin/catalog) · `admin` | 维护大小模型、向量、重排目录，核对能力、文档、公开版本和价格。 | [zzzz-product](../../apps/portal_web/e2e/zzzz-product.e2e.ts) |
+| CH-03 | 模型目录 | P0 | 本地 | [/admin/catalog](http://localhost:8890/admin/catalog) · `admin` | 从渠道与价目中选择候选模型。核对能力、上下文、输出上限与接入文档。向量模型用文本输入和向量输出，重排模型需增加文档列表并输出评分。 | [zzzz-product](../../apps/portal_web/e2e/zzzz-product.e2e.ts) |
 | CH-04 | 双轨凭据建档 | P1 | 部分 | [/admin/channels](http://localhost:8890/admin/channels) · `admin` | 分开建按量和订阅端点，使用对应凭证。尚未覆盖全部厂商防误配检查。 | [model-releases](../../apps/portal_web/e2e/model-releases.e2e.ts) |
 | CH-05 | 上游凭证管理 | P0 | 部分 | [/admin/channels](http://localhost:8890/admin/channels) · `admin` | 只写入新凭证，检查轮换、到期和回读。合同折扣到期联动不完整。 | [model-releases](../../apps/portal_web/e2e/model-releases.e2e.ts) |
 | CH-06 | 渠道测试台 | P0 | 兼容 | [/admin/channels](http://localhost:8890/admin/channels) · `admin` | 绑定连接后选版本试跑，核对耗时、计量与协议。外部调用需独立验证。 | [model-releases](../../apps/portal_web/e2e/model-releases.e2e.ts) |
 | CH-07 | 验真准入卡点 | P1 | 部分 | [/admin/channels](http://localhost:8890/admin/channels) · `admin` | 对话商品要求有效正式验真。旧存量渠道与非对话类型覆盖范围不同。 | [model-releases](../../apps/portal_web/e2e/model-releases.e2e.ts) |
-| CH-08 | 模型上下架流程 | P1 | 本地 | [/admin/catalog](http://localhost:8890/admin/catalog) · `admin` | 设置版本、组织比例和公告，交由第二人发布。下架前选择替代并说明迁移。 | [zzzz-product](../../apps/portal_web/e2e/zzzz-product.e2e.ts) |
+| CH-08 | 模型上下架流程 | P1 | 本地 | [/admin/catalog](http://localhost:8890/admin/catalog) · `admin` | 填写版本、授权单编号、变更和公告。通过检查后提交，另一位运营人员在待复核中发布。目录灰度只影响展示，流量比例请在渠道页设置。下架前填写迁移方案。 | [zzzz-product](../../apps/portal_web/e2e/zzzz-product.e2e.ts) |
 | CH-09 | 自托管渠道纳管 | P1 | 兼容 | [/admin/channels](http://localhost:8890/admin/channels) · `admin` | 自托管端点按兼容协议建档，需对实际推理服务回归。 | [model-releases](../../apps/portal_web/e2e/model-releases.e2e.ts) |
 | CH-10 | 上游余额/配额同步 | P1 | 部分 | [/admin/channels](http://localhost:8890/admin/channels) · `admin` | 查看连接、配额池和余量。厂商实时余额采集适配器待补。 | [model-releases](../../apps/portal_web/e2e/model-releases.e2e.ts) |
 | CH-11 | 上游价格同步 | P1 | 部分 | [/admin/price-books](http://localhost:8890/admin/price-books) · `admin` | 按行填写厂商报价，比较差异并下载报告。尚未定时抓取官方报价。 | [staff-products](../../apps/portal_web/e2e/staff-products.e2e.ts) |
-| CH-12 | 上架 SKU 管理 | P1 | 部分 | [/admin/catalog](http://localhost:8890/admin/catalog) · `admin` | 单品、组合或套餐均核对供给、授权和价格。自动编排与存量价值迁移未齐。 | [zzzz-product](../../apps/portal_web/e2e/zzzz-product.e2e.ts) |
+| CH-12 | 上架 SKU 管理 | P1 | 部分 | [/admin/catalog](http://localhost:8890/admin/catalog) · `admin` | 组合至少选两个成员，需单独部署组合别名和按次价。套餐须匹配授权模型与额度。发布前核对七天内的试跑、当前价目与回读。自动编排与存量价值迁移未齐。 | [zzzz-product](../../apps/portal_web/e2e/zzzz-product.e2e.ts) |
 | CH-13 | 提供商日预算与动态限流 | P1 | 部分 | [/admin/routing](http://localhost:8890/admin/routing) · `admin` | 设置部署预算、并发和限流，检查拒绝原因。自适应调速待补。 | [model-releases](../../apps/portal_web/e2e/model-releases.e2e.ts) |
 | RT-01 | 路由策略引擎 | P0 | 本地 | [/admin/routing](http://localhost:8890/admin/routing) · `admin` | 按业务目标配置选路，先仿真，审批后检查生效版本。 | [routing](../../apps/portal_web/e2e/routing.e2e.ts) |
 | RT-02 | 熔断器 | P0 | 部分 | [/admin/routing](http://localhost:8890/admin/routing) · `admin` | 设置失败阈值与冷却，查看尝试轨迹。缺少多实例半开过程的完整可视化。 | [routing](../../apps/portal_web/e2e/routing.e2e.ts) |
@@ -131,7 +131,7 @@
 | OBS-05 | 留存策略引擎 | P0 | 部分 | [/admin/governance](http://localhost:8890/admin/governance) · `admin` | 核对留存期限、冻结、解除及存储证据。销毁和基础设施保持只读。 | [insights](../../apps/portal_web/e2e/insights.e2e.ts) |
 | OBS-06 | 回放与导出 | P1 | 部分 | [/admin/lens](http://localhost:8890/admin/lens) · `admin` | 查看时间线并导出调查证据，跨提供商生产回放未验。 | [insights](../../apps/portal_web/e2e/insights.e2e.ts) |
 | OBS-07 | 质量抽检 | P2 | 部分 | [/admin/intelligence](http://localhost:8890/admin/intelligence) · `admin` | 查看评测与人工复核样本。质量评分自动回流调度待补。 | [insights](../../apps/portal_web/e2e/insights.e2e.ts) |
-| OBS-08 | 日志采样与全量策略 | P0 | 部分 | [/admin/departments](http://localhost:8890/admin/departments) · `admin` | 计量和审计全量保留，按授权设置部门正文采样。客户全量规则未齐。 | [insights](../../apps/portal_web/e2e/insights.e2e.ts) |
+| OBS-08 | 日志采样与全量策略 | P0 | 部分 | [/admin/departments](http://localhost:8890/admin/departments) · `admin` | 计量和审计全量记录。部门正文采样需审批，客户组织按现有留存策略处理，暂不支持逐组织调低采样率。 | [insights](../../apps/portal_web/e2e/insights.e2e.ts) |
 | OBS-09 | 单调用诊断瀑布 | P1 | 本地 | [/admin/insights](http://localhost:8890/admin/insights) · `admin` | 按请求查看重试、渠道和耗时，缺失阶段不会推测耗时。 | [insights](../../apps/portal_web/e2e/insights.e2e.ts) |
 | OBS-10 | 团队级日志路由与 opt-out | P1 | 部分 | [/admin/customer-management](http://localhost:8890/admin/customer-management) · `admin` | 可关闭外部观测转发，保留计量与审计。按团队多目的地投递待补。 | [insights](../../apps/portal_web/e2e/insights.e2e.ts) |
 | OBS-11 | 智能观测层（Lens 净室复刻） | P1 | 部分 | [/admin/lens-insights](http://localhost:8890/admin/lens-insights) · `admin` | 查看组织摘要、异常信号及成本，开发者时间线按角色单独开放。未核实上游全部功能等价。 | [lens](../../apps/portal_web/e2e/lens.e2e.ts) |

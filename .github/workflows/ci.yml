@@ -106,6 +106,10 @@ jobs:
           uv run ruff format --check .
       - name: mypy
         run: uv run mypy packages apps tools/e2e tools/supply_chain tools/ci
+      - name: 核对功能编号、优先级和演示入口
+        run: |
+          uv run python tools/e2e/feature_report.py
+          git diff --exit-code -- docs/verification/shuheng-items.md docs/verification/shuheng-items.html
       - name: 分层与依赖约束
         run: uv run lint-imports
       - name: 等待 SeaweedFS

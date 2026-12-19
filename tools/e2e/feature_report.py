@@ -69,6 +69,7 @@ KEYS = {
 
 
 def main() -> None:
+    routes = (WEB / "src/router.ts").read_text()
     src = (WEB / "src/featureGuide.ts").read_text()
     rows = [
         json.loads(line.strip().removesuffix(","))
@@ -117,6 +118,7 @@ def main() -> None:
         case = BROWSER.get(key, BROWSER[key.split("-")[0]])
         file = WEB / f"e2e/{case}.e2e.ts"
         assert file.is_file()
+        assert re.search(r"""page\(\s*["']""" + re.escape(page) + r"""["']""", routes), key
         entry = "/admin/" + page
         url = "http://localhost:8890" + entry
         user = (
