@@ -2035,6 +2035,62 @@
         "title": "DepartmentPatch",
         "type": "object"
       },
+      "Difference": {
+        "properties": {
+          "changed": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Changed",
+            "type": "array"
+          },
+          "current": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current"
+          },
+          "kind": {
+            "enum": [
+              "models",
+              "channels"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "published": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published"
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "changed",
+          "current",
+          "published"
+        ],
+        "title": "Difference",
+        "type": "object"
+      },
       "Dimension": {
         "enum": [
           "department",
@@ -4815,6 +4871,64 @@
         "title": "RejectIn",
         "type": "object"
       },
+      "Report": {
+        "properties": {
+          "as_of": {
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "changed": {
+            "title": "Changed",
+            "type": "integer"
+          },
+          "checked_at": {
+            "format": "date-time",
+            "title": "Checked At",
+            "type": "string"
+          },
+          "compared": {
+            "title": "Compared",
+            "type": "integer"
+          },
+          "differences": {
+            "items": {
+              "$ref": "#/components/schemas/Difference"
+            },
+            "title": "Differences",
+            "type": "array"
+          },
+          "missing": {
+            "title": "Missing",
+            "type": "integer"
+          },
+          "new": {
+            "title": "New",
+            "type": "integer"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "source",
+          "as_of",
+          "checked_at",
+          "version",
+          "compared",
+          "changed",
+          "missing",
+          "new",
+          "differences"
+        ],
+        "title": "Report",
+        "type": "object"
+      },
       "RetentionRequestIn": {
         "properties": {
           "reason": {
@@ -5357,6 +5471,44 @@
         "title": "SmsMessageOut",
         "type": "object"
       },
+      "Snapshot": {
+        "additionalProperties": false,
+        "properties": {
+          "as_of": {
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "channels": {
+            "additionalProperties": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Channels",
+            "type": "object"
+          },
+          "models": {
+            "additionalProperties": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Models",
+            "type": "object"
+          },
+          "source": {
+            "maxLength": 180,
+            "minLength": 1,
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "as_of"
+        ],
+        "title": "Snapshot",
+        "type": "object"
+      },
       "StaffAccountOut": {
         "properties": {
           "created_at": {
@@ -5749,6 +5901,56 @@
         ],
         "title": "SubjectType",
         "type": "string"
+      },
+      "Summary": {
+        "properties": {
+          "as_of": {
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "changed": {
+            "title": "Changed",
+            "type": "integer"
+          },
+          "checked_at": {
+            "format": "date-time",
+            "title": "Checked At",
+            "type": "string"
+          },
+          "compared": {
+            "title": "Compared",
+            "type": "integer"
+          },
+          "missing": {
+            "title": "Missing",
+            "type": "integer"
+          },
+          "new": {
+            "title": "New",
+            "type": "integer"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "source",
+          "as_of",
+          "checked_at",
+          "version",
+          "compared",
+          "changed",
+          "missing",
+          "new"
+        ],
+        "title": "Summary",
+        "type": "object"
       },
       "TaskStatus": {
         "properties": {
@@ -11559,6 +11761,100 @@
           }
         },
         "summary": "Get Version"
+      }
+    },
+    "/api/v1/price-books/{version}/calibration": {
+      "get": {
+        "operationId": "previous_calibration_api_v1_price_books__version__calibration_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "title": "Version",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Summary"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Previous Calibration Api V1 Price Books  Version  Calibration Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Previous Calibration"
+      },
+      "post": {
+        "operationId": "calibrate_api_v1_price_books__version__calibration_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "title": "Version",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Snapshot"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Report"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Calibrate"
       }
     },
     "/api/v1/price-books/{version}/quote": {

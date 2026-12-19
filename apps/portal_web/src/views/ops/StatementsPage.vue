@@ -4,6 +4,7 @@ import { computed, ref } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 
 import { api, download, errorText, unwrap } from '../../api/client'
+import StatementPrint from '../../StatementPrint.vue'
 import type { Schemas } from '../../api/client'
 import { formatMicros, formatTime, statusLabel } from '../../format'
 import ActionDialog from '../../staff/ActionDialog.vue'
@@ -111,6 +112,7 @@ const columns = [
       <template #id="{ row }">
         <div class="flex gap-1">
           <SButton size="sm" variant="ghost" @click="exportStatement(row)">导出</SButton>
+          <StatementPrint :bill="row" />
           <template v-if="row.status === 'issued'">
             <ActionDialog
               v-if="can('statement:settle_request')"

@@ -184,3 +184,49 @@ async def test_maker_checker_and_permissions(
 
     assert (await client.get("/api/v1/price-books/current", headers=auditor)).status_code == 200
     assert (await client.get("/api/v1/price-books/current", headers=nobody)).status_code == 403
+
+
+async def test_calibration_snapshot(
+    client: httpx.AsyncClient, ops: dict[str, str], fin: dict[str, str]
+) -> None:
+    await _publish(client, ops, fin, _content())
+    url = "/api/v1/price-books/1/calibration"
+    assert (await client.get(url, headers=fin)).json() is None
+    body = {
+        "source": "模拟厂商价",
+        "as_of": "2026-01-01",
+        "models": {
+            "chat": {**_rule(2_000_000, 8_000_000), "per_request": 0},
+            "extra": _rule(10, 11),
+        },
+    }
+    assert (await client.post(url, json=body, headers=fin)).status_code == 403
+    invalid_rows: list[dict[str, Any]] = [
+        {"as_of": "2999-01-01"},
+        {"source": "   "},
+        {"models": {}},
+        {"models": {"chat": _rule(-1, 1)}},
+    ]
+    for invalid in invalid_rows:
+        assert (await client.post(url, json={**body, **invalid}, headers=ops)).status_code == 422
+    first = (await client.post(url, json=body, headers=ops)).json()
+    assert first["compared"] == 1 and first["changed"] == 0
+    assert first["missing"] == 1 and first["new"] == 1
+    data = {
+        **body,
+        "channels": {"chan-a": _rule(250_000, 1_000_000, "CNY")},
+        "models": {
+            "chat": {
+                **_rule(2_000_000, 8_000_000),
+                "tiers": [{"when_input_tokens_gt": 32, "input": 3, "output": 9}],
+            }
+        },
+    }
+    result = (await client.post(url, json=data, headers=ops)).json()
+    assert result["compared"] == result["changed"] == 2
+    assert [d["changed"] for d in result["differences"]] == [["tiers"], ["currency"]]
+    summary = (await client.get(url, headers=fin)).json()
+    assert "differences" not in summary and summary["changed"] == 2
+    assert (await client.get("/api/v1/price-books/current", headers=fin)).json()[
+        "content"
+    ] == _content()

@@ -7,6 +7,7 @@ import { api, errorText, unwrap } from '../../api/client'
 import type { Schemas } from '../../api/client'
 import { formatMicros, formatTime } from '../../format'
 import ActionDialog from '../../staff/ActionDialog.vue'
+import CalibrationCard from './CalibrationCard.vue'
 import JsonView from '../../staff/JsonView.vue'
 import { parseJsonObject } from '../../staff/json'
 import { useLatestPriceBook, useStaff } from '../../staff/perms'
@@ -121,6 +122,7 @@ const columns = [
       </div>
     </SCard>
 
+    <CalibrationCard v-if="latest !== null" :key="latest" :version="latest" />
     <SDrawer
       :open="viewing !== null"
       side="right"

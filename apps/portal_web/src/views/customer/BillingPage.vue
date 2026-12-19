@@ -5,6 +5,7 @@ import QRCode from 'qrcode'
 
 import { accessToken, session, webConfig } from '../../auth'
 import { api, errorText, unwrap } from '../../api/client'
+import StatementPrint from '../../StatementPrint.vue'
 import type { Schemas } from '../../api/client'
 import { useOrg } from '../../composables/org'
 import { formatMicros, formatTime, parseYuan, statusLabel } from '../../format'
@@ -282,7 +283,7 @@ const firstError = computed(() =>
         <template #amount_due_micros="{ value }"><span class="tabular-nums">{{ formatMicros(Number(value)) }}</span></template>
         <template #paid_micros="{ value }"><span class="tabular-nums">{{ formatMicros(Number(value)) }}</span></template>
         <template #status="{ value }">{{ statusLabel(String(value)) }}</template>
-        <template #id="{ row }"><SButton size="sm" variant="ghost" @click="exportStatement(row)">导出 Excel</SButton></template>
+        <template #id="{ row }"><SButton size="sm" variant="ghost" @click="exportStatement(row)">导出 Excel</SButton><StatementPrint :bill="row" /></template>
         <template #empty><SEmpty title="暂无账单" /></template>
       </STable>
     </SCard>

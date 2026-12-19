@@ -1719,6 +1719,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/price-books/{version}/calibration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Previous Calibration */
+        get: operations["previous_calibration_api_v1_price_books__version__calibration_get"];
+        put?: never;
+        /** Calibrate */
+        post: operations["calibrate_api_v1_price_books__version__calibration_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/price-books/{version}/quote": {
         parameters: {
             query?: never;
@@ -2957,6 +2975,26 @@ export interface components {
             /** Parent Id */
             parent_id?: string | null;
         };
+        /** Difference */
+        Difference: {
+            /** Changed */
+            changed: string[];
+            /** Current */
+            current: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "models" | "channels";
+            /** Name */
+            name: string;
+            /** Published */
+            published: {
+                [key: string]: unknown;
+            } | null;
+        };
         /**
          * Dimension
          * @enum {string}
@@ -4038,6 +4076,33 @@ export interface components {
             /** Note */
             note: string;
         };
+        /** Report */
+        Report: {
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+            /** Changed */
+            changed: number;
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+            /** Compared */
+            compared: number;
+            /** Differences */
+            differences: components["schemas"]["Difference"][];
+            /** Missing */
+            missing: number;
+            /** New */
+            new: number;
+            /** Source */
+            source: string;
+            /** Version */
+            version: number;
+        };
         /** RetentionRequestIn */
         RetentionRequestIn: {
             /** Reason */
@@ -4227,6 +4292,28 @@ export interface components {
             /** Template */
             template: string;
         };
+        /** Snapshot */
+        Snapshot: {
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+            /** Channels */
+            channels?: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
+            /** Models */
+            models?: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
+            /** Source */
+            source: string;
+        };
         /** StaffAccountOut */
         StaffAccountOut: {
             /**
@@ -4370,6 +4457,31 @@ export interface components {
          * @enum {string}
          */
         SubjectType: "individual" | "enterprise";
+        /** Summary */
+        Summary: {
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+            /** Changed */
+            changed: number;
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+            /** Compared */
+            compared: number;
+            /** Missing */
+            missing: number;
+            /** New */
+            new: number;
+            /** Source */
+            source: string;
+            /** Version */
+            version: number;
+        };
         /** TaskStatus */
         TaskStatus: {
             /** Group */
@@ -8121,6 +8233,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PriceBookOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    previous_calibration_api_v1_price_books__version__calibration_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                version: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Summary"] | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    calibrate_api_v1_price_books__version__calibration_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                version: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Snapshot"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Report"];
                 };
             };
             /** @description Validation Error */

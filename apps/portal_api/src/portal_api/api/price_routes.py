@@ -3,12 +3,15 @@
 发布走通用审批（/api/v1/approvals/{id}/approve）；批准后生成新的不可变版本。
 """
 
+from datetime import datetime
+
 from fastapi import APIRouter, HTTPException, Request, status
 from sqlalchemy import select
 
-from gw_domain.price_book import PriceBook
+from gw_domain.plans import BILLING_TZ
+from gw_domain.price_book import PriceBook, PriceBookError
 from gw_domain.pricing import Usage, compute_amount
-from portal_api import approvals
+from portal_api import approvals, audit, calibration
 from portal_api.api.deps import ActorDep, PrincipalDep, SessionDep, require
 from portal_api.api.schemas import (
     ApprovalOut,
@@ -103,3 +106,40 @@ async def quote(
             raise HTTPException(status.HTTP_404_NOT_FOUND, "channel is not priced")
         cost = compute_amount(cost_rule, usage)
     return QuoteOut(version=book_row.version, sell_micros=sell, cost_micros=cost)
+
+
+@router.get("/price-books/{version}/calibration")
+async def previous_calibration(
+    version: str, request: Request, session: SessionDep, principal: PrincipalDep
+) -> calibration.Summary | None:
+    book = await _version(request, session, principal, version)
+    return await calibration.last_check(session, book.version)
+
+
+@router.post("/price-books/{version}/calibration")
+async def calibrate(
+    version: str,
+    body: calibration.Snapshot,
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    actor: ActorDep,
+) -> calibration.Report:
+    book = await _version(request, session, principal, version)
+    await require(request, session, principal, None, *PRICE_BOOK_PUBLISH.submit_permission)
+    try:
+        report = calibration.compare(
+            PriceBook.parse(book.content), book.version, body, datetime.now(BILLING_TZ)
+        )
+    except PriceBookError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    await audit.append(
+        session,
+        actor,
+        calibration.ACTION,
+        "price_book",
+        str(book.version),
+        after=report.model_dump(mode="json", exclude={"differences"}),
+    )
+    await session.commit()
+    return report
