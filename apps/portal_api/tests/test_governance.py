@@ -14,6 +14,7 @@ from pydantic import ValidationError
 
 from portal_api import governance as g
 from portal_api.api.governance_routes import router
+from portal_api.invoice import InvoiceLine
 from portal_api.models import AuditLog
 from portal_api.settings import Settings
 
@@ -141,7 +142,85 @@ def test_whitelabel_hidden_even_without_credentials() -> None:
         ("GET", "months/2025-01/allocation.csv"),
         ("POST", "months/2025-01/invoice"),
         ("POST", "months/2025-01/decision"),
+        ("POST", "months/2025-01/tolerance"),
+        ("POST", "months/2025-01/receipt"),
         ("GET", "retention"),
         ("POST", "retention/review"),
     ]:
         assert client.request(method, "/api/v1/governance/" + path, json={}).status_code == 404
+
+
+def _line(dept: str, channel: str, amount: str, **overrides: str) -> InvoiceLine:
+    return InvoiceLine.model_validate(
+        {
+            "department_id": dept,
+            "channel_id": channel,
+            "supplier": channel,
+            "contract_version": "2025-01",
+            "line_no": "L1",
+            "currency": "CNY",
+            "original": amount,
+            "deduction": "0",
+            "fx_rate": "1",
+            "adjustment_reason": "",
+        }
+        | overrides
+    )
+
+
+def test_equal_totals_cannot_hide_group_differences() -> None:
+    rows = [_row(60_000_000), _row(40_000_000, department_id="d2", channel_id="b")]
+    base = _report(rows)
+    with pytest.raises(HTTPException) as exc:
+        _invoice(base)
+    assert exc.value.status_code == 409
+    body = g.InvoiceIn(
+        reference="A+B",
+        revision=base.revision,
+        note="核算",
+        lines=[_line("d1", "c", "50"), _line("d2", "b", "50")],
+    )
+    pending = _report(rows, g.transition(base, body, "a"))
+    assert pending.difference_yuan == "0.000000"
+    assert [i.difference_yuan for i in pending.groups] == ["10.000000", "-10.000000"]
+    assert len(pending.blockers) == 2 and not pending.allocated_yuan
+    with pytest.raises(HTTPException):
+        _approve(pending)
+
+
+def test_exact_group_split_and_foreign_currency() -> None:
+    rows = [_row(25_000_000), _row(25_000_000, project_id="p2"), _row(50_000_000, channel_id="b")]
+    report = _report(rows)
+    lines = [
+        _line(
+            "d1", "c", "11", currency="USD", fx_rate="5.01", deduction="1", adjustment_reason="返利"
+        ),
+        _line("d1", "b", "49"),
+        _line("d1", "b", "0.9", line_no="L2"),
+    ]
+    valid = g.InvoiceIn(reference="INV", revision=report.revision, note="核算", lines=lines)
+    result = _report(rows, g.transition(report, valid, "maker"))
+    assert result.allocated_yuan == ["25.050000", "25.050000", "49.900000"]
+    assert _line("d", "c", "0.000001", currency="USD", fx_rate="7.5").micros == 8
+    for invalid in (lines[:1], [*lines, _line("d2", "c", "1", line_no="extra")]):
+        with pytest.raises(HTTPException):
+            g.transition(report, valid.model_copy(update={"lines": invalid}), "maker")
+    for invalid in (lines * 2, [*lines, _line("d1", "c", "1", contract_version="v2")]):
+        with pytest.raises(ValidationError):
+            g.InvoiceIn(reference="inv", revision=report.revision, note="核算", lines=invalid)
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"fx_rate": "2"},
+        {"fx_rate": "0", "currency": "USD"},
+        {"deduction": "1"},
+        {"deduction": "3", "adjustment_reason": "超额"},
+        {"original": "1e6"},
+        {"original": "999999999999", "fx_rate": "999999", "currency": "USD"},
+    ],
+)
+def test_invalid_line(changes: dict[str, str]) -> None:
+    with pytest.raises(ValidationError):
+        _line("d", "c", "2", **changes)

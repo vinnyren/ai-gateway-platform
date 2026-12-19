@@ -143,3 +143,25 @@ async def review_retention(
     await governance.lock(session, "policy")
     await retention_review.attest(session, actor, await _retention(request, session), body)
     await session.commit()
+
+
+@router.post("/months/{month}/tolerance", status_code=204, dependencies=[Depends(_manage)])
+async def set_month_tolerance(
+    request: Request,
+    session: SessionDep,
+    actor: ActorDep,
+    month: Month,
+    body: governance.ToleranceIn,
+) -> None:
+    await governance.lock(session, month)
+    await governance.set_tolerance(session, actor, await _report(request, session, month), body)
+    await session.commit()
+
+
+@router.post("/months/{month}/receipt", status_code=204, dependencies=[Depends(_manage)])
+async def acknowledge_receipt(
+    request: Request, session: SessionDep, actor: ActorDep, month: Month, body: governance.ReceiptIn
+) -> None:
+    await governance.lock(session, month)
+    await governance.acknowledge(session, actor, await _report(request, session, month), body)
+    await session.commit()

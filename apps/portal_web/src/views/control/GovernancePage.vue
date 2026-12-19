@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useQuery } from '@tanstack/vue-query'
 
-import { api, download, errorText, send, unwrap } from '../../api/client'
+import { api, download, errorText, send, unwrap, type Schemas } from '../../api/client'
 import { formatMicros, formatTime } from '../../format'
 import { site } from '../../site'
 import ActionDialog from '../../staff/ActionDialog.vue'
@@ -32,12 +32,24 @@ const report = monthly.data
 const review = retention.data
 const policy = computed(() => review.value?.policy)
 const subject = computed(() => me.data.value?.subject)
-const stages = { showback: '成本展示', submitted: '已提交对账', approved: '已复核分摊', disputed: '存在异议', stale: '需重新对账' }
+const stages = { showback: '成本展示', submitted: '已提交对账', approved: '已复核分摊', disputed: '存在异议', stale: '需重新对账', posted: '已过账', reversed: '已冲正' }
 const states: Record<string, string> = { ok: '成功', failed: '异常', stale: '上报超时', unknown: '未上报', queued: '排队中' }
-const amount = ref('')
+const receipt = ref('')
 const reference = ref('')
 const revision = ref('')
-const ready = computed(() => /^\d{1,12}(\.\d{1,6})?$/.test(amount.value.trim()) && Number(amount.value) > 0 && reference.value.trim() !== '')
+const policyRef = ref('')
+const bps = ref('')
+const locked = computed(() => ['posted', 'reversed'].includes(report.value?.stage ?? ''))
+const policyReady = computed(() => Boolean(policyRef.value.trim()) && /^\d{1,5}$/.test(bps.value) && Number(bps.value) <= 10000)
+type Line = Schemas['InvoiceLine']
+const drafts = ref<{ department: string, lines: Line[] }[]>([])
+const lines = computed(() => drafts.value.flatMap(group => group.lines))
+const money = /^\d{1,12}(\.\d{1,6})?$/
+const ready = computed(() => Boolean(reference.value.trim()) && lines.value.length > 0 &&
+  lines.value.every(line => line.supplier.trim() && line.contract_version.trim() && line.line_no.trim() &&
+    /^[A-Z]{3}$/.test(line.currency) && money.test(line.original) && money.test(line.deduction) &&
+    (/^0+(\.0+)?$/.test(line.deduction) || Boolean(line.adjustment_reason.trim())) &&
+    /^\d{1,6}(\.\d{1,8})?$/.test(line.fx_rate) && Number(line.fx_rate) > 0))
 const exporting = ref(false)
 const exportError = ref('')
 const issuesOnly = ref(false)
@@ -51,14 +63,44 @@ watch(month, () => { exportError.value = ''; issuesOnly.value = false })
 
 function prepare() {
   revision.value = report.value?.revision ?? ''
-  amount.value = report.value?.invoice_yuan ?? ''
+  receipt.value = ''
+  bps.value = String(report.value?.tolerance.basis_points ?? 0)
+  policyRef.value = ''
+}
+
+function prepareInvoice() {
+  prepare()
+  drafts.value = (report.value?.groups ?? []).map(group => ({
+    department: group.department,
+    lines: group.lines.length ? group.lines.map(line => ({ ...line })) : [{
+      department_id: group.department_id, channel_id: group.channel_id,
+      supplier: '', contract_version: '', line_no: '', currency: 'CNY',
+      original: '', deduction: '0', fx_rate: '1', adjustment_reason: ''
+    }]
+  }))
   reference.value = report.value?.reference ?? ''
 }
 
 async function invoice(note: string) {
   await send(api.POST('/api/v1/governance/months/{month}/invoice', {
     params: { path: { month: month.value } },
-    body: { amount_yuan: amount.value.trim(), reference: reference.value.trim(), note, revision: revision.value }
+    body: { lines: lines.value, reference: reference.value.trim(), note, revision: revision.value }
+  }))
+  await monthly.refetch()
+}
+
+async function setTolerance(note: string) {
+  await send(api.POST('/api/v1/governance/months/{month}/tolerance', {
+    params: { path: { month: month.value } },
+    body: { reference: policyRef.value.trim(), basis_points: Number(bps.value), note, revision: revision.value }
+  }))
+  await monthly.refetch()
+}
+
+async function acknowledge(note: string) {
+  await send(api.POST('/api/v1/governance/months/{month}/receipt', {
+    params: { path: { month: month.value } },
+    body: { receipt_id: receipt.value.trim(), reverses: report.value?.receipt_id, note, revision: revision.value }
   }))
   await monthly.refetch()
 }
@@ -124,13 +166,53 @@ async function exportCsv() {
             <p v-if="report.reference">凭证 {{ report.reference }} · 提交人 {{ report.submitted_by }} · 网关减供应商 {{ report.difference_yuan }} 元 · 绝对差异率 {{ report.difference_percent }}%</p>
             <p v-if="report.latest" class="muted">最近记录 #{{ report.latest.id }} · {{ report.latest.actor }} · {{ formatTime(report.latest.occurred_at) }} · {{ report.latest.note }}</p>
             <SAlert v-if="report.blockers.length" color="warning" title="尚不能分摊" :description="report.blockers.join('。')" />
-            <p class="muted">日汇总可能未计入阶梯价和按次费，须按供应商账单核验，不可直接记账。账期结束、成本上报完整、用量全部归属且差异率低于 0.5% 后，由另一人复核。按成本比例分摊，导出清单不会扣款。</p>
+            <p>容差制度 {{ report.tolerance.reference }} · 版本 {{ report.tolerance.version || '演示' }} ·
+              {{ report.tolerance.basis_points ? '各组绝对差异率须低于 ' + (report.tolerance.basis_points / 100) + '%' : '各组金额须完全一致' }}
+            </p>
+            <p class="muted">每个部门按渠道核对账单，再按组内估算成本分摊。日汇总可能未含阶梯价和按次费。过账和冲正只登记内部财务回执，不扣款。</p>
+            <p v-if="!report.tolerance.version" class="muted">演示容差只供试算和导出。过账前须先登记本月正式制度，再提交明细并由另一人复核。</p>
+            <p v-if="report.approval_id" class="muted">复核 #{{ report.approval_id }} · 汇总截止 {{ formatTime(report.cutoff) }} · 明细版本 {{ report.detail_version }}</p>
+            <p v-if="report.receipt_id">过账回执 {{ report.receipt_id }} · ¥{{ report.invoice_yuan }}
+              <span v-if="report.reversal_id"> · 冲正回执 {{ report.reversal_id }} · −¥{{ report.invoice_yuan }} · 净额 ¥0</span>
+            </p>
             <div class="flex flex-wrap items-center gap-2">
               <template v-if="can('governance:manage')">
-                <ActionDialog v-if="report.stage !== 'approved'" :label="report.reference ? '重新提交对账' : '录入供应商总额'" variant="solid"
-                  :description="month + ' 全公司部门调用，填写扣除优惠后的同口径供应商合计。'" field="核对说明" :ready="ready" :action="invoice" @open="prepare">
-                  <label>供应商总额（元，最多六位小数）<SInput v-model="amount" inputmode="decimal" :maxlength="19" /></label>
-                  <label>账单或凭证编号<SInput v-model="reference" :maxlength="200" /></label>
+                <template v-if="!locked && report.stage !== 'approved'">
+                  <ActionDialog label="登记容差制度" :description="month + ' 当月生效。登记后原对账失效，须重新提交。1 基点等于 0.01%，填 0 要求金额完全一致。'"
+                    field="制度依据" :ready="policyReady" :action="setTolerance" @open="prepare">
+                    <label>制度文件编号<SInput v-model="policyRef" :maxlength="100" /></label>
+                    <label>容差基点（0 至 10000）<SInput v-model="bps" inputmode="numeric" :maxlength="5" /></label>
+                  </ActionDialog>
+                  <ActionDialog v-if="report.groups.length" :label="report.reference ? '重新提交对账' : '录入供应商账单'" variant="solid"
+                    :description="month + ' 每组填写同一供应商、合同和币种下的凭证行。抵扣与原币同币种，汇率按每单位原币折合人民币填写。'"
+                    field="核对说明" :ready="ready" :action="invoice" @open="prepareInvoice">
+                    <label>账单或凭证编号<SInput v-model="reference" :maxlength="200" /></label>
+                    <div class="invoice-scroll">
+                      <fieldset v-for="(group, k) in drafts" :key="k">
+                        <legend>{{ group.department }} / {{ group.lines[0]?.channel_id }}</legend>
+                        <div v-for="(line, i) in group.lines" :key="i" class="line-fields">
+                          <label>供应商<SInput v-model="line.supplier" :maxlength="100" /></label>
+                          <label>合同版本<SInput v-model="line.contract_version" :maxlength="80" /></label>
+                          <label>凭证行号<SInput v-model="line.line_no" :maxlength="80" /></label>
+                          <label>币种（三位大写）<SInput v-model="line.currency" :maxlength="3" /></label>
+                          <label>原币金额<SInput v-model="line.original" inputmode="decimal" /></label>
+                          <label>抵扣金额<SInput v-model="line.deduction" inputmode="decimal" /></label>
+                          <label>汇率<SInput v-model="line.fx_rate" inputmode="decimal" /></label>
+                          <label>调整原因<SInput v-model="line.adjustment_reason" :maxlength="500" /></label>
+                          <SButton v-if="i" type="button" variant="ghost" @click="group.lines.splice(i, 1)">移除账单行</SButton>
+                        </div>
+                        <SButton type="button" variant="outline"
+                          @click="group.lines.push({ ...group.lines[0]!, line_no: '', original: '', deduction: '0', adjustment_reason: '' })">添加账单行</SButton>
+                      </fieldset>
+                    </div>
+                  </ActionDialog>
+                </template>
+                <ActionDialog v-if="(report.stage === 'approved' && report.tolerance.version) || report.stage === 'posted'"
+                  :label="report.stage === 'posted' ? '登记关联冲正' : '登记过账回执'"
+                  :color="report.stage === 'posted' ? 'warning' : 'primary'"
+                  :description="month + ' · ¥' + report.invoice_yuan + (report.receipt_id ? ' 全额冲正回执 ' + report.receipt_id + '，停止导出，保留原记录。' : ' 登记后冻结清单，只能关联全额冲正。')"
+                  :ready="!!receipt.trim()" :action="acknowledge" @open="prepare">
+                  <label>财务回执编号<SInput v-model="receipt" :maxlength="100" /></label>
                 </ActionDialog>
                 <ActionDialog v-if="report.stage === 'submitted' && !report.blockers.length && report.submitted_by !== subject"
                   label="复核分摊" field="复核依据" :description="month + ' 按预览金额分摊，复核后可导出。'"
@@ -139,11 +221,33 @@ async function exportCsv() {
                 <ActionDialog v-if="report.stage === 'submitted' || report.stage === 'approved'" label="登记异议" field="异议说明" color="warning"
                   description="立即暂停本月分摊导出，核实后须重新提交对账。" :action="(note: string) => decide('dispute', note)" @open="prepare" />
               </template>
-              <SButton v-if="report.stage === 'approved' && !report.blockers.length" :loading="exporting" @click="exportCsv">导出分摊 CSV</SButton>
+              <SButton v-if="(report.stage === 'approved' || report.stage === 'posted') && !report.blockers.length" :loading="exporting" @click="exportCsv">导出分摊 CSV</SButton>
             </div>
             <SAlert v-if="exportError" color="destructive" :description="exportError" />
           </div>
         </SCard>
+        <template v-if="report.groups.length">
+          <h2 class="font-semibold">部门与渠道对账 · {{ report.groups.length }} 组</h2>
+          <div class="table-wrap">
+            <table aria-label="部门与渠道对账">
+              <thead><tr><th>部门 / 渠道</th><th>估算（元）</th><th>账单（元）</th><th>差异（元）</th><th>核对结果</th><th>供应商 / 合同 / 凭证行 · 原币与折算依据</th></tr></thead>
+              <tbody><tr v-for="(group, i) in report.groups" :key="i">
+                <td>{{ group.department }}<small>{{ group.channel_id || '未上报' }}</small></td>
+                <td>{{ group.estimated_yuan }}</td><td>{{ group.invoice_yuan ?? '—' }}</td>
+                <td>{{ group.difference_yuan ?? '—' }}</td>
+                <td :class="{warning: group.issue}">{{ group.issue || '符合容差' }}</td>
+                <td>
+                  <p v-for="line in group.lines" :key="line.line_no">
+                    {{ line.supplier }} / {{ line.contract_version }} / {{ line.line_no }} ·
+                    {{ line.currency }} ({{ line.original }} − {{ line.deduction }}) × {{ line.fx_rate }}
+                    {{ line.adjustment_reason }}
+                  </p>
+                  <span v-if="!group.lines.length">{{ group.invoice_yuan ? '单组总额试算' : '待录入' }}</span>
+                </td>
+              </tr></tbody>
+            </table>
+          </div>
+        </template>
         <div class="flex flex-wrap justify-between gap-2">
           <h2 class="font-semibold">归属与分摊明细 · {{ rows.length }} 项</h2>
           <label><input v-model="issuesOnly" type="checkbox" /> 只看异常</label>
@@ -212,7 +316,12 @@ async function exportCsv() {
 </template>
 
 <style scoped>
-.governance { font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
+.invoice-scroll { max-height: 36vh; overflow: auto; padding: 4px; }
+.invoice-scroll fieldset { min-width: 0; padding-bottom: 8px; }
+.invoice-scroll legend { font-weight: 600; overflow-wrap: anywhere; }
+.line-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 0; }
+.line-fields label { min-width: 0; font-size: 13px; }
+.governance { font-variant-numeric: tabular-nums; font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
 .governance a { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 14px; }
 .stats dt, .muted, small { display: block; color: hsl(var(--muted-foreground)); font-size: 13px; }

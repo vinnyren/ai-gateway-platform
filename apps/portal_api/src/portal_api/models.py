@@ -1302,3 +1302,45 @@ class StaffRoleMember(Timestamped, Base):
         ForeignKey("staff_account.id", ondelete="CASCADE"), primary_key=True, index=True
     )
     granted_by: Mapped[str] = mapped_column(String(255))
+
+
+class GovernanceInvoiceLine(Base):
+    __tablename__ = "governance_invoice_line"
+
+    month: Mapped[str] = mapped_column(String(7), primary_key=True)
+    supplier: Mapped[str] = mapped_column(String(100), primary_key=True)
+    contract_version: Mapped[str] = mapped_column(String(80), primary_key=True)
+    currency: Mapped[str] = mapped_column(String(3), primary_key=True)
+    line_no: Mapped[str] = mapped_column(String(80), primary_key=True)
+    submission_id: Mapped[int] = mapped_column(ForeignKey("audit_log.id"), primary_key=True)
+    detail: Mapped[dict[str, object]] = mapped_column(JSONB)
+
+
+class GovernanceReceipt(Base):
+    __tablename__ = "governance_receipt"
+    __table_args__ = (
+        CheckConstraint(
+            "(reverses IS NULL AND amount_micros > 0) OR "
+            "(reverses IS NOT NULL AND amount_micros < 0)",
+            name="governance_receipt_sign",
+        ),
+        Index(
+            "governance_receipt_post",
+            "month",
+            unique=True,
+            postgresql_where=text("reverses IS NULL"),
+        ),
+        Index(
+            "governance_receipt_reverse",
+            "month",
+            unique=True,
+            postgresql_where=text("reverses IS NOT NULL"),
+        ),
+    )
+
+    receipt_id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    month: Mapped[str] = mapped_column(String(7))
+    event_id: Mapped[int] = mapped_column(ForeignKey("audit_log.id"))
+    reverses: Mapped[str | None] = mapped_column(ForeignKey("governance_receipt.receipt_id"))
+    amount_micros: Mapped[int] = mapped_column(BigInteger)
+    request_hash: Mapped[str] = mapped_column(String(64))

@@ -29,6 +29,7 @@ Kind = Literal[
     "statement",
     "report",
     "governance",
+    "governance-split",
     "audit",
     "accounts",
     "employees",
@@ -151,12 +152,7 @@ async def _seed(
                 {"display_name": name, "idp_subject": name},
             )
         return data
-    if kind == "governance":
-        name = f"分摊部-{tag}"
-        dept = await post("/departments", "admin", {"name": name})
-        project = await post(
-            f"/departments/{dept['id']}/projects", "admin", {"name": f"示例项目-{tag}"}
-        )
+    if kind in {"governance", "governance-split"}:
         # 隔离已复核或已有异议的月份，重复运行也无需覆盖历史数据。
         used = await app.state.clickhouse.query(
             "SELECT DISTINCT toYYYYMM(day) AS month FROM usage_daily FINAL"
@@ -168,9 +164,19 @@ async def _seed(
             for m in range(1, 13)
             if year * 100 + m not in occupied
         )
-        await app.state.clickhouse.insert(
-            "usage_daily",
-            [
+        groups = (
+            [("甲", 60_000_000), ("乙", 40_000_000)]
+            if kind == "governance-split"
+            else [("", 1_500_000)]
+        )
+        rows = []
+        for suffix, amount in groups:
+            name = f"分摊部{suffix}-{tag}"
+            dept = await post("/departments", "admin", {"name": name})
+            project = await post(
+                f"/departments/{dept['id']}/projects", "admin", {"name": f"示例项目-{tag}"}
+            )
+            rows.append(
                 {
                     "day": month + "-01",
                     "principal_kind": "department",
@@ -178,14 +184,14 @@ async def _seed(
                     "project_id": project["id"],
                     "token_id": "test-token",
                     "model": "e2e-chat",
-                    "channel_id": "test-channel",
+                    "channel_id": "test-channel" + suffix,
                     "calls": 2,
-                    "cost_micros": 1_500_000,
+                    "cost_micros": amount,
                     "cost_missing_calls": 0,
                     "computed_at": datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S.000"),
                 }
-            ],
-        )
+            )
+        await app.state.clickhouse.insert("usage_daily", rows)
         return data | {"dept": name, "month": month}
     if kind == "report":
         name = f"报表部-{tag}"
