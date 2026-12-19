@@ -167,6 +167,13 @@ function addRating(p: Policy) {
   const next = board.value?.deployments.find(d => d.ready && !ratings.some(r => r.channel === d.name))
   if (next) ratings.push({channel: next.name, quality: 0, retry_percent: 0})
 }
+function addCostRule(p: Policy) {
+  const rules = p.cost_plan.rules ??= []
+  const model = options.value.models[0]
+  let priority = 100
+  while (rules.some(r => r.priority === priority)) priority--
+  if (model) rules.push({priority, model, remaining_below:0, min_inputs:0, action:'prefer', targets:[], rollout:0})
+}
 function newGroup(p: Policy) {
   p.groups.push({ name: '', strategy: 'priority', members: [] })
 }
@@ -285,6 +292,35 @@ function newBudget(p: Policy) {
               <label>质量评分<input type="number" v-model.number="rating.quality" min="0" max="100" required /></label>
               <label>预期重试率（%）<input type="number" v-model.number="rating.retry_percent" min="0" max="100" required /></label>
               <SButton v-if="editable" size="sm" type="button" variant="ghost" @click="policy.cost_plan.channels?.splice(index, 1)">移除评分</SButton>
+            </div>
+            <div class="bar subsection">
+              <h2>条件选路</h2>
+              <SButton v-if="editable" size="sm" type="button" variant="outline" :disabled="!options.models.length || (policy.cost_plan.rules?.length ?? 0) >= 64" @click="addCostRule(policy)">添加选路规则</SButton>
+            </div>
+            <p>按优先级从 100 到 1 判断，首条满足全部条件的规则生效。无匹配时使用默认最低成本策略。仅比较这个模型的健康、质量达标且已有报价的渠道。</p>
+            <p>输入下限按估算 Token 数计算。预算条件仅适用于已登记日预算的内控项目，剩余比例包含在途预留的影响，无法读取时跳过该条件所在规则。填 0 可关闭相应条件。</p>
+            <p>优先使用目标渠道时，如均不可选则回到最低成本策略。仅限目标渠道时，如均不可选则本模型没有候选，仍可按已有降级链切换模型。</p>
+            <p>放量比例为 0 时只记录模拟结果，100 时全部应用。中间值按请求随机放量，未放量请求仍记录模拟结果。发布后可在调用明细中对照。</p>
+            <div class="rule" v-for="(rule,index) in policy.cost_plan.rules" :key="index">
+              <div class="fields">
+                <label>规则优先级<input type="number" min="1" max="100" required v-model.number="rule.priority" /></label>
+                <label>匹配模型<select v-model="rule.model" @change="rule.targets = []">
+                  <option v-for="m in options.models" :key="m" :value="m">{{ m }}</option>
+                </select></label>
+                <label>输入下限（Token）<input type="number" min="0" max="100000000" required v-model.number="rule.min_inputs" /></label>
+                <label>剩余预算低于（%）<input type="number" min="0" max="100" required v-model.number="rule.remaining_below" /></label>
+                <label>命中动作<select v-model="rule.action">
+                  <option value="prefer">优先使用目标渠道</option><option value="restrict">仅限目标渠道</option>
+                </select></label>
+                <label>放量比例（%）<input type="number" min="0" max="100" required v-model.number="rule.rollout" /></label>
+              </div>
+              <div class="actions switches">
+                <span>目标渠道（至少一个）</span>
+                <label v-for="d in board.deployments.filter(d => d.model === rule.model && d.ready)" :key="d.name">
+                  <input type="checkbox" v-model="rule.targets" :value="d.name" :aria-label="'规则渠道 ' + d.name" />{{ d.name }}
+                </label>
+                <SButton v-if="editable" size="sm" type="button" variant="ghost" @click="policy.cost_plan.rules?.splice(index,1)">移除选路规则</SButton>
+              </div>
             </div>
           </template>
           <div class="actions switches">

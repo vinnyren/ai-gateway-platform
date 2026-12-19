@@ -5,6 +5,7 @@ import json
 import logging
 import math
 import os
+import secrets
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -30,6 +31,8 @@ class CostFilter:
     inputs: int
     outputs: int
     selected: str | None = None
+    remaining: int | None = None
+    cohort: int = field(default_factory=lambda: secrets.randbelow(100))
     pending: str | None = None
     recent: dict[str, tuple[int, int]] = field(default_factory=dict)
 
@@ -157,10 +160,40 @@ class CostFilter:
             for row in candidates:
                 if not row.excluded and row.channel in failed:
                     row.excluded = "failed"
+        rule = next(
+            (
+                r
+                for r in sorted(self.plan.rules, key=lambda item: -item.priority)
+                if r.model == model
+                and self.inputs >= r.min_inputs
+                and (
+                    not r.remaining_below
+                    or (self.remaining is not None and self.remaining < r.remaining_below)
+                )
+            ),
+            None,
+        )
+        projected = None
+        apply = False
+        if rule:
+            apply = self.cohort < rule.rollout
+            restricted = [(s, c) for s, c in ranking if c in rule.targets]
+            if not restricted and rule.action == "prefer":
+                restricted = ranking
+            projected = min(restricted)[1] if restricted else None
+            if apply:
+                removed = {c for _, c in ranking} - {c for _, c in restricted}
+                for row in candidates:
+                    if row.channel in removed:
+                        row.excluded = "rule"
+                ranking = restricted
         self.selected = min(ranking)[1] if ranking else None
         return CostDecision(
             model=model,
             chosen=self.selected,
+            rule_priority=rule.priority if rule else None,
+            rule_mode=("applied" if apply else "shadow") if rule else None,
+            projected=projected,
             input_tokens=self.inputs,
             output_tokens=self.outputs,
             floor=self.plan.floor,

@@ -26,6 +26,11 @@ redis.call('HSET', key, ARGV[1], ARGV[2])
 redis.call('EXPIRE', key, 172800)
 return day
 """
+_BALANCE = """
+local now = tonumber(redis.call('TIME')[1])
+local day = math.floor((now + 28800) / 86400)
+return redis.call('HGET', KEYS[1] .. ':' .. day, 'spent') or '0'
+"""
 _SETTLE = """
 local prev = redis.call('HGET', KEYS[1], ARGV[1])
 if not prev then return 0 end
@@ -97,6 +102,16 @@ class ProjectBudget:
             0 if input_only else output * (data.get("n") or 1),
             quotes,
         )
+
+    async def remaining(self) -> int | None:
+        # 选路提示仅用于预算降档，真正的硬上限在 reserve 内原子校验。
+        try:
+            async with asyncio.timeout(0.05):
+                spent = int(await _shared_client().eval(_BALANCE, 1, self.key))
+            return max(0, (self.limit - spent) * 100 // self.limit)
+        except Exception:
+            logger.warning("project routing balance unavailable")
+            return None
 
     async def reserve(self, kwargs: dict[str, Any]) -> None:
         self.hold = None

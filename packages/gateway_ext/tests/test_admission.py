@@ -110,6 +110,7 @@ async def test_project_reserve_with_trusted_identity_and_actual_usage(
         selected = await attempt()
         assert selected and selected.hold is not None
         daily = selected.hold[0]
+        assert 0 <= await selected.remaining() < 50
         with pytest.raises(ProxyException) as blocked:
             await asyncio.create_task(attempt())
         assert blocked.value.type == "project_budget_exceeded"
@@ -117,6 +118,7 @@ async def test_project_reserve_with_trusted_identity_and_actual_usage(
         await hooks.async_post_call_success_deployment_hook({}, response, None)
         await selected.settle(response)
         assert await cache.hget(daily, "spent") == b"7"
+        assert await selected.remaining() == 94
         await attempt()
         with pytest.raises(ProxyException) as missing:
             await selected.reserve({"model_info": {"id": "unpriced"}})

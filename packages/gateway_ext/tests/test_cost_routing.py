@@ -165,3 +165,53 @@ async def test_live_failures_adjust_ranking_and_expire(monkeypatch: pytest.Monke
         assert 0 < await cache.ttl(f"gw:route:sample:{first}:0") <= 180
     finally:
         await cache.aclose()
+
+
+def test_rule_priority_budget_shadow_canary_and_loss_of_eligible_channel() -> None:
+    from gw_contracts.cost_routing import CostPlan
+
+    plan = CostPlan.model_validate(
+        {
+            "rules": [
+                {
+                    "priority": 40,
+                    "model": "chat",
+                    "targets": ["fast"],
+                    "rollout": 100,
+                    "action": "prefer",
+                },
+                {
+                    "priority": 80,
+                    "model": "chat",
+                    "targets": ["cheap"],
+                    "rollout": 20,
+                    "min_inputs": 100,
+                    "remaining_below": 20,
+                    "action": "restrict",
+                },
+            ]
+        }
+    )
+    items = [
+        {"model_info": {"id": channel}, "litellm_params": {"input_cost_per_token": rate / 1e6}}
+        for channel, rate in (("cheap", 2), ("fast", 3), ("default", 1))
+    ]
+    cost = cost_routing.CostFilter(plan, 100, 0)
+    cost.cohort = 12
+    assert cost.choose("chat", items, set()).chosen == "fast"
+    cost.remaining = 20
+    assert cost.choose("chat", items, set()).rule_priority == 40
+    cost.remaining = 19
+    applied = cost.choose("chat", items, set())
+    assert applied.rule_priority == 80
+    assert applied.chosen == applied.projected == "cheap"
+    assert applied.candidates[2].excluded == "rule"
+    assert cost.choose("chat", items[1:], set()).chosen is None
+    cost.cohort = 20
+    shadow = cost.choose("chat", items, set())
+    assert shadow.rule_mode == "shadow"
+    assert shadow.chosen == "default" and shadow.projected == "cheap"
+    cost.inputs = 99
+    assert cost.choose("chat", items, set()).chosen == "fast"
+    assert cost.choose("chat", items[2:], set()).chosen == "default"
+    assert cost.choose("other", items, set()).rule_priority is None

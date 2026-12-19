@@ -175,6 +175,12 @@ class GatewayHooks(CustomLogger):
                         user_api_key_dict, router, data, limits, input_only
                     )
                 )
+            if (
+                (cost := self.cost.get())
+                and (project := self.project.get())
+                and any(rule.remaining_below for rule in cost.plan.rules)
+            ):
+                cost.remaining = await project.remaining()
             if limits.scopes:
                 # TPM 按估算输入与请求的输出上限计数，重试不重复消费入口额度。
                 tokens = 0

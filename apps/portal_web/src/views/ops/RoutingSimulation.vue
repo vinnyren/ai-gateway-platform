@@ -18,7 +18,7 @@ const affected = computed(() => props.report.impact.filter(d => d.affected))
 const fields: Record<string,string> = {
   ...labels, ...triggers, endpoints:'接口登记', endpoint:'路径', v2:'v2 范围', tenants:'试用主体', sunset:'预计弃用日期', idempotency_seconds:'幂等窗口（秒）', scope:'维度', scopes:'限流规则', rpm:'每分钟请求', tpm:'每分钟 Token', parallel:'并发',
   projects:'项目预算', project:'项目', daily_micros:'每天微元', wait_ms:'等待毫秒', floor:'质量底线',
-  live_retry:'按近期故障调整重试率', channels:'评分', channel:'渠道', quality:'质量', retry_percent:'预期重试率（%）', name:'组名',
+  rules:'条件选路', priority:'优先级', min_inputs:'输入下限', remaining_below:'剩余预算低于（%）', action:'动作', rollout:'放量比例（%）', live_retry:'按近期故障调整重试率', channels:'评分', channel:'渠道', quality:'质量', retry_percent:'预期重试率（%）', name:'组名',
   members:'组成员', model:'模型', count:'次数', error:'异常', kind:'条件', source:'来源', targets:'目标',
   provider:'供应商', daily:'日预算（元）', style:'命名规则', prefix:'前缀', pseudonym:'令牌摘要'
 }
@@ -26,7 +26,7 @@ const values: Record<string,string> = {
   ...triggers, all:'全部门户令牌', pilot:'限定试用', tenant:'租户或部门', key:'令牌', ip:'来源 IP', model:'入口模型',
   team:'团队', customer_organization:'客户组织', 'simple-shuffle':'加权随机',
   'cost-based-routing':'最低成本', 'latency-based-routing':'最低延迟', 'least-busy':'最少并发',
-  priority:'按成员优先级', off:'关闭', none:'无', free:'不限', local:'本地缓存'
+  prefer:'优先使用目标渠道', restrict:'仅限目标渠道', priority:'按成员优先级', off:'关闭', none:'无', free:'不限', local:'本地缓存'
 }
 function describe(value: unknown, field = ''): string {
   if (Array.isArray(value)) return value.map(v => describe(v, field)).join(' / ') || '无'
@@ -35,7 +35,7 @@ function describe(value: unknown, field = ''): string {
   if (typeof value === 'boolean') return value ? '开启' : '关闭'
   if (value === null || value === '') return '未指定'
   const text = String(value)
-  return ['v2','scope','kind','strategy','style','borrow','split','cache','cache_plan'].includes(field)
+  return ['action','v2','scope','kind','strategy','style','borrow','split','cache','cache_plan'].includes(field)
     ? values[text] ?? text : text
 }
 function display(value: string, field: string) {

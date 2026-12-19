@@ -58,7 +58,7 @@ function hint(code: string) {
   return '请核对请求参数、令牌权限和入口策略'
 }
 const percent = (a: number, b: number) => b ? (a * 100 / b).toFixed(2) + '%' : '—'
-const exclusions = { quality: '低于质量底线', failed: '本次已失败', unpriced: '缺少报价', '': '候选' }
+const exclusions = { rule:'规则排除', quality: '低于质量底线', failed: '本次已失败', unpriced: '缺少报价', '': '候选' }
 const stage: Record<string, string> = {
   complete: '完成', access: '访问策略', source_ip: '来源限制', experiment: '实验授权', routing: '路由',
   input: '输入审核', billing: '预扣', upstream: '上游', output: '输出审核',
@@ -142,6 +142,10 @@ async function exportCsv() {
                     <div v-if="r.cost_decision" class="py-2">
                       <strong>最近一次最低成本选路 · {{ r.cost_decision.model }}</strong>
                       <p>质量底线 {{ r.cost_decision.floor }} 分 · 输入估算 {{ r.cost_decision.input_tokens }} Token · 输出估算 {{ r.cost_decision.output_tokens }} Token</p>
+                      <p v-if="r.cost_decision.rule_priority">
+                        命中优先级 {{ r.cost_decision.rule_priority }} · {{ r.cost_decision.rule_mode === 'shadow' ? '仅模拟' : '已应用' }}
+                        · 按规则选择 {{ r.cost_decision.projected ?? '无可用渠道' }} · 实际选择 {{ r.cost_decision.chosen ?? '无可用渠道' }}
+                      </p>
                       <p v-for="candidate in r.cost_decision.candidates" :key="candidate.channel">
                         <b>{{ candidate.channel }} · {{ candidate.channel === r.cost_decision.chosen ? '选中' : exclusions[candidate.excluded] }}</b>
                         · 质量 {{ candidate.quality ?? '未登记' }} · 输入 {{ candidate.input_rate ?? '—' }} 元/Token · 输出 {{ candidate.output_rate ?? '—' }} 元/Token

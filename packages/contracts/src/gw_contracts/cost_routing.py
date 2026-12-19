@@ -15,8 +15,20 @@ class CostInput(BaseModel):
     retry_percent: Percent = 0
 
 
+class CostRule(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    priority: int = Field(strict=True, ge=1, le=100)
+    model: str = Field(min_length=1, max_length=160)
+    remaining_below: Percent = 0
+    min_inputs: int = Field(default=0, ge=0, le=10**8, strict=True)
+    action: Literal["prefer", "restrict"]
+    targets: list[str] = Field(min_length=1, max_length=256)
+    rollout: Percent = 0
+
+
 class CostPlan(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
+    rules: list[CostRule] = Field(default_factory=list, max_length=64)
     floor: Percent = 0
     live_retry: bool = Field(default=False, strict=True)
     channels: list[CostInput] = Field(default_factory=list, max_length=256)
@@ -30,11 +42,14 @@ class CostCandidate(BaseModel):
     input_rate: float | None
     output_rate: float | None
     score_micros: float | None
-    excluded: Literal["quality", "unpriced", "failed", ""]
+    excluded: Literal["quality", "unpriced", "failed", "rule", ""]
 
 
 class CostDecision(BaseModel):
     model: str
+    rule_priority: int | None = None
+    rule_mode: Literal["shadow", "applied"] | None = None
+    projected: str | None = None
     chosen: str | None
     input_tokens: int
     output_tokens: int

@@ -177,6 +177,33 @@ async def test_routing_fail_closed(
                 {"name": n, "strategy": "simple-shuffle", "members": ["a"]} for n in ["foo", "bar"]
             ]
         },
+        {
+            "strategy": "cost-based-routing",
+            "cost_plan": {
+                "rules": [{"model": "a", "priority": 5, "targets": ["model-b"], "action": "prefer"}]
+            },
+        },
+        {
+            "strategy": "cost-based-routing",
+            "cost_plan": {
+                "rules": [
+                    {
+                        "model": "a",
+                        "priority": 5,
+                        "targets": ["model-a"],
+                        "action": "prefer",
+                        "remaining_below": 10,
+                    }
+                ]
+            },
+        },
+        {
+            "strategy": "cost-based-routing",
+            "cost_plan": {
+                "rules": [{"model": "a", "priority": 5, "targets": ["model-a"], "action": "prefer"}]
+                * 2
+            },
+        },
         {"sticky": True, "strategy": "usage-based-routing"},
         {"weighted": True, "strategy": "least-busy"},
         {"groups": [{"name": "alpha", "strategy": "priority", "members": ["a", "e"]}]},

@@ -134,6 +134,25 @@ class RoutingPolicy(Rule):
                 raise ValueError("成本策略不能重复登记同一渠道")
             if set(ratings) - {d.name for d in deployments if d.ready}:
                 raise ValueError("成本策略引用了未同步渠道")
+            priorities: set[int] = set()
+            for cost_rule in self.cost_plan.rules:
+                if cost_rule.priority in priorities:
+                    raise ValueError("选路规则优先级不可重复")
+                priorities.add(cost_rule.priority)
+                if cost_rule.remaining_below and not self.admission.projects:
+                    raise ValueError("使用剩余预算条件前需先登记内控项目日预算")
+                eligible = {
+                    d.name
+                    for d in deployments
+                    if d.ready
+                    and d.model == cost_rule.model
+                    and ratings.get(d.name, 0) >= self.cost_plan.floor
+                }
+                if (
+                    len(set(cost_rule.targets)) != len(cost_rule.targets)
+                    or not set(cost_rule.targets) <= eligible
+                ):
+                    raise ValueError("规则目标须为此模型已同步、质量达标的渠道，不能重复")
             for name in {d.model for d in deployments if d.ready}:
                 if not any(
                     d.model == name and d.ready and ratings.get(d.name, 0) >= self.cost_plan.floor
