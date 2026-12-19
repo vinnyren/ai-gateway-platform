@@ -1,7 +1,7 @@
 import { expect } from '@playwright/test'
 import { button, login, open, row, runId, submit, test } from './staff-helpers'
 
-test('路由分组、降级、缓存和预算发布，移动端恢复，审计员只读', async ({ page, colleague }) => {
+test('网关配置仿真、双人审批、路由分组、降级、缓存和预算发布，移动端恢复，审计员只读', async ({ page, colleague }) => {
   const id = runId()
   const names = ['a-' + id, 'b-' + id]
   await login(page, 'admin', '/admin/channels')
@@ -16,19 +16,46 @@ test('路由分组、降级、缓存和预算发布，移动端恢复，审计�
   }
   await page.goto('/admin/routing')
   const click = (label: string) => button(page, label).click()
-  const save = async (note: string, label = '发布策略') => {
+  const reviewer = await colleague('admin2', '/admin/routing')
+  await expect(page.getByRole('heading', { name: '网关配置中心' })).toBeVisible()
+  await expect(page.getByRole('link', { name: '护栏与策略绑定' })).toHaveAttribute('href', '/admin/gateway')
+  const propose = async (note: string) => {
     await page.getByLabel('变更原因').fill(note)
-    const [r] = await Promise.all([
-      page.waitForResponse(res => res.url().endsWith('/api/v1/routing') && res.request().method() === 'PUT'),
-      click(label)
-    ])
-    expect(r.ok(), await r.text()).toBeTruthy()
+    await expect(button(page, '提交审批')).toHaveCount(0)
+    await click('运行仿真')
+    await expect(page.getByRole('region', { name: '仿真报告' })).toContainText('近 30 天')
+    await click('提交审批')
+    await expect(button(page, '撤回变更')).toBeVisible()
+    await expect(button(page, '批准并发布')).toHaveCount(0)
+    await reviewer.reload()
+    await expect(reviewer.getByRole('article').filter({ hasText: note })).toBeVisible()
+  }
+  const save = async (note: string) => {
+    await propose(note)
+    const dialog = await open(reviewer, '批准并发布')
+    await expect(button(dialog, '确认发布')).toBeDisabled()
+    const response = await submit(dialog, '核对仿真报告', '确认发布')
+    await expect(reviewer.getByText('回读一致', { exact: true })).toBeVisible()
+    await page.reload()
     await expect(page.getByText('回读一致', { exact: true })).toBeVisible()
-    return r.json()
+    return response.json()
   }
   await click('重新核对')
   await click('编辑策略')
+  await page.getByLabel('变更原因').fill('首次仿真')
+  await click('运行仿真')
+  await expect(button(page, '提交审批')).toBeVisible()
+  await page.getByLabel('请求超时（秒）').fill('30')
+  await expect(button(page, '提交审批')).toHaveCount(0)
   await click('取消')
+  await click('编辑策略')
+  await propose('撤回测试')
+  await submit(await open(page, '撤回变更'), '取消变更')
+  await click('编辑策略')
+  await propose('驳回测试')
+  await submit(await open(reviewer, '驳回变更'), '请重新提交')
+  await page.reload()
+  await expect(button(page, '撤回变更')).toHaveCount(0)
   await click('编辑策略')
   await page.getByLabel('加权切换', { exact: true }).check()
   const start = await save('初始策略')
@@ -59,6 +86,7 @@ test('路由分组、降级、缓存和预算发布，移动端恢复，审计�
   await page.getByLabel('目标后端').selectOption('valkey-semantic')
   await page.getByLabel('相似度阈值').fill('93')
   await page.setViewportSize({ width: 390, height: 844 })
+  await reviewer.setViewportSize({ width: 390, height: 844 })
   const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   await fits()
   const next = await save('发布容错策略')
@@ -81,15 +109,16 @@ test('路由分组、降级、缓存和预算发布，移动端恢复，审计�
     await fits()
   }
   await click('重新同步')
-  await save('重新投影', '确认同步')
+  await save('重新投影')
   await page.locator('.rule').filter({ hasText: '初始策略' }).getByRole('button', { name: '恢复此版' }).click()
-  const restored = await save('恢复初始版本', '确认同步')
+  const restored = await save('恢复初始版本')
   expect(restored.policy).toEqual(start.policy)
   await fits()
   const reader = await colleague('auditor', '/admin/routing')
   await expect(reader.getByText('回读一致', { exact: true })).toBeVisible()
   await expect(button(reader, '编辑策略')).toHaveCount(0)
   await expect(button(reader, '重新同步')).toHaveCount(0)
+  await expect(button(reader, '批准并发布')).toHaveCount(0)
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.getByText('管理渠道 →').click()
   for (const name of names) await submit(await open(row(page, name), '归档'), '清理测试渠道')

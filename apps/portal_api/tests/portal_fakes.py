@@ -41,6 +41,7 @@ class FakeLiteLLM:
         self.resources = ResourceFake()
         self.router_settings: dict[str, Any] = {"enable_pre_call_checks": True}
         self.profiles: dict[str, Any] = {}
+        self.routing_runtime: dict[str, Any] = {"semantic_opt_ins": 1}
         self.cache_settings: dict[str, Any] = {}
         self.limit: int | None = None
         self.priority: dict[str, Any] = {}
@@ -134,6 +135,7 @@ class FakeLiteLLM:
                         "cache_type": self.cache_settings.get("type"),
                         "cache_ttl": self.cache_settings.get("ttl"),
                         "cache_isolated": bool(self.cache_settings),
+                        **self.routing_runtime,
                     },
                 )
             case "/health/liveliness":

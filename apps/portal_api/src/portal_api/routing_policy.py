@@ -1,5 +1,6 @@
 """仅允许将已投影的公开模型组成路由。控制面不接受透传 YAML、地址或凭据。"""
 
+from datetime import datetime
 from graphlib import CycleError, TopologicalSorter
 from typing import Annotated, Any, Literal
 
@@ -68,6 +69,9 @@ class RouteDeployment(BaseModel):
     context: int | None
     ready: bool
     cooldown: bool | None
+    health: Literal["healthy", "unhealthy", "partial"] | None = None
+    health_at: datetime | None = None
+    updated_at: datetime | None = None
 
 
 Borrower = Literal["team", "key", "customer_organization"]
@@ -117,7 +121,12 @@ class RoutingPolicy(Rule):
             },
         }
 
-    def check(self, deployments: list[RouteDeployment]) -> None:
+    def check(self, deployments: list[RouteDeployment], *, production: bool = False) -> None:
+        if production and any(
+            strategy.startswith("usage-based-routing")
+            for strategy in (self.strategy, *(g.strategy for g in self.groups))
+        ):
+            raise ValueError("生产环境禁止按用量路由，请更换默认策略或组内策略")
         if self.cache in ADVANCED_CACHE and self.cache != self.cache_plan:
             raise ValueError("高级缓存必须先选择相同的目标后端并核对隔离设置")
         if any(len(set(items)) != len(items) for items in (self.borrow, self.split)):

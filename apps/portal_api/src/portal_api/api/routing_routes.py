@@ -1,12 +1,13 @@
 """全局路由策略。以审计链上的不可变修订为准，写入和回读失败都允许重试。"""
 
 import asyncio
+import contextlib
 from datetime import UTC, datetime
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, Field, model_validator
-from sqlalchemy import select, text
+from pydantic import BaseModel
+from sqlalchemy import String, cast, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from gw_contracts.litellm_admin import LiteLLMAdmin, LiteLLMAdminError
@@ -23,7 +24,14 @@ from portal_api import audit
 from portal_api.api.deps import ActorDep, LiteLLMDep, PrincipalDep, SessionDep, require
 from portal_api.auth import STAFF_REALM
 from portal_api.models import AuditLog, Channel, ChannelStatus
-from portal_api.routing_policy import RouteDeployment, RoutingPolicy, Rule
+from portal_api.routing_policy import RouteDeployment, RoutingPolicy
+from portal_api.routing_simulation import (
+    RoutingChange,
+    RoutingDecision,
+    RoutingSimulation,
+    RoutingSubmission,
+    simulate,
+)
 
 
 async def _read(request: Request, session: SessionDep, principal: PrincipalDep) -> None:
@@ -35,25 +43,53 @@ async def _read(request: Request, session: SessionDep, principal: PrincipalDep) 
 router = APIRouter(prefix="/api/v1/routing", dependencies=[Depends(_read)])
 REVISION = "routing.revision"
 HISTORY = select(AuditLog).where(AuditLog.action == REVISION).order_by(AuditLog.id.desc())
+LOCK = text("SELECT pg_advisory_xact_lock(hashtext('portal.routing'))")
+SIMULATE = "routing.simulate"
+SUBMIT = "routing.submit"
+DECISIONS = ("routing.approve", "routing.reject", "routing.withdraw")
 
 
-class RoutingChange(Rule):
-    previous: int = Field(ge=0)
-    observed: str = Field(pattern="^[a-f0-9]{64}$")
-    policy: RoutingPolicy | None = None
-    restore: int | None = Field(default=None, gt=0)
-    note: str = Field(min_length=1, max_length=300, pattern=r"\S")
+def _simulation(row: AuditLog) -> RoutingSimulation:
+    return RoutingSimulation.model_validate(
+        {
+            **(row.after or {}),
+            "simulation_id": row.id,
+            "actor": row.actor,
+            "note": row.note,
+            "at": row.occurred_at,
+        }
+    )
 
-    @model_validator(mode="after")
-    def exactly_one(self) -> "RoutingChange":
-        if (self.policy is None) == (self.restore is None):
-            raise ValueError("请选择发布策略或恢复历史版本")
-        return self
+
+async def _pending(session: AsyncSession, revision: int) -> list[RoutingSimulation]:
+    # 新版本自动淘汰旧基线的所有仿真。先排除已裁决单据，再取最近 20 单。
+    decided = select(AuditLog.resource_id).where(
+        AuditLog.id > revision, AuditLog.action.in_(DECISIONS)
+    )
+    submitted = select(AuditLog.resource_id).where(
+        AuditLog.id > revision,
+        AuditLog.action == SUBMIT,
+        AuditLog.resource_id.not_in(decided),
+    )
+    rows = await session.scalars(
+        select(AuditLog)
+        .where(
+            AuditLog.action == SIMULATE,
+            AuditLog.id > revision,
+            cast(AuditLog.id, String).in_(submitted),
+        )
+        .order_by(AuditLog.id.desc())
+        .limit(20)
+    )
+    return [_simulation(row) for row in rows]
 
 
 class RoutingVersion(BaseModel):
     revision: int
     actor: str
+    applicant: str | None
+    approval_note: str | None
+    simulation_id: int | None
     note: str
     at: datetime
     policy: RoutingPolicy
@@ -71,6 +107,12 @@ class RoutingBoard(BaseModel):
     observed: str
     policy: RoutingPolicy
     history: list[RoutingVersion]
+    pending: list[RoutingSimulation]
+    production: bool
+    billing_circuit_open: bool | None
+    queued: int | None
+    rejected: int | None
+    semantic_opt_ins: int | None
     deployments: list[RouteDeployment]
     state: Literal["new", "matched", "drift", "unavailable"]
     differences: list[str]
@@ -95,6 +137,9 @@ async def _history(session: AsyncSession) -> list[RoutingVersion]:
         RoutingVersion(
             revision=r.id,
             actor=r.actor,
+            applicant=_mapping(r.before).get("applicant"),
+            approval_note=_mapping(r.before).get("approval_note"),
+            simulation_id=_mapping(r.before).get("simulation_id"),
             note=r.note or "",
             at=r.occurred_at,
             policy=RoutingPolicy.model_validate(r.after),
@@ -126,6 +171,7 @@ async def _deployments(session: AsyncSession) -> list[RouteDeployment]:
             context=c.context_tokens,
             ready=c.projected_at is not None and c.projection_error is None,
             cooldown=None,
+            updated_at=c.updated_at,
         )
         for c in rows
     ]
@@ -143,6 +189,10 @@ def _mapping(value: Any) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
+def _count(value: object) -> int | None:
+    return value if type(value) is int and value >= 0 else None
+
+
 class Projection:
     def __init__(
         self,
@@ -156,6 +206,7 @@ class Projection:
         self.profiles = cache_profiles((runtime or {}).get("cache_profiles"))
         self.cache = _mapping((cache_info or {}).get("current_values"))
         self.runtime = runtime or {}
+        self.budgets: dict[str, Any] | None = None
         if not self.router or not self.source:
             self.issues.append("无法读取网关路由配置")
         if not isinstance((cache_info or {}).get("current_values"), dict):
@@ -165,15 +216,39 @@ class Projection:
         elif self.runtime.get("preflight") is not True:
             self.issues.append("调用前检查未开启，请核对部署配置")
 
-    @property
-    def observed(self) -> str:
+    def observed(self, deployments: list[RouteDeployment]) -> str:
         return fingerprint(
             [
                 {k: self.router.get(k) for k in RoutingPolicy().native()},
-                {k: self.cache.get(k) for k in RoutingPolicy().cache_settings(0)},
+                {k: self.source.get(k) for k in RoutingPolicy().native()},
+                self.cache,
                 self.profiles,
-                self.runtime.get("global_limit"),
-                self.runtime.get("dynamic_settings"),
+                {
+                    provider: [_mapping(row).get("budget_limit"), _mapping(row).get("time_period")]
+                    for provider, row in _mapping((self.budgets or {}).get("providers")).items()
+                },
+                # 计数和最近探测时间不断变化，不参与版本比较。
+                {
+                    k: self.runtime.get(k)
+                    for k in (
+                        "global_limit",
+                        "limit_source",
+                        "dynamic_settings",
+                        "dynamic_source",
+                        "dynamic_loaded",
+                        "fields",
+                        "preflight",
+                        "session_affinity",
+                        "enforce_limits",
+                        "budget_active",
+                        "cache",
+                        "cache_enabled",
+                        "semantic_consent_revision",
+                        "semantic_opt_ins",
+                        "redis_ready",
+                    )
+                },
+                [d.model_dump(mode="json", exclude={"health", "health_at"}) for d in deployments],
             ]
         )
 
@@ -181,11 +256,13 @@ class Projection:
     def managed_cache(self) -> bool:
         return str(self.cache.get("namespace", "")).startswith(CACHE_PREFIX)
 
-    def check(self, change: RoutingChange, policy: RoutingPolicy) -> None:
+    def check(
+        self, expected: str, policy: RoutingPolicy, deployments: list[RouteDeployment]
+    ) -> None:
         if self.issues:
             raise HTTPException(503, "、".join(self.issues))
-        if change.observed != self.observed:
-            raise HTTPException(409, "网关配置已在外部变更，请刷新核对后再发布")
+        if expected != self.observed(deployments):
+            raise HTTPException(409, "网关配置或渠道已变化，请刷新并重新仿真")
         if any(self.source.get(k) in ("env", "config") for k in policy.native()):
             raise HTTPException(409, "部分字段由部署文件管理，请先核对配置归属")
         if (
@@ -208,6 +285,8 @@ class Projection:
             raise HTTPException(409, "已接入外部响应缓存，请先迁移至隔离配置")
         if policy.cache in ADVANCED_CACHE and policy.cache not in self.profiles:
             raise HTTPException(409, "当前网关未批准该缓存后端")
+        if policy.cache.endswith("-semantic") and not _count(self.runtime.get("semantic_opt_ins")):
+            raise HTTPException(409, "网关尚未登记租户的语义缓存授权")
         if policy.cache == "redis" and self.runtime.get("redis_ready") is not True:
             raise HTTPException(409, "网关未预置响应缓存连接")
 
@@ -244,6 +323,8 @@ class Projection:
             "dynamic_settings"
         ) != fingerprint(policy.dynamic_settings()):
             diff.append("runtime.dynamic_settings")
+        if policy.cache.endswith("-semantic") and not _count(self.runtime.get("semantic_opt_ins")):
+            diff.append("runtime.semantic_opt_ins")
         if self.runtime.get("cache_enabled") is not (policy.cache != "off"):
             diff.append("runtime.cache_enabled")
         return diff
@@ -259,34 +340,54 @@ async def _readback(admin: LiteLLMAdmin) -> Projection:
     )
 
 
+async def _snapshot(
+    session: AsyncSession, admin: LiteLLMAdmin
+) -> tuple[Projection, list[RouteDeployment]]:
+    observed = await _readback(admin)
+    if observed.runtime.get("budget_active"):
+        observed.budgets = await _fetch(admin, "/provider/budgets")
+        if observed.budgets is None:
+            observed.issues.append("供应商预算尚未加载，请等待同步后核对")
+    deployments = await _deployments(session)
+    cooldowns = observed.runtime.get("cooldowns")
+    if isinstance(cooldowns, list):
+        for d in deployments:
+            d.cooldown = d.name in cooldowns
+    return observed, deployments
+
+
 async def _board(
-    session: AsyncSession, admin: LiteLLMAdmin, error: str | None = None
+    session: AsyncSession, admin: LiteLLMAdmin, production: bool, error: str | None = None
 ) -> RoutingBoard:
     history = await _history(session)
     latest = history[0] if history else None
     policy = latest.policy if latest else RoutingPolicy()
-    observed = await _readback(admin)
+    observed, deployments = await _snapshot(session, admin)
     issues = observed.issues
     if observed.runtime.get("global_limit") and observed.runtime.get("in_flight") is None:
         issues.append("无法读取全局并发计数，请检查网关 Valkey")
     if error:
         issues.append(error)
     diff = observed.differences(policy, latest.revision) if latest else []
-    deployments = await _deployments(session)
-    cooldowns = observed.runtime.get("cooldowns")
-    if isinstance(cooldowns, list):
-        for d in deployments:
-            d.cooldown = d.name in cooldowns
+    health, backlog = await asyncio.gather(
+        _fetch(admin, "/health/latest"), _fetch(admin, "/health/backlog")
+    )
+    checks = _mapping((health or {}).get("latest_health_checks"))
+    for deployment in deployments:
+        check = _mapping(checks.get(deployment.name))
+        if check.get("model_id") != deployment.name:
+            continue
+        if check.get("status") in ("healthy", "unhealthy", "partial"):
+            deployment.health = check["status"]
+            with contextlib.suppress(KeyError, ValueError, TypeError):
+                deployment.health_at = datetime.fromisoformat(check["checked_at"])
     try:
-        policy.check(deployments)
+        policy.check(deployments, production=production)
     except ValueError as exc:
         issues.append(str(exc))
     spend: list[RouteSpend] = []
     if policy.budgets or observed.runtime.get("budget_active"):
-        budgets = await _fetch(admin, "/provider/budgets")
-        providers = _mapping((budgets or {}).get("providers"))
-        if budgets is None:
-            issues.append("供应商预算尚未加载，请等待同步后核对")
+        providers = _mapping((observed.budgets or {}).get("providers"))
         if set(providers) != {b.provider.value for b in policy.budgets}:
             diff.append("runtime.providers")
         for budget in policy.budgets:
@@ -307,7 +408,13 @@ async def _board(
                 issues.append("供应商用量回读异常")
     return RoutingBoard(
         revision=latest.revision if latest else 0,
-        observed=observed.observed,
+        observed=observed.observed(deployments),
+        production=production,
+        pending=await _pending(session, latest.revision if latest else 0),
+        queued=_count((backlog or {}).get("queued_requests")),
+        rejected=_count((backlog or {}).get("rejected_requests")),
+        billing_circuit_open=observed.runtime.get("billing_circuit_open"),
+        semantic_opt_ins=_count(observed.runtime.get("semantic_opt_ins")),
         policy=policy,
         history=history,
         deployments=deployments,
@@ -330,13 +437,94 @@ async def _board(
 
 
 @router.get("")
-async def routing_state(session: SessionDep, litellm: LiteLLMDep) -> RoutingBoard:
-    return await _board(session, litellm)
+async def routing_state(request: Request, session: SessionDep, litellm: LiteLLMDep) -> RoutingBoard:
+    return await _board(session, litellm, request.app.state.settings.env == "prod")
 
 
-@router.put("")
-async def publish_routing(
+async def _validate(
+    body: RoutingChange | RoutingSimulation,
+    production: bool,
+    session: AsyncSession,
+    litellm: LiteLLMAdmin,
+) -> tuple[RoutingPolicy, RoutingPolicy, Projection, list[RouteDeployment]]:
+    history = await _history(session)
+    if (history[0].revision if history else 0) != body.previous:
+        raise HTTPException(409, "版本已变更，请刷新并重新仿真")
+    policy = body.policy
+    if body.restore is not None:
+        policy = next((v.policy for v in history if v.revision == body.restore), None)
+        if policy is None:
+            raise HTTPException(404, "版本不存在或已超出可恢复范围")
+        if body.policy is not None and policy != body.policy:
+            raise HTTPException(409, "恢复目标与仿真不符")
+    assert policy is not None
+    remote, deployments = await _snapshot(session, litellm)
+    try:
+        policy.check(deployments, production=production)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    remote.check(body.observed, policy, deployments)
+    return history[0].policy if history else RoutingPolicy(), policy, remote, deployments
+
+
+@router.post("/simulate")
+async def simulate_routing(
     body: RoutingChange,
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    actor: ActorDep,
+    litellm: LiteLLMDep,
+) -> RoutingSimulation:
+    await require(request, session, principal, None, "integration", "manage")
+    before, policy, remote, deployments = await _validate(
+        body, request.app.state.settings.env == "prod", session, litellm
+    )
+    report = await simulate(
+        session,
+        body,
+        before,
+        policy,
+        deployments,
+        remote.differences(before, body.previous) if body.previous else [],
+    )
+    row = await audit.append(
+        session,
+        actor,
+        SIMULATE,
+        "routing",
+        "global",
+        after=report.model_dump(mode="json"),
+        note=body.note,
+    )
+    await session.commit()
+    return _simulation(row)
+
+
+async def _proposal(
+    session: AsyncSession, simulation_id: int, *, submitted: bool
+) -> RoutingSimulation:
+    await session.execute(LOCK)
+    row = await session.get(AuditLog, simulation_id)
+    if row is None or row.action != SIMULATE or row.realm != STAFF_REALM:
+        raise HTTPException(404, "未找到仿真报告")
+    status = await session.scalar(
+        select(AuditLog.action)
+        .where(
+            AuditLog.resource_id == str(simulation_id),
+            AuditLog.action.in_((SUBMIT, *DECISIONS)),
+        )
+        .order_by(AuditLog.id.desc())
+        .limit(1)
+    )
+    if status != (SUBMIT if submitted else None):
+        raise HTTPException(409, "仿真报告未提交或已处理，请刷新核对")
+    return _simulation(row)
+
+
+@router.post("/submit")
+async def submit_routing(
+    body: RoutingSubmission,
     request: Request,
     session: SessionDep,
     principal: PrincipalDep,
@@ -344,20 +532,48 @@ async def publish_routing(
     litellm: LiteLLMDep,
 ) -> RoutingBoard:
     await require(request, session, principal, None, "integration", "manage")
-    lock = text("SELECT pg_advisory_xact_lock(hashtext('portal.routing'))")
-    await session.execute(lock)
-    history = await _history(session)
-    if (history[0].revision if history else 0) != body.previous:
-        raise HTTPException(409, "版本已变更，请刷新并核对")
-    policy = body.policy or next((v.policy for v in history if v.revision == body.restore), None)
-    if policy is None:
-        raise HTTPException(404, "版本不存在或已超出可恢复范围")
-    try:
-        policy.check(await _deployments(session))
-    except ValueError as exc:
-        raise HTTPException(422, str(exc)) from exc
-    remote = await _readback(litellm)
-    remote.check(body, policy)
+    proposal = await _proposal(session, body.simulation_id, submitted=False)
+    if proposal.actor != actor.subject:
+        raise HTTPException(403, "仅仿真发起人可提交审批")
+    production = request.app.state.settings.env == "prod"
+    await _validate(proposal, production, session, litellm)
+    await audit.append(session, actor, SUBMIT, "routing", str(body.simulation_id))
+    await session.commit()
+    return await _board(session, litellm, production)
+
+
+@router.post("/reject")
+async def reject_routing(
+    body: RoutingDecision,
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    actor: ActorDep,
+    litellm: LiteLLMDep,
+) -> RoutingBoard:
+    await require(request, session, principal, None, "integration", "manage")
+    proposal = await _proposal(session, body.simulation_id, submitted=True)
+    action = "routing.withdraw" if proposal.actor == actor.subject else "routing.reject"
+    await audit.append(session, actor, action, "routing", str(body.simulation_id), note=body.note)
+    await session.commit()
+    return await _board(session, litellm, request.app.state.settings.env == "prod")
+
+
+@router.put("")
+async def publish_routing(
+    body: RoutingDecision,
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    actor: ActorDep,
+    litellm: LiteLLMDep,
+) -> RoutingBoard:
+    await require(request, session, principal, None, "integration", "manage")
+    proposal = await _proposal(session, body.simulation_id, submitted=True)
+    if proposal.actor == actor.subject:
+        raise HTTPException(403, "变更须由另一名网关管理员审批")
+    production = request.app.state.settings.env == "prod"
+    _, policy, remote, _ = await _validate(proposal, production, session, litellm)
     if policy.cache == "redis":
         try:
             result = await litellm._call(
@@ -367,23 +583,36 @@ async def publish_routing(
             result = None
         if _mapping(result).get("status") != "success":
             raise HTTPException(503, "响应缓存连接测试失败")
+    await audit.append(
+        session, actor, "routing.approve", "routing", str(body.simulation_id), note=body.note
+    )
     event = await audit.append(
         session,
         actor,
         REVISION,
         "routing",
         "global",
-        before={"previous": body.previous, "restore": body.restore},
+        before={
+            "previous": proposal.previous,
+            "restore": proposal.restore,
+            "simulation_id": proposal.simulation_id,
+            "applicant": proposal.actor,
+            "approval_note": body.note,
+        },
         after=policy.model_dump(mode="json"),
-        note=body.note,
+        note=proposal.note,
     )
     # 先提交期望值。第二次取锁后若已被新版本取代，禁止把旧配置覆盖到网关。
     await session.commit()
-    await session.execute(lock)
+    await session.execute(LOCK)
     if (await _history(session))[0].revision != event.id:
         raise HTTPException(409, "发布已被新版本取代")
     error = None
     try:
+        # 上一次校验与实际下发之间可能发生渠道变更或外部写入。此时保留修订，
+        # 停止投影，等待管理员按新基线重新仿真。
+        remote, deployments = await _snapshot(session, litellm)
+        remote.check(proposal.observed, policy, deployments)
         payload: dict[str, Any] = {"router_settings": policy.native()}
         if (remote.runtime.get("global_limit") or 0) != policy.global_limit:
             if policy.global_limit:
@@ -408,6 +637,8 @@ async def publish_routing(
                 "/cache/settings",
                 json={"cache_settings": policy.cache_settings(event.id, remote.profiles)},
             )
+    except HTTPException as exc:
+        error = f"修订已保存，未下发。{exc.detail}"
     except (LiteLLMAdminError, ValueError):
         error = "修订已保存，但网关写入未确认。请重新核对，必要时重新同步"
     # 预算和动态限流设置由扩展按秒读取本进程的已加载配置。
@@ -419,7 +650,7 @@ async def publish_routing(
         or remote.runtime.get("dynamic_source") == "db"
     ):
         await asyncio.sleep(1.05)
-    board = await _board(session, litellm, error)
+    board = await _board(session, litellm, production, error)
     await audit.append(
         session,
         actor,

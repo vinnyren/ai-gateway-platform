@@ -16,6 +16,7 @@ from litellm.types.utils import BudgetConfig, PriorityReservationSettings
 
 from gateway_ext import routing_capacity
 from gateway_ext.billing import _reject
+from gateway_ext.metrics import BILLING_CIRCUIT_OPEN
 from gateway_ext.usage import token_principal
 from gw_contracts.routing import (
     ADVANCED_CACHE,
@@ -31,6 +32,16 @@ def approved_profiles() -> dict[str, dict[str, Any]]:
         return cache_profiles(json.loads(os.getenv("GATEWAY_CACHE_PROFILES", "{}")))
     except (TypeError, ValueError):
         return {}
+
+
+def _semantic_opt_ins() -> set[str]:
+    """部署侧登记的租户授权。主体来自已验证的门户令牌，禁止请求自行声明。"""
+    return {
+        entry.strip()
+        for entry in os.getenv("GATEWAY_SEMANTIC_CACHE_TENANTS", "").split(",")
+        if entry.strip().startswith(("department:", "customer_org:"))
+        and entry.strip().split(":", 1)[1] not in ("", "*")
+    }
 
 
 def enforce(auth: Any, data: dict[str, Any], call_type: str) -> None:
@@ -108,6 +119,11 @@ def enforce(auth: Any, data: dict[str, Any], call_type: str) -> None:
         return
     backend = litellm.cache.type
     if backend in ADVANCED_CACHE:
+        if (
+            backend.endswith("-semantic")
+            and f"{owner[0].value}:{owner[1]}" not in _semantic_opt_ins()
+        ):
+            return
         profile = approved_profiles().get(backend)
         if not profile or not namespace.endswith("-" + fingerprint(profile)[:16]):
             return
@@ -211,7 +227,11 @@ async def runtime(router: Any) -> dict[str, Any]:
     cache = litellm.cache
     ids = router.registry().names(kind="ids")
     cooldowns = await router.health().cooldowns.async_get_active_cooldowns(ids, None)
+    consent = sorted(_semantic_opt_ins())
     return {
+        "semantic_opt_ins": len(consent),
+        "semantic_consent_revision": fingerprint(consent),
+        "billing_circuit_open": bool(next(iter(BILLING_CIRCUIT_OPEN.collect())).samples[0].value),
         "fields": {k: fingerprint(values[k]) for k in RUNTIME_FIELDS if k in values},
         "preflight": settings.enable_pre_call_checks is True,
         "session_affinity": any(

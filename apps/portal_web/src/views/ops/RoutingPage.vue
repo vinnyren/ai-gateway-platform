@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
+import ActionDialog from '../../staff/ActionDialog.vue'
+import RoutingSimulation from './RoutingSimulation.vue'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { RouterLink } from 'vue-router'
 import { api, errorText, unwrap, type Schemas } from '../../api/client'
@@ -30,7 +32,7 @@ const backends = {
 }
 const labels = { new: '尚未接管', matched: '回读一致', drift: '配置有差异', unavailable: '核验未通过' }
 const fieldNames: Record<string,string> = {
-  global_limit: '全局并发', dynamic_loaded: '动态限流回调', dynamic_settings: '动态限流规则',
+  semantic_opt_ins: '语义缓存授权', global_limit: '全局并发', dynamic_loaded: '动态限流回调', dynamic_settings: '动态限流规则',
   routing_strategy: '默认策略', routing_strategy_args: '策略参数', routing_groups: '路由分组',
   allowed_fails: '失败阈值', cooldown_time: '冷却时长', num_retries: '重试次数', timeout: '超时',
   retry_after: '重试间隔', retry_policy: '全局重试', model_group_retry_policy: '模型重试',
@@ -43,7 +45,8 @@ function describe(key: string) {
   const name = key.replace(/^runtime\./, '')
   return (runtime ? '进程 · ' : '配置 · ') + (fieldNames[name] ?? name)
 }
-const { can } = useStaff()
+const { can, me } = useStaff()
+const healthLabels = { healthy: '健康', unhealthy: '异常', partial: '部分异常' }
 const client = useQueryClient()
 const queryKey = ['routing']
 const query = useQuery({
@@ -59,6 +62,8 @@ const previous = ref(0)
 const observed = ref('')
 const editable = computed(() => !!draft.value && restoring.value === undefined)
 const published = ref(false)
+const notice = ref('')
+const report = ref<Schemas['RoutingSimulation']>()
 const heading = ref<HTMLElement>()
 const form = ref<HTMLElement>()
 const options = computed(() => {
@@ -79,6 +84,7 @@ function edit(version?: Version) {
   draft.value = JSON.parse(JSON.stringify(version?.policy ?? current.policy))
   note.value = ''
   published.value = false
+  notice.value = ''
   save.reset()
   form.value?.scrollIntoView({ block: 'start' })
 }
@@ -87,19 +93,43 @@ function cancel() {
   restoring.value = undefined
   save.reset()
 }
-const save = useMutation({
-  mutationFn: () => unwrap(api.PUT('/api/v1/routing', { body: {
+const preview = useMutation({
+  mutationFn: () => unwrap(api.POST('/api/v1/routing/simulate', { body: {
     previous: previous.value, observed: observed.value, note: note.value.trim(),
     ...(restoring.value ? { restore: restoring.value } : { policy: draft.value! })
   } })),
+  onSuccess(value) { report.value = value }
+})
+function update(value: Schemas['RoutingBoard']) {
+  client.setQueryData(queryKey, value)
+  heading.value?.scrollIntoView({ block: 'start' })
+}
+const save = useMutation({
+  mutationFn: () => unwrap(api.POST('/api/v1/routing/submit', {
+    body: { simulation_id: report.value!.simulation_id }
+  })),
   onSuccess(value) {
-    client.setQueryData(queryKey, value)
+    notice.value = '已提交审批。请另一名网关管理员在此页复核后发布。'
     draft.value = undefined
     restoring.value = undefined
-    published.value = true
-    heading.value?.scrollIntoView({ block: 'start' })
+    update(value)
   }
 })
+const busy = computed(() => preview.isPending.value || save.isPending.value)
+watch([draft, note], () => {
+  report.value = undefined
+  preview.reset()
+  save.reset()
+}, { deep: true, flush: 'sync' })
+async function decide(item: Schemas['RoutingSimulation'], approve: boolean, reason: string) {
+  const body = { simulation_id: item.simulation_id, note: reason }
+  const value = approve
+    ? await unwrap(api.PUT('/api/v1/routing', { body }))
+    : await unwrap(api.POST('/api/v1/routing/reject', { body }))
+  published.value = approve
+  notice.value = approve ? '' : item.actor === me.data.value?.subject ? '已撤回变更。' : '已驳回变更。'
+  update(value)
+}
 function switchStrategy(p: Policy) {
   if (p.strategy !== 'simple-shuffle') p.weighted = false
   if (p.strategy !== 'latency-based-routing') p.latency_percent = 0
@@ -118,9 +148,9 @@ function newBudget(p: Policy) {
 <template>
   <section ref="heading" class="routing flex flex-col gap-4 text-sm min-w-0">
     <header class="bar">
-      <div><h1>路由与容错</h1><p>全局策略影响所有租户。分组和降级仅可引用已同步的公开对话模型。</p></div>
+      <div><h1>网关配置中心</h1><p>全局策略影响所有租户。变更、同步和恢复均需先仿真，再由另一名管理员审批。</p></div>
       <div class="actions">
-        <SButton variant="outline" :disabled="!!draft" :loading="query.isFetching.value" @click="published = false; query.refetch()">重新核对</SButton>
+        <SButton variant="outline" :disabled="!!draft" :loading="query.isFetching.value" @click="published = false; notice = ''; query.refetch()">重新核对</SButton>
         <SButton v-if="can('integration:manage') && board && !draft" :disabled="query.isFetching.value" @click="edit()">编辑策略</SButton>
       </div>
     </header>
@@ -132,7 +162,15 @@ function newBudget(p: Policy) {
         <div><p>上下文预检</p><strong>{{ board.preflight === null ? '未核验' : board.preflight ? '已开启' : '未开启' }}</strong></div>
         <div><p>最近核对</p><strong>{{ formatTime(board.checked_at) }}</strong></div>
       </section>
-      <p v-if="published" role="status">已保存修订 #{{ board.revision }}。{{ board.state === 'matched' ? '本次采样的网关进程已加载。' : '尚未确认生效，请查看下方提示。' }}</p>
+      <div class="actions related">
+        <RouterLink to="/admin/gateway">护栏与策略绑定</RouterLink>
+        <RouterLink to="/admin/key-policies">密钥策略与令牌限流</RouterLink>
+        <RouterLink v-if="can('channel:read')" to="/admin/channels">渠道健康与部署限额</RouterLink>
+        <RouterLink v-if="can('customer_org:read')" to="/admin/customer-orgs">客户与团队配额</RouterLink>
+        <RouterLink v-if="can('audit:read')" to="/admin/system/audit">审计日志</RouterLink>
+      </div>
+      <p v-if="notice" role="status">{{ notice }}</p>
+      <p v-if="published" role="status" :class="{unavailable: board.state !== 'matched'}">已保存修订 #{{ board.revision }}。{{ board.state === 'matched' ? '本次采样的网关进程已加载。' : '尚未确认生效，请查看下方提示。' }}</p>
       <SAlert v-if="board.issues.length" color="destructive" :description="board.issues.join('。')" />
       <div v-if="board.differences.length" class="warning">
         <b>待核对字段</b>
@@ -141,12 +179,49 @@ function newBudget(p: Policy) {
       </div>
       <p v-if="!board.revision" class="warning">当前显示建议初始值。首次发布会覆盖全局路由规则，请先核对已有策略。</p>
 
-      <form ref="form" class="flex flex-col gap-4" @submit.prevent="save.mutate()">
+      <section v-if="board.pending.length" class="work-panel block-panel">
+        <h2>待审批变更 · {{ board.pending.length }}</h2>
+        <article class="rule" v-for="item in board.pending" :key="item.simulation_id">
+          <div class="bar">
+            <strong>{{ item.note }}</strong>
+            <p>{{ item.actor }} · {{ formatTime(item.at) }}</p>
+          </div>
+          <RoutingSimulation :report="item" />
+          <p v-if="item.observed !== board.observed" class="warning">网关配置或渠道已变化，请撤回或驳回后重新仿真。</p>
+          <div v-if="can('integration:manage') && !draft" class="actions">
+            <ActionDialog v-if="item.actor === me.data.value?.subject" label="撤回变更"
+              :description="'撤回仿真 #' + item.simulation_id + ' 的待审变更。'"
+              :action="reason => decide(item, false, reason)" />
+            <template v-else>
+              <ActionDialog label="批准并发布" variant="solid" :disabled="item.observed !== board.observed"
+                :description="'将仿真 #' + item.simulation_id + ' 的策略下发至网关，影响所有租户。请核对差异和候选渠道。'"
+                field="审批意见" confirm-text="确认发布" :action="reason => decide(item, true, reason)" />
+              <ActionDialog label="驳回变更" :description="'驳回仿真 #' + item.simulation_id + ' 的变更。'"
+                :action="reason => decide(item, false, reason)" />
+            </template>
+          </div>
+        </article>
+      </section>
+      <section class="work-panel block-panel">
+        <h2>运行状态</h2>
+        <div class="fields">
+          <div><p>全局并发水位</p><strong>{{ board.active_limit ? (board.in_flight ?? '未上报') + ' / ' + board.active_limit : board.preflight === null ? '未上报' : '未设上限' }}</strong></div>
+          <div><p>排队 / 拒绝请求</p><strong>{{ board.queued ?? '未上报' }} / {{ board.rejected ?? '未上报' }}</strong></div>
+          <div><p>计费熔断</p><strong :class="{unavailable: board.billing_circuit_open}">{{ board.billing_circuit_open === null ? '未上报' : board.billing_circuit_open ? '已熔断' : '未熔断' }}</strong></div>
+          <div><p>渠道冷却</p><strong>{{ board.deployments.some(d => d.cooldown === null) ? '未上报' : board.deployments.filter(d => d.cooldown).length + ' / ' + board.deployments.length }}</strong></div>
+        </div>
+        <div v-for="usage in board.spend" :key="usage.provider" class="bar">
+          <b>{{ usage.provider }} · 实际用量 {{ usage.spend }} / {{ usage.daily }} 元</b>
+          <progress :max="usage.daily" :value="usage.spend" :aria-label="usage.provider + ' 日预算用量'" />
+        </div>
+        <p v-if="!board.spend.length">{{ board.policy.budgets?.length ? '供应商用量未上报。' : '尚未配置供应商日预算。' }}</p>
+      </section>
+      <form ref="form" class="flex flex-col gap-4" @submit.prevent="report ? save.mutate() : preview.mutate()">
         <div v-if="restoring" class="warning">正在预览修订 #{{ restoring }}。确认后将以此配置创建新版本。</div>
-        <fieldset :disabled="!editable || save.isPending.value" class="work-panel block-panel">
+        <fieldset :disabled="!editable || busy" class="work-panel block-panel">
           <h2>负载均衡</h2>
           <div class="fields">
-            <label>默认策略<select v-model="policy.strategy" @change="switchStrategy(policy)"><option v-for="(text,key) in strategies" :key="key" :value="key">{{ text }}</option></select></label>
+            <label>默认策略<select v-model="policy.strategy" @change="switchStrategy(policy)"><option v-for="(text,key) in strategies" :key="key" :value="key" :disabled="board.production && key.startsWith('usage-')">{{ text }}</option></select></label>
             <label v-if="policy.strategy === 'latency-based-routing'">延迟容差（%）<input v-model.number="policy.latency_percent" type="number" min="0" max="100" required /></label>
             <label>请求超时（秒）<input v-model.number="policy.timeout" type="number" min="1" max="600" required /></label>
             <label>允许失败次数<input v-model.number="policy.allowed_fails" type="number" min="0" max="100" required /></label>
@@ -160,10 +235,11 @@ function newBudget(p: Policy) {
             <label><input v-model="policy.enforce_limits" type="checkbox" />预检部署 RPM / TPM</label>
           </div>
           <p>会话亲和依赖异步请求中的 session_id。加权切换适用于加权随机策略。重试设为 0 后，仍可按优先级切换或跨模型降级。</p>
-          <p v-if="policy.strategy.startsWith('usage-')" class="warning">按用量路由会增加共享计数开销，v1 不支持会话亲和。</p>
+          <p v-if="board.production">生产环境禁止使用按用量路由，分组同样受限。</p>
+          <p v-else-if="policy.strategy.startsWith('usage-')" class="warning">按用量路由会增加共享计数开销，v1 不支持会话亲和。</p>
         </fieldset>
 
-        <fieldset :disabled="!editable || save.isPending.value" class="work-panel block-panel">
+        <fieldset :disabled="!editable || busy" class="work-panel block-panel">
           <div class="bar"><h2>路由分组</h2>
             <SButton v-if="editable" size="sm" type="button" variant="outline" :disabled="!options.chat.length" @click="newGroup(policy)">添加分组</SButton>
           </div>
@@ -172,7 +248,7 @@ function newBudget(p: Policy) {
           <div v-for="(g,i) in policy.groups" :key="i" class="rule">
             <div class="fields">
               <label>组名<input v-model.trim="g.name" required minlength="2" maxlength="63" placeholder="如 chat-primary" /></label>
-              <label>组内策略<select v-model="g.strategy"><option value="priority">按成员优先级</option><option v-for="(text,key) in strategies" :key="key" :value="key">{{ text }}</option></select></label>
+              <label>组内策略<select v-model="g.strategy"><option value="priority">按成员优先级</option><option v-for="(text,key) in strategies" :key="key" :value="key" :disabled="board.production && key.startsWith('usage-')">{{ text }}</option></select></label>
             </div>
             <div v-if="editable" class="actions switches">
               <label v-for="model in options.chat" :key="model"><input v-model="g.members" type="checkbox" :value="model" :aria-label="'组成员 ' + model" />{{ model }}</label>
@@ -203,9 +279,9 @@ function newBudget(p: Policy) {
           </div>
         </fieldset>
 
-        <fieldset :disabled="!editable || save.isPending.value" class="work-panel block-panel">
+        <fieldset :disabled="!editable || busy" class="work-panel block-panel">
           <div class="bar"><h2>全局并发与动态限流</h2>
-            <span>当前并发 {{ board.active_limit ? (board.in_flight ?? '读取失败') + ' / ' + board.active_limit : '未设上限' }}</span>
+            <RouterLink to="/admin/key-policies" class="text-primary">设置令牌限流 →</RouterLink>
           </div>
           <div class="fields">
             <label>全局并发上限<input v-model.number="policy.global_limit" type="number" min="0" max="1000000" required /></label>
@@ -237,10 +313,6 @@ function newBudget(p: Policy) {
             <label>日预算（元）<input v-model.number="b.daily" type="number" min="0.01" step="0.01" required /></label>
             <SButton v-if="editable" type="button" variant="ghost" size="sm" @click="policy.budgets.splice(i,1)">移除预算</SButton>
           </div>
-          <div v-for="usage in board.spend" :key="usage.provider" class="bar">
-            <b>{{ usage.provider }} · 实际用量 {{ usage.spend }} / {{ usage.daily }} 元</b>
-            <progress :max="usage.daily" :value="usage.spend" :aria-label="usage.provider + ' 日预算用量'" />
-          </div>
           <h2 class="subsection">响应缓存</h2>
           <p>进程后端 {{ board.cache_backend ?? '未加载' }} · {{ board.cache_enabled ? '已启动' : '未启动' }} · TTL {{ board.cache_ttl ?? '—' }} 秒 · {{ board.cache_isolated ? '已设置隔离前缀与单轮限制' : '未确认隔离参数' }}</p>
           <div class="fields">
@@ -251,6 +323,7 @@ function newBudget(p: Policy) {
             </select></label>
             <label v-if="policy.cache !== 'off'">有效期（秒）<input v-model.number="policy.cache_ttl" type="number" min="1" max="86400" required /></label>
           </div>
+          <p>语义缓存须先登记租户授权。当前授权主体 {{ board.semantic_opt_ins ?? '未上报' }}。未授权的请求会跳过语义缓存。</p>
           <p>仅缓存显式选择 use-cache 的单轮、非流式文本对话，按主体、令牌和模型隔离。使用下游客户身份时跳过缓存。每次发布都会切换缓存命名空间。缓存命中与供应商提示词缓存分开统计。</p>
           <h2 class="subsection">缓存迁移计划</h2>
           <div class="fields">
@@ -266,11 +339,13 @@ function newBudget(p: Policy) {
           </p>
         </fieldset>
         <div v-if="draft" class="work-panel block-panel">
-          <label>变更原因<input v-model.trim="note" required maxlength="300" placeholder="记录变更目的，请勿填写凭据" /></label>
+          <label>变更原因<input v-model.trim="note" :disabled="busy" required maxlength="300" placeholder="记录变更目的，请勿填写凭据" /></label>
+          <RoutingSimulation v-if="report" :report="report" />
+          <SAlert v-if="preview.isError.value" color="destructive" :description="errorText(preview.error.value)" />
           <SAlert v-if="save.isError.value" color="destructive" :description="errorText(save.error.value)" />
           <div class="actions">
-            <SButton type="submit" :disabled="!note" :loading="save.isPending.value">{{ restoring ? '确认同步' : '发布策略' }}</SButton>
-            <SButton type="button" variant="outline" :disabled="save.isPending.value" @click="cancel">取消</SButton>
+            <SButton type="submit" :disabled="!note || busy" :loading="busy">{{ report ? '提交审批' : '运行仿真' }}</SButton>
+            <SButton type="button" variant="outline" :disabled="busy" @click="cancel">取消</SButton>
           </div>
         </div>
       </form>
@@ -279,10 +354,11 @@ function newBudget(p: Policy) {
         <p>优先级数字越小越先尝试，同级按策略分流。列表展示门户配置及本次采样的冷却状态。</p>
         <div v-if="board.deployments.length" class="overflow-auto">
           <table class="whitespace-nowrap w-full text-left">
-            <thead><tr><th>模型</th><th>渠道</th><th>供应商</th><th>优先级</th><th>权重</th><th>RPM</th><th>TPM</th><th>上下文</th><th>状态</th></tr></thead>
+            <thead><tr><th>模型</th><th>渠道</th><th>供应商</th><th>优先级</th><th>权重</th><th>RPM</th><th>TPM</th><th>上下文</th><th>最近探测</th><th>冷却状态</th></tr></thead>
             <tbody><tr v-for="d in board.deployments" :key="d.name">
               <td>{{ d.model }}</td><td>{{ d.name }}</td><td>{{ d.provider }}</td><td>{{ d.order }}</td><td>{{ d.weight }}</td>
               <td>{{ d.rpm ?? '—' }}</td><td>{{ d.tpm ?? '—' }}</td><td>{{ d.context ?? '—' }}</td>
+              <td>{{ d.health ? healthLabels[d.health] + ' · ' + formatTime(d.health_at) : '未上报' }}</td>
               <td>{{ !d.ready ? '待同步' : d.cooldown === null ? '未回读' : d.cooldown ? '冷却中' : '未冷却' }}</td>
             </tr></tbody>
           </table>
@@ -293,7 +369,8 @@ function newBudget(p: Policy) {
         <h2>最近 20 次修订</h2>
         <p v-if="!board.history.length">首次发布后可查看和恢复历史版本。</p>
         <div v-for="item in board.history" :key="item.revision" class="bar rule">
-          <div><b>#{{ item.revision }} · {{ strategies[item.policy.strategy] }} · {{ item.note }}</b><p>{{ item.actor }} · {{ formatTime(item.at) }}</p></div>
+          <div><b>#{{ item.revision }} · {{ strategies[item.policy.strategy] }} · {{ item.note }}</b><p v-if="item.applicant">申请人 {{ item.applicant }} · 仿真 #{{ item.simulation_id }} · 审批人 {{ item.actor }} · {{ item.approval_note }}</p>
+            <p>{{ item.actor }} · {{ formatTime(item.at) }}</p></div>
           <SButton v-if="can('integration:manage') && !draft" variant="outline" size="sm" @click="edit(item)">{{ item.revision === board.revision ? '重新同步' : '恢复此版' }}</SButton>
         </div>
       </section>
@@ -320,6 +397,8 @@ input:not([type=checkbox]), select { border:1px solid hsl(var(--border)); border
 input:disabled, select:disabled { opacity: 1; background: hsl(var(--muted) / .4); color:var(--ink) }
 .switches label { display:flex; align-items:center; margin-right:10px }
 input[type=checkbox], progress { accent-color: hsl(var(--primary)) }
+.related a { color:hsl(var(--primary)); margin-right:10px }
+.related a:hover { text-decoration:underline }
 .matched, [role=status] { color: #047857 }
 .drift, .unavailable { color:hsl(var(--destructive)) }
 .warning { background:#fffaeb; color:#854d0e; border:1px solid #fde6b2; border-radius:8px; padding:12px }

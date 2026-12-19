@@ -113,6 +113,7 @@ async def test_budget_update_toggle_and_master_runtime(monkeypatch: pytest.Monke
         result = await c.get(path, headers={"Authorization": "Bearer lab-test"})
         assert result.status_code == 200 and result.json()["preflight"]
         assert "lab-test" not in result.text
+        assert isinstance(result.json()["billing_circuit_open"], bool)
     limiter.retire()
 
 
@@ -216,6 +217,12 @@ def test_registered_cache_scoped_by_token_and_ttl(
     monkeypatch.delenv("GATEWAY_CACHE_PROFILES", raising=False)
     assert not key("one")
     monkeypatch.setenv("GATEWAY_CACHE_PROFILES", json.dumps({backend: cfg}))
+    if backend.endswith("-semantic"):
+        monkeypatch.delenv("GATEWAY_SEMANTIC_CACHE_TENANTS", raising=False)
+        assert not key("one")
+        monkeypatch.setenv("GATEWAY_SEMANTIC_CACHE_TENANTS", "customer_org:t,department:*")
+        assert not key("one")
+        monkeypatch.setenv("GATEWAY_SEMANTIC_CACHE_TENANTS", "department:t")
     monkeypatch.setattr(routing_policy, "time", SimpleNamespace(time=lambda: 10))
     a = key("one")
     assert a and a == key("one") and a != key("two") and not key("one", True)
