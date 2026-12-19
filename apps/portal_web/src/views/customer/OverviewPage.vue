@@ -5,6 +5,8 @@ import { useQuery } from '@tanstack/vue-query'
 
 import { api, errorText, unwrap } from '../../api/client'
 import { webConfig } from '../../auth'
+import { gatewayBase } from '../../playground'
+import DeveloperGuide from './DeveloperGuide.vue'
 import { useOrg } from '../../composables/org'
 import { formatMicros, statusLabel } from '../../format'
 import ContactPhoneCard from './ContactPhoneCard.vue'
@@ -24,7 +26,9 @@ const balance = useQuery({
 })
 
 const config = useQuery({ queryKey: ['web-config'], queryFn: webConfig })
-const gateway = computed(() => config.data.value?.gateway_base_url ?? '<网关地址>/v1')
+const endpoint = computed(() => gatewayBase(config.data.value?.gateway_base_url, window.location.origin))
+const gateway = computed(() => endpoint.value ?? '<网关地址>/v1')
+const copied = ref(false)
 
 const market = useQuery({
   queryKey: ['marketplace', orgId],
@@ -39,9 +43,10 @@ const sampleModel = computed(() => market.data.value?.models.find(
 )?.model ?? '<模型 ID>')
 const example = ref<HTMLElement | null>(null)
 const feedback = ref('')
-async function copy(text: string) {
+async function copy(text: string, sample = false) {
   try {
     await navigator.clipboard.writeText(text)
+    if (sample) copied.value = true
     feedback.value = '已复制到剪贴板'
   } catch {
     feedback.value = '请手动选中内容复制'
@@ -93,6 +98,9 @@ const byModel = computed(() => {
     </div>
 
     <SAlert v-if="balance.isError.value" color="destructive" :description="errorText(balance.error.value)" />
+    <DeveloperGuide v-if="orgId" :key="orgId" :market="market.data.value" :activity="activity.data.value"
+      :gateway="endpoint" :copied="copied" :market-error="market.isError.value ? errorText(market.error.value) : undefined"
+      @refresh="activity.refetch()" />
     <SCard title="模型用量" :description="byModel.length ? `最近 ${activity.data.value?.length} 次可见调用，费用不含套餐抵扣` : undefined">
       <SAlert v-if="activity.isError.value" color="destructive" :description="errorText(activity.error.value)" />
       <SSpinner v-else-if="activity.isPending.value" />
@@ -140,7 +148,7 @@ const byModel = computed(() => {
   -H "Authorization: Bearer $API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"model": "{{ sampleModel }}", "messages": [{"role": "user", "content": "你好"}]}'</code></pre>
-      <SButton class="mt-3" size="sm" variant="outline" @click="copy(example?.textContent ?? '')">复制示例</SButton>
+      <SButton class="mt-3" size="sm" variant="outline" :disabled="!endpoint || sampleModel === '<模型 ID>'" @click="copy(example?.textContent ?? '', true)">复制示例</SButton>
     </SCard>
     <span role="status" class="text-sm">{{ feedback }}</span>
   </section>
