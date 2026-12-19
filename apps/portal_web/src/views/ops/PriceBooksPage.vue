@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** 价目表：版本只增不改；新版本经审批后发布，并下发快照到网关（方案 P2-1）。 */
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 
 import { api, errorText, unwrap } from '../../api/client'
@@ -30,9 +30,18 @@ async function requestPublish(reason: string) {
 }
 
 // 试算
-const quote = ref({ model: '', tier: 'standard', org: '', input: 1000, output: 1000 })
+const quote = ref({ model: '', channel: 'none', tier: 'standard', org: '', input: 1000, output: 1000 })
 const quoteResult = ref<Schemas['QuoteOut'] | null>(null)
 const quoteError = ref<string | null>(null)
+const channels = computed(() => [
+  { label: '仅算售价', value: 'none' },
+  ...Object.entries(content.value?.channels ?? {})
+    .filter(([, c]) => c.model === quote.value.model)
+    .map(([name]) => ({ label: name, value: 'channel:' + name }))
+])
+watch(() => quote.value.model, () => { quote.value.channel = 'none' })
+watch([quote, latest], () => { quoteResult.value = null; quoteError.value = null }, { deep: true })
+
 async function runQuote() {
   quoteError.value = null
   try {
@@ -41,6 +50,7 @@ async function runQuote() {
         params: { path: { version: String(latest.value) } },
         body: {
           model: quote.value.model || null,
+          channel: quote.value.channel === 'none' ? null : quote.value.channel.slice(8),
           tier: quote.value.tier,
           customer_org_id: quote.value.org.trim() || null,
           usage: { input_tokens: quote.value.input, output_tokens: quote.value.output, cache_read_tokens: 0, cache_write_tokens: 0, reasoning_tokens: 0 }
@@ -98,6 +108,7 @@ const columns = [
       <form class="flex flex-wrap items-end gap-2" @submit.prevent="runQuote">
         <SSelect v-model="quote.model" :items="models.map(m => ({ label: m, value: m }))" placeholder="模型" class="w-56" aria-label="模型" />
         <SSelect v-model="quote.tier" :items="tiers.map(t => ({ label: t, value: t }))" class="w-32" aria-label="价格等级" />
+        <SSelect v-model="quote.channel" :items="channels" class="w-44" aria-label="成本渠道" />
         <SInput v-model="quote.org" placeholder="客户组织 ID（专属价，选填）" class="w-72" aria-label="客户组织 ID" />
         <label class="flex flex-col gap-1 text-xs">输入 token<SInputNumber v-model="quote.input" :min="0" class="w-32" /></label>
         <label class="flex flex-col gap-1 text-xs">输出 token<SInputNumber v-model="quote.output" :min="0" class="w-32" /></label>

@@ -27,7 +27,7 @@ const balance = useQuery({
   enabled: computed(() => can('ledger:read'))
 })
 
-const tab = ref('ledger')
+const tab = ref(can('ledger:read') ? 'ledger' : 'members')
 const tabs = computed(() =>
   [
     { value: 'ledger', label: '账本', show: can('ledger:read') },
@@ -60,7 +60,7 @@ const plans = useQuery({
 const payments = useQuery({ queryKey: key('org-payments'), queryFn: () => unwrap(api.GET('/api/v1/customer-orgs/{org_id}/payment-orders', path.value)), enabled: on('payments') })
 const refunds = useQuery({ queryKey: key('org-refunds'), queryFn: () => unwrap(api.GET('/api/v1/customer-orgs/{org_id}/refund-orders', path.value)), enabled: on('refunds') })
 const statements = useQuery({ queryKey: key('org-statements'), queryFn: () => unwrap(api.GET('/api/v1/customer-orgs/{org_id}/statements', path.value)), enabled: on('statements') })
-const moderation = useQuery({ queryKey: key('org-moderation'), queryFn: () => unwrap(api.GET('/api/v1/customer-orgs/{org_id}/moderation-events', path.value)), enabled: on('moderation') })
+const moderation = useQuery({ queryKey: key('org-moderation'), queryFn: () => unwrap(api.GET('/api/v1/moderation/events', { params: { query: { customer_org_id: props.orgId } } })), enabled: on('moderation') })
 const emails = useQuery({ queryKey: key('org-emails'), queryFn: () => unwrap(api.GET('/api/v1/customer-orgs/{org_id}/email-messages', path.value)), enabled: on('emails') })
 const sms = useQuery({ queryKey: key('org-sms'), queryFn: () => unwrap(api.GET('/api/v1/customer-orgs/{org_id}/sms-messages', path.value)), enabled: on('sms') })
 
@@ -417,6 +417,7 @@ const money = (v: unknown) => (v == null ? '不限' : formatMicros(Number(v)))
       </template>
 
       <template v-else-if="tab === 'moderation'">
+        <SAlert v-if="moderation.isError.value" color="destructive" :description="errorText(moderation.error.value)" />
         <STable
           :columns="[
             { accessorKey: 'occurred_at', header: '时间' },

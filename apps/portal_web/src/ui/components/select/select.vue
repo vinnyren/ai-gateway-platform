@@ -33,7 +33,7 @@ provideSelectUi(ui);
 </script>
 
 <template>
-  <SelectCompact v-bind="forwardedProps" :items="items" v-on="listeners">
+  <SelectCompact v-bind="forwardedProps" :items="items" :trigger-props="{ ...props.triggerProps, ...$attrs }" v-on="listeners">
     <template v-for="slotName in slotNames" #[slotName]="slotProps">
       <!-- @vue-ignore ignore vue slot props type -->
       <slot :name="slotName" v-bind="slotProps" />

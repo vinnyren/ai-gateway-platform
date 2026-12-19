@@ -21,11 +21,12 @@ const { can, me } = useStaff()
 const id = computed(() => props.department.id)
 const path = computed(() => ({ params: { path: { department_id: id.value } } }))
 
-const tab = ref('employees')
+const tab = ref(can('employee:manage') ? 'employees' : 'projects')
 const on = (t: string) => computed(() => tab.value === t)
 const employees = useQuery({
   queryKey: ['dept-employees', id],
-  queryFn: () => unwrap(api.GET('/api/v1/departments/{department_id}/employees', path.value))
+  queryFn: () => unwrap(api.GET('/api/v1/departments/{department_id}/employees', path.value)),
+  enabled: computed(() => can('employee:manage'))
 })
 const projects = useQuery({
   queryKey: ['dept-projects', id],
@@ -219,7 +220,7 @@ const activeEmployees = computed(() => (employees.data.value ?? []).filter(e => 
     <STabs
       v-model="tab"
       :items="[
-        { value: 'employees', label: `员工（${employees.data.value?.length ?? 0}）` },
+        ...(can('employee:manage') ? [{ value: 'employees', label: `员工（${employees.data.value?.length ?? 0}）` }] : []),
         { value: 'projects', label: '项目' },
         { value: 'admins', label: '部门管理员' },
         { value: 'tokens', label: '令牌' }

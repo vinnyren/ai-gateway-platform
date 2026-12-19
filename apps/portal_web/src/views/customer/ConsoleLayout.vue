@@ -37,6 +37,15 @@ const NOTICES: Record<string, string> = {
   closed: '组织已关闭。'
 }
 
+const copied = ref('')
+async function copySubject() {
+  try {
+    await navigator.clipboard.writeText(me.data.value!.subject)
+    copied.value = '账号 ID 已复制'
+  } catch {
+    copied.value = '请手动选中账号 ID 复制'
+  }
+}
 const orgName = ref('')
 const displayName = ref('')
 const signup = useMutation({
@@ -78,6 +87,13 @@ const signup = useMutation({
     title="注册客户组织"
     description="你将成为该组织的管理员。注册后需完成实名认证，由平台开户后即可使用。"
   >
+    <div class="mb-5 grid gap-2 rounded-lg bg-muted p-3 text-sm">
+      <strong>加入已有组织</strong>
+      <span>将账号 ID 发给组织管理员，添加成员后刷新本页。</span>
+      <code class="break-all">{{ me.data.value?.subject }}</code>
+      <SButton size="sm" variant="outline" @click="copySubject">复制账号 ID</SButton>
+      <span role="status">{{ copied }}</span>
+    </div>
     <form class="flex flex-col gap-3" @submit.prevent="signup.mutate()">
       <label class="flex flex-col gap-1 text-sm">
         组织名称（与实名主体一致）

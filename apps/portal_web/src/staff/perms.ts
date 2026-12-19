@@ -40,7 +40,7 @@ export function useLatestPriceBook(enabled: () => boolean = () => true) {
     queryFn: () => unwrap(api.GET('/api/v1/price-books/{version}', { params: { path: { version: String(latest.value) } } })),
     enabled: computed(() => latest.value !== null)
   })
-  const content = computed(() => (book.data.value?.content ?? null) as { tiers?: Record<string, number>; models?: Record<string, unknown> } | null)
+  const content = computed(() => (book.data.value?.content ?? null) as { tiers?: Record<string, number>; models?: Record<string, unknown>; channels?: Record<string, { model: string }> } | null)
   const tiers = computed(() => Object.keys(content.value?.tiers ?? {}))
   return { versions, latest, book, content, tiers }
 }
