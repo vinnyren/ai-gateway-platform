@@ -190,6 +190,12 @@ ADMIN = Menu(
                     ),
                 ),
                 Menu(
+                    "ops.downstream",
+                    "下游客户",
+                    "/admin/downstream",
+                    requires=("integration:read",),
+                ),
+                Menu(
                     "ops.kyc",
                     "实名审核",
                     "/admin/kyc",

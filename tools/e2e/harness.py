@@ -68,6 +68,7 @@ from gateway_ext.billing import Reserver  # noqa: E402
 from gateway_ext.publisher import UsagePublisher  # noqa: E402
 from gateway_ext.usage import build_usage_event  # noqa: E402
 from gw_contracts.clickhouse import ClickHouse  # noqa: E402
+from gw_contracts.downstream import READY_KEY  # noqa: E402
 from gw_contracts.litellm_admin import hash_key  # noqa: E402
 from portal_api.auth import (  # noqa: E402
     CUSTOMER_REALM,
@@ -594,6 +595,21 @@ async def main() -> int:
                 litellm=fake.admin(),
                 vouchers=MemoryObjects(),
             )
+
+            @app.post("/e2e/downstream/sample")
+            async def downstream_sample() -> dict[str, bool]:
+                # 仅测试台模拟已就绪的回调服务，不发任何外部通知。
+                await valkey.set(READY_KEY, "1", ex=180)
+                for index in range(51):
+                    uid = f"batch-user-{index:02}"
+                    fake.downstream.legacy[uid] = {
+                        "user_id": uid,
+                        "alias": uid,
+                        "blocked": False,
+                        "spend": index,
+                    }
+                return {"ready": True}
+
             mount_release_upstream(app, fake)
             mount_staff_fixtures(app, idp.headers)
             mount_customer_fixtures(app, idp.headers)

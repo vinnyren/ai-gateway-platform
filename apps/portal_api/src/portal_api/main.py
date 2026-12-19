@@ -22,6 +22,7 @@ from portal_api.api import (
     content_routes,
     credit_routes,
     customer_routes,
+    downstream_routes,
     gateway_routes,
     governance_routes,
     insight_routes,
@@ -217,6 +218,7 @@ def create_app(
     app.include_router(audit_routes.router)
     app.include_router(price_routes.router)
     app.include_router(customer_routes.router)
+    app.include_router(downstream_routes.router)
     app.include_router(ledger_routes.router)
     app.include_router(plan_routes.router)
     app.include_router(payment_routes.router)

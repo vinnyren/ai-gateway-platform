@@ -102,6 +102,8 @@ class LiteLLMAdmin:
             raise LiteLLMAdminError(0, f"{type(exc).__name__}: {exc}") from exc
         if response.status_code >= 400:
             raise LiteLLMAdminError(response.status_code, response.text)
+        if response.status_code == 204:
+            return None
         return response.json()
 
     async def liveliness(self) -> None:

@@ -11,6 +11,7 @@ from typing import Any
 import httpx
 import jwt
 from cryptography.hazmat.primitives.asymmetric import rsa
+from downstream_fake import DownstreamFake
 
 from gw_contracts.litellm_admin import LiteLLMAdmin, hash_key
 from portal_api.auth import (
@@ -28,6 +29,7 @@ AUDIENCE = "portal"
 
 class FakeLiteLLM:
     def __init__(self) -> None:
+        self.downstream = DownstreamFake()
         self.teams: dict[str, dict[str, Any]] = {}
         self.keys: dict[str, dict[str, Any]] = {}  # hash -> key 记录
         # model_info.id -> 部署（model_name、litellm_params、model_info）；语义同 1.113 实测：
@@ -61,6 +63,8 @@ class FakeLiteLLM:
         if path in self.fail_next:
             return httpx.Response(self.fail_next.pop(path), json={"error": "injected"})
         body = json.loads(request.content) if request.content else {}
+        if path.startswith(("/management/v1/customer_", "/customer/")):
+            return self.downstream.dispatch(request, body)
         match path:
             case "/health/liveliness":
                 return httpx.Response(200, json={"status": "ok"})

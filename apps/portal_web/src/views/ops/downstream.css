@@ -1,0 +1,287 @@
+.ds-page,
+.ds-guide,
+.ds-form {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 16px;
+  font-size: 14px;
+}
+.ds-page header p,
+.ds-page small,
+.ds-form small,
+.ds-tip,
+.ds-guide p {
+  color: hsl(var(--muted-foreground));
+  font-size: 13px;
+  line-height: 1.75;
+}
+.ds-toolbar,
+.ds-filters,
+.ds-actions,
+.ds-pager {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+.ds-toolbar {
+  justify-content: space-between;
+}
+.ds-panel > .ds-toolbar,
+.ds-pager {
+  padding: 16px 20px;
+}
+.ds-pager {
+  justify-content: flex-end;
+}
+.ds-toolbar label {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.ds-panel,
+.ds-stats {
+  border-radius: 12px;
+  background: white;
+  border: 1px solid hsl(var(--border));
+  min-width: 0;
+  overflow: hidden;
+}
+.ds-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 20px 0;
+}
+.ds-stats > div {
+  display: grid;
+  grid-template-columns: 24px 1fr;
+  gap: 3px;
+  align-items: center;
+  padding: 0 24px;
+  color: hsl(var(--muted-foreground));
+}
+.ds-stats > div + div {
+  border-left: 1px solid hsl(var(--border));
+}
+.ds-stats svg,
+.ds-link,
+.ds-tag {
+  color: var(--ink);
+}
+.ds-stats strong {
+  font-size: 26px;
+  line-height: 1.45;
+  color: hsl(var(--foreground));
+}
+.ds-stats strong,
+.ds-stats small {
+  grid-column: 1 / -1;
+}
+.ds-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 24px;
+  padding: 0 20px;
+  border-bottom: 1px solid hsl(var(--border));
+}
+.ds-tabs button {
+  padding: 13px 1px;
+  color: hsl(var(--muted-foreground));
+  border-bottom: 2px solid transparent;
+}
+.ds-tabs button[aria-pressed='true'] {
+  color: var(--ink);
+  border-color: hsl(var(--primary));
+  font-weight: 600;
+}
+.ds-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.ds-scroll table {
+  width: 100%;
+  text-align: left;
+  font-size: 13px;
+}
+.ds-scroll th,
+.ds-scroll td {
+  padding: 13px 20px;
+  white-space: nowrap;
+}
+.ds-scroll th {
+  background: hsl(var(--muted));
+  font-weight: 500;
+  color: hsl(var(--muted-foreground));
+}
+.ds-scroll td {
+  border-top: 1px solid hsl(var(--border));
+}
+.ds-scroll td code,
+.ds-scroll td small {
+  display: block;
+  color: hsl(var(--muted-foreground));
+  font-size: 12px;
+  margin-top: 3px;
+}
+.ds-scroll td progress {
+  display: block;
+  height: 5px;
+  margin-top: 8px;
+  max-width: 128px;
+  accent-color: hsl(var(--primary));
+}
+.ds-scroll tbody tr:hover {
+  background: var(--tint);
+}
+.ds-link:hover,
+.ds-tabs button:hover {
+  color: hsl(var(--primary));
+}
+.ds-actions {
+  gap: 0;
+  min-width: 155px;
+}
+.ds-tag {
+  display: inline-block;
+  background: var(--tint);
+  border-radius: 5px;
+  padding: 1px 6px;
+  font-size: 12px;
+}
+.ds-empty {
+  padding: 46px 24px;
+  color: hsl(var(--muted-foreground));
+  text-align: center;
+}
+.ds-tip {
+  padding: 10px 20px;
+}
+.ds-page .ds-warn {
+  color: hsl(var(--warning));
+}
+.ds-page .ds-ok {
+  color: hsl(var(--success));
+}
+.ds-guide {
+  padding: 22px;
+}
+.ds-guide pre {
+  background: hsl(var(--muted));
+  border-radius: 8px;
+  padding: 16px;
+  font-size: 13px;
+  overflow-x: auto;
+  line-height: 1.75;
+}
+.ds-guide code {
+  overflow-wrap: anywhere;
+}
+.ds-form {
+  max-height: 48dvh;
+  overflow: auto;
+  padding: 3px;
+  gap: 12px;
+}
+.ds-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+  gap: 10px;
+}
+.ds-form summary {
+  color: var(--ink);
+  cursor: pointer;
+  margin: 5px 0;
+}
+.ds-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.ds-form .ds-check {
+  flex-direction: row;
+  gap: 8px;
+  align-items: center;
+  margin-top: 6px;
+}
+.ds-span {
+  grid-column: 1 / -1;
+}
+.ds-form :is(input:not([type='checkbox']), select),
+.ds-toolbar :is(input, select) {
+  appearance: auto;
+  background: white;
+  border: 1px solid hsl(var(--input));
+  min-height: 36px;
+  border-radius: 7px;
+  padding: 6px 9px;
+  font-size: 13px;
+  min-width: 0;
+  max-width: 100%;
+}
+.ds-form input[type='checkbox'] {
+  appearance: auto;
+  accent-color: hsl(var(--primary));
+}
+.ds-toolbar :is(input, select) {
+  max-width: 220px;
+}
+.ds-form :is(input, select):focus-visible,
+.ds-toolbar :is(input, select):focus-visible {
+  outline: 2px solid hsl(var(--primary));
+}
+@media (max-width: 760px) {
+  .ds-stats {
+    padding: 12px 0;
+  }
+  .ds-stats > div {
+    padding: 0 9px;
+    display: flex;
+    flex-direction: column;
+    align-items: start;
+    font-size: 13px;
+  }
+  .ds-stats strong {
+    font-size: 22px;
+  }
+  .ds-stats small {
+    font-size: 11px;
+  }
+  .ds-stats svg {
+    display: none;
+  }
+  .ds-tabs {
+    padding: 5px 12px;
+    gap: 0 15px;
+  }
+  .ds-tabs button {
+    font-size: 13px;
+    padding: 9px 0;
+  }
+  .ds-panel > .ds-toolbar,
+  .ds-guide,
+  .ds-scroll :is(th, td) {
+    padding: 12px;
+  }
+  .ds-form .ds-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ds-filters {
+    width: 100%;
+  }
+  .ds-filters input {
+    width: 100%;
+    max-width: 100%;
+  }
+  .ds-guide pre {
+    font-size: 12px;
+  }
+}
+
+.ds-form.ds-usage {
+  max-height: 72dvh;
+}
+.ds-form.ds-usage .ds-scroll {
+  flex: 0 0 auto;
+}

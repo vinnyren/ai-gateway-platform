@@ -23,7 +23,7 @@ from typing import Any
 from fastapi import APIRouter
 from litellm.integrations.custom_logger import CustomLogger
 
-from gateway_ext import experiment, release_routing, routing, source_ip
+from gateway_ext import downstream, experiment, release_routing, routing, source_ip
 from gateway_ext.billing import BILLING_FIELD, Reserver
 from gateway_ext.content import MAX_BYTES, build_content_record, mark_retention
 from gateway_ext.moderation import CONTENT_FILTER, ModerationGate
@@ -58,6 +58,7 @@ class GatewayHooks(CustomLogger):
         self.trace_publisher = trace_publisher
         self.trace: ContextVar[Trace | None] = ContextVar("gateway_trace", default=None)
         self.proxy: Any = None
+        self.customer_signer: asyncio.Task[None] | None = None
 
     async def async_setup_proxy(self) -> APIRouter:
         # 仅完整代理镜像安装了原生端点的依赖。这里复用其鉴权、分发、回调和异常处理。
@@ -65,9 +66,17 @@ class GatewayHooks(CustomLogger):
         from litellm.proxy.rerank_endpoints.endpoints import rerank
 
         self.proxy = proxy_server
+        if downstream.webhook_config():
+            self.customer_signer = asyncio.create_task(downstream.announce_signer())
         return routing.rank_aliases(rerank)
 
+    async def async_on_customer_budget_event(self, event: Any) -> None:
+        await downstream.budget_event(event)
+
     async def async_close_proxy(self) -> None:
+        if self.customer_signer:
+            self.customer_signer.cancel()
+            await asyncio.gather(self.customer_signer, return_exceptions=True)
         if isinstance(self.trace_publisher, TracePublisher):
             await self.trace_publisher.drain()
 
@@ -98,6 +107,8 @@ class GatewayHooks(CustomLogger):
         stage = "source_ip"
         try:
             source_ip.check(user_api_key_dict, data)
+            stage = "customer"
+            downstream.check_customer(user_api_key_dict)
             stage = "experiment"
             experiment.check(user_api_key_dict, data)
             stage = "routing"
