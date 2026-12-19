@@ -14,6 +14,7 @@ const adminPages: RouteRecordRaw[] = [
   page('overview', () => import('./views/ops/OverviewPage.vue')),
   page('approvals', () => import('./views/ops/ApprovalsPage.vue')),
   page('insights', () => import('./views/ops/InsightsPage.vue')),
+  page('intelligence', () => import('./views/ops/IntelligencePage.vue')),
   page('lens', () => import('./views/ops/LensPage.vue')),
   page('integrations', () => import('./views/ops/IntegrationsPage.vue')),
   page('gateway', () => import('./views/ops/GatewayPage.vue')),

@@ -6,6 +6,7 @@ defineProps<{ to: string; label: string }>()
 const icons: Record<string, string> = {
   gateway: 'lucide:waypoints',
   'key-policies': 'lucide:key-round',
+  intelligence: 'lucide:radar',
   lens: 'lucide:scan-search',
   'lens-insights': 'lucide:chart-pie',
   routing: 'lucide:route',

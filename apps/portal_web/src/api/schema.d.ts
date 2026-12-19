@@ -2251,6 +2251,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/lens/intelligence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Dashboard */
+        get: operations["dashboard_api_v1_lens_intelligence_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lens/intelligence/decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decide */
+        post: operations["decide_api_v1_lens_intelligence_decisions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lens/intelligence/rollbacks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Rollback */
+        post: operations["rollback_api_v1_lens_intelligence_rollbacks_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/lens/internal-view": {
         parameters: {
             query?: never;
@@ -5989,6 +6040,16 @@ export interface components {
             /** Usage Record Days */
             usage_record_days: number;
         };
+        /** IntelligenceReport */
+        IntelligenceReport: {
+            analysis: components["schemas"]["LensAnalysis"];
+            /** History */
+            history: components["schemas"]["LensHistory"][];
+            /** More */
+            more: boolean;
+            /** Proposals */
+            proposals: components["schemas"]["LensProposal"][];
+        };
         /** InternalLens */
         InternalLens: {
             /** Patterns */
@@ -6327,6 +6388,22 @@ export interface components {
              */
             txn_id: string;
         };
+        /** LensAnalysis */
+        LensAnalysis: {
+            /** Hours */
+            hours: number;
+            /** Metrics */
+            metrics: components["schemas"]["LensMetric"][];
+            /** Sessions */
+            sessions: components["schemas"]["LensSession"][];
+            /** Sources */
+            sources: components["schemas"]["LensSource"][];
+            /**
+             * Until
+             * Format: date-time
+             */
+            until: string;
+        };
         /** LensAnswer */
         LensAnswer: {
             /** Answer */
@@ -6348,6 +6425,38 @@ export interface components {
             sample: string;
             /** Trace Id */
             trace_id?: string | null;
+        };
+        /** LensChange */
+        LensChange: {
+            proposal: components["schemas"]["LensProposal"] | null;
+            /** Restore Version */
+            restore_version: number | null;
+            rules: components["schemas"]["LensRules"];
+            /** Summary */
+            summary: string;
+        };
+        /** LensDisposition */
+        LensDisposition: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "adopt" | "dismiss";
+            /** Fingerprint */
+            fingerprint: string;
+            /** Hours */
+            hours: number;
+            /** Model */
+            model: string;
+            /** Reason */
+            reason: string;
+            /**
+             * Until
+             * Format: date-time
+             */
+            until: string;
+            /** Version */
+            version: number;
         };
         /** LensEval */
         LensEval: {
@@ -6430,6 +6539,39 @@ export interface components {
             /** Reasons */
             reasons: string[];
         };
+        /** LensGuard */
+        LensGuard: {
+            /** Model */
+            model: string;
+            rules: components["schemas"]["LensRules"];
+            /** Version */
+            version: number;
+        };
+        /** LensHistory */
+        LensHistory: {
+            /**
+             * Approval Id
+             * Format: uuid
+             */
+            approval_id: string;
+            before: components["schemas"]["LensGuard"];
+            change: components["schemas"]["LensChange"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Deployed */
+            deployed?: boolean | null;
+            /** Latest */
+            latest: boolean;
+            /** Model */
+            model: string;
+            /** Status */
+            status: string;
+            /** Version */
+            version: number | null;
+        };
         /** LensInvestigation */
         LensInvestigation: {
             /**
@@ -6467,6 +6609,39 @@ export interface components {
             /** Runs */
             runs: components["schemas"]["LensEval"][];
         };
+        /** LensMetric */
+        LensMetric: {
+            /** Baseline */
+            baseline: number | null;
+            /** Detail */
+            detail: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "cost" | "quality" | "latency" | "failure";
+            /** Missing */
+            missing: number;
+            /** Model */
+            model: string;
+            /** Previous */
+            previous: number;
+            /** Previous Missing */
+            previous_missing: number;
+            /** Samples */
+            samples: number;
+            /** Source */
+            source: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "alert" | "normal" | "insufficient";
+            /** Trace */
+            trace: string;
+            /** Value */
+            value: number | null;
+        };
         /** LensPair */
         LensPair: {
             baseline: components["schemas"]["LensAnswer"];
@@ -6496,12 +6671,36 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** LensProposal */
+        LensProposal: {
+            /** Advice */
+            advice: string;
+            before: components["schemas"]["LensGuard"];
+            /** Fingerprint */
+            fingerprint: string;
+            /** Hours */
+            hours: number;
+            rules: components["schemas"]["LensRules"];
+            signal: components["schemas"]["LensMetric"];
+            /** Status */
+            status: string;
+            /**
+             * Until
+             * Format: date-time
+             */
+            until: string;
+        };
         /** LensPublish */
         LensPublish: {
             /** Previous Id */
             previous_id: number | null;
             /** Prompt Id */
             prompt_id: number;
+        };
+        /** LensReceipt */
+        LensReceipt: {
+            /** Approval Id */
+            approval_id: string | null;
         };
         /** LensReport */
         LensReport: {
@@ -6540,6 +6739,17 @@ export interface components {
             /** Schedules */
             schedules: components["schemas"]["LensSchedule"][];
         };
+        /** LensRollback */
+        LensRollback: {
+            /** Model */
+            model: string;
+            /** Reason */
+            reason: string;
+            /** Restore Version */
+            restore_version: number;
+            /** Version */
+            version: number;
+        };
         /** LensRule */
         LensRule: {
             /** Hours */
@@ -6548,6 +6758,18 @@ export interface components {
             model: string | "";
             /** Slow Ms */
             slow_ms: number;
+        };
+        /** LensRules */
+        LensRules: {
+            /** Input Chars */
+            input_chars?: number | null;
+            /** Output Tokens */
+            output_tokens?: number | null;
+            /**
+             * Paused
+             * @default false
+             */
+            paused: boolean;
         };
         /** LensSaved */
         LensSaved: {
@@ -6587,6 +6809,29 @@ export interface components {
             /** Quality */
             quality: number;
         };
+        /** LensSession */
+        LensSession: {
+            /** Cost Micros */
+            cost_micros: number | null;
+            /** Duration Ms */
+            duration_ms: number;
+            /** Failed */
+            failed: number;
+            /** Missing */
+            missing: number;
+            /** Model */
+            model: string;
+            /** Session Ref */
+            session_ref: string;
+            /** Steps */
+            steps: number;
+            /** Tools */
+            tools: number;
+            /** Trace */
+            trace: string;
+            /** Traces */
+            traces: number;
+        };
         /** LensSignal */
         LensSignal: {
             /**
@@ -6607,6 +6852,15 @@ export interface components {
             span_id: string;
             /** Trace Id */
             trace_id: string;
+        };
+        /** LensSource */
+        LensSource: {
+            /** Detail */
+            detail: string;
+            /** Source */
+            source: string;
+            /** State */
+            state: string;
         };
         /** LensSpan */
         LensSpan: {
@@ -14167,6 +14421,103 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LensGate"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dashboard_api_v1_lens_intelligence_get: {
+        parameters: {
+            query?: {
+                hours?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntelligenceReport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decide_api_v1_lens_intelligence_decisions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LensDisposition"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LensReceipt"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rollback_api_v1_lens_intelligence_rollbacks_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LensRollback"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LensReceipt"];
                 };
             };
             /** @description Validation Error */

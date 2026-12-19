@@ -6292,6 +6292,39 @@
         "title": "IntegrationSummary",
         "type": "object"
       },
+      "IntelligenceReport": {
+        "properties": {
+          "analysis": {
+            "$ref": "#/components/schemas/LensAnalysis"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/LensHistory"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "more": {
+            "title": "More",
+            "type": "boolean"
+          },
+          "proposals": {
+            "items": {
+              "$ref": "#/components/schemas/LensProposal"
+            },
+            "title": "Proposals",
+            "type": "array"
+          }
+        },
+        "required": [
+          "analysis",
+          "proposals",
+          "history",
+          "more"
+        ],
+        "title": "IntelligenceReport",
+        "type": "object"
+      },
       "InternalLens": {
         "properties": {
           "patterns": {
@@ -7179,6 +7212,49 @@
         "title": "LedgerEntryOut",
         "type": "object"
       },
+      "LensAnalysis": {
+        "properties": {
+          "hours": {
+            "title": "Hours",
+            "type": "integer"
+          },
+          "metrics": {
+            "items": {
+              "$ref": "#/components/schemas/LensMetric"
+            },
+            "title": "Metrics",
+            "type": "array"
+          },
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/LensSession"
+            },
+            "title": "Sessions",
+            "type": "array"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/LensSource"
+            },
+            "title": "Sources",
+            "type": "array"
+          },
+          "until": {
+            "format": "date-time",
+            "title": "Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "until",
+          "hours",
+          "sources",
+          "metrics",
+          "sessions"
+        ],
+        "title": "LensAnalysis",
+        "type": "object"
+      },
       "LensAnswer": {
         "additionalProperties": false,
         "properties": {
@@ -7259,6 +7335,103 @@
           "id"
         ],
         "title": "LensCase",
+        "type": "object"
+      },
+      "LensChange": {
+        "properties": {
+          "proposal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LensProposal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "restore_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Restore Version"
+          },
+          "rules": {
+            "$ref": "#/components/schemas/LensRules"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "proposal",
+          "restore_version",
+          "rules",
+          "summary"
+        ],
+        "title": "LensChange",
+        "type": "object"
+      },
+      "LensDisposition": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "adopt",
+              "dismiss"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "fingerprint": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "hours": {
+            "maximum": 168.0,
+            "minimum": 1.0,
+            "title": "Hours",
+            "type": "integer"
+          },
+          "model": {
+            "pattern": "^[\\w.:/+-]{1,96}$",
+            "title": "Model",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          },
+          "until": {
+            "format": "date-time",
+            "title": "Until",
+            "type": "string"
+          },
+          "version": {
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "action",
+          "model",
+          "version",
+          "hours",
+          "until",
+          "fingerprint",
+          "reason"
+        ],
+        "title": "LensDisposition",
         "type": "object"
       },
       "LensEval": {
@@ -7513,6 +7686,98 @@
         "title": "LensGate",
         "type": "object"
       },
+      "LensGuard": {
+        "additionalProperties": false,
+        "properties": {
+          "model": {
+            "maxLength": 96,
+            "minLength": 1,
+            "title": "Model",
+            "type": "string"
+          },
+          "rules": {
+            "$ref": "#/components/schemas/LensRules"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "model",
+          "version",
+          "rules"
+        ],
+        "title": "LensGuard",
+        "type": "object"
+      },
+      "LensHistory": {
+        "properties": {
+          "approval_id": {
+            "format": "uuid",
+            "title": "Approval Id",
+            "type": "string"
+          },
+          "before": {
+            "$ref": "#/components/schemas/LensGuard"
+          },
+          "change": {
+            "$ref": "#/components/schemas/LensChange"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "deployed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deployed"
+          },
+          "latest": {
+            "title": "Latest",
+            "type": "boolean"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "approval_id",
+          "created_at",
+          "model",
+          "status",
+          "before",
+          "change",
+          "version",
+          "latest"
+        ],
+        "title": "LensHistory",
+        "type": "object"
+      },
       "LensInvestigation": {
         "additionalProperties": false,
         "properties": {
@@ -7643,6 +7908,99 @@
         "title": "LensLab",
         "type": "object"
       },
+      "LensMetric": {
+        "properties": {
+          "baseline": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Baseline"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "cost",
+              "quality",
+              "latency",
+              "failure"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "missing": {
+            "title": "Missing",
+            "type": "integer"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "previous": {
+            "title": "Previous",
+            "type": "integer"
+          },
+          "previous_missing": {
+            "title": "Previous Missing",
+            "type": "integer"
+          },
+          "samples": {
+            "title": "Samples",
+            "type": "integer"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "alert",
+              "normal",
+              "insufficient"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "trace": {
+            "title": "Trace",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "kind",
+          "source",
+          "model",
+          "value",
+          "baseline",
+          "samples",
+          "previous",
+          "missing",
+          "previous_missing",
+          "detail",
+          "trace",
+          "state"
+        ],
+        "title": "LensMetric",
+        "type": "object"
+      },
       "LensPair": {
         "additionalProperties": false,
         "properties": {
@@ -7723,6 +8081,52 @@
         "title": "LensPrompt",
         "type": "object"
       },
+      "LensProposal": {
+        "properties": {
+          "advice": {
+            "title": "Advice",
+            "type": "string"
+          },
+          "before": {
+            "$ref": "#/components/schemas/LensGuard"
+          },
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "hours": {
+            "title": "Hours",
+            "type": "integer"
+          },
+          "rules": {
+            "$ref": "#/components/schemas/LensRules"
+          },
+          "signal": {
+            "$ref": "#/components/schemas/LensMetric"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "until": {
+            "format": "date-time",
+            "title": "Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "fingerprint",
+          "signal",
+          "hours",
+          "until",
+          "before",
+          "rules",
+          "advice",
+          "status"
+        ],
+        "title": "LensProposal",
+        "type": "object"
+      },
       "LensPublish": {
         "additionalProperties": false,
         "properties": {
@@ -7751,6 +8155,27 @@
           "previous_id"
         ],
         "title": "LensPublish",
+        "type": "object"
+      },
+      "LensReceipt": {
+        "properties": {
+          "approval_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Id"
+          }
+        },
+        "required": [
+          "approval_id"
+        ],
+        "title": "LensReceipt",
         "type": "object"
       },
       "LensReport": {
@@ -7900,6 +8325,42 @@
         "title": "LensReviews",
         "type": "object"
       },
+      "LensRollback": {
+        "additionalProperties": false,
+        "properties": {
+          "model": {
+            "pattern": "^[\\w.:/+-]{1,96}$",
+            "title": "Model",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          },
+          "restore_version": {
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Restore Version",
+            "type": "integer"
+          },
+          "version": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "model",
+          "version",
+          "restore_version",
+          "reason"
+        ],
+        "title": "LensRollback",
+        "type": "object"
+      },
       "LensRule": {
         "additionalProperties": false,
         "properties": {
@@ -7935,6 +8396,44 @@
           "model"
         ],
         "title": "LensRule",
+        "type": "object"
+      },
+      "LensRules": {
+        "additionalProperties": false,
+        "properties": {
+          "input_chars": {
+            "anyOf": [
+              {
+                "maximum": 8192.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Chars"
+          },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "maximum": 8192.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens"
+          },
+          "paused": {
+            "default": false,
+            "title": "Paused",
+            "type": "boolean"
+          }
+        },
+        "title": "LensRules",
         "type": "object"
       },
       "LensSaved": {
@@ -8059,6 +8558,71 @@
         "title": "LensScore",
         "type": "object"
       },
+      "LensSession": {
+        "properties": {
+          "cost_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Micros"
+          },
+          "duration_ms": {
+            "title": "Duration Ms",
+            "type": "integer"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "missing": {
+            "title": "Missing",
+            "type": "integer"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "session_ref": {
+            "title": "Session Ref",
+            "type": "string"
+          },
+          "steps": {
+            "title": "Steps",
+            "type": "integer"
+          },
+          "tools": {
+            "title": "Tools",
+            "type": "integer"
+          },
+          "trace": {
+            "title": "Trace",
+            "type": "string"
+          },
+          "traces": {
+            "title": "Traces",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "session_ref",
+          "trace",
+          "model",
+          "traces",
+          "steps",
+          "failed",
+          "tools",
+          "duration_ms",
+          "cost_micros",
+          "missing"
+        ],
+        "title": "LensSession",
+        "type": "object"
+      },
       "LensSignal": {
         "additionalProperties": false,
         "properties": {
@@ -8106,6 +8670,29 @@
           "model"
         ],
         "title": "LensSignal",
+        "type": "object"
+      },
+      "LensSource": {
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "state",
+          "detail"
+        ],
+        "title": "LensSource",
         "type": "object"
       },
       "LensSpan": {
@@ -23253,6 +23840,133 @@
           }
         },
         "summary": "Gate",
+        "tags": [
+          "Lens"
+        ]
+      }
+    },
+    "/api/v1/lens/intelligence": {
+      "get": {
+        "operationId": "dashboard_api_v1_lens_intelligence_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "hours",
+            "required": false,
+            "schema": {
+              "default": 24,
+              "maximum": 168,
+              "minimum": 1,
+              "title": "Hours",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntelligenceReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Dashboard",
+        "tags": [
+          "Lens"
+        ]
+      }
+    },
+    "/api/v1/lens/intelligence/decisions": {
+      "post": {
+        "operationId": "decide_api_v1_lens_intelligence_decisions_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LensDisposition"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LensReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Decide",
+        "tags": [
+          "Lens"
+        ]
+      }
+    },
+    "/api/v1/lens/intelligence/rollbacks": {
+      "post": {
+        "operationId": "rollback_api_v1_lens_intelligence_rollbacks_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LensRollback"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LensReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rollback",
         "tags": [
           "Lens"
         ]

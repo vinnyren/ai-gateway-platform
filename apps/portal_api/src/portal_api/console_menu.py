@@ -128,6 +128,12 @@ ADMIN = Menu(
         Menu("ops.gateway", "Gateway 管理", "/admin/gateway", requires=("integration:read",)),
         Menu("ops.keys", "虚拟密钥策略", "/admin/key-policies", requires=("integration:read",)),
         Menu(
+            "ops.intelligence",
+            "智能观测",
+            "/admin/intelligence",
+            requires=("observability:read",),
+        ),
+        Menu(
             "ops.lensInsights",
             "Lens 组织洞察",
             "/admin/lens-insights",

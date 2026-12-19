@@ -28,6 +28,7 @@ from portal_api.api import (
     governance_routes,
     insight_routes,
     integration_routes,
+    intelligence_routes,
     key_policy_routes,
     ledger_routes,
     lens_insight_routes,
@@ -206,6 +207,7 @@ def create_app(
     app.include_router(router)
     app.include_router(run_routes.router)
     app.include_router(insight_routes.router)
+    app.include_router(intelligence_routes.router)
     app.include_router(lens_routes.router)
     app.include_router(traffic_routes.router)
     app.include_router(integration_routes.router)
