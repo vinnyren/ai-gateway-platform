@@ -18,6 +18,7 @@ class CostInput(BaseModel):
 class CostPlan(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     floor: Percent = 0
+    live_retry: bool = Field(default=False, strict=True)
     channels: list[CostInput] = Field(default_factory=list, max_length=256)
 
 
@@ -25,6 +26,7 @@ class CostCandidate(BaseModel):
     channel: str
     quality: Percent | None
     retry_percent: Percent
+    live_samples: int = Field(default=0, ge=0)
     input_rate: float | None
     output_rate: float | None
     score_micros: float | None

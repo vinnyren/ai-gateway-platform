@@ -274,6 +274,10 @@ function newBudget(p: Policy) {
             <div class="fields">
               <label>质量底线（分）<input type="number" v-model.number="policy.cost_plan.floor" min="0" max="100" required /></label>
             </div>
+            <div class="actions switches">
+              <label><input type="checkbox" v-model="policy.cost_plan.live_retry" />按近期故障调整重试率</label>
+            </div>
+            <p>开启后，统计本分钟和上一分钟各渠道成功及可重试故障次数（如超时、限流、服务端异常）。合计至少 10 次时，使用故障占比替代登记的重试率。样本不足或读取失败时沿用登记值。此估算仅用于选路。</p>
             <div v-for="(rating,index) in policy.cost_plan.channels" :key="index" class="fields rule">
               <label>评分渠道<select v-model="rating.channel">
                 <option v-for="d in board.deployments.filter(d => d.ready)" :key="d.name" :value="d.name">{{ d.name }} · {{ d.model }}</option>

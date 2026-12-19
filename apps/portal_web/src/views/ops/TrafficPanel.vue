@@ -145,7 +145,7 @@ async function exportCsv() {
                       <p v-for="candidate in r.cost_decision.candidates" :key="candidate.channel">
                         <b>{{ candidate.channel }} · {{ candidate.channel === r.cost_decision.chosen ? '选中' : exclusions[candidate.excluded] }}</b>
                         · 质量 {{ candidate.quality ?? '未登记' }} · 输入 {{ candidate.input_rate ?? '—' }} 元/Token · 输出 {{ candidate.output_rate ?? '—' }} 元/Token
-                        · 重试率 {{ candidate.retry_percent }}% · 预估 {{ candidate.score_micros?.toFixed(3) ?? '—' }} 微元
+                        · 重试率 {{ candidate.retry_percent }}%（{{ candidate.live_samples ? '近期 ' + candidate.live_samples + ' 次' : '登记值或默认值' }}） · 预估 {{ candidate.score_micros?.toFixed(3) ?? '—' }} 微元
                       </p>
                     </div>
                     <p v-if="r.error">{{ r.error }} · {{ hint(r.error) }}</p>

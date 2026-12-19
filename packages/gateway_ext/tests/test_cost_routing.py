@@ -102,3 +102,63 @@ async def test_quality_filter_before_cost(monkeypatch: pytest.MonkeyPatch) -> No
     assert rows["quality-low"].excluded == "quality"
     assert rows["cost-low"].score_micros == pytest.approx(40)
     assert "fake" not in snapshot.model_dump_json()
+
+
+async def test_live_failures_adjust_ranking_and_expire(monkeypatch: pytest.MonkeyPatch) -> None:
+    import os
+    import uuid
+
+    import redis.asyncio as redis
+
+    from gw_contracts.cost_routing import CostPlan
+
+    url = os.environ.get("WORKER_TEST_VALKEY_URL")
+    if not url:
+        pytest.skip("需要独立 Valkey")
+    cache = redis.from_url(url)
+    monkeypatch.setenv("GATEWAY_VALKEY_URL", url)
+    monkeypatch.setattr(cost_routing, "_shared_client", lambda: cache)
+    now = [59]
+    monkeypatch.setattr(cost_routing, "time", SimpleNamespace(time=lambda: now[0]))
+    first, second = str(uuid.uuid4()), str(uuid.uuid4())
+    items = [
+        {
+            "model_info": {"id": channel},
+            "litellm_params": {"input_cost_per_token": price / 1e6, "output_cost_per_token": 0},
+        }
+        for channel, price in ((first, 1), (second, 1.4))
+    ]
+    cost = cost_routing.CostFilter(
+        CostPlan.model_validate(
+            {
+                "live_retry": True,
+                "channels": [{"channel": first, "quality": 80, "retry_percent": 10}],
+            }
+        ),
+        1,
+        0,
+    )
+    try:
+        assert cost.choose("chat", items, set()).chosen == first
+        for i in range(9):
+            cost.start(items[0])
+            await cost.finish(TimeoutError() if i < 6 else None)
+            await cost.finish()  # 重复回调不增加分母
+        cost.start(items[0])
+        await cost.finish(ValueError())  # 非重试故障不计入
+        now[0] = 61
+        await cost.refresh(items)
+        cold = cost.choose("chat", items, set())
+        assert cold.chosen == first and cold.candidates[0].retry_percent == 10
+        cost.start(items[0])
+        await cost.finish()
+        await cost.refresh(items)
+        hot = cost.choose("chat", items, set())
+        assert hot.chosen == second and hot.candidates[0].retry_percent == 60
+        assert hot.candidates[0].live_samples == 10
+        now[0] = 121
+        await cost.refresh(items)
+        assert cost.choose("chat", items, set()).chosen == first
+        assert 0 < await cache.ttl(f"gw:route:sample:{first}:0") <= 180
+    finally:
+        await cache.aclose()

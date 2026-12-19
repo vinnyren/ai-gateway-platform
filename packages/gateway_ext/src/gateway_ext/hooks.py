@@ -228,6 +228,7 @@ class GatewayHooks(CustomLogger):
             d for d in healthy_deployments if (d.get("model_info") or {}).get("gw_model_kind")
         ]
         attempts = self.attempts.get()
+        await cost.refresh(managed)
         decision = cost.choose(model, managed, attempts.channels if attempts else set())
         if trace := self.trace.get():
             await cost_routing.record(trace.identity["request_id"], decision)
@@ -246,6 +247,8 @@ class GatewayHooks(CustomLogger):
                     attempts.terminal = exc
                 raise
         release_routing.select_version(kwargs, self.proxy.llm_router if self.proxy else None)
+        if cost := self.cost.get():
+            cost.start(kwargs)
         if trace := self.trace.get():
             trace.deploy(kwargs)
 
@@ -258,12 +261,16 @@ class GatewayHooks(CustomLogger):
     ) -> None:
         if attempts := self.attempts.get():
             attempts.failed(exception)
+        if cost := self.cost.get():
+            await cost.finish(exception)
         if trace := self.trace.get():
             trace.end_attempt(failure_code(exception))
 
     async def async_post_call_success_deployment_hook(
         self, request_data: dict[str, Any], response: Any, call_type: Any
     ) -> None:
+        if cost := self.cost.get():
+            await cost.finish()
         if project := self.project.get():
             await project.settle(response)
         if trace := self.trace.get():

@@ -18,7 +18,7 @@ const affected = computed(() => props.report.impact.filter(d => d.affected))
 const fields: Record<string,string> = {
   ...labels, ...triggers, endpoints:'接口登记', endpoint:'路径', v2:'v2 范围', tenants:'试用主体', sunset:'预计弃用日期', idempotency_seconds:'幂等窗口（秒）', scope:'维度', scopes:'限流规则', rpm:'每分钟请求', tpm:'每分钟 Token', parallel:'并发',
   projects:'项目预算', project:'项目', daily_micros:'每天微元', wait_ms:'等待毫秒', floor:'质量底线',
-  channels:'评分', channel:'渠道', quality:'质量', retry_percent:'预期重试率（%）', name:'组名',
+  live_retry:'按近期故障调整重试率', channels:'评分', channel:'渠道', quality:'质量', retry_percent:'预期重试率（%）', name:'组名',
   members:'组成员', model:'模型', count:'次数', error:'异常', kind:'条件', source:'来源', targets:'目标',
   provider:'供应商', daily:'日预算（元）', style:'命名规则', prefix:'前缀', pseudonym:'令牌摘要'
 }

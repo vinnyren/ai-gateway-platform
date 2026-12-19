@@ -62,6 +62,7 @@ test('网关配置仿真、双人审批、路由分组、降级、缓存和预�
   const start = await save('初始策略 ' + id)
   await click('编辑策略')
   await page.getByLabel('默认策略').selectOption('cost-based-routing')
+  await page.getByLabel('按近期故障调整重试率').check()
   await click('登记渠道评分')
   await page.getByLabel('评分渠道').selectOption(names[0]!)
   await page.getByLabel('质量评分').fill('82')

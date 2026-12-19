@@ -5,7 +5,8 @@ import json
 import logging
 import math
 import os
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, field
 from typing import Any
 
 from gateway_ext.billing import _reject
@@ -29,6 +30,56 @@ class CostFilter:
     inputs: int
     outputs: int
     selected: str | None = None
+    pending: str | None = None
+    recent: dict[str, tuple[int, int]] = field(default_factory=dict)
+
+    async def refresh(self, deployments: list[dict[str, Any]]) -> None:
+        self.recent.clear()
+        if not self.plan.live_retry or not os.environ.get("GATEWAY_VALKEY_URL"):
+            return
+        channels = [str(d["model_info"]["id"]) for d in deployments]
+        minute = int(time.time()) // 60
+        try:
+            async with asyncio.timeout(0.05):
+                async with _shared_client().pipeline(transaction=False) as pipe:
+                    for channel in channels:
+                        for bucket in (minute - 1, minute):
+                            pipe.hmget(f"gw:route:sample:{channel}:{bucket}", ["ok", "fail"])
+                    values = await pipe.execute()
+            for i, channel in enumerate(channels):
+                pairs = values[2 * i : 2 * i + 2]
+                good = sum(int(pair[0] or 0) for pair in pairs)
+                bad = sum(int(pair[1] or 0) for pair in pairs)
+                if good >= 0 and bad >= 0 and good + bad >= 10:
+                    self.recent[channel] = (round(100 * bad / (good + bad)), good + bad)
+        except Exception:
+            self.recent.clear()
+            logger.warning("cost samples unavailable")
+
+    def start(self, kwargs: dict[str, Any]) -> None:
+        channel = str((kwargs.get("model_info") or {}).get("id") or "")
+        self.pending = channel if self.plan.live_retry and channel == self.selected else None
+
+    async def finish(self, exc: Exception | None = None) -> None:
+        channel, self.pending = self.pending, None
+        if not channel or not os.environ.get("GATEWAY_VALKEY_URL"):
+            return
+        if exc is not None:
+            status = getattr(exc, "status_code", None)
+            if not (
+                (type(status) is int and (status in (408, 429) or 500 <= status <= 599))
+                or isinstance(exc, (TimeoutError, ConnectionError))
+            ):
+                return
+        key = f"gw:route:sample:{channel}:{int(time.time()) // 60}"
+        try:
+            async with asyncio.timeout(0.05):
+                async with _shared_client().pipeline() as pipe:
+                    pipe.hincrby(key, "fail" if exc is not None else "ok", 1)
+                    pipe.expire(key, 180)
+                    await pipe.execute()
+        except Exception:
+            logger.warning("cost sample write failed")
 
     @classmethod
     def begin(cls, router: Any, data: dict[str, Any], default_output: int) -> "CostFilter | None":
@@ -74,7 +125,7 @@ class CostFilter:
             channel = str(info["id"])
             rating = ratings.get(channel)
             quality = rating.quality if rating else None
-            risk = rating.retry_percent if rating else 0
+            risk, samples = self.recent.get(channel, (rating.retry_percent if rating else 0, 0))
             incoming = _price(params, "input_cost_per_token")
             outgoing = _price(params, "output_cost_per_token")
             score = None
@@ -88,6 +139,7 @@ class CostFilter:
                 channel=channel,
                 quality=quality,
                 retry_percent=risk,
+                live_samples=samples,
                 input_rate=incoming,
                 output_rate=outgoing,
                 score_micros=score,
