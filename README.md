@@ -4,6 +4,7 @@
 
 ## 文档
 
+- [六项整改、演示入口与验收证据](docs/verification/six-remediation.md) · [千帆与火山 1214 实测](docs/verification/models.md)
 - [统一平台代码复审与改造建议](docs/verification/unified-review.md) · [脚手架选型与升级顺序](docs/adr/0025-unified-workspace.md)
 - [模型用量观测](docs/ops/model-insights.md) · [月度对账和留存复核](docs/ops/internal-governance.md) · [渠道协议](docs/cleanroom/channels.md)
 
