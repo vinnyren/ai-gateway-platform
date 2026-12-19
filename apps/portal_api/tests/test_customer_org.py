@@ -296,3 +296,21 @@ async def test_price_tier_follows_price_book(
     assert r.status_code == 200 and r.json()["price_tier"] == "vip"
     team = litellm.teams[team_id_for_org(uuid.UUID(org["id"]))]
     assert team["metadata"]["price_tier"] == "vip"
+
+    # 审批前客户绑定关系可能已变，生效时再次检查。
+    content["tiers"] = {"standard": 1_000_000}
+    draft = await client.post(
+        "/api/v1/price-books/publish-requests",
+        json={"content": content, "reason": "停止旧等级"},
+        headers=staff["ops"],
+    )
+    assert draft.status_code == 201
+    approve_url = f"/api/v1/approvals/{draft.json()['id']}/approve"
+    blocked = await client.post(approve_url, json={}, headers=staff["fin"])
+    assert blocked.status_code == 409 and "vip" in blocked.text
+    assert (await client.get("/api/v1/price-books/current", headers=staff["ops"])).json()[
+        "version"
+    ] == 1
+    moved = await client.put(url, json={"tier": "standard", "note": "迁移"}, headers=staff["ops"])
+    assert moved.status_code == 200
+    assert (await client.post(approve_url, json={}, headers=staff["fin"])).status_code == 200

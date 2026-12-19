@@ -351,7 +351,9 @@ jobs:
           # 关闭内控：门户收到开关，内控定时任务不部署；自营实例照常部署
           grep -A1 PORTAL_INTERNAL_CONTROL_ENABLED rendered-whitelabel.yaml | grep -q '"false"'
           grep -A1 PORTAL_INTERNAL_CONTROL_ENABLED rendered-external.yaml | grep -q '"true"'
-          for job in budget-guard shred-content sync-staff; do
+          grep -q 'name: gw-gateway-platform-shred-content$' rendered-whitelabel.yaml
+          grep -q 'name: gw-gateway-platform-shred-content$' rendered-external.yaml
+          for job in budget-guard sync-staff; do
             if grep -q "name: gw-gateway-platform-$job\$" rendered-whitelabel.yaml; then
               echo "白牌实例部署了内控任务 $job"; exit 1
             fi

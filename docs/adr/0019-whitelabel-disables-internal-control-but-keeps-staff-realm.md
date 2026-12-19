@@ -7,7 +7,7 @@
 - 一个部署级开关 `internalControl.enabled`（门户 `PORTAL_INTERNAL_CONTROL_ENABLED`），白牌实例设为 `false`。
 - 关闭时门户的内控接口一律 404：部门、员工、项目、角色绑定、部门令牌、部门预算申请、内容留存开关与调阅、成本分摊报表。审批、审计、令牌吊销等两边共用的接口不受影响。
 - 公开的 `/api/v1/web-config` 带出开关，前端不显示内控后台，直接访问 `/control` 也被路由守卫挡回。
-- chart 不部署只服务内控的定时任务：`budget-guard`、`shred-content`、`sync-staff`。
+- chart 不部署只服务内控的定时任务：`budget-guard`、`sync-staff`。客户留存清理任务 `shred-content` 独立运行。
 
 ## Considered Options
 

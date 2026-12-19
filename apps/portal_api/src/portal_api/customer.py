@@ -57,15 +57,18 @@ def member_state(member: Member) -> dict[str, Any]:
     }
 
 
-async def onboarding_enabled(session: AsyncSession) -> bool:
+async def onboarding_enabled(session: AsyncSession, retention_months: int) -> bool:
     flag = await session.get(PlatformFlag, ONBOARDING_FLAG)
-    return flag is not None and flag.enabled
+    if flag is None or not flag.enabled:
+        return False
+    return compliance.readiness(await compliance.signoffs(session), retention_months).ready
 
 
 async def set_onboarding(
     session: AsyncSession, actor: audit.Actor, enabled: bool, note: str, retention_months: int
 ) -> PlatformFlag:
     """打开前要求合规确认单签齐（compliance.ensure_ready）；关闭随时可以。"""
+    await compliance.lock_onboarding(session)
     if enabled:
         await compliance.ensure_ready(session, retention_months)
     flag = await session.get(PlatformFlag, ONBOARDING_FLAG, with_for_update=True)
@@ -103,10 +106,16 @@ async def load_org(
 
 
 async def open_org(
-    session: AsyncSession, litellm: LiteLLMAdmin, actor: audit.Actor, org_id: uuid.UUID
+    session: AsyncSession,
+    litellm: LiteLLMAdmin,
+    actor: audit.Actor,
+    org_id: uuid.UUID,
+    *,
+    retention_months: int,
 ) -> CustomerOrg:
     """开户：校验开关与实名 → 建 team → 置 active。调用方提交；网关失败时抛 LiteLLMAdminError。"""
-    if not await onboarding_enabled(session):
+    await compliance.lock_onboarding(session, shared=True)
+    if not await onboarding_enabled(session, retention_months):
         raise HTTPException(status.HTTP_409_CONFLICT, "customer onboarding is not enabled")
     org = await load_org(session, org_id, lock=True)
     if org.status != CustomerOrgStatus.PENDING:

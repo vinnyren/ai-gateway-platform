@@ -64,7 +64,7 @@ async def get_checklist(
         missing=list(state.missing),
         retention_mismatch=state.retention_mismatch,
         retention_months=months,
-        onboarding_enabled=await customer.onboarding_enabled(session),
+        onboarding_enabled=await customer.onboarding_enabled(session, months),
     )
 
 

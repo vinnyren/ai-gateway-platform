@@ -157,6 +157,15 @@ async def test_changed_retention_config_blocks_onboarding(
     """签字后部署把留存期限改了：签字不再有效，开关打不开。"""
     _, client = app_client
     await sign_checklist(client, staff["compliance"])
+    assert (
+        await client.put(
+            "/api/v1/onboarding",
+            json={"enabled": True, "note": "原配置已启用"},
+            headers=staff["compliance"],
+        )
+    ).status_code == 200
+    org_id = await _signup(client, idp, "alice")
+    assert (await _submit(client, idp, "alice", org_id)).is_success
     app = create_app(
         kyc_settings(content_retention_months=3),
         sessionmaker=sessionmaker,
@@ -169,6 +178,11 @@ async def test_changed_retention_config_blocks_onboarding(
     ) as other:
         checklist = (await other.get("/api/v1/compliance/checklist", headers=staff["ops"])).json()
         assert checklist["retention_mismatch"] and not checklist["ready"]
+        assert not checklist["onboarding_enabled"]
+        assert not (await other.get("/api/v1/onboarding", headers=staff["ops"])).json()["enabled"]
+        rejected = await other.post(f"/api/v1/customer-orgs/{org_id}/open", headers=staff["ops"])
+        assert rejected.status_code == 409 and "onboarding" in rejected.text
+        assert not litellm.teams
         r = await other.put(
             "/api/v1/onboarding",
             json={"enabled": True, "note": "x"},

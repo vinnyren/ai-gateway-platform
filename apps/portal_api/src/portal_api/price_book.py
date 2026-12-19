@@ -10,13 +10,13 @@
 from typing import Any
 
 from pydantic import BaseModel, field_validator
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from gw_contracts.litellm_admin import LiteLLMAdmin
 from gw_domain.price_book import PriceBook
 from portal_api.approvals import ApprovalError, ApprovalKind, register
-from portal_api.models import Approval, PriceBookVersion
+from portal_api.models import Approval, CustomerOrg, PriceBookVersion
 
 TARGET_ID = "price_book"
 
@@ -29,6 +29,16 @@ class PriceBookPublish(BaseModel):
     def _valid(cls, content: dict[str, Any]) -> dict[str, Any]:
         PriceBook.parse(content)  # PriceBookError 是 ValueError，pydantic 会转成校验错误
         return content
+
+
+async def lock_tiers(session: AsyncSession, *, publishing: bool) -> None:
+    """允许并行改级，发布时独占，避免审批和客户改级同时通过对旧状态的检查。"""
+    sql = (
+        "SELECT pg_advisory_xact_lock(7140, 2)"
+        if publishing
+        else "SELECT pg_advisory_xact_lock_shared(7140, 2)"
+    )
+    await session.execute(text(sql))
 
 
 async def latest(session: AsyncSession) -> PriceBookVersion | None:
@@ -54,6 +64,19 @@ async def _apply(
     session: AsyncSession, approval: Approval, payload: BaseModel
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     assert isinstance(payload, PriceBookPublish) and approval.checker is not None
+    await lock_tiers(session, publishing=True)
+    tiers = PriceBook.parse(payload.content).tiers
+    affected = (
+        await session.execute(
+            select(CustomerOrg.price_tier, func.count())
+            .where(CustomerOrg.price_tier.not_in(tiers.keys()))
+            .group_by(CustomerOrg.price_tier)
+            .order_by(CustomerOrg.price_tier)
+        )
+    ).all()
+    if affected:
+        detail = "、".join(f"{tier}（{count} 家）" for tier, count in affected)
+        raise ApprovalError(409, f"仍有客户使用以下价格等级，请先迁移客户或保留等级。{detail}")
     before = await latest(session)
     next_version = (
         await session.scalar(select(func.coalesce(func.max(PriceBookVersion.version), 0))) or 0

@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from portal_api import audit
@@ -91,6 +91,16 @@ async def ensure_ready(session: AsyncSession, retention_months: int) -> None:
     raise HTTPException(status.HTTP_409_CONFLICT, "; ".join(detail))
 
 
+async def lock_onboarding(session: AsyncSession, *, shared: bool = False) -> None:
+    """签字、开关和开户共享同一事务锁。首次配置空表时也能串行化，开户可并行。"""
+    sql = (
+        "SELECT pg_advisory_xact_lock_shared(7140, 1)"
+        if shared
+        else "SELECT pg_advisory_xact_lock(7140, 1)"
+    )
+    await session.execute(text(sql))
+
+
 async def sign(
     session: AsyncSession,
     actor: audit.Actor,
@@ -100,6 +110,7 @@ async def sign(
     note: str,
     retention_months: int,
 ) -> ComplianceSignoff:
+    await lock_onboarding(session)
     item = get_item(key)
     if item.numeric and value is None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "value is required")
@@ -138,6 +149,7 @@ async def sign(
 
 async def revoke(session: AsyncSession, actor: audit.Actor, key: str, note: str) -> bool:
     """撤销签字，并关闭开户开关。返回开关是否因此被关闭。"""
+    await lock_onboarding(session)
     get_item(key)
     row = await session.get(ComplianceSignoff, key, with_for_update=True)
     if row is None:

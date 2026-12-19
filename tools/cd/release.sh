@@ -108,13 +108,10 @@ check() {
   if [[ -n "${PROMETHEUS_URL:-}" ]]; then
     local window=${CANARY_WINDOW:-10m} max=${CANARY_MAX_ERROR_RATIO:-0.02} pods="$name-.*"
     # 系统性拒绝（计费不可用）占全部预扣的比例；余额不足等业务拒绝不算
-    local query="sum(rate(gw_reserve_total{result=\"billing_unavailable\",pod=~\"$pods\"}[$window])) / clamp_min(sum(rate(gw_reserve_total{pod=~\"$pods\"}[$window])), 1e-9)"
-    local ratio
-    ratio=$(curl -fsS --get "$PROMETHEUS_URL/api/v1/query" --data-urlencode "query=$query" \
-      | python3 -c 'import json,sys; r=json.load(sys.stdin)["data"]["result"]; print(r[0]["value"][1] if r else "0")')
-    echo "灰度副本系统性拒绝比例：$ratio（上限 $max）"
-    python3 -c "import sys; sys.exit(0 if float('$ratio') <= float('$max') else 1)" \
-      || { echo "灰度副本系统性拒绝比例超限"; return 1; }
+    # 按结果分组，保留“未观察到请求”和“有请求且无错误”的区别。
+    local query="sum by (result) (increase(gw_reserve_total{namespace=\"$NAMESPACE\",pod=~\"$pods\"}[$window]))"
+    curl -fsS --max-time 20 --get "$PROMETHEUS_URL/api/v1/query" --data-urlencode "query=$query" \
+      | python3 "$(dirname "$0")/check_canary.py" "$max" "${CANARY_MIN_REQUESTS:-1}"
   fi
 }
 

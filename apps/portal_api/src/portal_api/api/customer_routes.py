@@ -41,7 +41,7 @@ from portal_api.models import (
     MemberRole,
     MemberStatus,
 )
-from portal_api.price_book import latest
+from portal_api.price_book import latest, lock_tiers
 from portal_api.projection import project_customer_org
 
 router = APIRouter(prefix="/api/v1")
@@ -55,7 +55,11 @@ async def get_onboarding(
     request: Request, session: SessionDep, principal: PrincipalDep
 ) -> OnboardingOut:
     await require(request, session, principal, None, "onboarding", "read")
-    return OnboardingOut(enabled=await customer.onboarding_enabled(session))
+    return OnboardingOut(
+        enabled=await customer.onboarding_enabled(
+            session, request.app.state.settings.content_retention_months
+        )
+    )
 
 
 @router.put("/onboarding", response_model=OnboardingOut)
@@ -156,7 +160,13 @@ async def open_org(
 ) -> CustomerOrg:
     await require(request, session, principal, None, "customer_org", "open")
     try:
-        org = await customer.open_org(session, litellm, actor, org_id)
+        org = await customer.open_org(
+            session,
+            litellm,
+            actor,
+            org_id,
+            retention_months=request.app.state.settings.content_retention_months,
+        )
     except LiteLLMAdminError as exc:
         raise token_issue.upstream_error(exc) from exc
     await session.commit()
@@ -174,6 +184,7 @@ async def set_price_tier(
     litellm: LiteLLMDep,
 ) -> CustomerOrg:
     await require(request, session, principal, None, "customer_org", "set_tier")
+    await lock_tiers(session, publishing=False)
     book = await latest(session)
     if book is None or body.tier not in PriceBook.parse(book.content).tiers:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "tier is not in the price book")
