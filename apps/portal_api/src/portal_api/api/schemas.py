@@ -1,8 +1,8 @@
 import uuid
-from datetime import date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Any, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
 from gw_domain.catalog import ComplianceLevel, Provider
 from gw_domain.identity import SubjectType
@@ -76,6 +76,38 @@ def _cidrs(values: list[str]) -> list[str]:
 # 来源 IP 白名单：IPv4/IPv6 地址或网段，最多 MAX_CIDRS 条；空列表表示不限来源
 AllowedCidrs = Annotated[list[str], Field(max_length=MAX_CIDRS), AfterValidator(_cidrs)]
 
+# 令牌有效期：至少 1 小时后、至多 10 年内；为空表示长期有效
+TOKEN_MIN_LIFETIME = timedelta(hours=1)
+TOKEN_MAX_LIFETIME = timedelta(days=3650)
+
+
+def _expires_at(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    now = datetime.now(UTC)
+    if value < now + TOKEN_MIN_LIFETIME:
+        raise ValueError("有效期至少为 1 小时")
+    if value > now + TOKEN_MAX_LIFETIME:
+        raise ValueError("有效期最长 10 年")
+    return value
+
+
+ExpiresAt = Annotated[AwareDatetime | None, AfterValidator(_expires_at)]
+
+
+class _TokenStatusOut(_Out):
+    """令牌到期后网关即拒绝（LiteLLM key 的 expires）；对外把到期的有效令牌显示为 expired。"""
+
+    status: str
+    expires_at: datetime | None = None
+
+    @model_validator(mode="after")
+    def _expired(self) -> "_TokenStatusOut":
+        expired = self.expires_at is not None and self.expires_at <= datetime.now(UTC)
+        if self.status == "active" and expired:
+            self.status = "expired"
+        return self
+
 
 class TokenCidrsIn(BaseModel):
     allowed_cidrs: AllowedCidrs
@@ -85,12 +117,13 @@ class TokenIn(BaseModel):
     alias: str = Field(min_length=1, max_length=100)
     models: list[str] = Field(default_factory=list, max_length=50)
     allowed_cidrs: AllowedCidrs = Field(default_factory=list)
+    expires_at: ExpiresAt = None
     project_id: uuid.UUID | None = None
     # 为空表示给自己签发；给他人签发需要 token:manage
     employee_id: uuid.UUID | None = None
 
 
-class TokenOut(_Out):
+class TokenOut(_TokenStatusOut):
     """部门令牌带 department_id / employee_id，客户组织令牌带 customer_org_id / member_id。"""
 
     id: uuid.UUID
@@ -102,7 +135,6 @@ class TokenOut(_Out):
     alias: str
     models: list[str]
     allowed_cidrs: list[str] = Field(default_factory=list)
-    status: str
     created_at: datetime
     revoked_at: datetime | None
 
@@ -277,18 +309,18 @@ class CustomerTokenIn(BaseModel):
     alias: str = Field(min_length=1, max_length=100)
     models: list[str] = Field(default_factory=list, max_length=50)
     allowed_cidrs: AllowedCidrs = Field(default_factory=list)
+    expires_at: ExpiresAt = None
     # 为空表示给自己签发；给其他成员签发需要 token:manage
     member_id: uuid.UUID | None = None
 
 
-class CustomerTokenOut(_Out):
+class CustomerTokenOut(_TokenStatusOut):
     id: uuid.UUID
     customer_org_id: uuid.UUID
     member_id: uuid.UUID
     alias: str
     models: list[str]
     allowed_cidrs: list[str] = Field(default_factory=list)
-    status: str
     created_at: datetime
     revoked_at: datetime | None
     limit_daily_micros: int | None = None

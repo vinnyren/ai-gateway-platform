@@ -9,6 +9,7 @@ import { formatCidrs, parseCidrs } from '../../cidrs'
 import ActionDialog from '../../staff/ActionDialog.vue'
 import { parseAmount, toYuanInput } from '../../staff/money'
 import { useStaff } from '../../staff/perms'
+import { EXPIRY_OPTIONS, expiresAt, formatExpiry } from '../../tokens'
 import TokenCidrsAction from '../TokenCidrsAction.vue'
 
 type Department = Schemas['DepartmentOut']
@@ -115,6 +116,7 @@ const tokenEmployee = ref(NONE)
 const tokenProject = ref(NONE)
 const tokenModels = ref('')
 const tokenCidrs = ref('')
+const tokenExpiry = ref('0')
 const issuedKey = ref<string | null>(null)
 async function issueToken() {
   const issued = await unwrap(
@@ -125,7 +127,8 @@ async function issueToken() {
         employee_id: tokenEmployee.value === NONE ? null : tokenEmployee.value,
         project_id: tokenProject.value === NONE ? null : tokenProject.value,
         models: tokenModels.value.split(/[\s,，]+/).filter(Boolean),
-        allowed_cidrs: parseCidrs(tokenCidrs.value)
+        allowed_cidrs: parseCidrs(tokenCidrs.value),
+        expires_at: expiresAt(tokenExpiry.value)
       }
     })
   )
@@ -303,7 +306,7 @@ const activeEmployees = computed(() => (employees.data.value ?? []).filter(e => 
           confirm-text="签发"
           :ready="alias.trim() !== ''"
           :action="issueToken"
-          @open="alias = ''; tokenEmployee = NONE; tokenProject = NONE; tokenModels = ''; tokenCidrs = ''"
+          @open="alias = ''; tokenEmployee = NONE; tokenProject = NONE; tokenModels = ''; tokenCidrs = ''; tokenExpiry = '0'"
         >
           <label class="flex flex-col gap-1 text-sm">名称<SInput v-model="alias" :maxlength="100" /></label>
           <label v-if="can('token:manage')" class="flex flex-col gap-1 text-sm">
@@ -316,6 +319,7 @@ const activeEmployees = computed(() => (employees.data.value ?? []).filter(e => 
           </label>
           <label class="flex flex-col gap-1 text-sm">限定模型（逗号分隔，留空不限）<SInput v-model="tokenModels" /></label>
           <label class="flex flex-col gap-1 text-sm">IP 白名单（IP 或网段，逗号分隔，留空不限）<SInput v-model="tokenCidrs" /></label>
+          <label class="flex flex-col gap-1 text-sm">有效期<SSelect v-model="tokenExpiry" :items="EXPIRY_OPTIONS" /></label>
         </ActionDialog>
       </div>
       <SAlert v-if="tokenError" color="destructive" :description="tokenError" />
@@ -327,6 +331,7 @@ const activeEmployees = computed(() => (employees.data.value ?? []).filter(e => 
           { accessorKey: 'status', header: '状态' },
           { accessorKey: 'allowed_cidrs', header: 'IP 白名单' },
           { accessorKey: 'created_at', header: '签发时间' },
+          { accessorKey: 'expires_at', header: '有效期至' },
           { accessorKey: 'id', header: '' }
         ]"
         :data="tokens.data.value ?? []"
@@ -338,6 +343,7 @@ const activeEmployees = computed(() => (employees.data.value ?? []).filter(e => 
         <template #status="{ value }">{{ statusLabel(String(value)) }}</template>
         <template #allowed_cidrs="{ row }">{{ formatCidrs(row.allowed_cidrs) }}</template>
         <template #created_at="{ value }">{{ formatTime(value as string) }}</template>
+        <template #expires_at="{ row }">{{ formatExpiry(row.expires_at) }}</template>
         <template #id="{ row }">
           <TokenCidrsAction
             v-if="row.status === 'active' && (can('token:manage') || (can('token:issue_own') && ownToken(row)))"
@@ -347,7 +353,7 @@ const activeEmployees = computed(() => (employees.data.value ?? []).filter(e => 
             @done="refresh('dept-tokens')"
           />
           <SPopconfirm
-            v-if="row.status === 'active' && (can('token:manage') || (can('token:revoke_own') && ownToken(row)))"
+            v-if="['active', 'expired'].includes(row.status) && (can('token:manage') || (can('token:revoke_own') && ownToken(row)))"
             title="吊销后该令牌立即失效，不可恢复。"
             confirm-text="吊销"
             type="warning"

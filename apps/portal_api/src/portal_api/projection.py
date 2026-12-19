@@ -15,6 +15,7 @@
   只有仍为 pending 时才可激活；签发回写发现已非 pending 时删除刚签发的 key。
 """
 
+import math
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -78,6 +79,17 @@ async def project_customer_org(admin: LiteLLMAdmin, org: CustomerOrg) -> None:
     )
 
 
+def _iso(value: datetime | None) -> str | None:
+    return value.isoformat() if value is not None else None
+
+
+def _expires_in_s(token: ApiToken) -> int | None:
+    """key 的剩余有效秒数（向上取整，至少 1 秒）；无有效期返回 None。"""
+    if token.expires_at is None:
+        return None
+    return max(1, math.ceil((token.expires_at - datetime.now(UTC)).total_seconds()))
+
+
 def token_snapshot(token: ApiToken) -> dict[str, object]:
     """审计用快照：不含任何密钥材料。"""
     if token.customer_org_id is not None:
@@ -87,6 +99,7 @@ def token_snapshot(token: ApiToken) -> dict[str, object]:
             "alias": token.alias,
             "models": list(token.models),
             "allowed_cidrs": list(token.allowed_cidrs),
+            "expires_at": _iso(token.expires_at),
             "status": token.status,
         }
     return {
@@ -96,6 +109,7 @@ def token_snapshot(token: ApiToken) -> dict[str, object]:
         "alias": token.alias,
         "models": list(token.models),
         "allowed_cidrs": list(token.allowed_cidrs),
+        "expires_at": _iso(token.expires_at),
         "status": token.status,
     }
 
@@ -136,6 +150,7 @@ async def issue_key(
                 if daily_fuse_micros
                 else None
             ),
+            expires_in_s=_expires_in_s(token),
         )
     assert token.department_id is not None
     return await admin.generate_key(
@@ -143,6 +158,7 @@ async def issue_key(
         team_id_for(token.department_id),
         models=list(token.models),
         metadata=key_metadata(token),
+        expires_in_s=_expires_in_s(token),
     )
 
 

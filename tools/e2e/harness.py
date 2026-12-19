@@ -35,6 +35,7 @@ import sys
 import time
 import uuid
 from collections.abc import AsyncIterator, Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -308,6 +309,9 @@ def mount_gateway(app: FastAPI, litellm: FakeLiteLLM, valkey: redis.Redis) -> No
         key = litellm.keys.get(hash_key(body.api_key))
         if key is None:
             return _error(401, "invalid_api_key", "令牌无效或已吊销")
+        expires = key.get("expires")  # 与 LiteLLM 一致：过期的 key 鉴权即 401
+        if expires and datetime.fromisoformat(str(expires)) <= datetime.now(UTC):
+            return _error(401, "expired_key", "令牌已过期")
         team = litellm.teams.get(str(key.get("team_id")), {})
         auth = SimpleNamespace(
             metadata=key.get("metadata") or {}, team_metadata=team.get("metadata") or {}

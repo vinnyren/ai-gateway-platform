@@ -1,5 +1,6 @@
 /**
- * 客户自助旅程：注册 → 实名 → 平台开户 → 充值 → 签发令牌 → 来源 IP 白名单 → 调用 → 调用明细与余额
+ * 客户自助旅程：注册 → 实名 → 平台开户 → 充值 → 签发令牌（有效期）→ 来源 IP 白名单 → 调用 → 调用明细与余额
+ * → 令牌限额 → 申请退款
  * → 平台冻结 → 客户收到站内信（充值到账、冻结）→ 管理员自设余额提醒阈值。
  *
  * 平台侧前提（合规确认单、开户开关、价目表、模型上架）由测试台通过真实接口预置；
@@ -76,6 +77,8 @@ test('客户从注册到调用计费的完整旅程', async ({ page, browser, re
   // 5. 签发令牌，记下只显示一次的明文
   await nav(page, '令牌').click()
   await page.getByLabel('名称').fill('生产环境')
+  await page.getByRole('combobox', { name: '有效期' }).click()
+  await page.getByRole('option', { name: '90 天' }).click()
   await page.getByRole('button', { name: '签发', exact: true }).click()
   const issued = page.getByRole('dialog', { name: '令牌已签发' })
   const apiKey = (await issued.locator('code').textContent())?.trim() ?? ''
@@ -85,6 +88,7 @@ test('客户从注册到调用计费的完整旅程', async ({ page, browser, re
   const tokenRow = page.getByRole('row', { name: /生产环境/ })
   await expect(tokenRow).toBeVisible()
   await expect(tokenRow).toContainText('不限')
+  await expect(tokenRow).not.toContainText('长期') // 有效期至 90 天后
 
   // 5b. 来源 IP 白名单：只放行文档网段时，本机调用在预扣之前就被网关拒绝（403）
   async function setCidrs(text: string): Promise<void> {
@@ -125,6 +129,28 @@ test('客户从注册到调用计费的完整旅程', async ({ page, browser, re
 
   await nav(page, '概览').click()
   await expect(page.getByText('¥99.9928').first()).toBeVisible()
+
+  // 7b. 组织管理员设令牌日限额；申请原路退款 10 元（冻结在「退款中」，等财务审核）
+  await nav(page, '令牌').click()
+  await tokenRow.getByRole('button', { name: '限额' }).click()
+  const limitDialog = page.getByRole('dialog', { name: '令牌限额：生产环境' })
+  await limitDialog.getByLabel('日限额（元）').fill('50')
+  await limitDialog.getByLabel('说明').fill('端到端测试')
+  await limitDialog.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(limitDialog).toBeHidden()
+  await expect(tokenRow).toContainText('日 ¥50.00')
+
+  await nav(page, '充值与账单').click()
+  await page.getByRole('button', { name: '申请退款' }).click()
+  const refundDialog = page.getByRole('dialog', { name: '申请退款' })
+  await expect(refundDialog.getByRole('combobox', { name: '退回到哪笔支付' })).toContainText('可退 ¥100.00')
+  await refundDialog.getByLabel('退款金额（元）').fill('10')
+  await refundDialog.getByLabel('退款原因').fill('端到端测试')
+  await refundDialog.getByRole('button', { name: '提交申请' }).click()
+  await expect(refundDialog).toBeHidden()
+  const refundRow = page.getByRole('row', { name: /原路退回/ })
+  await expect(refundRow).toContainText('¥10.00')
+  await expect(refundRow).toContainText('待审核')
 
   // 8. 平台运营冻结组织 → 客户控制台出现未读站内信，管理员的已验证邮箱排上通知邮件
   const staff2 = await browser.newContext()

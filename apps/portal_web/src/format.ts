@@ -57,6 +57,7 @@ const LABELS: Record<string, string> = {
   overdue_suspended: '逾期停用',
   closed: '已关闭',
   revoked: '已吊销',
+  expired: '已过期',
   disabled: '已停用',
   issued: '待付款',
   settled: '已结清',

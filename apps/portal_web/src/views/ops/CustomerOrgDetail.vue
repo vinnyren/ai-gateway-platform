@@ -9,6 +9,7 @@ import ActionDialog from '../../staff/ActionDialog.vue'
 import { staffStatus, statusColor } from '../../staff/labels'
 import { parseAmount, toYuanInput } from '../../staff/money'
 import { useLatestPriceBook, useStaff } from '../../staff/perms'
+import { formatExpiry } from '../../tokens'
 
 const props = defineProps<{ orgId: string }>()
 
@@ -37,7 +38,8 @@ const tabs = computed(() =>
     { value: 'refunds', label: '退款', show: can('refund:read') },
     { value: 'statements', label: '月结账单', show: can('statement:read') },
     { value: 'moderation', label: '违规记录', show: can('moderation:read') },
-    { value: 'sms', label: '短信', show: can('sms:read') }
+    { value: 'sms', label: '短信', show: can('sms:read') },
+    { value: 'emails', label: '通知邮件', show: can('notification:read') }
   ].filter(t => t.show)
 )
 
@@ -59,6 +61,7 @@ const payments = useQuery({ queryKey: key('org-payments'), queryFn: () => unwrap
 const refunds = useQuery({ queryKey: key('org-refunds'), queryFn: () => unwrap(api.GET('/api/v1/customer-orgs/{org_id}/refund-orders', path.value)), enabled: on('refunds') })
 const statements = useQuery({ queryKey: key('org-statements'), queryFn: () => unwrap(api.GET('/api/v1/customer-orgs/{org_id}/statements', path.value)), enabled: on('statements') })
 const moderation = useQuery({ queryKey: key('org-moderation'), queryFn: () => unwrap(api.GET('/api/v1/customer-orgs/{org_id}/moderation-events', path.value)), enabled: on('moderation') })
+const emails = useQuery({ queryKey: key('org-emails'), queryFn: () => unwrap(api.GET('/api/v1/customer-orgs/{org_id}/email-messages', path.value)), enabled: on('emails') })
 const sms = useQuery({ queryKey: key('org-sms'), queryFn: () => unwrap(api.GET('/api/v1/customer-orgs/{org_id}/sms-messages', path.value)), enabled: on('sms') })
 
 const refreshOrg = () =>
@@ -306,6 +309,7 @@ const money = (v: unknown) => (v == null ? '不限' : formatMicros(Number(v)))
             { accessorKey: 'limit_daily_micros', header: '日限额' },
             { accessorKey: 'limit_monthly_micros', header: '月限额' },
             { accessorKey: 'limit_total_micros', header: '总限额' },
+            { accessorKey: 'expires_at', header: '有效期至' },
             { accessorKey: 'id', header: '' }
           ]"
           :data="tokens.data.value ?? []"
@@ -316,6 +320,7 @@ const money = (v: unknown) => (v == null ? '不限' : formatMicros(Number(v)))
           <template #limit_daily_micros="{ value }">{{ money(value) }}</template>
           <template #limit_monthly_micros="{ value }">{{ money(value) }}</template>
           <template #limit_total_micros="{ value }">{{ money(value) }}</template>
+          <template #expires_at="{ row }">{{ formatExpiry(row.expires_at) }}</template>
           <template #id="{ row }">
             <ActionDialog
               v-if="can('token:set_limits') && row.status === 'active'"
@@ -446,6 +451,30 @@ const money = (v: unknown) => (v == null ? '不限' : formatMicros(Number(v)))
         >
           <template #created_at="{ value }">{{ formatTime(value as string) }}</template>
           <template #status="{ value }">{{ staffStatus(String(value)) }}</template>
+        </STable>
+      </template>
+
+      <template v-else-if="tab === 'emails'">
+        <STable
+          :columns="[
+            { accessorKey: 'created_at', header: '时间' },
+            { accessorKey: 'kind', header: '类别' },
+            { accessorKey: 'recipients_masked', header: '收件人' },
+            { accessorKey: 'status', header: '状态' },
+            { accessorKey: 'attempts', header: '尝试' },
+            { accessorKey: 'error', header: '结果' }
+          ]"
+          :data="emails.data.value ?? []"
+          :row-key="(r: Schemas['EmailMessageOut']) => r.id"
+          :multiple="false"
+        >
+          <template #created_at="{ value }">{{ formatTime(value as string) }}</template>
+          <template #recipients_masked="{ row }">{{ row.recipients_masked.join('，') || '—' }}</template>
+          <template #status="{ row }">
+            <STag size="sm" variant="soft" :color="statusColor(row.status)" :content="staffStatus(row.status)" />
+            <div v-if="row.sent_at" class="text-xs text-muted-foreground">{{ formatTime(row.sent_at) }}</div>
+          </template>
+          <template #error="{ row }"><span class="text-xs">{{ row.error ?? '' }}</span></template>
         </STable>
       </template>
     </template>
