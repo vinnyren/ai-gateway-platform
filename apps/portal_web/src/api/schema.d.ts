@@ -3232,6 +3232,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/operations/scaling": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Scaling Status */
+        get: operations["scaling_status_api_v1_operations_scaling_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/operations/services": {
         parameters: {
             query?: never;
@@ -3297,6 +3314,108 @@ export interface paths {
         put?: never;
         /** Retry Task */
         post: operations["retry_task_api_v1_operations_tasks__task__retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/partners": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Report */
+        get: operations["report_api_v1_partners_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/partners/business": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Business */
+        get: operations["business_api_v1_partners_business_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/partners/invites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Invite */
+        post: operations["create_invite_api_v1_partners_invites_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/partners/{app_id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Review */
+        post: operations["review_api_v1_partners__app_id__review_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/partners/{org_id}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Apply */
+        post: operations["apply_api_v1_partners__org_id__apply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/partners/{org_id}/invites/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Redeem */
+        post: operations["redeem_api_v1_partners__org_id__invites__code__post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4443,6 +4562,22 @@ export interface components {
              */
             wait_ms: number;
         };
+        /** Agreement */
+        Agreement: {
+            /** Bps */
+            bps: number;
+            /** Cap */
+            cap: number;
+            /** Name */
+            name: string;
+            /** Purpose */
+            purpose: string;
+            /**
+             * Token
+             * Format: uuid
+             */
+            token: string;
+        };
         /** Allocation */
         Allocation: {
             /**
@@ -5010,6 +5145,27 @@ export interface components {
             /** Permissions */
             permissions: string[];
         };
+        /** BusinessSummary */
+        BusinessSummary: {
+            /** Active */
+            active: number;
+            /** Channels */
+            channels: components["schemas"]["ChannelProfit"][];
+            /** Previous */
+            previous: number;
+            /** Retained */
+            retained: number;
+            /**
+             * Since
+             * Format: date-time
+             */
+            since: string;
+            /**
+             * Until
+             * Format: date-time
+             */
+            until: string;
+        };
         /** Calibration */
         Calibration: {
             /** Max First Ms */
@@ -5301,6 +5457,27 @@ export interface components {
             upstream_model?: string | null;
             /** Weight */
             weight?: number | null;
+        };
+        /** ChannelProfit */
+        ChannelProfit: {
+            /** Billed */
+            billed: number;
+            /** Calls */
+            calls: number;
+            /** Channel */
+            channel: string;
+            /** Known Cost */
+            known_cost: number;
+            /** Margin */
+            margin: number | null;
+            /** Missing */
+            missing: number;
+            /** Mode */
+            mode: string;
+            /** Model */
+            model: string;
+            /** Unpriced */
+            unpriced: number;
         };
         /** ChannelSecretIn */
         ChannelSecretIn: {
@@ -7211,6 +7388,18 @@ export interface components {
             /** Window */
             window: number;
         };
+        /** InviteRequest */
+        InviteRequest: {
+            /** Days */
+            days: number;
+            /** Points */
+            points: number;
+            /**
+             * Sponsor
+             * Format: uuid
+             */
+            sponsor: string;
+        };
         /** InvoiceAction */
         InvoiceAction: {
             /**
@@ -8882,6 +9071,60 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** PartnerLine */
+        PartnerLine: {
+            /** Alias */
+            alias: string;
+            /** Billed */
+            billed: number;
+            /** Bps */
+            bps: number;
+            /** Calls */
+            calls: number;
+            /** Cap */
+            cap: number;
+            /** End At */
+            end_at: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Live Cap */
+            live_cap: number | null;
+            /** Name */
+            name: string;
+            /** Org Name */
+            org_name: string;
+            /** Purpose */
+            purpose: string;
+            /** Share */
+            share: number;
+            /** Stage */
+            stage: string;
+            /** Start At */
+            start_at: string | null;
+            /**
+             * Token
+             * Format: uuid
+             */
+            token: string;
+        };
+        /** PartnerReport */
+        PartnerReport: {
+            /** Apps */
+            apps: components["schemas"]["PartnerLine"][];
+            invitation?: components["schemas"]["Referral"] | null;
+            /** Options */
+            options: components["schemas"]["TokenOption"][];
+            /**
+             * Redeemed
+             * @default false
+             */
+            redeemed: boolean;
+            /** Trial */
+            trial: boolean;
+        };
         /** Pattern */
         Pattern: {
             /** Cost */
@@ -9730,8 +9973,13 @@ export interface components {
              *     ]
              */
             fallback: ("pack" | "points" | "block")[];
-            /** Inputs */
-            inputs?: ("text" | "image" | "audio" | "documents")[];
+            /**
+             * Inputs
+             * @default [
+             *       "text"
+             *     ]
+             */
+            inputs: ("text" | "image" | "audio" | "documents")[];
             /**
              * Kind
              * @default single
@@ -9750,8 +9998,13 @@ export interface components {
              * @default
              */
             migration: string;
-            /** Outputs */
-            outputs?: ("text" | "audio" | "vector" | "scores")[];
+            /**
+             * Outputs
+             * @default [
+             *       "text"
+             *     ]
+             */
+            outputs: ("text" | "audio" | "vector" | "scores")[];
             /**
              * Plan Code
              * @default
@@ -10042,6 +10295,25 @@ export interface components {
         ReferenceIn: {
             /** Bank Reference */
             bank_reference: string;
+        };
+        /** Referral */
+        Referral: {
+            /** Claimed At */
+            claimed_at: string | null;
+            /** Days */
+            days: number;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Units */
+            units: number;
         };
         /** RefillRule */
         RefillRule: {
@@ -10512,6 +10784,16 @@ export interface components {
             note: string;
             /** Run Id */
             run_id: number;
+        };
+        /** Review */
+        Review: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "approve" | "reject" | "end";
+            /** Note */
+            note: string;
         };
         /** ReviewIn */
         ReviewIn: {
@@ -10999,6 +11281,31 @@ export interface components {
         SandboxPayIn: {
             /** Amount Micros */
             amount_micros?: number | null;
+        };
+        /** ScalingView */
+        ScalingView: {
+            /** Conditions */
+            conditions?: string[];
+            /** Current */
+            current?: number | null;
+            /** Current Cpu */
+            current_cpu?: number | null;
+            /** Desired */
+            desired?: number | null;
+            /** Last Scale */
+            last_scale?: string | null;
+            /** Maximum */
+            maximum?: number | null;
+            /** Minimum */
+            minimum?: number | null;
+            /** Name */
+            name?: string | null;
+            /** Observed At */
+            observed_at?: string | null;
+            /** Status */
+            status: string;
+            /** Target Cpu */
+            target_cpu?: number | null;
         };
         /** ScopeLimit */
         ScopeLimit: {
@@ -11547,6 +11854,18 @@ export interface components {
             note: string;
             /** Total Micros */
             total_micros?: number | null;
+        };
+        /** TokenOption */
+        TokenOption: {
+            /** Alias */
+            alias: string;
+            /** Ceiling */
+            ceiling: number | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
         };
         /**
          * TokenOut
@@ -18600,6 +18919,26 @@ export interface operations {
             };
         };
     };
+    scaling_status_api_v1_operations_scaling_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScalingView"];
+                };
+            };
+        };
+    };
     services_api_v1_operations_services_get: {
         parameters: {
             query?: never;
@@ -18695,6 +19034,210 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Retry"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    report_api_v1_partners_get: {
+        parameters: {
+            query?: {
+                org_id?: string | null;
+                previous?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartnerReport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    business_api_v1_partners_business_get: {
+        parameters: {
+            query?: {
+                previous?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BusinessSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_invite_api_v1_partners_invites_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InviteRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Referral"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    review_api_v1_partners__app_id__review_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                app_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Review"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    apply_api_v1_partners__org_id__apply_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Agreement"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    redeem_api_v1_partners__org_id__invites__code__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: number;
+                    };
                 };
             };
             /** @description Validation Error */

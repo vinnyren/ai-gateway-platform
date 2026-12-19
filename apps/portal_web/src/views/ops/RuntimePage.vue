@@ -14,6 +14,8 @@ import ProbeResults from './ProbeResults.vue'
 
 type Job = Schemas['TaskStatus']
 const { can } = useStaff()
+const scaling=useQuery({queryKey:['scaling'],queryFn:()=>unwrap(api.GET('/api/v1/operations/scaling')),refetchInterval:30000})
+const scale=computed(()=>scaling.data.value)
 const jobs = useQuery({
   queryKey: ['operations-tasks'],
   queryFn: () => unwrap(api.GET('/api/v1/operations/tasks')),
@@ -188,6 +190,18 @@ const retryLabel = (j: Job) => {
     <details class="ds-panel p-4">
       <summary class="font-semibold cursor-pointer">公开状态与维护公告</summary>
       <ServiceStatus managed :write="can('maintenance:retry')" />
+    </details>
+    <details class="ds-panel p-4">
+      <summary class="font-semibold cursor-pointer">弹性伸缩 · {{ scale?.status ?? '未取得状态' }}</summary>
+      <div class="text-sm mt-3">
+        <p>集群按目标负载自动调整副本。此处只读，超过五分钟没有更新的快照标记为过期。</p>
+        <template v-if="scale?.name">
+          <p>{{scale.name}} · 副本 {{scale.current}} → {{scale.desired}} · 边界 {{scale.minimum}} 至 {{scale.maximum}}</p>
+          <p>CPU {{scale.current_cpu??'—'}}% / 目标 {{scale.target_cpu??'—'}}% · 最近变更 {{formatTime(scale.last_scale)}}</p>
+          <p>{{scale.conditions?.join('　')}} · 采集 {{formatTime(scale.observed_at)}}</p>
+        </template>
+        <p v-else>请由运维核对 HPA 快照采集和只读挂载状态。</p>
+      </div>
     </details>
     <ProbeResults v-if="can('channel:manage_experiment')" />
     <SDrawer

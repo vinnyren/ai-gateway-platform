@@ -4,6 +4,8 @@ import { button, login, open, submit, test } from './staff-helpers'
 test('任务告警按角色认领、静默和恢复提醒', async ({ page }) => {
   await login(page,'admin','/admin/runtime')
   await page.locator('summary').filter({hasText:'任务告警'}).click()
+  await page.locator('summary').filter({hasText:'弹性伸缩'}).click()
+  await expect(page.getByText(/副本 3 → 5/)).toBeVisible()
   const item = page.getByRole('article',{name:'到期内容销毁告警'}).first()
   await submit(await open(item,'认领'),'值班检查')
   await expect(button(item, '认领')).toHaveCount(0)

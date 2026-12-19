@@ -214,6 +214,49 @@
         "title": "AdmissionLimits",
         "type": "object"
       },
+      "Agreement": {
+        "additionalProperties": false,
+        "properties": {
+          "bps": {
+            "maximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Bps",
+            "type": "integer"
+          },
+          "cap": {
+            "maximum": 10000000000000.0,
+            "minimum": 1.0,
+            "title": "Cap",
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 2,
+            "title": "Name",
+            "type": "string"
+          },
+          "purpose": {
+            "maxLength": 300,
+            "minLength": 2,
+            "title": "Purpose",
+            "type": "string"
+          },
+          "token": {
+            "format": "uuid",
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "name",
+          "purpose",
+          "cap",
+          "bps"
+        ],
+        "title": "Agreement",
+        "type": "object"
+      },
       "Allocation": {
         "properties": {
           "alternative": {
@@ -1776,6 +1819,49 @@
         "title": "BuiltinRoleOut",
         "type": "object"
       },
+      "BusinessSummary": {
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "integer"
+          },
+          "channels": {
+            "items": {
+              "$ref": "#/components/schemas/ChannelProfit"
+            },
+            "title": "Channels",
+            "type": "array"
+          },
+          "previous": {
+            "title": "Previous",
+            "type": "integer"
+          },
+          "retained": {
+            "title": "Retained",
+            "type": "integer"
+          },
+          "since": {
+            "format": "date-time",
+            "title": "Since",
+            "type": "string"
+          },
+          "until": {
+            "format": "date-time",
+            "title": "Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "since",
+          "until",
+          "active",
+          "previous",
+          "retained",
+          "channels"
+        ],
+        "title": "BusinessSummary",
+        "type": "object"
+      },
       "Calibration": {
         "properties": {
           "max_first_ms": {
@@ -2778,6 +2864,66 @@
           }
         },
         "title": "ChannelPatch",
+        "type": "object"
+      },
+      "ChannelProfit": {
+        "properties": {
+          "billed": {
+            "title": "Billed",
+            "type": "integer"
+          },
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "channel": {
+            "title": "Channel",
+            "type": "string"
+          },
+          "known_cost": {
+            "title": "Known Cost",
+            "type": "integer"
+          },
+          "margin": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Margin"
+          },
+          "missing": {
+            "title": "Missing",
+            "type": "integer"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "unpriced": {
+            "title": "Unpriced",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "channel",
+          "model",
+          "mode",
+          "calls",
+          "unpriced",
+          "billed",
+          "missing",
+          "known_cost",
+          "margin"
+        ],
+        "title": "ChannelProfit",
         "type": "object"
       },
       "ChannelSecretIn": {
@@ -8053,6 +8199,35 @@
         "title": "InternalLens",
         "type": "object"
       },
+      "InviteRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "days": {
+            "maximum": 90.0,
+            "minimum": 1.0,
+            "title": "Days",
+            "type": "integer"
+          },
+          "points": {
+            "maximum": 1000.0,
+            "minimum": 1.0,
+            "title": "Points",
+            "type": "integer"
+          },
+          "sponsor": {
+            "format": "uuid",
+            "title": "Sponsor",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sponsor",
+          "points",
+          "days"
+        ],
+        "title": "InviteRequest",
+        "type": "object"
+      },
       "InvoiceAction": {
         "additionalProperties": false,
         "properties": {
@@ -12987,6 +13162,167 @@
         "title": "Page[StaffAccountOut]",
         "type": "object"
       },
+      "PartnerLine": {
+        "additionalProperties": false,
+        "properties": {
+          "alias": {
+            "title": "Alias",
+            "type": "string"
+          },
+          "billed": {
+            "title": "Billed",
+            "type": "integer"
+          },
+          "bps": {
+            "maximum": 10000.0,
+            "minimum": 0.0,
+            "title": "Bps",
+            "type": "integer"
+          },
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "cap": {
+            "maximum": 10000000000000.0,
+            "minimum": 1.0,
+            "title": "Cap",
+            "type": "integer"
+          },
+          "end_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "live_cap": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Live Cap"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 2,
+            "title": "Name",
+            "type": "string"
+          },
+          "org_name": {
+            "title": "Org Name",
+            "type": "string"
+          },
+          "purpose": {
+            "maxLength": 300,
+            "minLength": 2,
+            "title": "Purpose",
+            "type": "string"
+          },
+          "share": {
+            "title": "Share",
+            "type": "integer"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          },
+          "start_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start At"
+          },
+          "token": {
+            "format": "uuid",
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "name",
+          "purpose",
+          "cap",
+          "bps",
+          "id",
+          "stage",
+          "org_name",
+          "alias",
+          "live_cap",
+          "calls",
+          "billed",
+          "share",
+          "start_at",
+          "end_at"
+        ],
+        "title": "PartnerLine",
+        "type": "object"
+      },
+      "PartnerReport": {
+        "properties": {
+          "apps": {
+            "items": {
+              "$ref": "#/components/schemas/PartnerLine"
+            },
+            "title": "Apps",
+            "type": "array"
+          },
+          "invitation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Referral"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/TokenOption"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "redeemed": {
+            "default": false,
+            "title": "Redeemed",
+            "type": "boolean"
+          },
+          "trial": {
+            "title": "Trial",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "apps",
+          "options",
+          "trial"
+        ],
+        "title": "PartnerReport",
+        "type": "object"
+      },
       "Pattern": {
         "properties": {
           "cost": {
@@ -15211,6 +15547,9 @@
             "type": "array"
           },
           "inputs": {
+            "default": [
+              "text"
+            ],
             "items": {
               "enum": [
                 "text",
@@ -15279,6 +15618,9 @@
             "type": "string"
           },
           "outputs": {
+            "default": [
+              "text"
+            ],
             "items": {
               "enum": [
                 "text",
@@ -16076,6 +16418,49 @@
           "bank_reference"
         ],
         "title": "ReferenceIn",
+        "type": "object"
+      },
+      "Referral": {
+        "properties": {
+          "claimed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claimed At"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "units": {
+            "title": "Units",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "units",
+          "days",
+          "expires_at",
+          "claimed_at"
+        ],
+        "title": "Referral",
         "type": "object"
       },
       "RefillRule": {
@@ -17303,6 +17688,33 @@
           "note"
         ],
         "title": "RetryRequest",
+        "type": "object"
+      },
+      "Review": {
+        "additionalProperties": false,
+        "properties": {
+          "decision": {
+            "enum": [
+              "approve",
+              "reject",
+              "end"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "note": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision",
+          "note"
+        ],
+        "title": "Review",
         "type": "object"
       },
       "ReviewIn": {
@@ -18756,6 +19168,127 @@
           }
         },
         "title": "SandboxPayIn",
+        "type": "object"
+      },
+      "ScalingView": {
+        "properties": {
+          "conditions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Conditions",
+            "type": "array"
+          },
+          "current": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current"
+          },
+          "current_cpu": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Cpu"
+          },
+          "desired": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Desired"
+          },
+          "last_scale": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Scale"
+          },
+          "maximum": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maximum"
+          },
+          "minimum": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minimum"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "target_cpu": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Cpu"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "ScalingView",
         "type": "object"
       },
       "ScopeLimit": {
@@ -20353,6 +20886,37 @@
           "note"
         ],
         "title": "TokenLimitsIn",
+        "type": "object"
+      },
+      "TokenOption": {
+        "properties": {
+          "alias": {
+            "title": "Alias",
+            "type": "string"
+          },
+          "ceiling": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ceiling"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "alias",
+          "ceiling"
+        ],
+        "title": "TokenOption",
         "type": "object"
       },
       "TokenOut": {
@@ -31123,6 +31687,24 @@
         "summary": "Handle Incident"
       }
     },
+    "/api/v1/operations/scaling": {
+      "get": {
+        "operationId": "scaling_status_api_v1_operations_scaling_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScalingView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Scaling Status"
+      }
+    },
     "/api/v1/operations/services": {
       "get": {
         "description": "仅探测预先配置的服务。响应中不传递地址、异常文本或运行参数。",
@@ -31270,6 +31852,304 @@
           }
         },
         "summary": "Retry Task"
+      }
+    },
+    "/api/v1/partners": {
+      "get": {
+        "operationId": "report_api_v1_partners_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Org Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "previous",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Previous",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartnerReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Report"
+      }
+    },
+    "/api/v1/partners/business": {
+      "get": {
+        "operationId": "business_api_v1_partners_business_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "previous",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Previous",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BusinessSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Business"
+      }
+    },
+    "/api/v1/partners/invites": {
+      "post": {
+        "operationId": "create_invite_api_v1_partners_invites_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InviteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Referral"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Invite"
+      }
+    },
+    "/api/v1/partners/{app_id}/review": {
+      "post": {
+        "operationId": "review_api_v1_partners__app_id__review_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "app_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "App Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Review"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Review Api V1 Partners  App Id  Review Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Review"
+      }
+    },
+    "/api/v1/partners/{org_id}/apply": {
+      "post": {
+        "operationId": "apply_api_v1_partners__org_id__apply_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Agreement"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "title": "Response Apply Api V1 Partners  Org Id  Apply Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Apply"
+      }
+    },
+    "/api/v1/partners/{org_id}/invites/{code}": {
+      "post": {
+        "operationId": "redeem_api_v1_partners__org_id__invites__code__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Code",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "integer"
+                  },
+                  "title": "Response Redeem Api V1 Partners  Org Id  Invites  Code  Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Redeem"
       }
     },
     "/api/v1/payment-orders": {

@@ -10,6 +10,7 @@ import type { Schemas } from '../../api/client'
 import { useOrg } from '../../composables/org'
 import { formatMicros, formatTime, parseYuan, statusLabel } from '../../format'
 import PointWalletPanel from '../ops/PointWalletPanel.vue'
+import PartnerPanel from '../PartnerPanel.vue'
 import CommercePanel from '../CommercePanel.vue'
 import PointOffers from '../PointOffers.vue'
 import BillingDigest from './BillingDigest.vue'
@@ -295,6 +296,7 @@ const firstError = computed(() =>
     </SCard>
 
     <BillingDigest v-if="orgId" :key="'digest-'+orgId" :org-id="orgId" :bills="statements.data.value" />
+    <PartnerPanel v-if="orgId && me.data.value?.member?.role==='org_admin' && org.data.value?.status==='active'" :key="'p'+orgId" :org-id="orgId" @changed="shelfRevision++" />
     <CommercePanel v-if="orgId" :key="orgId" :org-id="orgId" :bills="statements.data.value" />
     <PointOffers v-if="orgId" :key="'shelf-'+orgId" :org-id="orgId" @changed="shelfRevision++" />
     <SDialog :open="qr !== null" title="微信扫码支付" description="支付完成后余额会自动更新。" @update:open="(open: boolean) => { if (!open) { qr = null; refresh() } }">

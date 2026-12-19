@@ -39,10 +39,10 @@ class ProductSpec(BaseModel):
     price_version: int = Field(ge=0)
     max_output: int | None = Field(default=None, ge=1, le=10000000)
     inputs: list[Literal["text", "image", "audio", "documents"]] = Field(
-        default_factory=lambda: ["text"], max_length=4
+        default=["text"], max_length=4
     )
     outputs: list[Literal["text", "audio", "vector", "scores"]] = Field(
-        default_factory=lambda: ["text"], max_length=4
+        default=["text"], max_length=4
     )
     languages: list[Literal["zh", "en", "ja", "multilingual"]] = Field(
         default_factory=list, max_length=4
@@ -426,6 +426,26 @@ async def change(session: AsyncSession, actor: audit.Actor, body: ProductChange)
     """),
         values,
     )
+    if action == "retire" and spec:
+        # 仅提醒用过该别名或仍持有对应套餐的组织，不公开内部草稿和合同号。
+        await session.execute(
+            text("""
+          INSERT INTO customer_notification(id,customer_org_id,kind,title,body)
+          SELECT gen_random_uuid(),org,'model_retired','模型下架与迁移通知',:message FROM (
+             SELECT DISTINCT customer_org_id org FROM usage_record
+             WHERE model=:model AND occurred_at>=now()-interval '90 days'
+             UNION
+             SELECT s.customer_org_id FROM plan_subscription s JOIN plan p ON s.plan_id=p.id
+             WHERE p.code=:plan AND s.expires_at>now()
+          ) affected
+        """),
+            {
+                "model": body.model,
+                "plan": line.live.plan_code if line.live else "",
+                "message": f"{body.model} · {spec.announcement}\n{spec.migration}"
+                + (f"\n替代商品 {spec.successor}" if spec.successor else ""),
+            },
+        )
     await audit.append(
         session,
         actor,

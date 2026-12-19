@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     internal_control_enabled: bool = True
     database_url: str = "postgresql+asyncpg://postgres@localhost:5432/portal"
     # 定时任务运行结果（maintenance_run）读出为指标的间隔（秒）
+    scaling_file: str = ""
     job_metrics_interval_s: float = 30.0
     valkey_url: str = "redis://localhost:6379/1"
 

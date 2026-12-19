@@ -189,7 +189,7 @@ async function direct(action:'check'|'save') {
               <SButton variant="outline" :disabled="busy||!materialReady" @click="direct('save')">保存草稿</SButton>
               <SButton variant="outline" :disabled="busy||!materialReady" @click="direct('check')">检查配置</SButton>
               <ActionDialog label="提交复核" description="将当前配置交由另一位有发布权限的员工审核。" :ready="materialReady && checked?.length===0" :action="(n:string)=>send('submit',n)"/>
-              <ActionDialog v-if="(line.live||line.legacy)&&active===2" label="下架商品" color="destructive" description="停止目录展示，保留在用令牌及历史账目。请核对公告和迁移方案。" :ready="!!(form.migration && form.announcement)" :action="(n:string)=>send('retire',n)"/>
+              <ActionDialog v-if="(line.live||line.legacy)&&active===2" label="下架商品" color="destructive" description="停止目录展示，保留令牌和历史账目。公告、迁移方案与替代商品将通过站内信通知近 90 天使用方及关联在订组织。请勿填写内部资料。" :ready="!!(form.migration && form.announcement)" :action="(n:string)=>send('retire',n)"/>
             </template>
             <ActionDialog v-else-if="own" label="撤回申请" :action="(n:string)=>send('withdraw',n)"/>
             <template v-else>

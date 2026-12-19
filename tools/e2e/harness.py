@@ -634,6 +634,19 @@ async def main() -> int:
                 litellm=fake.admin(),
                 vouchers=MemoryObjects(),
             )
+            from portal_api.scaling import ScalingView
+
+            app.state.demo_scaling = ScalingView(
+                status="模拟扩容中",
+                name="本地演示",
+                minimum=3,
+                maximum=30,
+                current=3,
+                desired=5,
+                current_cpu=90,
+                target_cpu=60,
+                conditions=["模拟数据，不连接实际集群"],
+            )
 
             @app.post("/e2e/downstream/sample")
             async def downstream_sample() -> dict[str, bool]:

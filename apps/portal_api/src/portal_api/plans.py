@@ -15,7 +15,7 @@ from typing import Any
 
 from fastapi import HTTPException, status
 from pydantic import BaseModel, field_validator
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from gw_contracts import ledger_store
@@ -252,6 +252,12 @@ async def set_token_limits(
     token = await session.get(ApiToken, token_id, with_for_update=True, populate_existing=True)
     if token is None or token.customer_org_id != org_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "token not found in org")
+    ceiling = await session.scalar(
+        text("SELECT cap FROM partner_app WHERE token=:token AND stage='active'"),
+        {"token": token_id},
+    )
+    if ceiling is not None and (limits.monthly is None or limits.monthly > ceiling):
+        raise HTTPException(409, "应用合作期间不可提高至已核准额度以上，请先结束合作")
     before = token_limits_state(token)
     token.limit_daily_micros = limits.daily
     token.limit_monthly_micros = limits.monthly

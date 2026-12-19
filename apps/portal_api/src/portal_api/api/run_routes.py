@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 
 from gw_contracts import valkey
-from portal_api import run_center
+from portal_api import run_center, scaling
 from portal_api.api import incident_routes
 from portal_api.api.deps import ActorDep, PrincipalDep, SessionDep, require
 
@@ -21,6 +21,17 @@ router.include_router(incident_routes.router)
 class RetryRequest(BaseModel):
     run_id: int = Field(gt=0)
     note: str = Field(min_length=1, max_length=500, pattern=r"\S")
+
+
+@router.get("/scaling")
+async def scaling_status(
+    request: Request, session: SessionDep, principal: PrincipalDep
+) -> scaling.ScalingView:
+    await require(request, session, principal, None, "maintenance", "read")
+    settings = request.app.state.settings
+    if settings.env == "e2e" and getattr(request.app.state, "demo_scaling", None):
+        return scaling.ScalingView.model_validate(request.app.state.demo_scaling)
+    return await asyncio.to_thread(scaling.read, settings.scaling_file)
 
 
 @router.get("/tasks")
