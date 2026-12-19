@@ -37,6 +37,7 @@ from gw_domain.price_book import PriceBook
 from gw_domain.pricing import PriceRule
 from portal_api.models import Channel, ChannelStatus, PlatformSetting
 from portal_api.price_book import latest
+from portal_api.release_models import ProviderConnection, ReleaseBinding
 from portal_api.settings import Settings
 
 COMPLIANCE_FIELD = "gw_compliance_level"
@@ -77,7 +78,7 @@ class SecretBox:
     def seal(self, channel_id: uuid.UUID, secret: str) -> tuple[str, bytes]:
         return self._ring.wrap(secret.encode(), f"channel/{channel_id}")
 
-    def open(self, channel: Channel) -> str | None:
+    def open(self, channel: Channel | ProviderConnection) -> str | None:
         if channel.secret_kek is None or channel.secret_sealed is None:
             return None
         try:
@@ -210,11 +211,55 @@ async def current_book(session: AsyncSession) -> PriceBook | None:
     return PriceBook.parse(row.content) if row is not None else None
 
 
+async def release_deployment(
+    session: AsyncSession, channel: Channel, binding: ReleaseBinding, desired: Deployment
+) -> None:
+    connection = await session.get(ProviderConnection, binding.connection_id)
+    assert connection
+    candidate = (
+        litellm_model(channel.provider, binding.candidate)
+        if binding.stage in ("group", "canary") and binding.candidate
+        else ""
+    )
+    desired.model_info["gw_release"] = {
+        "stage": binding.stage,
+        "revision": binding.revision,
+        "connection_revision": connection.revision,
+        "candidate": candidate,
+        "test_group": binding.test_group or "",
+        "percent": binding.percent,
+    }
+
+
+async def readback(admin: LiteLLMAdmin, desired: Deployment, binding: ReleaseBinding) -> None:
+    remote = await admin.deployment(desired.model_id) or {}
+    info = remote.get("model_info") or {}
+    params = remote.get("litellm_params") or {}
+    if not isinstance(info, dict) or not isinstance(params, dict):
+        raise ChannelError(502, "网关回读格式异常，请重新同步或回退")
+    release = info.get("gw_release")
+    version = release.get("revision") if isinstance(release, dict) else None
+    mismatch = [k for k, value in desired.payload()["model_info"].items() if info.get(k) != value]
+    mismatch += [
+        k
+        for k, value in desired.litellm_params.items()
+        if k != "api_key" and params.get(k) != value
+    ]
+    if remote.get("model_name") != desired.model_name:
+        mismatch.append("model_name")
+    binding.observed = {"revision": version if type(version) is int else None, "mismatch": mismatch}
+    binding.read_at = datetime.now(UTC)
+    if mismatch:
+        raise ChannelError(502, "网关回读不一致（" + "、".join(mismatch) + "），请重试或回退")
+
+
 async def project(
     sessionmaker: async_sessionmaker[AsyncSession],
     admin: LiteLLMAdmin,
     box: SecretBox | None,
     channel_id: uuid.UUID,
+    *,
+    verify_only: bool = False,
 ) -> str | None:
     """把一个渠道投影到 LiteLLM。返回错误说明，成功时为 None。"""
     async with sessionmaker() as session, session.begin():
@@ -223,6 +268,9 @@ async def project(
         )
         if channel is None:
             return "channel not found"
+        binding = await session.get(ReleaseBinding, channel_id)
+        if binding:
+            binding.observed = binding.read_at = None
         try:
             if channel.status is ChannelStatus.ACTIVE:
                 if channel.secret_sealed is not None and box is None:
@@ -230,7 +278,16 @@ async def project(
                 secret = box.open(channel) if box is not None else None
                 book = await current_book(session)
                 cost = book.cost_rule(channel.name) if book is not None else None
-                await admin.ensure_deployment(desired_deployment(channel, secret, cost))
+                desired = desired_deployment(channel, secret, cost)
+                if binding:
+                    await release_deployment(session, channel, binding, desired)
+                if not verify_only:
+                    await admin.ensure_deployment(desired)
+                if binding:
+                    await readback(admin, desired, binding)
+            elif verify_only:
+                if await admin.deployment(channel.name) is not None:
+                    raise ChannelError(502, "已停用的渠道在网关中仍然存在")
             else:
                 await admin.delete_deployment(channel.name)
         except LiteLLMAdminError as exc:
@@ -238,10 +295,14 @@ async def project(
             reason = f"HTTP {exc.status}" if exc.status else "连接失败"
             channel.projection_error = f"LiteLLM 渠道同步失败（{reason}），请检查配置与网关日志"
             return channel.projection_error
+        except (ValueError, TypeError, AttributeError):
+            channel.projection_error = "LiteLLM 回读响应格式错误，请重试或回退"
+            return channel.projection_error
         except ChannelError as exc:
             channel.projection_error = str(exc)[:1000]
             return channel.projection_error
-        channel.projected_at = datetime.now(UTC)
+        if not verify_only:
+            channel.projected_at = datetime.now(UTC)
         channel.projection_error = None
         return None
 

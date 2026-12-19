@@ -10,6 +10,7 @@ import ActionDialog from '../../staff/ActionDialog.vue'
 import { staffStatus, statusColor } from '../../staff/labels'
 import { customBase, exampleRequest, kindLabels, limits, modelPath, providers } from '../../modelKinds'
 import ChannelLimits from './ChannelLimits.vue'
+import ReleasePanel from './ReleasePanel.vue'
 import { plans } from './probe'
 import { useStaff } from '../../staff/perms'
 
@@ -35,6 +36,10 @@ const LEVELS: Record<Level, string> = { official: '官方 API', domestic_subscri
 const queryClient = useQueryClient()
 const { can } = useStaff()
 const channels = useQuery({ queryKey: ['channels'], queryFn: () => unwrap(api.GET('/api/v1/channels')) })
+const releases = useQuery({ queryKey: ['model-releases'], queryFn: () => unwrap(api.GET('/api/v1/model-releases')) })
+const releaseId = ref('')
+const selected = computed(() => channels.data.value?.find(c => c.id === releaseId.value))
+const managed = (c: Channel) => releases.data.value?.bindings.find(b => b.channel_id === c.id)
 const refresh = () => Promise.all(['channels', 'marketplace'].map(key =>
   queryClient.invalidateQueries({ queryKey: [key] })
 ))
@@ -208,6 +213,10 @@ const columns = [
         <SButton size="sm" @click="copyRequest(sample)">{{ copied || '复制命令' }}</SButton>
       </div>
     </SDialog>
+    <SAlert v-if="releases.isError.value" color="destructive" :description="errorText(releases.error.value)" />
+    <SDialog :open="!!releaseId" title="模型发布" @update:open="(open: boolean) => { if (!open) releaseId = '' }">
+      <ReleasePanel v-if="selected && releases.data.value && channels.data.value" :key="selected.id" :channel="selected" :all="channels.data.value" :catalog="releases.data.value" />
+    </SDialog>
     <SAlert v-if="channels.isError.value" color="destructive" :description="errorText(channels.error.value)" />
     <STable :columns="columns" :data="rows" :row-key="(row: Channel) => row.id" :multiple="false">
       <template #name="{ row }">
@@ -244,6 +253,7 @@ const columns = [
         </div>
       </template>
       <template #projected_at="{ row }">
+        <p v-if="managed(row)" class="text-xs">配置 v{{ managed(row)?.revision }} · 回读 {{ managed(row)?.observed?.revision ?? '未确认' }}</p>
         <span v-if="row.projection_error" class="text-xs text-destructive">{{ row.projection_error }}</span>
         <span v-else class="text-xs">{{ formatTime(row.projected_at) }}</span>
       </template>
@@ -252,7 +262,9 @@ const columns = [
           <SButton size="sm" variant="ghost" @click="checkHealth(row)">健康</SButton>
           <SButton v-if="row.status === 'active'" size="sm" variant="ghost" @click="sample = row; copied = ''">调用示例</SButton>
           <template v-if="manageable(row) && row.status !== 'archived'">
+            <SButton v-if="row.status === 'active' && releases.data.value" size="sm" variant="ghost" @click="releaseId = row.id">模型发布</SButton>
             <ActionDialog
+              v-if="!managed(row)"
               label="编辑"
               variant="ghost"
               field="备注"
@@ -269,6 +281,7 @@ const columns = [
               <ChannelLimits v-model="edit.limits" :kind="row.model_kind" :provider="row.provider" />
             </ActionDialog>
             <ActionDialog
+              v-if="!managed(row)"
               label="设置密钥"
               variant="ghost"
               :field="null"

@@ -59,6 +59,7 @@ sys.path.insert(0, str(ROOT / "apps" / "portal_api" / "tests"))
 
 from customer_fixtures import mount_customer_fixtures  # noqa: E402
 from portal_fakes import FakeLiteLLM  # noqa: E402
+from release_upstream import mount_release_upstream  # noqa: E402
 from sqlalchemy import text  # noqa: E402
 from staff_fixtures import MemoryObjects, mount_staff_fixtures  # noqa: E402
 
@@ -593,6 +594,7 @@ async def main() -> int:
                 litellm=fake.admin(),
                 vouchers=MemoryObjects(),
             )
+            mount_release_upstream(app, fake)
             mount_staff_fixtures(app, idp.headers)
             mount_customer_fixtures(app, idp.headers)
             idp.mount(app)

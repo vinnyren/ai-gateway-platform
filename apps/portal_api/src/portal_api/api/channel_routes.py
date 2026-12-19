@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from gw_contracts.litellm_admin import LiteLLMAdminError
 from gw_domain.catalog import ChannelRuleError, ComplianceLevel, check_channel, team_groups
 from portal_api import audit, channels, projection, token_issue
+from portal_api.api import release_routes
 from portal_api.api.deps import ActorDep, LiteLLMDep, PrincipalDep, SessionDep, require
 from portal_api.api.schemas import (
     ChannelHealthOut,
@@ -27,8 +28,10 @@ from portal_api.api.schemas import (
     ExperimentAccessIn,
 )
 from portal_api.models import Channel, ChannelStatus, Department
+from portal_api.release_models import ReleaseBinding
 
 router = APIRouter(prefix="/api/v1")
+router.include_router(release_routes.router)
 
 
 def _out(channel: Channel) -> ChannelOut:
@@ -161,6 +164,9 @@ async def update_channel(
     await _require_manage(request, session, principal, channel.compliance_level)
     if channel.status is ChannelStatus.ARCHIVED:
         raise HTTPException(status.HTTP_409_CONFLICT, "archived channels cannot be changed")
+    edits = body.model_fields_set - {"status", "note", "clear_base_url"}
+    if (edits or body.clear_base_url) and await session.get(ReleaseBinding, channel_id) is not None:
+        raise HTTPException(409, "渠道已由模型发布管理，请在发布面板操作")
     if body.base_url is not None and body.clear_base_url:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "base_url and clear_base_url are exclusive"
@@ -227,6 +233,8 @@ async def rotate_secret(
     await _require_manage(request, session, principal, channel.compliance_level)
     if channel.status is ChannelStatus.ARCHIVED:
         raise HTTPException(status.HTTP_409_CONFLICT, "archived channels cannot be changed")
+    if await session.get(ReleaseBinding, channel_id):
+        raise HTTPException(409, "请通过共享连接轮换密钥")
     had_secret = channel.secret_sealed is not None
     channel.secret_kek, channel.secret_sealed = _box(request).seal(channel.id, body.secret)
     channel.updated_at = datetime.now(UTC)

@@ -23,7 +23,7 @@ from typing import Any
 from fastapi import APIRouter
 from litellm.integrations.custom_logger import CustomLogger
 
-from gateway_ext import experiment, routing, source_ip
+from gateway_ext import experiment, release_routing, routing, source_ip
 from gateway_ext.billing import BILLING_FIELD, Reserver
 from gateway_ext.content import MAX_BYTES, build_content_record, mark_retention
 from gateway_ext.moderation import CONTENT_FILTER, ModerationGate
@@ -94,6 +94,7 @@ class GatewayHooks(CustomLogger):
             else None
         )
         self.trace.set(trace)
+        release_routing.assign(user_api_key_dict)
         stage = "source_ip"
         try:
             source_ip.check(user_api_key_dict, data)
@@ -118,6 +119,7 @@ class GatewayHooks(CustomLogger):
         return data
 
     async def async_pre_call_deployment_hook(self, kwargs: dict[str, Any], call_type: Any) -> None:
+        release_routing.select_version(kwargs, self.proxy.llm_router if self.proxy else None)
         if trace := self.trace.get():
             trace.deploy(kwargs)
 
