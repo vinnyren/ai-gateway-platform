@@ -1,8 +1,8 @@
 """结算事件 → 客户组织结算（PG 账本＋Valkey 退差）→ ClickHouse 用量明细。
 
 消费循环见 stream_sink（至少一次投递）。每批先逐个结算客户组织事件（见 settlement），
-再整批写 ClickHouse；任一步失败整批不确认、稍后重投。PG 侧按结算幂等键、ClickHouse 侧按
-call_id 去重，重放安全。
+再整批写 ClickHouse；任一步失败整批不确认、稍后重投。客户组织按网关预扣号结算，
+ClickHouse 排序键包含该预扣号，重投沿用首次入账的调用号和发生时间。
 
 部门事件不结算：成本直接采用 LiteLLM 的 response_cost（渠道成本价注册在 model_info，方案 5.15）。
 """
@@ -23,11 +23,18 @@ __all__ = ["DEAD_LETTER_SUFFIX", "UsageSink", "cost_micros", "to_row"]
 
 def to_row(event: UsageEvent, settled: Settled | None = None) -> dict[str, Any]:
     cost = cost_micros(event.response_cost)
-    if settled is not None and settled.cost_micros is not None:
-        cost = settled.cost_micros
+    call_id, at = event.call_id, event.occurred_at
+    if settled is not None:
+        call_id = settled.call_id or call_id
+        at = settled.occurred_at or at
+        if settled.cost_micros is not None:
+            cost = settled.cost_micros
+    if at.tzinfo is not None:
+        at = at.astimezone(UTC)
     return {
-        "call_id": event.call_id,
-        "occurred_at": event.occurred_at.isoformat(timespec="milliseconds").replace("+00:00", ""),
+        "call_id": call_id,
+        "hold_id": event.hold_id or "",
+        "occurred_at": at.isoformat(timespec="milliseconds").replace("+00:00", ""),
         "principal_kind": event.principal_kind.value,
         "principal_id": event.principal_id,
         "token_id": event.token_id,

@@ -7,9 +7,9 @@
    usage_event，不会混进正在归档的数据，也不会在删除时被一起删掉；
 2. 重算该月涉及各日的 usage_daily（含客户组织的消费金额 bill_micros），两表合起来算；
 3. 按 UTC 自然日流式导出暂存分区为 gzip 的 JSONEachRow（边下载边压缩写临时文件，内存占用与
-   数据量无关），上传到归档桶 ``usage-event/<YYYYMM>/<归档时刻>/<YYYY-MM-DD>.jsonl.gz``，
+   数据量无关），上传到归档桶 ``usage-event/<YYYYMM>/<归档时刻>-<批次号>/<YYYY-MM-DD>.jsonl.gz``，
    再流式读回核对行数与 SHA-256；确认暂存分区行数等于导出行数后写 ``manifest.json``；
-4. 把其中客户组织调用的 call_id 记入 usage_archive_call（门户清理 PG 结算明细前据此确认已留存），
+4. 把已结算的客户组织与预扣号记入 usage_archive_call（门户清理 PG 结算明细前据此确认已留存），
    在 usage_archive 记下归档，最后删除暂存分区。
 
 任一步失败都不删数据：分区留在暂存表，下次运行先把暂存表里的月份做完（另起归档前缀，不覆盖
@@ -28,6 +28,7 @@ import json
 import logging
 import os
 import tempfile
+import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
@@ -141,7 +142,9 @@ async def _export_day(
                 out.write(chunk)
 
             await ch.export(
-                f"SELECT * FROM {STAGING} FINAL" + _RANGE + " ORDER BY occurred_at, call_id",
+                f"SELECT * FROM {STAGING} FINAL"
+                + _RANGE
+                + " ORDER BY occurred_at, principal_kind, principal_id, call_id, hold_id",
                 sink,
                 params={"since": _ts(day), "until": _ts(day + timedelta(days=1))},
             )
@@ -170,7 +173,8 @@ async def archive_month(
     if not already_archived:
         since, until = rollup_range(month, tz, previous_archived)
         await rollup(ch, since, until, tz, source=WITH_ARCHIVING)
-    prefix = f"{PREFIX}/{month}/{now:%Y%m%dT%H%M%SZ}/"
+    # 同秒的补归档也要保留上一批的对象，否则已写入的预扣号索引会失效。
+    prefix = f"{PREFIX}/{month}/{now:%Y%m%dT%H%M%SZ}-{uuid.uuid4().hex}/"
     days: list[dict[str, Any]] = []
     with tempfile.TemporaryDirectory(prefix="archive-usage-") as workdir:
         day = start
@@ -189,10 +193,12 @@ async def archive_month(
         "archived_at": now.isoformat(),
     }
     await objects.put(f"{prefix}manifest.json", json.dumps(manifest, ensure_ascii=False).encode())
-    # 分区 id 即 YYYYMM 整数（来自 system.parts，已转为 int），内联
+    # 与导出使用相同的 FINAL。旧行和未结算事件仍导出，不能用来证明 PG 结算已留存。
     await ch.command(
-        f"INSERT INTO usage_archive_call SELECT DISTINCT call_id, {int(month)} FROM {STAGING}"
+        "INSERT INTO usage_archive_call (call_id, month, principal_id, hold_id)"
+        f" SELECT DISTINCT call_id, {int(month)}, principal_id, hold_id FROM {STAGING} FINAL"
         f" WHERE toYYYYMM(occurred_at) = {int(month)} AND principal_kind = {{kind:String}}"
+        " AND hold_id != '' AND bill_micros IS NOT NULL"
         " SETTINGS async_insert = 0",
         params={"kind": PrincipalKind.CUSTOMER_ORG.value},
     )

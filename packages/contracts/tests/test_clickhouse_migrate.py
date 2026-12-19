@@ -70,6 +70,45 @@ async def test_rejects_bad_cluster_name(single: ClickHouse) -> None:
         await migrate(single, "x' SETTINGS")
 
 
+async def test_usage_upgrade_preserves_legacy_rows_and_allows_partition_move(
+    single: ClickHouse, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    legacy = [(v, sql) for v, sql in migrations() if v <= "0007_usage_archive_call"]
+    with monkeypatch.context() as patch:
+        patch.setattr("gw_contracts.clickhouse_migrate.migrations", lambda: legacy)
+        await migrate(single)
+    shared = {
+        "principal_kind": "customer_org",
+        "principal_id": "org",
+        "call_id": "shared",
+        "occurred_at": "2025-04-01 00:00:00.000",
+    }
+    await single.insert("usage_event", [shared])
+    await single.insert("usage_event_archiving", [{**shared, "call_id": "staged"}])
+    await single.insert("usage_archive_call", [{"call_id": "shared", "month": 202504}])
+    applied = await migrate(single)
+    for version, sql in migrations():
+        if version in applied and version.startswith(("0008_", "0009_", "0010_")):
+            await single.command(sql)  # DDL 成功但还未记录版本时，重试也应成功
+    assert await migrate(single) == []
+    await single.insert("usage_event", [{**shared, "hold_id": h} for h in ["a", "a", "b"]])
+    await single.command(
+        "ALTER TABLE usage_event MOVE PARTITION 202504 TO TABLE usage_event_archiving"
+    )
+    rows = await single.query(
+        "SELECT call_id, hold_id FROM usage_event_archiving FINAL ORDER BY call_id, hold_id"
+    )
+    assert [(r["call_id"], r["hold_id"]) for r in rows] == [
+        ("shared", ""),
+        ("shared", "a"),
+        ("shared", "b"),
+        ("staged", ""),
+    ]
+    assert await single.query("SELECT principal_id, hold_id FROM usage_archive_call FINAL") == [
+        {"principal_id": "", "hold_id": ""}
+    ]
+
+
 @pytest.mark.skipif(
     len(CLUSTER_URLS) < 2 or not CLUSTER,
     reason="需要 CLICKHOUSE_TEST_REPLICA_URLS（两个副本）与 CLICKHOUSE_TEST_CLUSTER",

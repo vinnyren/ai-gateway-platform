@@ -31,6 +31,11 @@ USAGE_STREAM = "usage_events"
 """结算事件所在的 Valkey Stream（ADR-0012）。"""
 
 
+def hold_settle_key(hold_id: str) -> str:
+    """客户调用的账本、结算记录及留存核验共用网关预扣号。"""
+    return f"usage:{hold_id}"
+
+
 class UsageSource(StrEnum):
     UPSTREAM = "upstream"  # 上游返回的 usage
     ESTIMATED = "estimated"  # 插件按已下发内容估算（如内容安全截断，PoC #9）
@@ -85,7 +90,7 @@ class UsageEvent(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     schema_version: int = 1
-    call_id: str = Field(min_length=1, description="litellm_call_id，结算幂等键")
+    call_id: str = Field(min_length=1, description="litellm_call_id，跟踪调用用，可能重复")
     principal_kind: PrincipalKind
     principal_id: str
     token_id: str

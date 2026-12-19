@@ -73,6 +73,33 @@ async def test_redelivery_does_not_charge_twice(
     assert account is not None and account["paid"] == 8_000
 
 
+async def test_reused_call_id_keeps_both_charges_and_replay_uses_original_identity(
+    portal_db: AsyncEngine, valkey: "redis.Redis", ch: ClickHouse, stream: str
+) -> None:
+    await _publish_book(portal_db, 1, 1_000_000, T0)
+    state = BillingState(valkey)
+    org = await _org(portal_db, paid=10_000)
+    await _sync(portal_db, state, org)
+    holds = [await _hold(state, org, 5_000, 1, "standard") for _ in range(2)]
+    events = [_event(org, hold, call_id="shared") for hold in holds]
+    sink = UsageSink(
+        valkey, ch, settler=Settler(portal_db, valkey), group="g", consumer="c", stream=stream
+    )
+    await sink.write(events)
+    # 兜底查单与回调到达时间可能不同，按首次结算的调用号与入账日期写入同一排序键。
+    replay = _event(org, holds[0], call_id="recovered", occurred_at=T0 + timedelta(days=40))
+    await sink.write([events[1], replay])
+    rows = await ch.query("SELECT call_id, hold_id, bill_micros FROM usage_event FINAL")
+    assert sorted((r["hold_id"], r["call_id"], r["bill_micros"]) for r in rows) == [
+        (hold, "shared", 2_000) for hold in sorted(holds)
+    ]
+    assert len(await _records(portal_db, org)) == 2
+    assert await _paid(portal_db, org) == 6_000
+    other = await _org(portal_db, paid=10_000)
+    assert await Settler(portal_db, valkey).settle(_event(other, holds[0])) is None
+    assert await _records(portal_db, other) == []
+
+
 async def test_hold_tier_and_version_win_over_current_ones(
     portal_db: AsyncEngine, valkey: "redis.Redis"
 ) -> None:

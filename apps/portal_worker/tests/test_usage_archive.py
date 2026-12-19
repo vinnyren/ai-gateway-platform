@@ -10,6 +10,7 @@ import pytest
 from gw_contracts.clickhouse import ClickHouse
 from gw_contracts.content_archive import ObjectStore
 from gw_contracts.events import PrincipalKind, UsageEvent, UsageTokens
+from portal_worker.rollup import WITH_ARCHIVING, rollup
 from portal_worker.settlement import Settled
 from portal_worker.usage_archive import ArchiveError, archive_usage, cutoff_month, rollup_range
 from portal_worker.usage_sink import to_row
@@ -22,6 +23,7 @@ def _event(call_id: str, at: datetime) -> UsageEvent:
     return UsageEvent.model_validate(
         {
             "call_id": call_id,
+            "hold_id": f"h-{call_id}",
             "principal_kind": PrincipalKind.CUSTOMER_ORG,
             "principal_id": "org-1",
             "token_id": "tok-1",
@@ -95,10 +97,11 @@ async def test_archive_moves_old_months_to_object_storage(
     rows: list[dict[str, Any]] = [json.loads(line) for line in body.splitlines()]
     assert [(r["call_id"], r["bill_micros"]) for r in rows] == [("a2", 200)]
 
-    # 已归档月份又来了迟到明细：只归档迟到行、另起前缀，不用残缺明细覆盖日汇总
+    # 即便同一秒又归档迟到行，也不能覆盖已校验的对象或日汇总。
     await _insert(ch, ("late", datetime(2025, 4, 10, 5, tzinfo=UTC), 900))
-    again = await archive_usage(ch, objects, tz=TZ, now=NOW.replace(hour=13))
+    again = await archive_usage(ch, objects, tz=TZ, now=NOW)
     assert (again.archived, again.rows, again.late) == ([202504], 1, [202504])
+    assert gzip.decompress(await objects.get(day["key"]) or b"") == body
     assert (await _daily(ch))["2025-04-10"] == (1, 100)
     prefixes = await ch.query("SELECT prefix FROM usage_archive FINAL WHERE month = 202504")
     assert len({p["prefix"] for p in prefixes}) == 2
@@ -107,6 +110,41 @@ async def test_archive_moves_old_months_to_object_storage(
 async def _calls(ch: ClickHouse, table: str) -> list[str]:
     rows = await ch.query(f"SELECT call_id FROM {table} ORDER BY call_id")
     return [r["call_id"] for r in rows]
+
+
+async def test_archive_preserves_distinct_holds_and_indexes_only_settled_usage(
+    ch: ClickHouse, objects: ObjectStore
+) -> None:
+    shared = _event("same", datetime(2025, 4, 10, 3, tzinfo=UTC))
+    settled = Settled(100, 1_000, 1)
+    rows = [
+        to_row(shared.model_copy(update={"principal_id": org, "hold_id": hold}), settled)
+        for org, hold in [("a", "h1"), ("a", "h2"), ("b", "h3")]
+    ]
+    # 重投、旧数据、未结算数据；跨表重投在重算时也只算一次。
+    await ch.insert("usage_event", [*rows, rows[0]])
+    await ch.insert(
+        "usage_event_archiving",
+        [rows[1], to_row(shared.model_copy(update={"hold_id": None}), settled), to_row(shared)],
+    )
+    await rollup(ch, date(2025, 4, 10), date(2025, 4, 11), TZ, source=WITH_ARCHIVING)
+    assert (await _daily(ch))["2025-04-10"] == (5, 400)
+    report = await archive_usage(ch, objects, tz=TZ, now=NOW)
+    assert report.rows == 5
+    assert (await _daily(ch))["2025-04-10"] == (5, 400)
+    index = await ch.query(
+        "SELECT principal_id, hold_id FROM usage_archive_call FINAL ORDER BY hold_id"
+    )
+    assert [(r["principal_id"], r["hold_id"]) for r in index] == [
+        ("a", "h1"),
+        ("a", "h2"),
+        ("b", "h3"),
+    ]
+    [archive] = await ch.query("SELECT prefix FROM usage_archive FINAL")
+    body = await objects.get(f"{archive['prefix']}2025-04-10.jsonl.gz")
+    assert body is not None
+    holds = sorted(json.loads(line)["hold_id"] for line in gzip.decompress(body).splitlines())
+    assert holds == ["", "h-same", "h1", "h2", "h3"]
 
 
 async def test_write_during_archive_is_not_lost(

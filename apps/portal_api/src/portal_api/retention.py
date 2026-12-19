@@ -1,9 +1,9 @@
 """门户库的留存清理（方案 11.3）。
 
 prune_usage_records：客户组织调用的结算记录（usage_record）只在 PG 留近 N 天（默认 90），
-历史在 ClickHouse usage_event（同一 call_id，含 bill_micros 与 price_version），13 个月后归档到
-对象存储（portal_worker.usage_archive，已归档的 call_id 记在 usage_archive_call）。删除前逐批确认
-这些调用在 ClickHouse 明细或归档记录里，都没有的保留并告警。还有两类读者依赖这张表，删除时一并处理：
+历史在 ClickHouse usage_event（含 bill_micros 与 price_version），13 个月后归档到对象存储
+（portal_worker.usage_archive，索引为 usage_archive_call）。删除前按客户组织和网关预扣号逐笔确认
+留存。调用号可能重复，缺少预扣号的历史记录保留并告警。还有两类读者依赖这张表，删除时一并处理：
 
 - 令牌累计限额按令牌的全部已结算消费计数：删除的消费在同一事务里累加到
   ``api_token.pruned_spend_micros``，billing_sync 重建计数时把它加回「累计」。
@@ -25,7 +25,7 @@ from sqlalchemy import bindparam, delete, exists, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from gw_contracts.clickhouse import ClickHouse
-from gw_contracts.events import PrincipalKind
+from gw_contracts.events import PrincipalKind, hold_settle_key
 from portal_api import audit
 from portal_api.content import retention_cutoff
 from portal_api.models import (
@@ -43,6 +43,7 @@ USAGE_RECORD_DAYS = 90
 # 令牌月限额、月结账单都要读本月（及上月）的明细，留存天数不能短于此
 MIN_USAGE_RECORD_DAYS = 40
 MODERATION_MONTHS = 6
+_MISSING_SAMPLE_SIZE = 5
 
 _ADD_PRUNED_SPEND = text(
     "UPDATE api_token SET pruned_spend_micros = pruned_spend_micros + :spent"
@@ -56,23 +57,28 @@ def _array_literal(values: list[str]) -> str:
     return "[" + ",".join(f"'{v}'" for v in quoted) + "]"
 
 
-async def _in_clickhouse(ch: ClickHouse, call_ids: list[str]) -> set[str]:
-    """ClickHouse 已留存的调用：明细还在 usage_event，或已归档到对象存储（usage_archive_call）。"""
+async def _in_clickhouse(ch: ClickHouse, hold_ids: list[str]) -> set[tuple[str, str]]:
+    """明细或归档索引中已留存的 (客户组织, 预扣号)。未结算的事件不作为凭证。"""
+    if not hold_ids:
+        return set()
     rows = await ch.query(
-        "SELECT call_id FROM usage_event"
-        " WHERE principal_kind = {kind:String} AND call_id IN {ids:Array(String)}"
+        "SELECT principal_id, hold_id FROM usage_event FINAL"
+        " PREWHERE principal_kind = {kind:String} AND hold_id IN {ids:Array(String)}"
+        " WHERE bill_micros IS NOT NULL"
         " UNION DISTINCT"
-        " SELECT call_id FROM usage_archive_call WHERE call_id IN {ids:Array(String)}",
-        params={"kind": PrincipalKind.CUSTOMER_ORG.value, "ids": _array_literal(call_ids)},
+        " SELECT principal_id, hold_id FROM usage_archive_call"
+        " WHERE hold_id IN {ids:Array(String)}",
+        params={"kind": PrincipalKind.CUSTOMER_ORG.value, "ids": _array_literal(hold_ids)},
     )
-    return {r["call_id"] for r in rows}
+    return {(r["principal_id"], r["hold_id"]) for r in rows}
 
 
 @dataclass(slots=True)
 class UsagePruneReport:
     cutoff: datetime
     deleted: int = 0
-    # ClickHouse 里还没有的调用：保留不删，非零退出告警
+    # 无法确认已留存的结算键：保留不删，非零退出告警。只保存样本，避免旧数据积压耗尽内存。
+    missing_count: int = 0
     missing: list[str] = field(default_factory=list)
 
 
@@ -99,7 +105,12 @@ async def prune_usage_records(
         async with sessionmaker() as session:
             rows = (
                 await session.execute(
-                    select(UsageRecord.id, UsageRecord.call_id)
+                    select(
+                        UsageRecord.id,
+                        UsageRecord.customer_org_id,
+                        UsageRecord.hold_id,
+                        UsageRecord.settle_key,
+                    )
                     .where(
                         UsageRecord.occurred_at < report.cutoff,
                         UsageRecord.id > after,
@@ -112,9 +123,19 @@ async def prune_usage_records(
         if not rows:
             return report
         after = rows[-1].id
-        archived = await _in_clickhouse(ch, sorted({r.call_id for r in rows}))
-        ids = [r.id for r in rows if r.call_id in archived]
-        report.missing.extend(r.call_id for r in rows if r.call_id not in archived)
+        archived = await _in_clickhouse(ch, sorted({r.hold_id for r in rows if r.hold_id}))
+        ids = []
+        for row in rows:
+            if (
+                row.hold_id
+                and row.settle_key == hold_settle_key(row.hold_id)
+                and (str(row.customer_org_id), row.hold_id) in archived
+            ):
+                ids.append(row.id)
+            else:
+                report.missing_count += 1
+                if len(report.missing) < _MISSING_SAMPLE_SIZE:
+                    report.missing.append(row.settle_key)
         if ids:
             report.deleted += await _delete_batch(sessionmaker, ids, report.cutoff)
 

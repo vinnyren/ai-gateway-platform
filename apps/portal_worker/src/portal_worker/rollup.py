@@ -1,6 +1,6 @@
 """用量日汇总（成本分摊报表的预聚合，方案 5.15）。
 
-usage_event 是至少一次投递、按 call_id 合并去重的明细表，插入触发的物化视图会把重复投递
+usage_event 是至少一次投递、按含预扣号的排序键去重的明细表，插入触发的物化视图会把重复投递
 算两遍，所以不用物化视图，而是周期性地从 ``usage_event FINAL`` 重算最近若干天、整组写入
 usage_daily（ReplacingMergeTree，同一维度键保留最新一次计算）。重算幂等，结果精确。
 
@@ -61,11 +61,12 @@ SETTINGS lightweight_deletes_sync = 1
 """
 
 
-# 归档时明细一部分已移到暂存表（usage_archive）：两表合起来按 call_id 去重后汇总。
-# 同一调用的各列由事件本身决定，两表里重复时取哪一行都一样
+# 归档时明细一部分已移到暂存表。跨表重投按与 ReplacingMergeTree 相同的完整排序键去重；
+# 部门事件和旧行的预扣号为空，沿用原来的主体、日期、调用号粒度。
 WITH_ARCHIVING = (
     "(SELECT * FROM (SELECT * FROM usage_event FINAL"
-    " UNION ALL SELECT * FROM usage_event_archiving FINAL) LIMIT 1 BY call_id)"
+    " UNION ALL SELECT * FROM usage_event_archiving FINAL)"
+    " LIMIT 1 BY principal_kind, principal_id, toDate(occurred_at), call_id, hold_id)"
 )
 
 

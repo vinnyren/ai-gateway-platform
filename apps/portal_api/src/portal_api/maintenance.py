@@ -398,7 +398,7 @@ async def prune_usage_records_task(settings: Settings) -> int:
     if report.missing:
         logger.error(
             "prune-usage-records: %d records not yet in ClickHouse, kept (e.g. %s)",
-            len(report.missing),
+            report.missing_count,
             report.missing[:5],
         )
         return 1

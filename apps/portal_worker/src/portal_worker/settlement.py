@@ -27,7 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from gw_contracts import ledger_store
 from gw_contracts.billing_state import BillingState, Hold
-from gw_contracts.events import PrincipalKind, UsageEvent
+from gw_contracts.events import PrincipalKind, UsageEvent, hold_settle_key
 from gw_domain.money import MICRO_PER_YUAN
 from gw_domain.plans import Unit, actual_units, billing_date, from_ms
 from gw_domain.price_book import PriceBook
@@ -41,7 +41,7 @@ ACTOR = "portal_worker"
 
 def settle_key(event: UsageEvent) -> str:
     """结算幂等键。没有预扣 id 的客户调用（不应发生）按 call_id 兜底。"""
-    return f"usage:{event.hold_id}" if event.hold_id else f"usage:call:{event.call_id}"
+    return hold_settle_key(event.hold_id) if event.hold_id else f"usage:call:{event.call_id}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,6 +50,9 @@ class Settled:
     cost_micros: int | None
     price_version: int | None
     plan_units: int = 0
+    # 兜底查单与正常回调可能给出不同的时间或调用号，重投沿用 PG 首次入账的排序键。
+    call_id: str | None = None
+    occurred_at: datetime | None = None
 
 
 class Settler:
@@ -106,15 +109,24 @@ class Settler:
             done = (
                 await conn.execute(
                     text(
-                        "SELECT bill_micros, cost_micros, price_version, plan_units"
+                        "SELECT customer_org_id, bill_micros, cost_micros, price_version,"
+                        " plan_units, call_id, occurred_at"
                         " FROM usage_record WHERE settle_key = :key"
                     ),
                     {"key": key},
                 )
             ).first()
             if done is not None:  # 重投：已结算，只需补做 Valkey 退差
+                if done.customer_org_id != org_id:
+                    logger.error("settlement %s belongs to another org", key)
+                    return None
                 settled = Settled(
-                    done.bill_micros, done.cost_micros, done.price_version, done.plan_units
+                    done.bill_micros,
+                    done.cost_micros,
+                    done.price_version,
+                    done.plan_units,
+                    done.call_id,
+                    done.occurred_at,
                 )
             else:
                 settled = await self._settle_in_pg(conn, event, key, org, hold)
@@ -208,7 +220,7 @@ class Settler:
                 "at": event.occurred_at,
             },
         )
-        return Settled(bill, cost, version, plan_units)
+        return Settled(bill, cost, version, plan_units, event.call_id, event.occurred_at)
 
     @staticmethod
     async def _plan_unit(conn: AsyncConnection, hold: Hold | None) -> Unit | None:
