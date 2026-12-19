@@ -4,7 +4,9 @@ import contextlib
 import uuid
 from typing import Any
 
+import pytest
 import redis.asyncio as redis
+import worker_billing
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 from worker_billing import T0, _event, _hold, _org, _paid, _publish_book, _token
@@ -210,3 +212,40 @@ async def test_sweep_refunds_holds_already_settled_in_pg(
     assert (await sync.sweep_due(now_ms=700_000)).refunded == 1
     account = await sync.state.account(org)
     assert account is not None and account["paid"] == 8_000
+
+
+async def test_sweep_and_late_callback_charge_rerank_once(
+    portal_db: AsyncEngine, valkey: "redis.Redis", stream: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """按次重排没有 token 也要结算，迟到的同一预扣回调不能再收一笔。"""
+    book = worker_billing._book(1_000_000)
+    book["models"]["rank"] = book["models"].pop("chat")
+    book["models"]["rank"]["base_cost"]["per_request"] = 300
+    channel = book["channels"]["chan-1"]
+    channel["model"] = "rank"
+    channel["cost"]["per_request"] = 150
+    monkeypatch.setattr(worker_billing, "_book", lambda ratio: book)
+    await _publish_book(portal_db, 1, 1_000_000, T0)
+    org = await _org(portal_db, paid=10_000)
+    token = await _token(portal_db, org)
+    log = {
+        "litellm_call_id": "call-lost",
+        "model_group": "rank",
+        "model_id": "chan-1",
+        "status": "success",
+        "call_type": "arerank",
+        "endTime": "2026-12-02T00:00:00Z",
+    }
+    sync = BillingSync(portal_db, valkey, FakeLiteLLM([log]), stream=stream)  # type: ignore[arg-type]
+    await sync.resync_all()
+    hold = await _hold_for(sync.state, org, token, 500, now_ms=1_000)
+    assert (await sync.sweep_due(now_ms=700_000)).recovered == 1
+    entries: Any = await valkey.xrange(stream)
+    event = UsageEvent.model_validate_json(entries[-1][1][b"event"])
+    assert event.hold_id == hold
+    settler = Settler(portal_db, valkey)
+    result = await settler.settle(event)
+    assert result and (result.bill_micros, result.cost_micros) == (300, 150)
+    assert result == await settler.settle(event.model_copy(update={"call_id": "callback"}))
+    assert await _paid(portal_db, org) == 9_700
+    assert await sync.state.hold(hold) is None
