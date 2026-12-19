@@ -111,7 +111,7 @@ def _per_token(micros_per_million: int) -> float:
 
 def litellm_cost_fields(rule: PriceRule) -> dict[str, float]:
     """人民币成本价规则 → LiteLLM model_info 成本字段。分档价与按次费用不进 LiteLLM：
-    它的花费只用于部门硬预算熔断，结算与报表以价目表重算为准。"""
+    客户按版本重算。部门硬预算和成本报表使用该估算，正式分摊前须与合同账单核对。"""
     base = rule.base
     fields = {
         "input_cost_per_token": _per_token(base.input),

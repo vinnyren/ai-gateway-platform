@@ -13,7 +13,7 @@ from typing import Any
 
 import httpx
 
-from gw_domain.catalog import ComplianceLevel, Provider, check_channel
+from gw_domain.catalog import ComplianceLevel, ModelKind, Provider, check_channel
 from portal_api.channels import desired_deployment
 from portal_api.models import Channel
 
@@ -37,6 +37,7 @@ def configuration(models: Sequence[Model], port: int) -> dict[str, Any]:
         channel = Channel(
             name=spec.alias,
             model=spec.route,
+            model_kind=ModelKind.LARGE_CHAT,
             upstream_model=spec.requested,
             provider=Provider.OPENAI_COMPATIBLE,
             compliance_level=ComplianceLevel.INTERNAL_EXPERIMENT,

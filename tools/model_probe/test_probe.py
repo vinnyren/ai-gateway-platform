@@ -233,6 +233,8 @@ def test_gateway_configuration_and_subprocess_are_isolated(monkeypatch: pytest.M
     assert "temporary" not in str(cmd)
     for item in gateway.configuration(MODELS, 57615)["model_list"]:
         assert item["model_name"].startswith("exp/")
+        assert item["model_info"]["mode"] == "chat"
+        assert item["model_info"]["gw_model_kind"] == "large_chat"
         assert item["model_info"]["access_groups"] == ["internal-experiment"]
         assert item["litellm_params"]["api_base"].startswith("http://host.docker.internal:57615/")
         assert item["litellm_params"]["api_key"] in ("os.environ/QF_RELAY", "os.environ/ARK_RELAY")
