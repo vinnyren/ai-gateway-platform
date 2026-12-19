@@ -129,7 +129,7 @@ class GatewayHooks(CustomLogger):
         try:
             source_ip.check(user_api_key_dict, data)
             stage = "key_grant"
-            check_grant(user_api_key_dict)
+            check_grant(user_api_key_dict, data)
             stage = "customer"
             downstream.check_customer(user_api_key_dict)
             stage = "experiment"

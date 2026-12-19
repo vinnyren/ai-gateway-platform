@@ -4,7 +4,7 @@ import type { Schemas } from '../../api/client'
 
 const props = defineProps<{ report: Schemas['RoutingSimulation'] }>()
 const labels: Record<keyof Schemas['RoutingPolicy'], string> = {
-  strategy: '默认策略', latency_percent: '延迟容差（%）', retries: '同组重试次数', retry_after: '重试间隔（秒）',
+  key_rules: '密钥签发规则', strategy: '默认策略', latency_percent: '延迟容差（%）', retries: '同组重试次数', retry_after: '重试间隔（秒）',
   timeout: '超时（秒）', allowed_fails: '允许失败次数', cooldown: '冷却时长（秒）', sticky: '会话亲和',
   weighted: '加权切换', enforce_limits: '部署限流', groups: '路由分组', fallback: '降级链',
   retry_rules: '按异常重试', budgets: '供应商日预算', cache: '缓存后端', cache_ttl: '缓存有效期（秒）',

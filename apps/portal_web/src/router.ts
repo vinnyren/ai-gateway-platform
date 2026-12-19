@@ -20,6 +20,7 @@ const adminPages: RouteRecordRaw[] = [
   page('key-policies', () => import('./views/ops/KeyPoliciesPage.vue')),
   page('runtime', () => import('./views/ops/RuntimePage.vue')),
   page('downstream', () => import('./views/ops/DownstreamPage.vue')),
+  page('customer-management', () => import('./views/ops/CustomerManagementPage.vue')),
   page('customer-orgs', () => import('./views/ops/CustomerOrgsPage.vue')),
   page('kyc', () => import('./views/ops/KycPage.vue')),
   page('compliance', () => import('./views/ops/CompliancePage.vue')),

@@ -23,6 +23,7 @@ from gw_domain.catalog import ComplianceLevel, Provider
 from portal_api import audit
 from portal_api.api.deps import ActorDep, LiteLLMDep, PrincipalDep, SessionDep, require
 from portal_api.auth import STAFF_REALM
+from portal_api.key_rules import REVISION
 from portal_api.models import AuditLog, Channel, ChannelStatus
 from portal_api.routing_policy import RouteDeployment, RoutingPolicy
 from portal_api.routing_simulation import (
@@ -41,7 +42,6 @@ async def _read(request: Request, session: SessionDep, principal: PrincipalDep) 
 
 
 router = APIRouter(prefix="/api/v1/routing", dependencies=[Depends(_read)])
-REVISION = "routing.revision"
 HISTORY = select(AuditLog).where(AuditLog.action == REVISION).order_by(AuditLog.id.desc())
 LOCK = text("SELECT pg_advisory_xact_lock(hashtext('portal.routing'))")
 SIMULATE = "routing.simulate"

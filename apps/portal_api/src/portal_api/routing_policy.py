@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from gw_contracts.routing import ADVANCED_CACHE, CACHE_PREFIX, cache_params, fingerprint
 from gw_domain.catalog import ModelKind, Provider
+from portal_api.key_rules import KeyRules
 
 Strategy = Literal[
     "simple-shuffle",
@@ -79,6 +80,7 @@ CachePlan = Literal["none", "s3", "gcs", "redis-semantic", "valkey-semantic", "q
 
 
 class RoutingPolicy(Rule):
+    key_rules: KeyRules = Field(default_factory=KeyRules)
     strategy: Strategy = "simple-shuffle"
     latency_percent: int = Field(default=0, ge=0, le=100, strict=True)
     retries: int = Field(default=2, ge=0, le=5, strict=True)

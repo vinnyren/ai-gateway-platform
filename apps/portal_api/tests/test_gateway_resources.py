@@ -111,6 +111,28 @@ async def test_service_account_project_only_and_policy(
             "expires_at": (datetime.now(UTC) + timedelta(days=1)).isoformat(),
         }
         path = ROOT + "/keys/service"
+        route = "/api/v1/routing"
+        board = (await c.get(route)).json()
+        settings = {"style": "slug", "prefix": "web-", "rpm": 10, "pseudonym": True}
+        candidate = {
+            "previous": 0,
+            "note": "签发规则",
+            "observed": board["observed"],
+            "policy": board["policy"] | {"key_rules": settings},
+        }
+        invalid = candidate | {"policy": {"key_rules": {"style": "slug", "prefix": "A"}}}
+        assert (await c.post(route + "/simulate", json=invalid)).status_code == 422
+        preview = await c.post(route + "/simulate", json=candidate)
+        assert preview.status_code == 200, preview.text
+        change = {"simulation_id": preview.json()["simulation_id"]}
+        assert (await c.post(route + "/submit", json=change)).status_code == 200
+        approval = await c.put(
+            route,
+            headers=idp.headers("second", ["platform_admin"]),
+            json=change | {"note": "复核签发"},
+        )
+        assert approval.status_code == 200, approval.text
+        assert (await c.post(path, json=request | {"alias": "app-worker"})).status_code == 422
         assert (await c.post(path, json=request | {"models": ["hidden"]})).status_code == 422
         result = await c.post(path, json=request)
         assert result.status_code == 201, result.text
@@ -119,6 +141,13 @@ async def test_service_account_project_only_and_policy(
         key = ROOT + "/keys/" + result.json()["id"]
         first = await c.get(key)
         assert result.json()["key"] not in first.text
+        assert first.json()["values"]["rpm"] == 10
+        assert (
+            await c.put(
+                key,
+                json={"revision": first.json()["revision"], "values": {"rpm": 11}, "note": "超限"},
+            )
+        ).status_code == 422
         update = {
             "revision": first.json()["revision"],
             "values": {"aliases": {"chat": "hidden"}},

@@ -360,6 +360,212 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/customer-management": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Organizations */
+        get: operations["organizations_api_v1_customer_management_get"];
+        put?: never;
+        /** Create Organization */
+        post: operations["create_organization_api_v1_customer_management_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/customer-management/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Events */
+        get: operations["events_api_v1_customer_management_events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/customer-management/{org_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Details */
+        get: operations["details_api_v1_customer_management__org_id__get"];
+        /** Edit Organization */
+        put: operations["edit_organization_api_v1_customer_management__org_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/customer-management/{org_id}/budgets/{subject_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Budget Revision */
+        put: operations["budget_revision_api_v1_customer_management__org_id__budgets__subject_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/customer-management/{org_id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Close Organization */
+        post: operations["close_organization_api_v1_customer_management__org_id__close_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/customer-management/{org_id}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Managed Member */
+        post: operations["create_managed_member_api_v1_customer_management__org_id__members_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/customer-management/{org_id}/members/{member_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Edit Managed Member */
+        put: operations["edit_managed_member_api_v1_customer_management__org_id__members__member_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/customer-management/{org_id}/members/{member_id}/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Disable Managed Member */
+        post: operations["disable_managed_member_api_v1_customer_management__org_id__members__member_id__disable_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/customer-management/{org_id}/teams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Save Group */
+        post: operations["save_group_api_v1_customer_management__org_id__teams_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/customer-management/{org_id}/teams/{team_id}/remove": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Remove Group */
+        post: operations["remove_group_api_v1_customer_management__org_id__teams__team_id__remove_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/customer-management/{org_id}/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Usage */
+        get: operations["usage_api_v1_customer_management__org_id__usage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/customer-management/{org_id}/usage.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export Customer Usage */
+        get: operations["export_customer_usage_api_v1_customer_management__org_id__usage_csv_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/customer-orgs": {
         parameters: {
             query?: never;
@@ -4009,6 +4215,36 @@ export interface components {
             through: string;
             usage: components["schemas"]["PeriodSpend"];
         };
+        /** BudgetEdit */
+        BudgetEdit: {
+            /** Cap Micros */
+            cap_micros: number | null;
+            /** Expected Version */
+            expected_version: number;
+            /** Note */
+            note: string;
+            /**
+             * Operation Id
+             * Format: uuid
+             */
+            operation_id: string;
+            /**
+             * Period
+             * @enum {string}
+             */
+            period: "daily" | "monthly";
+            /**
+             * Reset
+             * @default false
+             */
+            reset: boolean;
+            /** Rpm */
+            rpm: number | null;
+            /** Tpm */
+            tpm: number | null;
+            /** Webhook */
+            webhook: boolean;
+        };
         /**
          * BudgetPeriod
          * @description 取值即 LiteLLM budget_duration 的写法。
@@ -4029,6 +4265,36 @@ export interface components {
             period?: string | null;
             /** Reason */
             reason: string;
+        };
+        /** BudgetRevision */
+        BudgetRevision: {
+            /** Cap Micros */
+            cap_micros: number | null;
+            /**
+             * Effective At
+             * Format: date-time
+             */
+            effective_at: string;
+            /**
+             * Period
+             * @enum {string}
+             */
+            period: "daily" | "monthly";
+            /** Reset At */
+            reset_at: string | null;
+            /** Rpm */
+            rpm: number | null;
+            /**
+             * Subject Id
+             * Format: uuid
+             */
+            subject_id: string;
+            /** Tpm */
+            tpm: number | null;
+            /** Version */
+            version: number;
+            /** Webhook */
+            webhook: boolean;
         };
         /** BuiltinRoleOut */
         BuiltinRoleOut: {
@@ -4957,6 +5223,31 @@ export interface components {
             /** Status */
             status: string;
         };
+        /** CustomerUsageLine */
+        CustomerUsageLine: {
+            /** Bill Micros */
+            bill_micros: number;
+            /** Calls */
+            calls: number;
+            /** Cost Micros */
+            cost_micros: number | null;
+            /** Member Id */
+            member_id: string | null;
+            /** Member Version */
+            member_version: number;
+            /** Missing Cost */
+            missing_cost: number;
+            /** Model */
+            model: string;
+            /** Name */
+            name: string;
+            /** Org Version */
+            org_version: number;
+            /** Price Version */
+            price_version: number | null;
+            /** Tokens */
+            tokens: number;
+        };
         /** CustomerUsageWindow */
         CustomerUsageWindow: {
             /** Budget Duration */
@@ -5267,6 +5558,15 @@ export interface components {
             issue: string | null;
             /** Lines */
             lines: components["schemas"]["InvoiceLine"][];
+        };
+        /** GroupEdit */
+        GroupEdit: {
+            /** Code */
+            code: string;
+            /** Name */
+            name: string;
+            /** Note */
+            note: string;
         };
         /** GuardTest */
         GuardTest: {
@@ -5736,6 +6036,20 @@ export interface components {
             /** Supplier */
             supplier: string;
         };
+        /** Isolation */
+        Isolation: {
+            /** At */
+            at: number;
+            /** Member */
+            member?: string | null;
+            /** Org */
+            org?: string | null;
+            /**
+             * Reason
+             * @enum {string}
+             */
+            reason: "missing_headers" | "identity_mismatch" | "unknown_key" | "invalid_headers";
+        };
         /** IssuedCustomerTokenOut */
         IssuedCustomerTokenOut: {
             /** Alias */
@@ -5847,6 +6161,40 @@ export interface components {
             };
             /** Tokens */
             tokens: components["schemas"]["KeyChoice"][];
+        };
+        /** KeyRules */
+        KeyRules: {
+            /**
+             * Parallel
+             * @default 0
+             */
+            parallel: number;
+            /**
+             * Prefix
+             * @default
+             */
+            prefix: string;
+            /**
+             * Pseudonym
+             * @default false
+             */
+            pseudonym: boolean;
+            /**
+             * Rpm
+             * @default 0
+             */
+            rpm: number;
+            /**
+             * Style
+             * @default free
+             * @enum {string}
+             */
+            style: "free" | "slug" | "ascii";
+            /**
+             * Tpm
+             * @default 0
+             */
+            tpm: number;
         };
         /** KycDecisionIn */
         KycDecisionIn: {
@@ -6314,6 +6662,124 @@ export interface components {
             /** Trace Id */
             trace_id: string;
         };
+        /** ManagedGroup */
+        ManagedGroup: {
+            /** Code */
+            code: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /** ManagedMember */
+        ManagedMember: {
+            /** Attribution Alias */
+            attribution_alias: string | null;
+            /** Customer Team Id */
+            customer_team_id: string | null;
+            /** Display Name */
+            display_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Keys */
+            keys: number;
+            role: components["schemas"]["MemberRole"];
+            status: components["schemas"]["MemberStatus"];
+        };
+        /** ManagedMemberCreate */
+        ManagedMemberCreate: {
+            /** Attribution Alias */
+            attribution_alias: string;
+            /** Customer Team Id */
+            customer_team_id?: string | null;
+            /** Display Name */
+            display_name: string;
+            /** Idp Subject */
+            idp_subject: string;
+            /** Note */
+            note: string;
+            role: components["schemas"]["MemberRole"];
+        };
+        /** ManagedMemberEdit */
+        ManagedMemberEdit: {
+            /** Attribution Alias */
+            attribution_alias: string;
+            /** Customer Team Id */
+            customer_team_id?: string | null;
+            /** Display Name */
+            display_name: string;
+            /** Note */
+            note: string;
+            role: components["schemas"]["MemberRole"];
+        };
+        /** ManagedOrganization */
+        ManagedOrganization: {
+            /** Attribution Alias */
+            attribution_alias: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Kyc Status */
+            kyc_status: string;
+            /** Litellm Team Id */
+            litellm_team_id: string | null;
+            /** Name */
+            name: string;
+            /** Require Attribution */
+            require_attribution: boolean;
+            /** Status */
+            status: string;
+        };
+        /** ManagementAudit */
+        ManagementAudit: {
+            /** Action */
+            action: string;
+            /** Actor */
+            actor: string;
+            /** Note */
+            note: string | null;
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+        };
+        /** ManagementDetail */
+        ManagementDetail: {
+            /** History */
+            history: components["schemas"]["ManagementAudit"][];
+            /** Members */
+            members: components["schemas"]["ManagedMember"][];
+            org: components["schemas"]["ManagedOrganization"];
+            /** Teams */
+            teams: components["schemas"]["ManagedGroup"][];
+            /** Versions */
+            versions: components["schemas"]["BudgetRevision"][];
+        };
+        /** ManagementEvents */
+        ManagementEvents: {
+            /** Deliveries */
+            deliveries: components["schemas"]["CustomerDelivery"][];
+            /** Isolation */
+            isolation: components["schemas"]["Isolation"][];
+            /** Pending */
+            pending: number;
+            /** Signer Online */
+            signer_online: boolean;
+        };
+        /** ManagementNote */
+        ManagementNote: {
+            /** Note */
+            note: string;
+        };
         /** MarketplaceModelOut */
         MarketplaceModelOut: {
             /** Capabilities */
@@ -6435,6 +6901,16 @@ export interface components {
             /** Status */
             status: string;
         };
+        /**
+         * MemberRole
+         * @enum {string}
+         */
+        MemberRole: "org_admin" | "org_member";
+        /**
+         * MemberStatus
+         * @enum {string}
+         */
+        MemberStatus: "active" | "disabled";
         /** MenuNodeOut */
         MenuNodeOut: {
             /**
@@ -6718,6 +7194,34 @@ export interface components {
             topup_daily_micros: number;
             /** Topup Used Micros */
             topup_used_micros: number;
+        };
+        /** OrganizationCreate */
+        OrganizationCreate: {
+            /** Admin Alias */
+            admin_alias: string;
+            /** Admin Name */
+            admin_name: string;
+            /** Admin Subject */
+            admin_subject: string;
+            /** Attribution Alias */
+            attribution_alias: string;
+            /** Name */
+            name: string;
+            /** Note */
+            note: string;
+            /** Require Attribution */
+            require_attribution: boolean;
+        };
+        /** OrganizationEdit */
+        OrganizationEdit: {
+            /** Attribution Alias */
+            attribution_alias: string;
+            /** Name */
+            name: string;
+            /** Note */
+            note: string;
+            /** Require Attribution */
+            require_attribution: boolean;
         };
         /** Page[EmployeeRowOut] */
         Page_EmployeeRowOut_: {
@@ -8168,6 +8672,7 @@ export interface components {
             global_limit: number;
             /** Groups */
             groups?: components["schemas"]["RouteGroup"][];
+            key_rules?: components["schemas"]["KeyRules"];
             /**
              * Latency Percent
              * @default 0
@@ -9625,6 +10130,460 @@ export interface operations {
                         [key: string]: unknown;
                     };
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    organizations_api_v1_customer_management_get: {
+        parameters: {
+            query?: {
+                search?: string;
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagedOrganization"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_organization_api_v1_customer_management_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrganizationCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagedOrganization"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    events_api_v1_customer_management_events_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagementEvents"];
+                };
+            };
+        };
+    };
+    details_api_v1_customer_management__org_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagementDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_organization_api_v1_customer_management__org_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrganizationEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagedOrganization"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    budget_revision_api_v1_customer_management__org_id__budgets__subject_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+                subject_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BudgetEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BudgetRevision"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    close_organization_api_v1_customer_management__org_id__close_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ManagementNote"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_managed_member_api_v1_customer_management__org_id__members_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ManagedMemberCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_managed_member_api_v1_customer_management__org_id__members__member_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+                member_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ManagedMemberEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    disable_managed_member_api_v1_customer_management__org_id__members__member_id__disable_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+                member_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ManagementNote"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_group_api_v1_customer_management__org_id__teams_post: {
+        parameters: {
+            query?: {
+                team_id?: string | null;
+            };
+            header?: never;
+            path: {
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GroupEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_group_api_v1_customer_management__org_id__teams__team_id__remove_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ManagementNote"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    usage_api_v1_customer_management__org_id__usage_get: {
+        parameters: {
+            query: {
+                month: string;
+            };
+            header?: never;
+            path: {
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerUsageLine"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_customer_usage_api_v1_customer_management__org_id__usage_csv_get: {
+        parameters: {
+            query: {
+                month: string;
+            };
+            header?: never;
+            path: {
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

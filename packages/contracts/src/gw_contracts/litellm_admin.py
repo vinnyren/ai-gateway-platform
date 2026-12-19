@@ -177,12 +177,18 @@ class LiteLLMAdmin:
         metadata: dict[str, Any],
         budget: TeamBudget | None = None,
         expires_in_s: int | None = None,
+        limits: dict[str, int] | None = None,
     ) -> IssuedKey:
         """budget 为 key 自身的花费上限（如日熔断），与 team 预算独立。
 
         expires_in_s：key 从现在起的有效秒数，LiteLLM 据此写 expires，到期后鉴权 401。
         """
         payload: dict[str, Any] = {
+            **{
+                k: v
+                for k, v in (limits or {}).items()
+                if k in {"rpm_limit", "tpm_limit", "max_parallel_requests"}
+            },
             "key_alias": alias,
             "team_id": team_id,
             "models": models,

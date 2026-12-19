@@ -73,6 +73,12 @@ test('网关配置仿真、双人审批、路由分组、降级、缓存和预�
   await click('添加重试')
   await page.getByLabel('适用模型').selectOption(names[0]!)
   await page.getByLabel('异常类型').selectOption('RateLimitErrorRetries')
+  await page.getByLabel('令牌命名规范').selectOption('ascii')
+  await page.getByLabel('固定前缀').fill('svc-')
+  await page.getByLabel('单令牌 RPM 上限').fill('120')
+  await page.getByLabel('单令牌 TPM 上限').fill('32000')
+  await page.getByLabel('单令牌并发上限').fill('6')
+  await page.getByLabel('用令牌 ID 摘要替换上游 user').check()
   await page.getByLabel('全局并发上限').fill('18')
   await page.getByLabel('自定义动态分配').check()
   await page.getByLabel('饱和阈值').fill('78')
@@ -91,6 +97,7 @@ test('网关配置仿真、双人审批、路由分组、降级、缓存和预�
   await fits()
   const next = await save('发布容错策略')
   expect(next.policy).toMatchObject({
+    key_rules: { style: 'ascii', prefix: 'svc-', rpm: 120, tpm: 32000, parallel: 6, pseudonym: true },
     global_limit: 18, dynamic: true, borrow: ['team'], split: ['key'], saturation: 78,
     cache_plan: 'valkey-semantic', similarity: 93,
     strategy: 'latency-based-routing', weighted: false, sticky: true, cache: 'redis',

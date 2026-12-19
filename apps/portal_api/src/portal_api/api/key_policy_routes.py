@@ -26,6 +26,7 @@ from portal_api.api.deps import (
 from portal_api.api.gateway_routes import access
 from portal_api.api.schemas import IssuedTokenOut, TokenIn, TokenOut
 from portal_api.gateway_resources import remote_call
+from portal_api.key_rules import approved_rules
 from portal_api.models import (
     ApiToken,
     Channel,
@@ -313,6 +314,7 @@ async def save(
             if value is None:
                 raise HTTPException(422, "不能通过清空限额解除限制")
             fields[remote] = value
+    (await approved_rules(session)).verify_changes(fields)
     if any(not re.fullmatch(r"[a-zA-Z0-9_.-]{1,64}", x) for x in [*v.aliases, *v.tags]):
         raise HTTPException(422, "别名和标签仅允许字母、数字、点、横线与下划线")
     if "aliases" in fields and v.aliases:

@@ -27,7 +27,7 @@ async function checkPages(page: Page, expected: number) {
 test('逐一点击运营与内控菜单，核对激活项、页面标题与桌面和手机宽度', async ({ page, colleague }) => {
   await login(page, 'admin', '/admin/approvals')
   await expect(page.locator('nav a[href="/admin/approvals"]')).toHaveCount(1)
-  await checkPages(page, 31)
+  await checkPages(page, 32)
   await page.getByLabel('搜索菜单').fill('内控')
   await expect(page.locator('nav a[href="/admin/channels"]')).toHaveCount(0)
   await nav(page, '/admin/departments')

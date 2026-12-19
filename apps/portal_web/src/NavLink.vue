@@ -9,6 +9,7 @@ const icons: Record<string, string> = {
   lens: 'lucide:scan-search',
   'lens-insights': 'lucide:chart-pie',
   routing: 'lucide:route',
+  'customer-management': 'lucide:users',
   downstream: 'lucide:contact-round',
   integrations: 'lucide:network',
   governance: 'lucide:file-check-2',

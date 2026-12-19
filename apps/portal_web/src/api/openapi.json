@@ -1265,6 +1265,95 @@
         "title": "BudgetCheckOut",
         "type": "object"
       },
+      "BudgetEdit": {
+        "additionalProperties": false,
+        "properties": {
+          "cap_micros": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 9000000000000000.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cap Micros"
+          },
+          "expected_version": {
+            "minimum": 0.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "note": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Note",
+            "type": "string"
+          },
+          "operation_id": {
+            "format": "uuid",
+            "title": "Operation Id",
+            "type": "string"
+          },
+          "period": {
+            "enum": [
+              "daily",
+              "monthly"
+            ],
+            "title": "Period",
+            "type": "string"
+          },
+          "reset": {
+            "default": false,
+            "title": "Reset",
+            "type": "boolean"
+          },
+          "rpm": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1000000000.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rpm"
+          },
+          "tpm": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1000000000.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tpm"
+          },
+          "webhook": {
+            "title": "Webhook",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "note",
+          "operation_id",
+          "expected_version",
+          "period",
+          "cap_micros",
+          "rpm",
+          "tpm",
+          "webhook"
+        ],
+        "title": "BudgetEdit",
+        "type": "object"
+      },
       "BudgetPeriod": {
         "description": "取值即 LiteLLM budget_duration 的写法。",
         "enum": [
@@ -1313,6 +1402,94 @@
           "reason"
         ],
         "title": "BudgetRequestIn",
+        "type": "object"
+      },
+      "BudgetRevision": {
+        "properties": {
+          "cap_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cap Micros"
+          },
+          "effective_at": {
+            "format": "date-time",
+            "title": "Effective At",
+            "type": "string"
+          },
+          "period": {
+            "enum": [
+              "daily",
+              "monthly"
+            ],
+            "title": "Period",
+            "type": "string"
+          },
+          "reset_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reset At"
+          },
+          "rpm": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rpm"
+          },
+          "subject_id": {
+            "format": "uuid",
+            "title": "Subject Id",
+            "type": "string"
+          },
+          "tpm": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tpm"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "webhook": {
+            "title": "Webhook",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "subject_id",
+          "version",
+          "period",
+          "cap_micros",
+          "rpm",
+          "tpm",
+          "webhook",
+          "effective_at",
+          "reset_at"
+        ],
+        "title": "BudgetRevision",
         "type": "object"
       },
       "BuiltinRoleOut": {
@@ -4315,6 +4492,91 @@
         "title": "CustomerTokenOut",
         "type": "object"
       },
+      "CustomerUsageLine": {
+        "properties": {
+          "bill_micros": {
+            "title": "Bill Micros",
+            "type": "integer"
+          },
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "cost_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Micros"
+          },
+          "member_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Member Id"
+          },
+          "member_version": {
+            "title": "Member Version",
+            "type": "integer"
+          },
+          "missing_cost": {
+            "title": "Missing Cost",
+            "type": "integer"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "org_version": {
+            "title": "Org Version",
+            "type": "integer"
+          },
+          "price_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Version"
+          },
+          "tokens": {
+            "title": "Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "member_id",
+          "name",
+          "model",
+          "org_version",
+          "member_version",
+          "price_version",
+          "calls",
+          "tokens",
+          "bill_micros",
+          "cost_micros",
+          "missing_cost"
+        ],
+        "title": "CustomerUsageLine",
+        "type": "object"
+      },
       "CustomerUsageWindow": {
         "properties": {
           "budget_duration": {
@@ -5207,6 +5469,36 @@
           "lines"
         ],
         "title": "GroupCheck",
+        "type": "object"
+      },
+      "GroupEdit": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9_@+-][A-Za-z0-9._@:+-]{0,255}$",
+            "title": "Code",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "note": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "note",
+          "name",
+          "code"
+        ],
+        "title": "GroupEdit",
         "type": "object"
       },
       "GuardTest": {
@@ -6157,6 +6449,52 @@
         "title": "InvoiceLine",
         "type": "object"
       },
+      "Isolation": {
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "integer"
+          },
+          "member": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Member"
+          },
+          "org": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Org"
+          },
+          "reason": {
+            "enum": [
+              "missing_headers",
+              "identity_mismatch",
+              "unknown_key",
+              "invalid_headers"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "reason"
+        ],
+        "title": "Isolation",
+        "type": "object"
+      },
       "IssuedCustomerTokenOut": {
         "properties": {
           "alias": {
@@ -6496,6 +6834,55 @@
           "more"
         ],
         "title": "KeyDirectory",
+        "type": "object"
+      },
+      "KeyRules": {
+        "additionalProperties": false,
+        "properties": {
+          "parallel": {
+            "default": 0,
+            "maximum": 100000.0,
+            "minimum": 0.0,
+            "title": "Parallel",
+            "type": "integer"
+          },
+          "prefix": {
+            "default": "",
+            "pattern": "^[A-Za-z0-9._-]{0,24}$",
+            "title": "Prefix",
+            "type": "string"
+          },
+          "pseudonym": {
+            "default": false,
+            "title": "Pseudonym",
+            "type": "boolean"
+          },
+          "rpm": {
+            "default": 0,
+            "maximum": 10000000.0,
+            "minimum": 0.0,
+            "title": "Rpm",
+            "type": "integer"
+          },
+          "style": {
+            "default": "free",
+            "enum": [
+              "free",
+              "slug",
+              "ascii"
+            ],
+            "title": "Style",
+            "type": "string"
+          },
+          "tpm": {
+            "default": 0,
+            "maximum": 2000000000.0,
+            "minimum": 0.0,
+            "title": "Tpm",
+            "type": "integer"
+          }
+        },
+        "title": "KeyRules",
         "type": "object"
       },
       "KycDecisionIn": {
@@ -7898,6 +8285,374 @@
         "title": "LensTrace",
         "type": "object"
       },
+      "ManagedGroup": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name"
+        ],
+        "title": "ManagedGroup",
+        "type": "object"
+      },
+      "ManagedMember": {
+        "properties": {
+          "attribution_alias": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attribution Alias"
+          },
+          "customer_team_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Team Id"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "keys": {
+            "title": "Keys",
+            "type": "integer"
+          },
+          "role": {
+            "$ref": "#/components/schemas/MemberRole"
+          },
+          "status": {
+            "$ref": "#/components/schemas/MemberStatus"
+          }
+        },
+        "required": [
+          "id",
+          "display_name",
+          "attribution_alias",
+          "customer_team_id",
+          "role",
+          "status",
+          "keys"
+        ],
+        "title": "ManagedMember",
+        "type": "object"
+      },
+      "ManagedMemberCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "attribution_alias": {
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9_@+-][A-Za-z0-9._@:+-]{0,255}$",
+            "title": "Attribution Alias",
+            "type": "string"
+          },
+          "customer_team_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Team Id"
+          },
+          "display_name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Display Name",
+            "type": "string"
+          },
+          "idp_subject": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Idp Subject",
+            "type": "string"
+          },
+          "note": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Note",
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/MemberRole"
+          }
+        },
+        "required": [
+          "note",
+          "display_name",
+          "attribution_alias",
+          "role",
+          "idp_subject"
+        ],
+        "title": "ManagedMemberCreate",
+        "type": "object"
+      },
+      "ManagedMemberEdit": {
+        "additionalProperties": false,
+        "properties": {
+          "attribution_alias": {
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9_@+-][A-Za-z0-9._@:+-]{0,255}$",
+            "title": "Attribution Alias",
+            "type": "string"
+          },
+          "customer_team_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Customer Team Id"
+          },
+          "display_name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Display Name",
+            "type": "string"
+          },
+          "note": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Note",
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/MemberRole"
+          }
+        },
+        "required": [
+          "note",
+          "display_name",
+          "attribution_alias",
+          "role"
+        ],
+        "title": "ManagedMemberEdit",
+        "type": "object"
+      },
+      "ManagedOrganization": {
+        "properties": {
+          "attribution_alias": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attribution Alias"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kyc_status": {
+            "title": "Kyc Status",
+            "type": "string"
+          },
+          "litellm_team_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Litellm Team Id"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "require_attribution": {
+            "title": "Require Attribution",
+            "type": "boolean"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "status",
+          "kyc_status",
+          "attribution_alias",
+          "require_attribution",
+          "litellm_team_id"
+        ],
+        "title": "ManagedOrganization",
+        "type": "object"
+      },
+      "ManagementAudit": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "actor": {
+            "title": "Actor",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "title": "Occurred At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "actor",
+          "action",
+          "occurred_at",
+          "note"
+        ],
+        "title": "ManagementAudit",
+        "type": "object"
+      },
+      "ManagementDetail": {
+        "properties": {
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/ManagementAudit"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/ManagedMember"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "org": {
+            "$ref": "#/components/schemas/ManagedOrganization"
+          },
+          "teams": {
+            "items": {
+              "$ref": "#/components/schemas/ManagedGroup"
+            },
+            "title": "Teams",
+            "type": "array"
+          },
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/BudgetRevision"
+            },
+            "title": "Versions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "org",
+          "members",
+          "teams",
+          "versions",
+          "history"
+        ],
+        "title": "ManagementDetail",
+        "type": "object"
+      },
+      "ManagementEvents": {
+        "properties": {
+          "deliveries": {
+            "items": {
+              "$ref": "#/components/schemas/CustomerDelivery"
+            },
+            "title": "Deliveries",
+            "type": "array"
+          },
+          "isolation": {
+            "items": {
+              "$ref": "#/components/schemas/Isolation"
+            },
+            "title": "Isolation",
+            "type": "array"
+          },
+          "pending": {
+            "title": "Pending",
+            "type": "integer"
+          },
+          "signer_online": {
+            "title": "Signer Online",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "signer_online",
+          "pending",
+          "isolation",
+          "deliveries"
+        ],
+        "title": "ManagementEvents",
+        "type": "object"
+      },
+      "ManagementNote": {
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "note"
+        ],
+        "title": "ManagementNote",
+        "type": "object"
+      },
       "MarketplaceModelOut": {
         "properties": {
           "capabilities": {
@@ -8260,6 +9015,22 @@
         ],
         "title": "MemberOut",
         "type": "object"
+      },
+      "MemberRole": {
+        "enum": [
+          "org_admin",
+          "org_member"
+        ],
+        "title": "MemberRole",
+        "type": "string"
+      },
+      "MemberStatus": {
+        "enum": [
+          "active",
+          "disabled"
+        ],
+        "title": "MemberStatus",
+        "type": "string"
       },
       "MenuNodeOut": {
         "properties": {
@@ -9081,6 +9852,97 @@
           "refund_used_micros"
         ],
         "title": "OrgPaymentLimitsOut",
+        "type": "object"
+      },
+      "OrganizationCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "admin_alias": {
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9_@+-][A-Za-z0-9._@:+-]{0,255}$",
+            "title": "Admin Alias",
+            "type": "string"
+          },
+          "admin_name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Admin Name",
+            "type": "string"
+          },
+          "admin_subject": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Admin Subject",
+            "type": "string"
+          },
+          "attribution_alias": {
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9_@+-][A-Za-z0-9._@:+-]{0,255}$",
+            "title": "Attribution Alias",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "note": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Note",
+            "type": "string"
+          },
+          "require_attribution": {
+            "title": "Require Attribution",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "note",
+          "name",
+          "attribution_alias",
+          "require_attribution",
+          "admin_subject",
+          "admin_name",
+          "admin_alias"
+        ],
+        "title": "OrganizationCreate",
+        "type": "object"
+      },
+      "OrganizationEdit": {
+        "additionalProperties": false,
+        "properties": {
+          "attribution_alias": {
+            "maxLength": 100,
+            "pattern": "^[A-Za-z0-9_@+-][A-Za-z0-9._@:+-]{0,255}$",
+            "title": "Attribution Alias",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "note": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Note",
+            "type": "string"
+          },
+          "require_attribution": {
+            "title": "Require Attribution",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "note",
+          "name",
+          "attribution_alias",
+          "require_attribution"
+        ],
+        "title": "OrganizationEdit",
         "type": "object"
       },
       "Page_EmployeeRowOut_": {
@@ -13087,6 +13949,9 @@
             "title": "Groups",
             "type": "array"
           },
+          "key_rules": {
+            "$ref": "#/components/schemas/KeyRules"
+          },
           "latency_percent": {
             "default": 0,
             "maximum": 100.0,
@@ -16271,6 +17136,664 @@
           }
         },
         "summary": "Read Content"
+      }
+    },
+    "/api/v1/customer-management": {
+      "get": {
+        "operationId": "organizations_api_v1_customer_management_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 100,
+              "title": "Search",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ManagedOrganization"
+                  },
+                  "title": "Response Organizations Api V1 Customer Management Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Organizations"
+      },
+      "post": {
+        "operationId": "create_organization_api_v1_customer_management_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrganizationCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagedOrganization"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Organization"
+      }
+    },
+    "/api/v1/customer-management/events": {
+      "get": {
+        "operationId": "events_api_v1_customer_management_events_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagementEvents"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Events"
+      }
+    },
+    "/api/v1/customer-management/{org_id}": {
+      "get": {
+        "operationId": "details_api_v1_customer_management__org_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagementDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Details"
+      },
+      "put": {
+        "operationId": "edit_organization_api_v1_customer_management__org_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OrganizationEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagedOrganization"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Edit Organization"
+      }
+    },
+    "/api/v1/customer-management/{org_id}/budgets/{subject_id}": {
+      "put": {
+        "operationId": "budget_revision_api_v1_customer_management__org_id__budgets__subject_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "subject_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Subject Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BudgetEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BudgetRevision"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Budget Revision"
+      }
+    },
+    "/api/v1/customer-management/{org_id}/close": {
+      "post": {
+        "operationId": "close_organization_api_v1_customer_management__org_id__close_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManagementNote"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Close Organization"
+      }
+    },
+    "/api/v1/customer-management/{org_id}/members": {
+      "post": {
+        "operationId": "create_managed_member_api_v1_customer_management__org_id__members_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManagedMemberCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Managed Member"
+      }
+    },
+    "/api/v1/customer-management/{org_id}/members/{member_id}": {
+      "put": {
+        "operationId": "edit_managed_member_api_v1_customer_management__org_id__members__member_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "member_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Member Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManagedMemberEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Edit Managed Member"
+      }
+    },
+    "/api/v1/customer-management/{org_id}/members/{member_id}/disable": {
+      "post": {
+        "operationId": "disable_managed_member_api_v1_customer_management__org_id__members__member_id__disable_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "member_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Member Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManagementNote"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Disable Managed Member"
+      }
+    },
+    "/api/v1/customer-management/{org_id}/teams": {
+      "post": {
+        "operationId": "save_group_api_v1_customer_management__org_id__teams_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "team_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Team Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Group"
+      }
+    },
+    "/api/v1/customer-management/{org_id}/teams/{team_id}/remove": {
+      "post": {
+        "operationId": "remove_group_api_v1_customer_management__org_id__teams__team_id__remove_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "team_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Team Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ManagementNote"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Remove Group"
+      }
+    },
+    "/api/v1/customer-management/{org_id}/usage": {
+      "get": {
+        "operationId": "usage_api_v1_customer_management__org_id__usage_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "month",
+            "required": true,
+            "schema": {
+              "title": "Month",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CustomerUsageLine"
+                  },
+                  "title": "Response Usage Api V1 Customer Management  Org Id  Usage Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Usage"
+      }
+    },
+    "/api/v1/customer-management/{org_id}/usage.csv": {
+      "get": {
+        "operationId": "export_customer_usage_api_v1_customer_management__org_id__usage_csv_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "month",
+            "required": true,
+            "schema": {
+              "title": "Month",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Customer Usage"
       }
     },
     "/api/v1/customer-orgs": {

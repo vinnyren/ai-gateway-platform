@@ -280,6 +280,22 @@ function newBudget(p: Policy) {
         </fieldset>
 
         <fieldset :disabled="!editable || busy" class="work-panel block-panel">
+          <div class="bar"><h2>密钥签发规则</h2></div>
+          <p>审批后门户对新签发的令牌执行命名和限额规则。已有令牌保留原值，调整限额时检查上限。填 0 表示不设该项上限。</p>
+          <div class="fields">
+            <label>令牌命名规范<select v-model="policy.key_rules.style">
+              <option value="free">沿用各入口规则</option>
+              <option value="slug">小写字母开头，可含数字和短横线，3 至 64 位</option>
+              <option value="ascii">字母开头，可含数字、点、下划线和短横线，3 至 64 位</option>
+            </select></label>
+            <label>固定前缀<input v-model.trim="policy.key_rules.prefix" maxlength="24" placeholder="可留空" /></label>
+            <label>单令牌 RPM 上限<input v-model.number="policy.key_rules.rpm" type="number" min="0" max="10000000" required /></label>
+            <label>单令牌 TPM 上限<input v-model.number="policy.key_rules.tpm" type="number" min="0" max="2000000000" required /></label>
+            <label>单令牌并发上限<input v-model.number="policy.key_rules.parallel" type="number" min="0" max="100000" required /></label>
+            <div class="switches"><label><input v-model="policy.key_rules.pseudonym" type="checkbox" />用令牌 ID 摘要替换上游 user</label></div>
+          </div>
+        </fieldset>
+        <fieldset :disabled="!editable || busy" class="work-panel block-panel">
           <div class="bar"><h2>全局并发与动态限流</h2>
             <RouterLink to="/admin/key-policies" class="text-primary">设置令牌限流 →</RouterLink>
           </div>

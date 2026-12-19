@@ -174,6 +174,12 @@ ADMIN = Menu(
             "客户",
             children=(
                 Menu(
+                    "ops.customerManagement",
+                    "客户管理",
+                    "/admin/customer-management",
+                    requires=("customer_org:read",),
+                ),
+                Menu(
                     "ops.customer-orgs",
                     "客户组织",
                     "/admin/customer-orgs",

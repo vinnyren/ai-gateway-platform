@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from gw_contracts.litellm_admin import LiteLLMAdmin, LiteLLMAdminError
 from portal_api import audit
+from portal_api.key_rules import approved_rules
 from portal_api.models import ApiToken, TokenStatus
 from portal_api.projection import issue_key, token_snapshot
 
@@ -43,12 +44,21 @@ async def issue(
     *,
     daily_fuse_micros: int | None = None,
 ) -> Issued:
+    rules = await approved_rules(session)
+    if not rules.valid(token.alias):
+        raise HTTPException(
+            422, f"令牌名不符合当前命名规范（{rules.style}），要求前缀 {rules.prefix or '不限'}"
+        )
+    if rules.pseudonym:
+        token.portal_policy = {**(token.portal_policy or {}), "pseudonym": True}
     token.status = TokenStatus.PENDING
     session.add(token)
     await session.commit()
 
     try:
-        issued = await issue_key(litellm, token, daily_fuse_micros=daily_fuse_micros)
+        issued = await issue_key(
+            litellm, token, daily_fuse_micros=daily_fuse_micros, limits=rules.limits()
+        )
     except LiteLLMAdminError as exc:
         # 失败不代表 LiteLLM 没建出 key（如超时）。先按 alias 清理可能的残留，
         # 清理成功才标记 failed；清理也失败则保持 pending，交给对账任务收尾

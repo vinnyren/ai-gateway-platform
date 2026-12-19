@@ -140,7 +140,11 @@ def key_metadata(token: ApiToken) -> dict[str, Any]:
 
 
 async def issue_key(
-    admin: LiteLLMAdmin, token: ApiToken, *, daily_fuse_micros: int | None = None
+    admin: LiteLLMAdmin,
+    token: ApiToken,
+    *,
+    daily_fuse_micros: int | None = None,
+    limits: dict[str, int] | None = None,
 ) -> IssuedKey:
     if token.customer_org_id is not None:
         # 客户组织靠预扣控额（ADR-0009）；key 上只设宽松的日熔断上限，防预扣失效时无限透支
@@ -155,6 +159,7 @@ async def issue_key(
                 else None
             ),
             expires_in_s=_expires_in_s(token),
+            limits=limits,
         )
     assert token.department_id is not None
     return await admin.generate_key(
@@ -163,6 +168,7 @@ async def issue_key(
         models=list(token.models),
         metadata=key_metadata(token),
         expires_in_s=_expires_in_s(token),
+        limits=limits,
     )
 
 
