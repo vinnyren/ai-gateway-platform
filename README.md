@@ -1,8 +1,11 @@
-# ai-gateway-platform
+# 枢衡 AI 网关
 
 模型 API 网关使用 LiteLLM 处理流量，Vue 3 与 FastAPI 提供统一管理工作台。员工和客户都从 `/admin` 进入，登录后按角色与业务范围加载功能。白牌通过品牌配置与模块开关适配。
 
 ## 文档
+
+- [枢衡 v1.9 重构与升级](docs/proposals/shuheng-v1.9/README.md) · [164 项功能与验收索引](docs/proposals/shuheng-v1.9/matrix.md) · [测试与页面截图](docs/verification/shuheng-v19.md)
+- [客户管理和共享预算](docs/customer-management.md) · [智能观测和护栏](docs/ops/lens-intelligence.md)
 
 - [Gateway、Lens 与下游客户管理的功能矩阵、验收和部署边界](docs/verification/litellm-inheritance.md)
 - [路由、缓存与限流](docs/deploy/routing.md) · [Lens 追踪、调查和评测](docs/ops/lens-developer.md) · [下游客户管理](docs/downstream-customers.md)

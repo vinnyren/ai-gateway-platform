@@ -1,6 +1,6 @@
-# AI 网关界面规范
+# 枢衡 AI 网关界面规范
 
-更新于 2026-12-19。页面职责与路径见[页面地图](docs/verification/page-map.md)。
+更新于 2026-12-20。页面职责与路径见[页面地图](docs/verification/page-map.md)。
 
 ## 用户确认的方向
 
@@ -11,11 +11,11 @@
 ## 品牌资产
 
 - 用户确认保留运行时品牌配置。
-- Agent 推断。站名、标志、主题色、页脚、客服与备案入口沿用 [brand.ts](apps/portal_web/src/brand.ts) 和 [site.ts](apps/portal_web/src/site.ts)。白牌无图标时显示其站名。不能在图形、打印页或组件内固定主品牌。系统图标取本地 Lucide 集合。
+- 发行包的 [brand.json](apps/portal_web/public/brand/brand.json) 使用「枢衡 AI 网关」，读取失败时回退为「AI 网关」。站名、标志、主题色、页脚、客服与备案入口沿用 [brand.ts](apps/portal_web/src/brand.ts) 和 [site.ts](apps/portal_web/src/site.ts)。白牌无图标时显示其站名。不能在图形、打印页或组件内固定主品牌。系统图标取本地 Lucide 集合。
 
 ## 工作台与交互
 
-以下为 Agent 根据样板页推断的实现约定。
+工作概览按权限加载指标，通过日期下钻到用量分析。客户目录在 620 px 及以下改为按组织分行的列表，保留状态、映射与详情入口。见[桌面与窄屏对照](docs/verification/shuheng-v19.md)。
 
 - 共用 [workspace.css](apps/portal_web/src/workspace.css) 的根变量。桌面顶栏高 64 px，侧栏宽 224 px，页面边距 18 至 40 px。白色内容面、低对比边框、深蓝灰文字。品牌色表达选中项和主操作。成功、警告、失败同时带文字。
 - 使用系统无衬线字，中文优先苹方或微软雅黑，金额和用量使用等宽数字，标识符用等宽字。区分模型展示名、可复制模型 ID、网关别名和上游回报版本。
