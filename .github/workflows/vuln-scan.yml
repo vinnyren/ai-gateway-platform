@@ -1,8 +1,17 @@
 name: 依赖漏洞扫描
 
-# 方案 11.1 安全：pip-audit、osv-scanner。依赖不变也可能出现新披露的漏洞，所以除 PR 与主干推送外每周跑一次
+# 方案 11.1 安全：pip-audit、osv-scanner。依赖不变也可能出现新披露的漏洞，所以除 PR 与主干推送外每周跑一次。
+# PR 只在依赖清单或扫描脚本变化时跑（省 Actions 分钟数）；主干推送与每周定时照常全扫
 on:
   pull_request:
+    paths:
+      - "pyproject.toml"
+      - "uv.lock"
+      - "**/pyproject.toml"
+      - "apps/portal_web/package.json"
+      - "apps/portal_web/pnpm-lock.yaml"
+      - "tools/vuln/**"
+      - ".github/workflows/vuln-scan.yml"
   push:
     branches: [main]
   schedule:
@@ -11,6 +20,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: vuln-scan-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   scan:
