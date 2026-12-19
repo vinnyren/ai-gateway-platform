@@ -4291,6 +4291,8 @@ export interface components {
             reset: boolean;
             /** Rpm */
             rpm: number | null;
+            /** Tag */
+            tag?: string | null;
             /** Tpm */
             tpm: number | null;
             /** Webhook */
@@ -4340,6 +4342,8 @@ export interface components {
              * Format: uuid
              */
             subject_id: string;
+            /** Tag */
+            tag?: string | null;
             /** Tpm */
             tpm: number | null;
             /** Version */
@@ -4987,7 +4991,7 @@ export interface components {
              * Scope
              * @enum {string}
              */
-            scope: "customer_org" | "customer_team" | "customer_member";
+            scope: "customer_org" | "customer_team" | "customer_member" | "customer_tag";
             /**
              * Status
              * @enum {string}
@@ -5294,8 +5298,14 @@ export interface components {
             name: string;
             /** Org Version */
             org_version: number;
+            /** Points Missing */
+            points_missing: number;
             /** Price Version */
             price_version: number | null;
+            /** Shadow Points */
+            shadow_points: string | null;
+            /** Tags */
+            tags: string;
             /** Tokens */
             tokens: number;
         };
@@ -10790,6 +10800,7 @@ export interface operations {
         parameters: {
             query: {
                 month: string;
+                tag?: string | null;
             };
             header?: never;
             path: {
@@ -10823,6 +10834,7 @@ export interface operations {
         parameters: {
             query: {
                 month: string;
+                tag?: string | null;
             };
             header?: never;
             path: {

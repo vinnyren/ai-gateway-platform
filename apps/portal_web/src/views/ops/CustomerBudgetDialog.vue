@@ -6,6 +6,7 @@ import ActionDialog from '../../staff/ActionDialog.vue'
 const props = defineProps<{
   orgId: string
   subject: string
+  tag?: string
   name: string
   current?: Schemas['BudgetRevision']
 }>()
@@ -35,7 +36,7 @@ async function save(note: string, reset: boolean) {
   await unwrap(api.PUT('/api/v1/customer-management/{org_id}/budgets/{subject_id}', {
     params: { path: { org_id: props.orgId, subject_id: props.subject } },
     body: {
-      expected_version: version.value, operation_id: operation.value, reset, note,
+      tag: props.tag ?? null, expected_version: version.value, operation_id: operation.value, reset, note,
       period: period.value, cap_micros: cap.value ? amount : null, rpm: rpm.value || null,
       tpm: tpm.value || null, webhook: webhook.value
     }

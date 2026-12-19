@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from redis.exceptions import RedisError
@@ -465,7 +465,12 @@ async def budget_revision(
     body: BudgetEdit,
 ) -> BudgetRevision:
     org = await _lock(session, org_id)
-    if subject_id != org_id:
+    if body.tag:
+        target = uuid5(org_id, "billing-tag:" + body.tag)
+        if subject_id not in {org_id, target}:
+            raise HTTPException(422, "标签预算主体不匹配")
+        subject_id = target
+    elif subject_id != org_id:
         member = await get_member(session, org, subject_id)
         if member.status != MemberStatus.ACTIVE:
             raise HTTPException(409, "成员已停用")
@@ -476,7 +481,7 @@ async def budget_revision(
     old = await session.scalar(
         versions.where(CustomerBudgetVersion.operation_id == body.operation_id)
     )
-    params = body.model_dump(include={"cap_micros", "period", "rpm", "tpm", "webhook"})
+    params = body.model_dump(include={"tag", "cap_micros", "period", "rpm", "tpm", "webhook"})
     if old:
         if (
             old.version != body.expected_version + 1
@@ -518,9 +523,14 @@ async def budget_revision(
 
 
 @router.get("/{org_id}/usage", dependencies=[Depends(report)])
-async def usage(org_id: UUID, session: SessionDep, month: str) -> list[CustomerUsageLine]:
+async def usage(
+    org_id: UUID,
+    session: SessionDep,
+    month: str,
+    tag: str | None = Query(None, pattern=r"^[a-zA-Z0-9_.-]{1,64}$"),
+) -> list[CustomerUsageLine]:
     await customer.load_org(session, org_id)
-    return await customer_usage(session, org_id, month)
+    return await customer_usage(session, org_id, month, tag)
 
 
 @router.get("/{org_id}/usage.csv", response_class=Response, dependencies=[Depends(report)])
@@ -529,10 +539,13 @@ async def export_customer_usage(
     session: SessionDep,
     actor: ActorDep,
     month: str,
+    tag: str | None = Query(None, pattern=r"^[a-zA-Z0-9_.-]{1,64}$"),
 ) -> Response:
     await customer.load_org(session, org_id)
-    rows = await customer_usage(session, org_id, month)
-    await _record(session, actor, org_id, "export", month, {"month": month, "rows": len(rows)})
+    rows = await customer_usage(session, org_id, month, tag)
+    await _record(
+        session, actor, org_id, "export", month, {"month": month, "tag": tag, "rows": len(rows)}
+    )
     return Response(
         usage_csv(rows),
         media_type="text/csv; charset=utf-8",

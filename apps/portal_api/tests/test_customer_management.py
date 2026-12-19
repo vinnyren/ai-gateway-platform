@@ -123,6 +123,13 @@ async def test_budget_rbac_idempotent_reset_and_versioned_export(
         "operation_id": str(uuid4()),
         **NOTE,
     }
+    tagged = body | {"operation_id": str(uuid4()), "tag": "ops"}
+    assert (
+        await client.put(endpoint, json=tagged | {"tag": "ops/other"}, headers=fin)
+    ).status_code == 422
+    tag_result = await client.put(endpoint, json=tagged, headers=fin)
+    assert tag_result.status_code == 200 and tag_result.json()["tag"] == "ops"
+    assert tag_result.json()["subject_id"] != org["id"]
     assert (await client.put(endpoint, json=body, headers=ops)).status_code == 403
     assert (await client.put(endpoint, json=body, headers=fin)).is_success
     assert (
@@ -136,7 +143,9 @@ async def test_budget_rbac_idempotent_reset_and_versioned_export(
         await client.put(endpoint, json=body | {"cap_micros": 500}, headers=fin)
     ).status_code == 409
     detail = (await client.get(url, headers=ops)).json()
-    assert len(detail["versions"]) == 2
+    assert len(detail["versions"]) == 3
+    assert [v["version"] for v in detail["versions"] if v["tag"] == "ops"] == [1]
+    assert [v["version"] for v in detail["versions"] if v["tag"] is None] == [2, 1]
     assert sum(h["action"].endswith(".reset") for h in detail["history"]) == 1
     at = datetime.fromisoformat(first.json()["effective_at"]).astimezone(UTC)
     async with sessionmaker() as session, session.begin():
@@ -151,6 +160,8 @@ async def test_budget_rbac_idempotent_reset_and_versioned_export(
                     channel_id="test",
                     usage={"input_tokens": 10},
                     usage_source="real",
+                    billing_tags=["ops"],
+                    point_quote={"charged": "0.01"},
                     succeeded=True,
                     price_version=1,
                     price_tier="standard",
@@ -163,6 +174,10 @@ async def test_budget_rbac_idempotent_reset_and_versioned_export(
     month = at.astimezone(ZoneInfo("Asia/Shanghai")).strftime("%Y-%m")
     rows = (await client.get(url + "/usage", params={"month": month}, headers=fin)).json()
     assert sum(r["bill_micros"] for r in rows) == 200
+    assert rows[0]["tags"] == "ops" and rows[0]["shadow_points"] == "0.01"
+    assert (
+        await client.get(url + "/usage", params={"month": month, "tag": "support"}, headers=fin)
+    ).json() == []
     assert rows[-1]["org_version"] == 2 and rows[0]["org_version"] < 2
     export = await client.get(url + "/usage.csv", params={"month": month}, headers=fin)
     data = list(csv.reader(io.StringIO(export.text)))

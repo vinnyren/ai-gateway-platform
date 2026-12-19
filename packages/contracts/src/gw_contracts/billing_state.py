@@ -84,7 +84,7 @@ if not a[1] then return 'NO_ACCOUNT' end
 if a[1] ~= 'active' and a[1] ~= 'overdue_suspended' then return 'INACTIVE' end
 local amount, now = tonumber(ARGV[2]), tonumber(ARGV[8])
 local base = {'org', ARGV[3], 'call_id', ARGV[4], 'token', ARGV[5], 'v', ARGV[6],
-  'tier', ARGV[7], 'member', ARGV[14], 'at', ARGV[8], 'due', ARGV[9]}
+  'tier', ARGV[7], 'member', ARGV[14], 'tags', ARGV[16], 'at', ARGV[8], 'due', ARGV[9]}
 local function save(extra)
   for _, x in ipairs(extra) do base[#base + 1] = x end
   redis.call('HSET', KEYS[2], unpack(base))
@@ -178,7 +178,7 @@ _SETTLE = (
     + """
 -- ARGV: hold_id bill org plan_units
 local h = redis.call('HMGET', KEYS[2], 'gifted', 'paid', 'credit', 'org', 'amount',
-  'plan', 'pfield', 'punits', 'token', 'td', 'tm', 'member', 'at')
+  'plan', 'pfield', 'punits', 'token', 'td', 'tm', 'member', 'at', 'tags')
 if not h[1] then return 0 end
 if h[4] ~= ARGV[3] then return 0 end  -- 预扣属于别的组织：不动
 redis.call('DEL', KEYS[2])
@@ -221,7 +221,7 @@ local extra = cjson.decode(ARGV[9])
 local holds = {}
 for _, id in ipairs(redis.call('SMEMBERS', KEYS[2])) do
   local h = redis.call('HMGET', ARGV[1] .. id, 'gifted', 'paid', 'credit', 'plan', 'pfield',
-    'punits', 'token', 'td', 'tm', 'amount', 'at', 'member', 'org')
+    'punits', 'token', 'td', 'tm', 'amount', 'at', 'member', 'org', 'tags')
   -- 旧网关在无限额时没有保存 td/tm。修改任何键之前让调用方按预扣时间计算缺失字段。
   if h[1] and not h[4] and extra.limits[h[7]] and (not h[8] or not h[9]) then
     local hour = int(math.floor(tonumber(h[11]) / 3600000))
@@ -309,6 +309,7 @@ class HoldRequest:
     est_tokens: int = 0  # 按 token 计量的套餐桶用的估算（输入字节数＋输出上限）
     member_id: str = ""
     attributed: bool = False
+    billing_tags: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -328,6 +329,7 @@ class Hold:
     plan_bucket_id: str | None = None
     plan_field: str | None = None
     plan_units: int = 0
+    billing_tags: tuple[str, ...] = ()
     spend_day_field: str | None = None  # 余额预扣的计费日（套餐或未补齐的旧预扣为空）
 
 
@@ -392,6 +394,7 @@ class BillingState:
                 req.est_tokens,
                 req.member_id,
                 int(req.attributed),
+                json.dumps(sorted(set(req.billing_tags))),
             ],
         )
         return ReserveResult(_s(result))
@@ -491,6 +494,7 @@ class BillingState:
             paid_micros=int(h["paid"]),
             credit_micros=int(h["credit"]),
             created_ms=int(h["at"]),
+            billing_tags=tuple(json.loads(h.get("tags", "[]"))),
             due_ms=int(h["due"]),
             plan_bucket_id=h.get("plan"),
             plan_field=h.get("pfield"),

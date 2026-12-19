@@ -232,6 +232,7 @@ class CustomerBudgetVersion(Base):
         ForeignKey("customer_org.id"), primary_key=True
     )
     subject_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    tag: Mapped[str | None] = mapped_column(String(64))
     version: Mapped[int] = mapped_column(primary_key=True)
     period: Mapped[str] = mapped_column(String(10))
     cap_micros: Mapped[int | None] = mapped_column(BigInteger)
@@ -662,6 +663,10 @@ class UsageRecord(Base):
     plan_field: Mapped[str | None] = mapped_column(String(20))
     plan_units: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
     budget_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    billing_tags: Mapped[list[str]] = mapped_column(
+        ARRAY(String), default=list, server_default="{}"
+    )
+    point_quote: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     spend_day: Mapped[date | None] = mapped_column(Date)  # 令牌限额计数所属的自然日（北京时间）
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(

@@ -105,3 +105,58 @@ async def test_multi_key_member_budget_remains_correct_after_resync(
     for v in await valkey.zrange(PENDING, 0, -1):
         if isinstance(v, bytes) and org.encode() in v:
             await valkey.zrem(PENDING, v)
+
+
+async def test_tag_cap_tracks_original_tags_during_hold_resync_and_settlement(
+    portal_db: AsyncEngine, valkey: "redis.Redis"
+) -> None:
+    await _publish_book(portal_db, 1, 1_000_000, T0)
+    org = await _org(portal_db, paid=100_000)
+    token = await _token(portal_db, org)
+    now = datetime.now(UTC).replace(hour=3, minute=30, second=0, microsecond=0) - timedelta(days=1)
+    async with portal_db.begin() as conn:
+        member = str(await conn.scalar(text("SELECT member_id FROM api_token")))
+        await conn.execute(
+            text("""INSERT INTO customer_budget_version
+          (customer_org_id,subject_id,version,period,cap_micros,webhook,effective_at,operation_id,tag)
+          VALUES (:org,:id,1,'daily',2500,true,:at,:op,'service')"""),
+            {"org": UUID(org), "id": uuid4(), "at": now, "op": uuid4()},
+        )
+    sync = BillingSync(portal_db, valkey, None)
+    await sync.resync_all(now)
+    ms = int(now.timestamp() * 1000)
+    request = HoldRequest(
+        uuid4().hex,
+        org,
+        "test",
+        token,
+        1,
+        "standard",
+        2200,
+        600,
+        member_id=member,
+        billing_tags=("service", "service", "team"),
+    )
+    assert await sync.state.reserve(request, ms) == ReserveResult.OK
+    other = replace(request, hold_id=uuid4().hex, amount_micros=501)
+    assert await sync.state.reserve(other, ms) == ReserveResult.CUSTOMER_BUDGET
+    await sync.resync_all(now)
+    assert await sync.state.reserve(other, ms) == ReserveResult.CUSTOMER_BUDGET
+    event = _event(org, request.hold_id, token_id=token, occurred_at=now)
+    result = await Settler(portal_db, valkey).settle(event)
+    assert result and result.bill_micros == 2000
+    async with portal_db.begin() as conn:
+        row = (await conn.execute(text("SELECT billing_tags,point_quote FROM usage_record"))).one()
+        assert row.billing_tags == ["service", "team"]
+        assert row.point_quote["charged"] == "0.20"
+    await sync.resync_all(now)
+    assert await sync.state.reserve(other, ms) == ReserveResult.CUSTOMER_BUDGET
+    assert await sync.state.reserve(replace(other, amount_micros=500), ms) == ReserveResult.OK
+    allowed = replace(other, hold_id=uuid4().hex, billing_tags=("team",))
+    assert await sync.state.reserve(allowed, ms) == ReserveResult.OK
+    notices = [
+        PortalBudgetEvent.model_validate_json(e)
+        for e in await valkey.zrange(PENDING, 0, -1)
+        if isinstance(e, (str, bytes))
+    ]
+    assert [e.scope for e in notices if e.org == org] == ["customer_tag"]

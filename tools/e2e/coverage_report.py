@@ -14,6 +14,7 @@ SPECIAL = {
     "/api/v1/lens/internal-view/skills/{fingerprint}": "views/ops/LensInsightsPage.vue",
     "/api/v1/governance/retention/evidence.json": "views/control/GovernancePage.vue",
     "/api/v1/insights/traffic.csv": "views/ops/TrafficPanel.vue",
+    "/api/v1/customer-management/{org_id}/usage.csv": "views/ops/CustomerUsageReport.vue",
     "/api/v1/insights.csv": "views/ops/InsightsPage.vue",
     "/api/v1/governance/months/{month}/allocation.csv": "views/control/GovernancePage.vue",
     "/api/v1/redeem-batches/{batch_id}/export": "views/ops/RedeemPage.vue",

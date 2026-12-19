@@ -85,7 +85,10 @@ async def test_reserve_stashes_hold_and_event_carries_it(valkey: "redis.Redis") 
     data = _data()
     # 客户端自带的同名字段被丢弃，换成网关自己的预扣 id
     data["metadata"][BILLING_FIELD] = {"hold_id": "forged", "price_version": 1}
-    await reserver.reserve(_auth(org), data)
+    data["metadata"]["tags"] = ["forged"]
+    auth = _auth(org)
+    auth.metadata["portal_policy"] = {"tags": ["support", "support", "service"]}
+    await reserver.reserve(auth, data)
     stash = data["metadata"][BILLING_FIELD]
     assert stash["hold_id"] != "forged" and stash["price_version"] == VERSION
     hold = await BillingState(valkey).hold(stash["hold_id"])
@@ -114,6 +117,7 @@ async def test_reserve_stashes_hold_and_event_carries_it(valkey: "redis.Redis") 
     assert event is not None
     assert event.reservation is not None and event.reservation.tier == hold.tier
     assert event.reservation.created_ms == hold.created_ms
+    assert event.reservation.billing_tags == hold.billing_tags == ("service", "support")
     assert (event.hold_id, event.price_version) == (stash["hold_id"], VERSION)
 
 

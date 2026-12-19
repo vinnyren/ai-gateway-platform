@@ -33,7 +33,7 @@ class Isolation(BaseModel):
 
 class PortalBudgetEvent(BaseModel):
     event: Literal["budget_crossed"]
-    scope: Literal["customer_org", "customer_member"]
+    scope: Literal["customer_org", "customer_member", "customer_tag"]
     entity_id: str
     org: str
     version: int
@@ -46,6 +46,15 @@ class PortalBudgetEvent(BaseModel):
 # 这些片段与 BillingState 的 reserve、settle、resync 脚本一同执行，避免跨脚本竞态。
 # 每个组织/成员对应一个计数键。自然周期按北京时间，期中重置只计入新边界后的预扣。
 BUDGET_HELPERS = """
+local function subjects(org, member, raw)
+  local out = {org, member}
+  if raw then
+    for _, tag in ipairs(cjson.decode(raw)) do
+      out[#out+1] = 'tag:' .. org .. ':' .. tag
+    end
+  end
+  return out
+end
 local function policy(subject)
   local v = redis.call('GET', 'gw:cm:rule:' .. subject)
   if v then return cjson.decode(v) end
@@ -58,7 +67,8 @@ local function notify(subject, org, rule, field, spent, at)
   local id = 'gw:cm:sent:' .. subject .. ':' .. rule.version .. ':' .. field
   if not redis.call('SET', id, '1', 'EX', 3456000, 'NX') then return end
   local data = cjson.encode({event='budget_crossed', entity_id=subject, org=org,
-    scope=(org == subject and 'customer_org' or 'customer_member'),
+    scope=(org == subject and 'customer_org' or
+      (string.sub(subject,1,4)=='tag:' and 'customer_tag' or 'customer_member')),
     version=rule.version, window=field, spend_micros=int(spent),
     budget_micros=int(rule.cap), timestamp=tonumber(at)})
   redis.call('ZADD', 'gw:cm:pending', at, data)
@@ -78,7 +88,7 @@ local strict = redis.call('HGET', KEYS[1], 'require_attribution')
 if strict == '1' and ARGV[15] ~= '1' then return isolate('missing_headers') end
 if strict and member == '' then return isolate('identity_mismatch') end
 local checks = {}
-for _, id in ipairs({ARGV[3], member}) do
+for _, id in ipairs(subjects(ARGV[3], member, ARGV[16])) do
   local rule = policy(id)
   if rule then
     local rate = 'gw:cm:rate:' .. id .. ':' .. int(math.floor(now / 60000))
@@ -119,7 +129,7 @@ end
 
 BUDGET_SETTLE = """
 if h[10] then
-  for _, id in ipairs({h[4], h[12] or ''}) do
+  for _, id in ipairs(subjects(h[4], h[12] or '', h[14])) do
     local rule = policy(id)
     if rule and rule.cap > 0 and tonumber(h[13]) >= rule.reset then
       local field = window(rule, h[10], h[11])
@@ -149,7 +159,7 @@ for subject, rule in pairs(extra.customer.rules or {}) do
 end
 for _, h in pairs(holds) do
   if h[1] and h[8] then
-    for _, id in ipairs({h[13] or '', h[12] or ''}) do
+    for _, id in ipairs(subjects(h[13] or '', h[12] or '', h[14])) do
       local rule = (extra.customer.rules or {})[id]
       if rule and rule.cap > 0 and tonumber(h[11]) >= rule.reset then
         local field = window(rule, h[8], h[9])

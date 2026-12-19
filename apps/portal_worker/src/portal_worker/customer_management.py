@@ -35,7 +35,8 @@ _RULES = text("""
         FROM usage_record u
         LEFT JOIN api_token k ON k.id::text = u.token_id AND k.customer_org_id = r.customer_org_id
         WHERE u.customer_org_id = r.customer_org_id
-          AND (r.subject_id = r.customer_org_id OR k.member_id = r.subject_id)
+          AND (CASE WHEN r.tag IS NOT NULL THEN r.tag=ANY(u.billing_tags)
+                    ELSE r.subject_id = r.customer_org_id OR k.member_id = r.subject_id END)
           AND coalesce(u.budget_at, u.occurred_at) >= greatest(r.period_start, r.reset_at)
     ) spent ON true
 """)
@@ -59,7 +60,8 @@ async def project_customers(conn: AsyncConnection, now: datetime) -> dict[str, d
             }
     day, month, _ = spend_fields(now)
     for r in await conn.execute(_RULES, {"now": now}):
-        out[str(r.customer_org_id)]["rules"][str(r.subject_id)] = {
+        subject = f"tag:{r.customer_org_id}:{r.tag}" if r.tag else str(r.subject_id)
+        out[str(r.customer_org_id)]["rules"][subject] = {
             "period": r.period,
             "version": r.version,
             "cap": r.cap_micros or 0,

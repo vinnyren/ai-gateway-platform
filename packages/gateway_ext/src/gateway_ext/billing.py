@@ -18,6 +18,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import time
 import uuid
 from typing import Any
@@ -169,7 +170,21 @@ class Reserver:
         prompt_bytes, max_output = _prompt_bytes(data), 0 if input_only else self._max_output(data)
         amount = reserve_amount(rule, prompt_bytes, max_output)
         hold_id = uuid.uuid4().hex
+        # 仅使用网关鉴权后的令牌配置。请求 metadata 或上游透传的标签不参与预算。
+        policy = key_meta.get("portal_policy") or {}
+        raw_tags = policy.get("tags", []) if isinstance(policy, dict) else None
+        if (
+            not isinstance(raw_tags, list)
+            or len(raw_tags) > 20
+            or any(
+                not isinstance(x, str) or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,64}", x)
+                for x in raw_tags
+            )
+        ):
+            raise _reject(403, "invalid_billing_tags", "请联系管理员核对令牌计费标签")
+        tags = tuple(sorted(set(raw_tags)))
         request = HoldRequest(
+            billing_tags=tags,
             hold_id=hold_id,
             org_id=org_id,
             call_id=str(data.get("litellm_call_id") or ""),
@@ -198,9 +213,9 @@ class Reserver:
         if result is ReserveResult.INSUFFICIENT:
             raise _reject(402, "insufficient_quota", "余额不足")
         if result is ReserveResult.CUSTOMER_BUDGET:
-            raise _reject(402, "customer_budget_exceeded", "组织或成员的可用预算不足")
+            raise _reject(402, "customer_budget_exceeded", "组织、成员或标签的可用预算不足")
         if result is ReserveResult.CUSTOMER_RATE:
-            raise _reject(429, "customer_rate_exceeded", "已达到组织或成员的每分钟速率限制")
+            raise _reject(429, "customer_rate_exceeded", "已达到组织、成员或标签的每分钟速率限制")
         if result is ReserveResult.UNATTRIBUTED:
             raise _reject(403, "customer_unattributed", "客户归因信息缺失，已隔离")
         if result is ReserveResult.TOKEN_LIMIT:
@@ -210,6 +225,7 @@ class Reserver:
         if result not in (ReserveResult.OK, ReserveResult.PLAN):
             raise _reject(503, "billing_unavailable", "预扣失败，请重试")
         reservation = Reservation(
+            billing_tags=tags,
             tier=tier,
             created_ms=created_ms,
             plan_bucket_id=plan.plan_bucket_id if plan else None,

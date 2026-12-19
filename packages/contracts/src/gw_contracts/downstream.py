@@ -25,7 +25,7 @@ class CustomerAccess(BaseModel):
 class CustomerDelivery(BaseModel):
     at: datetime
     event: Literal["budget_crossed", "soft_budget_crossed"]
-    scope: Literal["customer_org", "customer_team", "customer_member"]
+    scope: Literal["customer_org", "customer_team", "customer_member", "customer_tag"]
     entity_id: str
     status: Literal["delivered", "failed", "unconfigured"]
     http_status: int | None = None

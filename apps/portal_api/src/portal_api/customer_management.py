@@ -55,6 +55,7 @@ class ManagedMemberCreate(ManagedMemberEdit):
 
 
 class BudgetEdit(ManagementNote):
+    tag: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9_.-]{1,64}$")
     operation_id: UUID
     expected_version: int = Field(ge=0)
     period: Period
@@ -92,6 +93,7 @@ class ManagedGroup(BaseModel):
 
 
 class BudgetRevision(BaseModel):
+    tag: str | None = None
     subject_id: UUID
     version: int
     period: Period
@@ -137,6 +139,9 @@ class CustomerUsageLine(BaseModel):
     bill_micros: int
     cost_micros: int | None
     missing_cost: int
+    tags: str
+    shadow_points: str | None
+    points_missing: int
 
 
 async def get_member(session: AsyncSession, org: CustomerOrg, member_id: UUID) -> Member:
@@ -172,7 +177,10 @@ _USAGE = text("""
         sum(coalesce((u.usage->>'input_tokens')::bigint, 0)
             + coalesce((u.usage->>'output_tokens')::bigint, 0)) AS tokens,
         sum(u.bill_micros) AS bill_micros, sum(u.cost_micros) AS cost_micros,
-        count(*) FILTER (WHERE u.cost_micros IS NULL) AS missing_cost
+        count(*) FILTER (WHERE u.cost_micros IS NULL) AS missing_cost,
+        array_to_string(u.billing_tags, ',') AS tags,
+        cast(sum(cast(u.point_quote->>'charged' as numeric)) as text) AS shadow_points,
+        count(*) FILTER (WHERE u.point_quote IS NULL) AS points_missing
     FROM usage_record u
     LEFT JOIN api_token k ON k.id::text=u.token_id AND k.customer_org_id=u.customer_org_id
     LEFT JOIN member m ON m.id=k.member_id AND m.customer_org_id=u.customer_org_id
@@ -189,21 +197,22 @@ _USAGE = text("""
         ORDER BY version DESC LIMIT 1
     ) b ON true
     WHERE u.customer_org_id=:org
+      AND (CAST(:tag AS text) IS NULL OR CAST(:tag AS text) = ANY(u.billing_tags))
       AND coalesce(u.budget_at, u.occurred_at) >= CAST(:start AS date) AT TIME ZONE 'Asia/Shanghai'
       AND coalesce(u.budget_at, u.occurred_at) < CAST(:stop AS date) AT TIME ZONE 'Asia/Shanghai'
-    GROUP BY 1, 2, 3, 4, 5, 6 ORDER BY 2, 1, 3, 4, 5, 6
+    GROUP BY 1, 2, 3, 4, 5, 6, 12 ORDER BY 2, 1, 3, 4, 5, 6, 12
 """)
 
 
 async def customer_usage(
-    session: AsyncSession, org_id: UUID, month: str
+    session: AsyncSession, org_id: UUID, month: str, tag: str | None = None
 ) -> list[CustomerUsageLine]:
     try:
         start = datetime.strptime(month, "%Y-%m").date()
         stop = start.replace(year=start.year + start.month // 12, month=start.month % 12 + 1)
     except ValueError as exc:
         raise HTTPException(422, "月份应为 YYYY-MM") from exc
-    rows = await session.execute(_USAGE, {"org": org_id, "start": start, "stop": stop})
+    rows = await session.execute(_USAGE, {"org": org_id, "start": start, "stop": stop, "tag": tag})
     return [CustomerUsageLine.model_validate(r) for r in rows.mappings()]
 
 
@@ -223,6 +232,9 @@ def usage_csv(rows: list[CustomerUsageLine]) -> str:
             "费用（微元）",
             "已知成本（微元）",
             "成本缺失请求",
+            "请求时标签",
+            "影子计价（点）",
+            "缺少点数快照的请求",
         ]
     )
     for row in rows:

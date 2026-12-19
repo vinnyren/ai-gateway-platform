@@ -1323,6 +1323,18 @@
             ],
             "title": "Rpm"
           },
+          "tag": {
+            "anyOf": [
+              {
+                "pattern": "^[a-zA-Z0-9_.-]{1,64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tag"
+          },
           "tpm": {
             "anyOf": [
               {
@@ -1457,6 +1469,17 @@
             "format": "uuid",
             "title": "Subject Id",
             "type": "string"
+          },
+          "tag": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tag"
           },
           "tpm": {
             "anyOf": [
@@ -3545,7 +3568,8 @@
             "enum": [
               "customer_org",
               "customer_team",
-              "customer_member"
+              "customer_member",
+              "customer_tag"
             ],
             "title": "Scope",
             "type": "string"
@@ -4545,6 +4569,10 @@
             "title": "Org Version",
             "type": "integer"
           },
+          "points_missing": {
+            "title": "Points Missing",
+            "type": "integer"
+          },
           "price_version": {
             "anyOf": [
               {
@@ -4555,6 +4583,21 @@
               }
             ],
             "title": "Price Version"
+          },
+          "shadow_points": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shadow Points"
+          },
+          "tags": {
+            "title": "Tags",
+            "type": "string"
           },
           "tokens": {
             "title": "Tokens",
@@ -4572,7 +4615,10 @@
           "tokens",
           "bill_micros",
           "cost_micros",
-          "missing_cost"
+          "missing_cost",
+          "tags",
+          "shadow_points",
+          "points_missing"
         ],
         "title": "CustomerUsageLine",
         "type": "object"
@@ -18310,6 +18356,23 @@
               "title": "Month",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "tag",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_.-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tag"
+            }
           }
         ],
         "responses": {
@@ -18362,6 +18425,23 @@
             "schema": {
               "title": "Month",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tag",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-zA-Z0-9_.-]{1,64}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tag"
             }
           }
         ],

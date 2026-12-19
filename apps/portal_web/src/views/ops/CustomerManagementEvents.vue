@@ -35,7 +35,7 @@ const status = { failed: '失败', delivered: '已送达', unconfigured: '未配
     <div v-if="data.deliveries.length" class="ds-scroll"><table>
       <thead><tr><th>时间</th><th>范围</th><th>对象 ID</th><th>结果</th><th>尝试次数</th></tr></thead>
       <tbody><tr v-for="(v,i) of data.deliveries" :key="i">
-        <td>{{ formatTime(v.at) }}</td><td>{{ v.scope === 'customer_org' ? '组织' : '成员' }}</td>
+        <td>{{ formatTime(v.at) }}</td><td>{{ v.scope === 'customer_org' ? '组织' : v.scope === 'customer_tag' ? '标签' : '成员' }}</td>
         <td>{{ v.entity_id }}</td><td>{{ status[v.status] }} {{ v.http_status }}</td><td>{{ v.attempts }}</td>
       </tr></tbody>
     </table></div>

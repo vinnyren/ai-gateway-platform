@@ -14,9 +14,10 @@
 模型在结算时未上架（不应发生，预扣时已拒绝）：不计费、记 unpriced 并告警，预扣照常释放。
 """
 
+import json
 import logging
 import uuid
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
@@ -225,10 +226,11 @@ class Settler:
                 " token_id, model, channel_id, usage, usage_source, succeeded, price_version,"
                 " price_tier, unpriced, bill_micros, cost_micros, response_cost_micros,"
                 " ledger_txn_id, plan_bucket_id, plan_field, plan_units, spend_day,"
-                " occurred_at, budget_at)"
+                " occurred_at, budget_at, billing_tags, point_quote)"
                 " VALUES (:key, :call, :hold, :org, :token, :model, :channel,"
                 " CAST(:usage AS jsonb), :source, :ok, :version, :tier, :unpriced, :bill, :cost,"
-                " :response_cost, :txn, :bucket, :field, :units, :day, :at, :budget_at)"
+                " :response_cost, :txn, :bucket, :field, :units, :day, :at,"
+                " :budget_at, :tags, CAST(:points AS jsonb))"
             ),
             {
                 "key": key,
@@ -253,6 +255,8 @@ class Settler:
                 "units": plan_units,
                 "day": spend_day,
                 "budget_at": budget_at,
+                "tags": list(basis.billing_tags) if basis else [],
+                "points": json.dumps(asdict(book.points.convert(bill))) if book and rule else None,
                 "at": event.occurred_at,
             },
         )
