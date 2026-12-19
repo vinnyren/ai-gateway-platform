@@ -47,6 +47,7 @@ _HINTS = {
 class RequestContext:
     request_id: str = field(default_factory=lambda: uuid.uuid4().hex)
     local_error: tuple[str, str] | None = None
+    local_status: int | None = None
     upstream_status: int | None = None
     fallback: bool = False
     retry_after: int = 1
@@ -159,6 +160,9 @@ class InferenceContract:
                 if ctx.sunset:
                     headers["sunset"] = ctx.sunset
                 status = event["status"]
+                # Router 可能把本地预算拒绝包装为通用的「无可用部署」。
+                if status >= 400 and ctx.local_status is not None:
+                    status = ctx.local_status
                 final_status = str(status)
                 if status >= 400:
                     replaced = True

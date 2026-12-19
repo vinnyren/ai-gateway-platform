@@ -249,6 +249,7 @@ class GatewayHooks(CustomLogger):
             except ProxyException as exc:
                 if ctx := current.get():
                     ctx.local_error = (exc.type, exc.message)
+                    ctx.local_status = int(exc.code)
                 if attempts := self.attempts.get():
                     attempts.terminal = exc
                 raise

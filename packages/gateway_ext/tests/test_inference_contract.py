@@ -213,3 +213,30 @@ async def test_authenticated_version_pilot_and_client_replay(
             assert (await send("chat")).status_code == 403
     finally:
         await cache.aclose()
+
+
+async def test_project_rejection_keeps_402_when_wrapped_as_router_failure() -> None:
+    from gateway_ext.billing import _reject
+
+    app = FastAPI()
+    app.add_middleware(InferenceContract)
+    hooks = GatewayHooks()
+    budget = AsyncMock()
+    budget.reserve.side_effect = _reject(402, "project_budget_exceeded", "项目日预算不足")
+
+    @app.post("/v1/chat/completions")
+    async def reject() -> JSONResponse:
+        hooks.project.set(budget)
+        try:
+            await hooks.async_pre_call_deployment_hook({}, None)
+        except ProxyException:
+            return JSONResponse({"error": "internal routing error"}, 503)
+        raise AssertionError
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://local"
+    ) as client:
+        response = await client.post("/v1/chat/completions")
+        assert response.status_code == 402
+        assert response.json()["error"]["code"] == "project_budget_exceeded"
+        assert "internal routing error" not in response.text
