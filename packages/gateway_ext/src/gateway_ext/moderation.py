@@ -24,8 +24,10 @@ from typing import Any
 
 from litellm.proxy._types import ProxyException
 
+from gateway_ext import lens_guard
 from gateway_ext.metrics import MODERATION, MODERATION_SECONDS
 from gateway_ext.publisher import STREAM_MAXLEN, StreamPublisher, _shared_client
+from gateway_ext.usage import token_principal
 from gw_contracts.events import CUSTOMER_ORG_FIELD
 from gw_contracts.moderation import (
     MODERATION_STREAM,
@@ -115,6 +117,7 @@ class ModerationGate:
         max_chars: int | None = None,
     ) -> None:
         self._moderator = moderator
+        self._guards = lens_guard.ModelGuards()
         self.publisher = publisher or ModerationPublisher()
         self.enabled = _flag("GATEWAY_MODERATION", True) if enabled is None else enabled
         self.fail_open = (
@@ -163,6 +166,18 @@ class ModerationGate:
         )
 
     async def check_input(self, user_api_key_dict: Any, data: dict[str, Any]) -> None:
+        meta = getattr(user_api_key_dict, "metadata", None)
+        model = data.get("model")
+        if (
+            isinstance(model, str)
+            and model
+            and isinstance(meta, dict)
+            and token_principal(meta)
+            and os.getenv("GATEWAY_VALKEY_URL")
+        ):
+            rules = await self._guards.read(_shared_client(), model)
+            if rules:
+                lens_guard.enforce(rules, data, len(request_text(data)) if rules.input_chars else 0)
         key = customer_key(user_api_key_dict)
         if key is None or not self.enabled:
             return

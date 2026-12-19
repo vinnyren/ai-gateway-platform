@@ -12,6 +12,7 @@ const APPROVAL_TYPES: Record<string, string> = {
   refund_approve: '退款',
   statement_settle: '账单核销',
   overdue_waiver: '逾期宽限',
+  lens_guard: '智能观测护栏',
   org_unfreeze: '违规解冻'
 }
 

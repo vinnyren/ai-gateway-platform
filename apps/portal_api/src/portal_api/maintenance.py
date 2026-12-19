@@ -96,6 +96,7 @@ from portal_api.credit import (  # noqa: F401  注册审批类型
 )
 from portal_api.db import make_engine, make_sessionmaker
 from portal_api.ledger import reconcile as reconcile_ledger_check
+from portal_api.lens_policy import LENS_GUARD  # noqa: F401  注册审批类型
 from portal_api.moderation import ORG_UNFREEZE, moderation_guard  # noqa: F401  注册审批类型
 from portal_api.offboarding import DirectoryError, KeycloakDirectory, sync_staff
 from portal_api.payments import service as payments
@@ -125,7 +126,11 @@ async def reconcile(settings: Settings) -> int:
         from portal_api.api.key_policy_routes import reconcile_grants
 
         tokens = await reconcile_pending_tokens(sessionmaker, litellm)
-        applied, still_failing = await reapply_approved(sessionmaker, litellm)
+        applied, still_failing = await reapply_approved(
+            sessionmaker,
+            litellm,
+            gateway_valkey_url=settings.gateway_valkey_url or settings.valkey_url,
+        )
         still_failing += await reconcile_grants(sessionmaker, litellm)
     finally:
         await litellm.aclose()

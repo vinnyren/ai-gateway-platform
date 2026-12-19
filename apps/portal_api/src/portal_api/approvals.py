@@ -40,6 +40,11 @@ class ApprovalError(Exception):
 
 
 @dataclass(frozen=True, slots=True)
+class CacheProjection:
+    publish: Callable[[AsyncSession, str, str], Awaitable[None]]
+
+
+@dataclass(frozen=True, slots=True)
 class ApprovalKind:
     type: str
     target_type: str
@@ -55,7 +60,7 @@ class ApprovalKind:
         [AsyncSession, Approval, BaseModel], Awaitable[tuple[dict[str, Any], dict[str, Any]]]
     ]
     # 网关侧生效：提交后执行，必须幂等
-    project: Callable[[AsyncSession, LiteLLMAdmin, str], Awaitable[None]]
+    project: Callable[[AsyncSession, LiteLLMAdmin, str], Awaitable[None]] | CacheProjection
     # 目标所属部门（权限域），平台级审批返回 None
     department_of: Callable[[str], uuid.UUID | None]
 
@@ -222,7 +227,11 @@ SYSTEM_ACTOR = audit.Actor(subject="system:approval", realm="system")
 
 
 async def project_and_mark_applied(
-    sessionmaker: async_sessionmaker[AsyncSession], litellm: LiteLLMAdmin, approval_id: uuid.UUID
+    sessionmaker: async_sessionmaker[AsyncSession],
+    litellm: LiteLLMAdmin,
+    approval_id: uuid.UUID,
+    *,
+    gateway_valkey_url: str = "",
 ) -> bool:
     """把已批准的变更投影到网关并标记 applied。网关失败返回 False，审批单保持 approved。
 
@@ -234,7 +243,11 @@ async def project_and_mark_applied(
         if approval.status != ApprovalStatus.APPROVED:
             return approval.status == ApprovalStatus.APPLIED
         try:
-            await kind_of(approval).project(session, litellm, approval.target_id)
+            project = kind_of(approval).project
+            if isinstance(project, CacheProjection):
+                await project.publish(session, gateway_valkey_url, approval.target_id)
+            else:
+                await project(session, litellm, approval.target_id)
         except LiteLLMAdminError:
             return False
         approval.status = ApprovalStatus.APPLIED
@@ -251,7 +264,10 @@ async def project_and_mark_applied(
 
 
 async def reapply_approved(
-    sessionmaker: async_sessionmaker[AsyncSession], litellm: LiteLLMAdmin
+    sessionmaker: async_sessionmaker[AsyncSession],
+    litellm: LiteLLMAdmin,
+    *,
+    gateway_valkey_url: str = "",
 ) -> tuple[int, int]:
     """重放所有停在 approved 的审批单。返回 (成功数, 仍失败数)。"""
     async with sessionmaker() as session:
@@ -264,7 +280,9 @@ async def reapply_approved(
         ).all()
     ok = failed = 0
     for approval_id in ids:
-        if await project_and_mark_applied(sessionmaker, litellm, approval_id):
+        if await project_and_mark_applied(
+            sessionmaker, litellm, approval_id, gateway_valkey_url=gateway_valkey_url
+        ):
             ok += 1
         else:
             failed += 1

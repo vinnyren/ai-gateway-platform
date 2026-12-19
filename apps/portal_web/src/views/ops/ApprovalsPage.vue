@@ -11,6 +11,8 @@ import JsonView from '../../staff/JsonView.vue'
 import { approvalType, staffStatus, statusColor } from '../../staff/labels'
 import { useStaff } from '../../staff/perms'
 
+import { impact } from './lensGuard'
+
 type Approval = Schemas['ApprovalItemOut']
 type Status = Schemas['ApprovalStatus']
 
@@ -24,7 +26,18 @@ const approvals = useQuery({
     unwrap(api.GET('/api/v1/approvals', { params: { query: { status: status.value === 'all' ? undefined : status.value } } }))
 })
 
-const refresh = () => queryClient.invalidateQueries({ queryKey: ['approvals'] })
+const refresh = () => Promise.all([
+  queryClient.invalidateQueries({ queryKey: ['approvals'] }),
+  queryClient.invalidateQueries({ queryKey: ['intelligence'] })
+])
+
+function guardImpact(a: Approval) {
+  if (a.type !== 'lens_guard') return undefined
+  const before = a.current as Schemas['LensGuard']
+  const change = a.payload as Schemas['LensChange']
+  return impact(a.target_id, before.rules, change.rules) + change.summary
+}
+
 const path = (a: Approval) => ({ params: { path: { approval_id: a.id } } })
 
 async function approve(a: Approval, note: string) {
@@ -107,7 +120,7 @@ const tabs = [
           <SButton size="sm" variant="ghost" @click="showDetail(row)">详情</SButton>
           <template v-if="row.status === 'pending'">
             <template v-if="row.can_decide">
-              <ActionDialog label="批准" variant="ghost" color="success" field="审批意见" optional :action="(t: string) => approve(row, t)" />
+              <ActionDialog label="批准" :description="guardImpact(row)" variant="ghost" color="success" field="审批意见" optional :action="(t: string) => approve(row, t)" />
               <ActionDialog label="驳回" variant="ghost" color="destructive" field="驳回意见" :action="(t: string) => reject(row, t)" />
             </template>
             <ActionDialog v-else-if="row.can_cancel" label="撤回" variant="ghost" :field="null" confirm-text="撤回" description="撤回后申请作废，需要时可重新提交。" :action="() => cancel(row)" />
@@ -136,11 +149,12 @@ const tabs = [
           <div v-if="detail.decision_note">意见：{{ detail.decision_note }}</div>
         </div>
         <div v-if="detail.applied_at"><span class="text-muted-foreground">生效时间：</span>{{ formatTime(detail.applied_at) }}</div>
+        <SAlert v-if="detail.type === 'lens_guard'" color="warning" :description="guardImpact(detail)" />
         <JsonView label="申请内容" :value="detail.payload" />
         <JsonView v-if="detail.current" label="当前值" :value="detail.current" />
         <div v-if="detail.status === 'pending'" class="flex gap-2">
           <template v-if="detail.can_decide">
-            <ActionDialog label="批准" color="success" field="审批意见" optional :action="(t: string) => approve(detail as Approval, t)" />
+            <ActionDialog label="批准" :description="guardImpact(detail)" color="success" field="审批意见" optional :action="(t: string) => approve(detail as Approval, t)" />
             <ActionDialog label="驳回" color="destructive" field="驳回意见" :action="(t: string) => reject(detail as Approval, t)" />
           </template>
           <ActionDialog v-else-if="detail.can_cancel" label="撤回" :field="null" confirm-text="撤回" :action="() => cancel(detail as Approval)" />

@@ -24,6 +24,7 @@ from portal_api.api.schemas import (
 from portal_api.auth import STAFF_REALM
 from portal_api.authz import allowed, departments_allowing, roles_in, staff_account
 from portal_api.budget import DEPARTMENT_BUDGET
+from portal_api.lens_policy import LENS_GUARD
 from portal_api.models import Approval, ApprovalStatus, Department
 from portal_api.price_book import PRICE_BOOK_PUBLISH
 
@@ -95,6 +96,9 @@ async def list_approvals(
     if status_ is not None:
         query = query.where(Approval.status == status_)
     enforcer = request.app.state.enforcer
+    # 智能观测的审批内容带跨组织追踪证据，须同时具备全局观测权限。
+    if not allowed(enforcer, await roles_in(session, principal, None), "observability", "read"):
+        query = query.where(Approval.type != LENS_GUARD.type)
     visible = await departments_allowing(session, enforcer, principal, "approval", "read")
     if visible is not None:
         account = await staff_account(session, principal)
@@ -154,6 +158,8 @@ async def _load_for(
         and not request.app.state.settings.internal_control_enabled
     ):
         raise HTTPException(404, "not found")
+    if approval.type == LENS_GUARD.type:
+        await require(request, session, principal, None, "observability", "read")
     kind = approvals.kind_of(approval)
     obj, act = {
         "submit": kind.submit_permission,
@@ -188,7 +194,13 @@ async def approve(
         raise _http(exc) from exc
     await session.commit()
     # 网关侧生效；失败时审批单停在 approved，由重放任务收尾，调用方从 status 得知
-    await approvals.project_and_mark_applied(request.app.state.sessionmaker, litellm, approval.id)
+    settings = request.app.state.settings
+    await approvals.project_and_mark_applied(
+        request.app.state.sessionmaker,
+        litellm,
+        approval.id,
+        gateway_valkey_url=settings.gateway_valkey_url or settings.valkey_url,
+    )
     if approval.type == PRICE_BOOK_PUBLISH.type:
         # 新价目表的渠道成本价同步到 LiteLLM 部署（部门原生预算按它计花费）；
         # 失败记在渠道的 projection_error 上，由 project-channels 任务重试

@@ -80,6 +80,13 @@ spec:
           annotations:
             summary: 网关副本使用的售价快照版本不一致
             description: 正常情况下新版本发布后 5 秒内各副本一致；持续不一致说明部分副本读不到 Valkey。
+        - alert: GatewayLensGuardUnavailable
+          expr: sum(increase(gw_lens_guard_total{namespace="{{ .Release.Namespace }}",result="unavailable"}[5m])) > 0
+          for: 1m
+          labels: { severity: warning }
+          annotations:
+            summary: 智能观测护栏读取异常
+            description: 检查网关与 worker 的 Valkey 连接，在智能观测中核对已批准版本的回读状态。
         - alert: ModerationErrorRatioHigh
           expr: |
             sum(rate(gw_moderation_checks_total{namespace="{{ .Release.Namespace }}",outcome="error"}[5m]))
