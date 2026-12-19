@@ -1,5 +1,6 @@
 """pre-call 预扣：在真实 Valkey 上走一遍快照查价 → 预扣 → 写回预扣 id，以及各种拒绝。"""
 
+import asyncio
 import os
 import uuid
 from collections.abc import AsyncIterator
@@ -141,6 +142,20 @@ async def test_rejections(valkey: "redis.Redis") -> None:
     # 被拒的请求不留下预扣，余额不变
     account = await BillingState(valkey).account(poor)
     assert account is not None and account["paid"] == 3_000
+
+
+async def test_department_does_not_wait_for_cache_retries(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def slow() -> None:
+        await asyncio.sleep(60)
+
+    reserver = Reserver()
+    monkeypatch.setattr(reserver, "_price_snapshot", slow)
+    auth = SimpleNamespace(metadata={"kind": "internal", "department_id": "d", "token_id": "t"})
+    data = _data()
+    data["metadata"][BILLING_FIELD] = {"price_version": 999}
+    async with asyncio.timeout(2):
+        await reserver.reserve(auth, data)
+    assert BILLING_FIELD not in data["metadata"]
 
 
 async def test_department_keys_are_not_reserved(valkey: "redis.Redis") -> None:

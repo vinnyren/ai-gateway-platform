@@ -14,6 +14,7 @@
 客户端能在请求里写 metadata：钩子总是先删掉客户端自带的同名字段再写入自己的值。
 """
 
+import asyncio
 import json
 import logging
 import os
@@ -128,7 +129,9 @@ class Reserver:
         key_meta = getattr(user_api_key_dict, "metadata", None) or {}
         if key_meta.get("kind") == "internal" and key_meta.get("department_id"):
             try:
-                snapshot = await self._price_snapshot()
+                # 内部调用价目只用于冻结版本。限制读取时间，避免缓存故障拖慢部门请求。
+                async with asyncio.timeout(0.25):
+                    snapshot = await self._price_snapshot()
             except Exception:
                 logger.warning(
                     "department price snapshot unavailable; use event time", exc_info=True
