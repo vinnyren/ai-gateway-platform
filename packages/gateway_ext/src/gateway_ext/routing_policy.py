@@ -14,7 +14,7 @@ from litellm.router_api import ChangeSet
 from litellm.router_utils.pre_call_checks.deployment_affinity_check import DeploymentAffinityCheck
 from litellm.types.utils import BudgetConfig, PriorityReservationSettings
 
-from gateway_ext import routing_capacity
+from gateway_ext import admission, routing_capacity
 from gateway_ext.billing import _reject
 from gateway_ext.metrics import BILLING_CIRCUIT_OPEN
 from gateway_ext.usage import token_principal
@@ -214,7 +214,7 @@ async def watch(proxy: Any) -> None:
         await asyncio.sleep(1)
 
 
-async def runtime(router: Any) -> dict[str, Any]:
+async def runtime(router: Any, proxy: Any = None) -> dict[str, Any]:
     settings = router.settings()
     values = dict(settings.as_dict())
     values["content_policy_fallbacks"] = settings.content_policy_fallbacks or []
@@ -223,6 +223,8 @@ async def runtime(router: Any) -> dict[str, Any]:
         values["routing_strategy_args"] = {
             "lowest_latency_buffer": args.get("lowest_latency_buffer")
         }
+    if proxy and (limits := admission.config(proxy)).model_dump(exclude_defaults=True):
+        values.setdefault("routing_strategy_args", {})["gw_limits"] = limits.model_dump(mode="json")
     callbacks = litellm.callbacks or []
     cache = litellm.cache
     ids = router.registry().names(kind="ids")
@@ -273,7 +275,7 @@ def endpoints(proxy: Any, *, dynamic_type: type[Any] | None = None) -> APIRouter
             raise HTTPException(403, "forbidden")
         if proxy.llm_router is None:
             raise HTTPException(503, "router unavailable")
-        result = await runtime(proxy.llm_router)
+        result = await runtime(proxy.llm_router, proxy)
         current = litellm.priority_reservation_settings or PriorityReservationSettings()
         settings = proxy.proxy_config
         cap = getattr(proxy, "general_settings", {}).get("global_max_parallel_requests")

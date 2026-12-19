@@ -1,7 +1,8 @@
 import { expect } from '@playwright/test'
 import { button, login, open, row, runId, submit, test } from './staff-helpers'
 
-test('网关配置仿真、双人审批、路由分组、降级、缓存和预算发布，移动端恢复，审计员只读', async ({ page, colleague }) => {
+test('网关配置仿真、双人审批、路由分组、降级、缓存和预算发布，移动端恢复，审计员只读', async ({ page, colleague, request }) => {
+  await expect(await request.post('/e2e/staff/fixtures/governance')).toBeOK()
   const id = runId()
   const names = ['a-' + id, 'b-' + id]
   await login(page, 'admin', '/admin/channels')
@@ -58,7 +59,7 @@ test('网关配置仿真、双人审批、路由分组、降级、缓存和预�
   await expect(button(page, '撤回变更')).toHaveCount(0)
   await click('编辑策略')
   await page.getByLabel('加权切换', { exact: true }).check()
-  const start = await save('初始策略')
+  const start = await save('初始策略 ' + id)
   await click('编辑策略')
   await page.getByLabel('默认策略').selectOption('cost-based-routing')
   await click('登记渠道评分')
@@ -91,6 +92,13 @@ test('网关配置仿真、双人审批、路由分组、降级、缓存和预�
   await page.getByLabel('单令牌 TPM 上限').fill('32000')
   await page.getByLabel('单令牌并发上限').fill('6')
   await page.getByLabel('用令牌 ID 摘要替换上游 user').check()
+  await click('添加项目预算')
+  await page.getByLabel('项目日上限（微元）').fill('5000000')
+  await click('添加限流维度')
+  await page.getByRole('combobox', {name:'限流维度', exact:true}).selectOption('ip')
+  await page.getByLabel('每分钟请求上限').fill('60')
+  await page.getByLabel('维度并发上限').fill('8')
+  await page.getByLabel('维度并发排队上限（毫秒）').fill('150')
   await page.getByLabel('全局并发上限').fill('18')
   await page.getByLabel('自定义动态分配').check()
   await page.getByLabel('饱和阈值').fill('78')
@@ -110,6 +118,7 @@ test('网关配置仿真、双人审批、路由分组、降级、缓存和预�
   const next = await save('发布容错策略')
   expect(next.policy).toMatchObject({
     key_rules: { style: 'ascii', prefix: 'svc-', rpm: 120, tpm: 32000, parallel: 6, pseudonym: true },
+    admission: {wait_ms:150, projects:[{daily_micros:5000000}], scopes:[{scope:'ip',rpm:60,parallel:8}]},
     global_limit: 18, dynamic: true, borrow: ['team'], split: ['key'], saturation: 78,
     cache_plan: 'valkey-semantic', similarity: 93,
     strategy: 'latency-based-routing', weighted: false, sticky: true, cache: 'redis',
@@ -117,7 +126,7 @@ test('网关配置仿真、双人审批、路由分组、降级、缓存和预�
   })
   await expect(page.getByText(/实际用量 0.5/)).toBeVisible()
   await click('编辑策略')
-  for (const label of ['移除分组', '移除重试', '移除降级', '移除预算']) await click(label)
+  for (const label of ['移除分组', '移除重试', '移除降级', '移除预算', '移除项目预算', '移除限流维度']) await click(label)
   await click('取消')
   for (const backend of ['s3', 'gcs', 'redis-semantic', 'valkey-semantic', 'qdrant-semantic']) {
     await click('编辑策略')
@@ -129,7 +138,7 @@ test('网关配置仿真、双人审批、路由分组、降级、缓存和预�
   }
   await click('重新同步')
   await save('重新投影')
-  await page.locator('.rule').filter({ hasText: '初始策略' }).getByRole('button', { name: '恢复此版' }).click()
+  await page.locator('.rule').filter({ hasText: '初始策略 ' + id }).getByRole('button', { name: '恢复此版' }).click()
   const restored = await save('恢复初始版本')
   expect(restored.policy).toEqual(start.policy)
   await fits()

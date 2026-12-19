@@ -39,6 +39,7 @@ class RequestContext:
     local_error: tuple[str, str] | None = None
     upstream_status: int | None = None
     fallback: bool = False
+    retry_after: int = 1
     deadline: asyncio.Timeout | None = None
     started: float = field(default_factory=lambda: asyncio.get_running_loop().time())
 
@@ -106,7 +107,7 @@ class InferenceContract:
                         ):
                             response.headers[key] = value
                     if status == 429 and not response.headers.get("retry-after"):
-                        response.headers["retry-after"] = "1"
+                        response.headers["retry-after"] = str(ctx.retry_after)
                     await response(scope, receive, send)
                     return
                 if ctx.fallback:

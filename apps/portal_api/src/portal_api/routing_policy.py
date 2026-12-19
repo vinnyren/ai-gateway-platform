@@ -6,6 +6,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from gw_contracts.admission import AdmissionLimits
 from gw_contracts.cost_routing import CostPlan
 from gw_contracts.routing import ADVANCED_CACHE, CACHE_PREFIX, cache_params, fingerprint
 from gw_domain.catalog import ModelKind, Provider
@@ -81,6 +82,7 @@ CachePlan = Literal["none", "s3", "gcs", "redis-semantic", "valkey-semantic", "q
 
 
 class RoutingPolicy(Rule):
+    admission: AdmissionLimits = Field(default_factory=AdmissionLimits)
     cost_plan: CostPlan = Field(default_factory=CostPlan)
     key_rules: KeyRules = Field(default_factory=KeyRules)
     strategy: Strategy = "simple-shuffle"
@@ -242,6 +244,8 @@ class RoutingPolicy(Rule):
             "context_window_fallbacks": [],
             "content_policy_fallbacks": [],
         }
+        if self.admission != AdmissionLimits():
+            result["routing_strategy_args"]["gw_limits"] = self.admission.model_dump(mode="json")
         for group in self.groups:
             entry: dict[str, Any] = {
                 "group_name": group.name,

@@ -24,7 +24,7 @@ from portal_api import audit
 from portal_api.api.deps import ActorDep, LiteLLMDep, PrincipalDep, SessionDep, require
 from portal_api.auth import STAFF_REALM
 from portal_api.key_rules import REVISION
-from portal_api.models import AuditLog, Channel, ChannelStatus
+from portal_api.models import AuditLog, Channel, ChannelStatus, Project
 from portal_api.routing_policy import RouteDeployment, RoutingPolicy
 from portal_api.routing_simulation import (
     RoutingChange,
@@ -463,6 +463,11 @@ async def _validate(
         policy.check(deployments, production=production)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
+    projects = {p.project for p in policy.admission.projects}
+    if projects and projects != set(
+        await session.scalars(select(Project.id).where(Project.id.in_(projects)))
+    ):
+        raise HTTPException(422, "项目预算引用了不存在的项目")
     remote.check(body.observed, policy, deployments)
     return history[0].policy if history else RoutingPolicy(), policy, remote, deployments
 

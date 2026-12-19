@@ -49,6 +49,24 @@ function describe(key: string) {
 const { can, me } = useStaff()
 const healthLabels = { healthy: '健康', unhealthy: '异常', partial: '部分异常' }
 const client = useQueryClient()
+const dimensions = {tenant:'租户或部门', key:'令牌', ip:'来源 IP', model:'入口模型'}
+const scopeNames = Object.keys(dimensions) as (keyof typeof dimensions)[]
+const projects = useQuery({
+  queryKey: ['routing-projects'],
+  queryFn: () => unwrap(api.GET('/api/v1/gateway/keys', {params:{query:{offset:0}}})),
+  retry: false
+})
+const projectChoices = computed(() => projects.data.value?.projects ?? {})
+function addScope(p: Policy) {
+  const rows = p.admission.scopes ??= []
+  const next = scopeNames.find(name => !rows.some(r => r.scope === name))
+  if (next) rows.push({scope:next, rpm:0, tpm:0, parallel:0})
+}
+function addProject(p: Policy) {
+  const rows = p.admission.projects ??= []
+  const next = Object.keys(projectChoices.value).find(id => !rows.some(r => r.project === id))
+  if (next) rows.push({project:next, daily_micros:1000000})
+}
 const queryKey = ['routing']
 const query = useQuery({
   queryKey, queryFn: () => unwrap(api.GET('/api/v1/routing')),
@@ -261,6 +279,7 @@ function newBudget(p: Policy) {
             <label><input v-model="policy.weighted" type="checkbox" :disabled="policy.strategy !== 'simple-shuffle'" />加权切换</label>
             <label><input v-model="policy.enforce_limits" type="checkbox" />预检部署 RPM / TPM</label>
           </div>
+          <p>延迟容差按最快渠道的延迟计算，调高后可让更多近似渠道参与分流。失败次数超过阈值时渠道进入冷却，冷却结束后重新参与候选。预检开启后会先核对部署的请求和 Token 限额。</p>
           <p>会话亲和依赖异步请求中的 session_id。加权切换适用于加权随机策略。请求超时覆盖所有尝试和退避。参数、鉴权、资源不存在、内容拦截均不重试。</p>
           <p v-if="board.production">生产环境禁止使用按用量路由，分组同样受限。</p>
           <p v-else-if="policy.strategy.startsWith('usage-')" class="warning">按用量路由会增加共享计数开销，v1 不支持会话亲和。</p>
@@ -308,7 +327,8 @@ function newBudget(p: Policy) {
 
         <fieldset :disabled="!editable || busy" class="work-panel block-panel">
           <div class="bar"><h2>密钥签发规则</h2></div>
-          <p>审批后门户对新签发的令牌执行命名和限额规则。已有令牌保留原值，调整限额时检查上限。填 0 表示不设该项上限。</p>
+          <p>审批后对新令牌生效。已有令牌保留原值，调整时检查上限。RPM 限制每分钟请求数，TPM 限制每分钟 Token 数，并发上限限制同时进行的请求数。填 0 表示不设该项上限。</p>
+          <p>命名规范限制别名，可要求以字母开头且长度为 3 到 64 位。固定前缀也计入长度，留空表示不要求前缀。启用摘要后，上游 user 字段只接收令牌 ID 的摘要，便于按令牌区分调用。</p>
           <div class="fields">
             <label>令牌命名规范<select v-model="policy.key_rules.style">
               <option value="free">沿用各入口规则</option>
@@ -323,7 +343,41 @@ function newBudget(p: Policy) {
           </div>
         </fieldset>
         <fieldset :disabled="!editable || busy" class="work-panel block-panel">
-          <div class="bar"><h2>全局并发与动态限流</h2>
+          <div class="bar"><h2>项目日预算</h2>
+            <SButton v-if="editable" size="sm" type="button" variant="outline"
+              :disabled="!Object.keys(projectChoices).some(id => !policy?.admission.projects?.some(p => p.project === id))"
+              @click="addProject(policy)">添加项目预算</SButton>
+          </div>
+          <p>同一内控项目的全部令牌共享日预算，北京时间零点重置。每次部署按输入字节数、显式输出上限和渠道合同价预留。无报价时拒绝，未返回用量时保留预留额。</p>
+          <p v-if="!Object.keys(projectChoices).length">没有可配置的内控项目，请先核对部门与项目权限。</p>
+          <div v-for="(budget,i) in policy.admission.projects" :key="i" class="fields rule">
+            <label>预算项目<select v-model="budget.project" required>
+              <option v-if="!projectChoices[budget.project]" :value="budget.project">{{ budget.project }}</option>
+              <option v-for="(name,id) in projectChoices" :value="id" :key="id">{{ name }}</option>
+            </select></label>
+            <label>项目日上限（微元）<input v-model.number="budget.daily_micros" type="number" min="1" max="1000000000000000" required />
+              折合 {{ (budget.daily_micros / 1000000).toFixed(6) }} 元</label>
+            <SButton v-if="editable" type="button" size="sm" variant="ghost" @click="policy.admission.projects?.splice(i,1)">移除项目预算</SButton>
+          </div>
+          <div class="bar subsection"><h2>入口限流</h2>
+            <SButton v-if="editable" size="sm" type="button" variant="outline"
+              :disabled="policy.admission.scopes?.length === 4" @click="addScope(policy)">添加限流维度</SButton>
+          </div>
+          <p>按所选维度分别对每个主体计数，同一请求须满足所有限制。每分钟 Token 计入估算输入与请求输出上限。各项填 0 表示不限。</p>
+          <div v-for="(limit,i) in policy.admission.scopes" :key="i" class="fields rule">
+            <label>限流维度<select aria-label="限流维度" v-model="limit.scope">
+              <option v-for="(name,id) in dimensions" :value="id" :key="id">{{ name }}</option>
+            </select></label>
+            <label>每分钟请求上限<input type="number" min="0" max="10000000" required v-model.number="limit.rpm" /></label>
+            <label>每分钟 Token 上限<input type="number" min="0" max="2000000000" required v-model.number="limit.tpm" /></label>
+            <label>维度并发上限<input type="number" min="0" max="100000" required v-model.number="limit.parallel" /></label>
+            <SButton v-if="editable" type="button" size="sm" variant="ghost" @click="policy.admission.scopes?.splice(i,1)">移除限流维度</SButton>
+          </div>
+          <div class="fields">
+            <label>维度并发排队上限（毫秒）<input type="number" min="0" max="30000" v-model.number="policy.admission.wait_ms" required /></label>
+          </div>
+          <p>并发满时填 0 立即拒绝，正数最多等待 30 秒。排队计入总时限，频率和全局并发超限始终立即拒绝。</p>
+          <div class="bar subsection"><h2>全局并发与动态限流</h2>
             <RouterLink to="/admin/key-policies" class="text-primary">设置令牌限流 →</RouterLink>
           </div>
           <div class="fields">

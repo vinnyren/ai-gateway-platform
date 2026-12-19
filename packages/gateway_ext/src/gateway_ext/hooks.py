@@ -25,9 +25,11 @@ from litellm.integrations.custom_logger import CustomLogger
 from litellm.proxy._types import ProxyException
 
 from gateway_ext import (
+    admission,
     cost_routing,
     downstream,
     experiment,
+    project_budget,
     release_routing,
     routing,
     routing_capacity,
@@ -75,6 +77,9 @@ class GatewayHooks(CustomLogger):
         )
         self.cost: ContextVar[cost_routing.CostFilter | None] = ContextVar(
             "gateway_cost", default=None
+        )
+        self.project: ContextVar[project_budget.ProjectBudget | None] = ContextVar(
+            "gateway_project", default=None
         )
         self.proxy: Any = None
         self.customer_signer: asyncio.Task[None] | None = None
@@ -136,6 +141,7 @@ class GatewayHooks(CustomLogger):
         self.trace.set(trace)
         self.attempts.set(None)
         self.cost.set(None)
+        self.project.set(None)
         release_routing.assign(user_api_key_dict)
         stage = "source_ip"
         try:
@@ -158,6 +164,25 @@ class GatewayHooks(CustomLogger):
                     router, data, 0 if input_only else self.reserver.default_max_output_tokens
                 )
             )
+            limits = admission.config(self.proxy)
+            if limits.projects:
+                self.project.set(
+                    project_budget.ProjectBudget.begin(
+                        user_api_key_dict, router, data, limits, input_only
+                    )
+                )
+            if limits.scopes:
+                # TPM 按估算输入与请求的输出上限计数，重试不重复消费入口额度。
+                tokens = 0
+                if any(r.tpm for r in limits.scopes):
+                    from gateway_ext.moderation import request_text
+
+                    tokens = routing.count_tokens(
+                        str(data.get("model") or ""), text=request_text(data)
+                    )
+                    if not input_only:
+                        tokens += self.reserver._max_output(data)
+                await admission.acquire(limits, user_api_key_dict, data, tokens)
             await routing_capacity.acquire(self.proxy)
             mark_retention(user_api_key_dict, data)
             stage = "input"
@@ -207,6 +232,15 @@ class GatewayHooks(CustomLogger):
     async def async_pre_call_deployment_hook(self, kwargs: dict[str, Any], call_type: Any) -> None:
         if attempts := self.attempts.get():
             attempts.before(kwargs)
+        if project := self.project.get():
+            try:
+                await project.reserve(kwargs)
+            except ProxyException as exc:
+                if ctx := current.get():
+                    ctx.local_error = (exc.type, exc.message)
+                if attempts := self.attempts.get():
+                    attempts.terminal = exc
+                raise
         release_routing.select_version(kwargs, self.proxy.llm_router if self.proxy else None)
         if trace := self.trace.get():
             trace.deploy(kwargs)
@@ -226,6 +260,8 @@ class GatewayHooks(CustomLogger):
     async def async_post_call_success_deployment_hook(
         self, request_data: dict[str, Any], response: Any, call_type: Any
     ) -> None:
+        if project := self.project.get():
+            await project.settle(response)
         if trace := self.trace.get():
             trace.end_attempt()
 
@@ -254,6 +290,8 @@ class GatewayHooks(CustomLogger):
 
         async def upstream() -> Any:
             async for chunk in response:
+                if project := self.project.get():
+                    await project.settle(chunk)
                 if trace:
                     trace.upstream_chunk()
                 yield chunk
@@ -291,6 +329,8 @@ class GatewayHooks(CustomLogger):
         self, data: dict[str, Any], user_api_key_dict: Any, response: Any
     ) -> Any:
         await routing_capacity.release()
+        if project := self.project.get():
+            await project.settle(response)
         trace = self.trace.get()
         if trace:
             trace.check_cache(data, response)

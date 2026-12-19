@@ -6,6 +6,7 @@ import uuid
 from contextvars import ContextVar
 from typing import Any
 
+from gateway_ext import admission
 from gateway_ext.billing import _reject
 from gateway_ext.publisher import _shared_client
 
@@ -43,6 +44,7 @@ async def acquire(proxy: Any) -> None:
 
 
 async def release() -> None:
+    await admission.release()
     slot = _slot.get()
     _slot.set(None)
     if slot is None:
