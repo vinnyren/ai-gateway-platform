@@ -149,6 +149,12 @@ ADMIN = Menu(
             points=(Point("observability:read", "跨组织查看模型用量与导出", "global"),),
         ),
         Menu(
+            "ops.lens",
+            "Lens 开发者",
+            "/admin/lens",
+            requires=("observability:read",),
+        ),
+        Menu(
             "ops.integrations",
             "集成管理",
             "/admin/integrations",

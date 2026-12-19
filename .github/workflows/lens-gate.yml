@@ -1,0 +1,35 @@
+name: Lens 评测门禁
+
+# 在受保护环境中显式启用。只读查询，不检出 PR 代码，不触发模型调用。
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions: {}
+
+jobs:
+  verify:
+    if: vars.LENS_GATE_ENABLED == 'true'
+    environment: lens-gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: 检查当前提交的最新在线评测
+        env:
+          BASE: ${{ vars.LENS_PORTAL_URL }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          TOKEN: ${{ secrets.LENS_STAFF_READ_TOKEN }}
+          DATASET: ${{ vars.LENS_DATASET }}
+          BASELINE: ${{ vars.LENS_BASELINE_ID }}
+          QUALITY: ${{ vars.LENS_MIN_QUALITY }}
+          LATENCY: ${{ vars.LENS_MAX_P95_MS }}
+          BUDGET: ${{ vars.LENS_MAX_COST_MICROS }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$TOKEN"
+          curl --fail --silent --show-error --proto '=https' --max-time 30 \
+            -H "Authorization: Bearer $TOKEN" --get "$BASE/api/v1/lens/gates/$SHA" \
+            --data-urlencode "dataset=$DATASET" --data-urlencode "baseline_id=$BASELINE" \
+            --data-urlencode "min_quality=$QUALITY" --data-urlencode "max_p95_ms=$LATENCY" \
+            --data-urlencode "max_cost_micros=$BUDGET" | jq -e '.passed == true'
