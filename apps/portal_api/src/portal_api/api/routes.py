@@ -10,7 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from gw_contracts.litellm_admin import LiteLLMAdminError
 from gw_domain.catalog import ChannelRuleError, check_token_models
 from portal_api import audit, notifications, staff, token_issue
-from portal_api.api import identity_routes
+from portal_api.api import identity_routes, session_routes
 from portal_api.api.deps import (
     INTERNAL_CONTROL,
     ActorDep,
@@ -58,6 +58,7 @@ from portal_api.projection import key_metadata, project_department, team_id_for,
 
 router = APIRouter(prefix="/api/v1")
 router.include_router(identity_routes.router)
+router.include_router(session_routes.router)
 
 
 _upstream_error = token_issue.upstream_error
@@ -78,7 +79,7 @@ async def _department(session: SessionDep, department_id: uuid.UUID) -> Departme
 @router.get("/me", response_model=MeOut)
 async def me(request: Request, session: SessionDep, principal: PrincipalDep) -> MeOut:
     # 员工侧第一次调用即登记账号、刷新最近登录时间（ADR-0022）
-    account = await staff.register_login(session, principal)
+    account = None if principal.recovery else await staff.register_login(session, principal)
     await session.commit()
     employee = await employee_of(session, principal)
     member = await member_of(session, principal)

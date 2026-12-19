@@ -1414,3 +1414,34 @@ class AccessReview(Base):
         DateTime(timezone=True), server_default=func.now()
     )
     rows: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+
+
+class PortalSession(Base):
+    __tablename__ = "portal_session"
+    __table_args__ = (Index("ix_portal_session_user", "realm", "subject", "expires_at"),)
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    realm: Mapped[str] = mapped_column(String(24))
+    subject: Mapped[str] = mapped_column(String(255))
+    stable: Mapped[bool]
+    device: Mapped[str] = mapped_column(String(180))
+    peer: Mapped[str] = mapped_column(String(128))
+    first_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    trusted: Mapped[bool] = mapped_column(Boolean, server_default=false())
+    changed: Mapped[bool] = mapped_column(Boolean, server_default=false())
+    revoked: Mapped[bool] = mapped_column(Boolean, server_default=false())
+
+
+class RecoveryGrant(Base):
+    __tablename__ = "recovery_grant"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    requester: Mapped[str] = mapped_column(String(255))
+    applicant_session: Mapped[str] = mapped_column(ForeignKey("portal_session.id"), index=True)
+    checker: Mapped[str | None] = mapped_column(String(255))
+    checker_session: Mapped[str | None] = mapped_column(ForeignKey("portal_session.id"))
+    reason: Mapped[str] = mapped_column(String(300))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    revoked: Mapped[bool] = mapped_column(Boolean, server_default=false())

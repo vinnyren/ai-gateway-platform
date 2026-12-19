@@ -47,3 +47,12 @@ test('签发策略仿真、七日用量、应急回执及复核导出', async ({
   const data = await download(page, () => button(review, '导出复核结果').click(), /权限复核/)
   expect(JSON.parse(data.toString()).rows[0].token_id).toEqual(id)
 })
+
+test('当前设备信任与撤销', async ({ page }) => {
+  await login(page, 'auditor', '/admin/system/audit')
+  const panel = await open(page, '设备', '会话与设备')
+  await button(panel, '信任当前设备').click()
+  await expect(panel).toContainText('当前设备 · 可信')
+  await button(panel, '撤销信任').click()
+  await expect(panel).toContainText('当前设备 · 未确认')
+})

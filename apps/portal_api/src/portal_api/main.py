@@ -85,6 +85,23 @@ def _verifier(settings: Settings) -> MultiRealmVerifier:
                 realm=CUSTOMER_REALM,
             )
         )
+    if settings.recovery_issuer:
+        if (
+            settings.recovery_issuer in {settings.oidc_issuer, settings.oidc_customer_issuer}
+            or not settings.recovery_issuer.startswith("https://")
+            or not settings.recovery_jwks_url.startswith("https://")
+            or len(set(settings.recovery_accounts.values())) < 2
+            or len(set(settings.recovery_accounts.values())) != len(settings.recovery_accounts)
+        ):
+            raise ValueError("应急身份源必须独立、使用 HTTPS 并一对一配置至少两名管理员")
+        verifiers.append(
+            TokenVerifier(
+                JwksCache(http_jwks_fetcher(settings.recovery_jwks_url)),
+                issuer=settings.recovery_issuer,
+                audience=settings.oidc_audience,
+                realm="recovery",
+            )
+        )
     return MultiRealmVerifier(verifiers)
 
 

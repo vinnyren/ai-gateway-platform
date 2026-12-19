@@ -7,9 +7,12 @@
   客户侧的角色只来自门户库（成员表）
 """
 
+import hashlib
+import json
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -34,6 +37,10 @@ class Principal:
     email: str | None = None
     groups: tuple[str, ...] = ()
     mfa: bool = False
+    session_id: str = ""
+    stable: bool = False
+    expires_at: datetime | None = None
+    recovery: bool = False
 
 
 class AuthError(Exception):
@@ -145,7 +152,18 @@ class TokenVerifier:
         )
         groups = claims.get("groups")
         methods = claims.get("amr")
+        sid = claims.get("sid") or claims.get("session_state")
+        stable = isinstance(sid, str) and bool(sid)
+        handle = json.dumps([self.issuer, claims["sub"], stable, sid if stable else token])
+        try:
+            expires = datetime.fromtimestamp(int(claims["exp"]), UTC)
+        except (ValueError, OverflowError, OSError, TypeError) as exc:
+            raise AuthError("invalid expiry") from exc
         return Principal(
+            session_id=hashlib.sha256(handle.encode()).hexdigest(),
+            expires_at=expires,
+            stable=stable,
+            recovery=self._realm == "recovery",
             subject=str(claims["sub"]),
             realm=self._realm,
             platform_roles=roles,
@@ -179,7 +197,7 @@ class MultiRealmVerifier:
         return await verifier.verify(token)
 
 
-async def current_principal(request: Request) -> Principal:
+async def verified_session(request: Request) -> Principal:
     """FastAPI 依赖：从 Authorization: Bearer 取出并校验令牌。"""
     header = request.headers.get("authorization", "")
     scheme, _, token = header.partition(" ")
@@ -194,6 +212,18 @@ async def current_principal(request: Request) -> Principal:
             and not principal.mfa
         ):
             raise HTTPException(403, "员工登录需要多因素认证")
-        return principal
+        from portal_api.sessions import register_session
+
+        return await register_session(request, principal)
     except AuthError as exc:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid token") from exc
+
+
+async def current_principal(request: Request) -> Principal:
+    principal = await verified_session(request)
+    if principal.recovery:
+        from portal_api.sessions import require_grant
+
+        async with request.app.state.sessionmaker() as session:
+            await require_grant(session, principal, request.app.state.settings)
+    return principal

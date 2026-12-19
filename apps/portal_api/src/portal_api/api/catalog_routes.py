@@ -33,6 +33,7 @@ async def web_config(request: Request) -> WebConfigOut:
     return WebConfigOut(
         client_id=settings.web_client_id,
         staff_issuer=settings.oidc_issuer,
+        recovery_issuer=settings.recovery_issuer or None,
         customer_issuer=settings.oidc_customer_issuer or None,
         gateway_base_url=settings.public_gateway_url or None,
         internal_control_enabled=settings.internal_control_enabled,

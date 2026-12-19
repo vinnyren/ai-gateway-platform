@@ -92,6 +92,7 @@ const signup = useMutation({
   >
     <div class="flex flex-wrap gap-3">
       <SButton @click="login('staff', route.fullPath)">员工登录</SButton>
+      <SButton v-if="site.recoveryLogin" variant="outline" @click="login('recovery', route.fullPath)">双人应急登录</SButton>
       <SButton v-if="site.customerLogin" variant="outline" @click="login('customer', route.fullPath)">登录 / 注册</SButton>
     </div>
     <p v-if="site.customerLogin" class="mt-3 text-sm text-muted-foreground">客户请使用「登录 / 注册」管理令牌、查看用量与账单。</p>

@@ -4,6 +4,8 @@ import { RouterLink, RouterView } from 'vue-router'
 import { Icon } from '@iconify/vue'
 
 import { logout, session } from './auth'
+import SessionPanel from './views/SessionPanel.vue'
+import RecoveryGate from './views/RecoveryGate.vue'
 import { site } from './site'
 
 const year = new Date().getFullYear()
@@ -24,12 +26,14 @@ const year = new Date().getFullYear()
         <div class="account">
           <template v-if="session.user">
             <span class="user-id">{{ session.user.profile.email ?? session.user.profile.preferred_username }}</span>
+            <SessionPanel v-if="session.realm !== 'recovery'" />
             <button @click="logout()"><Icon icon="lucide:log-out" />退出</button>
           </template>
         </div>
       </header>
       <main class="app-main">
-        <RouterView />
+        <RecoveryGate v-if="session.realm === 'recovery' && session.user"><RouterView /></RecoveryGate>
+        <RouterView v-else />
       </main>
       <footer class="border-t px-6 py-4 text-xs text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-1">
         <span>{{ site.brand.footerText || `© ${year} ${site.brand.name}` }}</span>

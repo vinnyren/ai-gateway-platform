@@ -640,6 +640,7 @@ class WebConfigOut(BaseModel):
     """前端启动时读取的公开配置：OIDC 登录用的 issuer 与公开客户端 id（授权码＋PKCE）。"""
 
     client_id: str
+    recovery_issuer: str | None = None
     staff_issuer: str
     customer_issuer: str | None
     payment_channels: list[str]  # 已启用的线上支付渠道（alipay / wechat / sandbox）

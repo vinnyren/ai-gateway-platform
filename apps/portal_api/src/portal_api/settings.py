@@ -22,6 +22,10 @@ class Settings(BaseSettings):
     litellm_master_key: SecretStr = SecretStr("")
 
     # Keycloak staff realm（ADR-0011）
+    # 仅在主身份源故障演练或处置时显式配置。备用主体 ID → 主身份源员工主体 ID。
+    recovery_issuer: str = ""
+    recovery_jwks_url: str = ""
+    recovery_accounts: dict[str, str] = {}
     oidc_require_staff_mfa: bool = False
     oidc_issuer: str = "http://localhost:8080/realms/staff"
     oidc_audience: str = "portal"

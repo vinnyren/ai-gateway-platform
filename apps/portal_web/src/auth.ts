@@ -9,7 +9,7 @@ import type { User } from 'oidc-client-ts'
 
 import type { components } from './api/schema'
 
-export type Realm = 'staff' | 'customer'
+export type Realm = 'staff' | 'customer' | 'recovery'
 
 export type WebConfig = components['schemas']['WebConfigOut']
 
@@ -37,7 +37,7 @@ async function manager(realm: Realm): Promise<UserManager> {
   const existing = managers.get(realm)
   if (existing) return existing
   const cfg = await webConfig()
-  const authority = realm === 'staff' ? cfg.staff_issuer : cfg.customer_issuer
+  const authority = realm === 'recovery' ? cfg.recovery_issuer : realm === 'staff' ? cfg.staff_issuer : cfg.customer_issuer
   if (!authority) throw new Error('客户登录未开放')
   const origin = window.location.origin
   const created = new UserManager({
@@ -68,7 +68,7 @@ async function manager(realm: Realm): Promise<UserManager> {
 export async function restore(): Promise<void> {
   const realm = window.sessionStorage.getItem(REALM_KEY) as Realm | null
   try {
-    if (realm === 'staff' || realm === 'customer') {
+    if (realm === 'staff' || realm === 'customer' || realm === 'recovery') {
       const user = await (await manager(realm)).getUser()
       if (user && !user.expired) {
         session.realm = realm
@@ -88,7 +88,7 @@ export async function login(realm: Realm, returnTo: string): Promise<void> {
 /** /auth/callback：用授权码换令牌，返回登录前所在的页面。 */
 export async function completeLogin(): Promise<string> {
   const realm = window.sessionStorage.getItem(REALM_KEY) as Realm | null
-  if (realm !== 'staff' && realm !== 'customer') throw new Error('登录状态已失效，请重新登录')
+  if (realm !== 'staff' && realm !== 'customer' && realm !== 'recovery') throw new Error('登录状态已失效，请重新登录')
   const user = await (await manager(realm)).signinRedirectCallback()
   session.realm = realm
   session.user = user
