@@ -21,6 +21,7 @@ router = APIRouter(prefix="/api/v1")
 
 class RetentionRequestIn(BaseModel):
     retain: bool
+    sample_percent: int | None = Field(None, ge=1, le=100, strict=True)
     reason: str = Field(min_length=1, max_length=2000)
 
 
@@ -60,7 +61,7 @@ async def request_retention_change(
             actor,
             kind,
             str(department_id),
-            content.RetentionChange(retain=body.retain),
+            content.RetentionChange(retain=body.retain, sample_percent=body.sample_percent),
             body.reason,
         )
     except approvals.ApprovalError as exc:

@@ -13,6 +13,7 @@ const dept = (id: string, name: string, parent_id: string | null = null): Schema
   experiment_access: false,
   litellm_team_id: null,
   retain_content: false,
+  content_sample_percent: 100,
   status: 'active'
 })
 

@@ -93,6 +93,7 @@ class Department(Timestamped, Base):
         Enum(BudgetPeriod, name="budget_period", values_callable=lambda e: [m.value for m in e])
     )
     # 调用内容留存（方案 5.13）：默认开启，只能经审批修改；投影为 team metadata.retain_content
+    content_sample_percent: Mapped[int] = mapped_column(Integer, server_default="100", default=100)
     retain_content: Mapped[bool] = mapped_column(Boolean, server_default=true(), default=True)
     # 门户第二层配额（方案 5.4）：日对账发现周期花费超出预算时停用 team，下一周期或预算调高后恢复。
     # 只记录由对账任务发起的停用，恢复时不会解封人工封禁的 team

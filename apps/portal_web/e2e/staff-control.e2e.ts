@@ -148,6 +148,13 @@ test('内控审批中心分离申请与审批，调整和取消预算，关停�
   await selectDepartment(page, dept)
   await expect(page.getByText('不限', { exact: true })).toBeVisible()
   const compliance = await colleague('compliance', '/admin/approvals')
+  const sampling = await open(page,'申请采样率')
+  await sampling.getByLabel('正文采样百分比').fill('47')
+  await submit(sampling,'调整采样-'+tag)
+  await decide(compliance,'调整采样-'+tag)
+  await page.reload()
+  await selectDepartment(page,dept)
+  await expect(page.getByText('留存调用内容 · 47%')).toBeVisible()
   for (const action of ['申请关闭内容留存', '申请开启内容留存']) {
     await submit(await open(page, action), `${action}-${tag}`)
     await decide(compliance, `${action}-${tag}`)

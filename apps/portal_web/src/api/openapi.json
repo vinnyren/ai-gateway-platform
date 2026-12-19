@@ -4926,6 +4926,11 @@
             "title": "Budget Suspended",
             "type": "boolean"
           },
+          "content_sample_percent": {
+            "default": 100,
+            "title": "Content Sample Percent",
+            "type": "integer"
+          },
           "experiment_access": {
             "title": "Experiment Access",
             "type": "boolean"
@@ -6323,6 +6328,17 @@
             "title": "Input Tokens",
             "type": "integer"
           },
+          "output_per_second": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Per Second"
+          },
           "output_tokens": {
             "default": 0,
             "title": "Output Tokens",
@@ -6331,6 +6347,11 @@
           "reasoning_tokens": {
             "default": 0,
             "title": "Reasoning Tokens",
+            "type": "integer"
+          },
+          "speed_samples": {
+            "default": 0,
+            "title": "Speed Samples",
             "type": "integer"
           }
         },
@@ -6414,6 +6435,17 @@
             "title": "Input Tokens",
             "type": "integer"
           },
+          "output_per_second": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Per Second"
+          },
           "output_tokens": {
             "default": 0,
             "title": "Output Tokens",
@@ -6422,6 +6454,11 @@
           "reasoning_tokens": {
             "default": 0,
             "title": "Reasoning Tokens",
+            "type": "integer"
+          },
+          "speed_samples": {
+            "default": 0,
+            "title": "Speed Samples",
             "type": "integer"
           }
         },
@@ -6563,6 +6600,17 @@
             "title": "Model",
             "type": "string"
           },
+          "output_per_second": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Per Second"
+          },
           "output_tokens": {
             "default": 0,
             "title": "Output Tokens",
@@ -6571,6 +6619,11 @@
           "reasoning_tokens": {
             "default": 0,
             "title": "Reasoning Tokens",
+            "type": "integer"
+          },
+          "speed_samples": {
+            "default": 0,
+            "title": "Speed Samples",
             "type": "integer"
           }
         },
@@ -13737,6 +13790,19 @@
           "retain": {
             "title": "Retain",
             "type": "boolean"
+          },
+          "sample_percent": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sample Percent"
           }
         },
         "required": [

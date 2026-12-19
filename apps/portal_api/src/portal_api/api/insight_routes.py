@@ -44,6 +44,8 @@ class InsightMetrics(BaseModel):
     duration_p95_ms: float | None = None
     first_byte_samples: int = 0
     first_byte_p95_ms: float | None = None
+    speed_samples: int = 0
+    output_per_second: float | None = None
 
 
 class InsightDay(InsightMetrics):
@@ -93,6 +95,13 @@ SELECT toDate(occurred_at, {tz:String}) AS day, model, channel_id,
     sum(reasoning_tokens) AS reasoning_tokens,
     sum(cost_micros) AS cost_micros, countIf(cost_reported) AS cost_samples,
     count(duration_ms) AS duration_samples, count(first_byte_ms) AS first_byte_samples,
+    countIf(succeeded AND duration_ms > first_byte_ms AND usage_event.output_tokens > 1)
+        AS speed_samples,
+    round(sumIf(toInt64(usage_event.output_tokens)-1,
+        succeeded AND duration_ms>first_byte_ms AND usage_event.output_tokens>1) * 1000.0
+        / nullIf(sumIf(toInt64(duration_ms)-first_byte_ms,
+          succeeded AND duration_ms>first_byte_ms AND usage_event.output_tokens>1),0),2)
+        AS output_per_second,
     round(quantileTDigest(0.95)(duration_ms), 1) AS duration_p95_ms,
     round(quantileTDigest(0.95)(first_byte_ms), 1) AS first_byte_p95_ms
 """

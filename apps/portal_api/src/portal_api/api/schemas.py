@@ -28,6 +28,7 @@ class DepartmentOut(_Out):
     budget_micros: int | None
     budget_period: str | None
     retain_content: bool
+    content_sample_percent: int = 100
     budget_suspended: bool  # 门户对账发现本周期超额而停用
     experiment_access: bool  # 可调用 exp/ 内部实验模型（ADR-0018）
 

@@ -60,7 +60,15 @@ async def project_department(admin: LiteLLMAdmin, department: Department) -> Non
         team_id_for(department.id),
         department.name,
         models=team_groups(experiment=department.experiment_access),
-        metadata={"department_id": str(department.id), "retain_content": department.retain_content},
+        metadata={
+            "department_id": str(department.id),
+            "retain_content": department.retain_content,
+            **(
+                {"content_sample_percent": department.content_sample_percent}
+                if department.content_sample_percent != 100
+                else {}
+            ),
+        },
         budget=team_budget(department),
     )
 

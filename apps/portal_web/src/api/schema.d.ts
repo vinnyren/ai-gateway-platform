@@ -5475,6 +5475,11 @@ export interface components {
             budget_period: string | null;
             /** Budget Suspended */
             budget_suspended: boolean;
+            /**
+             * Content Sample Percent
+             * @default 100
+             */
+            content_sample_percent: number;
             /** Experiment Access */
             experiment_access: boolean;
             /**
@@ -6019,6 +6024,8 @@ export interface components {
              * @default 0
              */
             input_tokens: number;
+            /** Output Per Second */
+            output_per_second?: number | null;
             /**
              * Output Tokens
              * @default 0
@@ -6029,6 +6036,11 @@ export interface components {
              * @default 0
              */
             reasoning_tokens: number;
+            /**
+             * Speed Samples
+             * @default 0
+             */
+            speed_samples: number;
         };
         /** InsightMetrics */
         InsightMetrics: {
@@ -6086,6 +6098,8 @@ export interface components {
              * @default 0
              */
             input_tokens: number;
+            /** Output Per Second */
+            output_per_second?: number | null;
             /**
              * Output Tokens
              * @default 0
@@ -6096,6 +6110,11 @@ export interface components {
              * @default 0
              */
             reasoning_tokens: number;
+            /**
+             * Speed Samples
+             * @default 0
+             */
+            speed_samples: number;
         };
         /** InsightReport */
         InsightReport: {
@@ -6179,6 +6198,8 @@ export interface components {
             input_tokens: number;
             /** Model */
             model: string;
+            /** Output Per Second */
+            output_per_second?: number | null;
             /**
              * Output Tokens
              * @default 0
@@ -6189,6 +6210,11 @@ export interface components {
              * @default 0
              */
             reasoning_tokens: number;
+            /**
+             * Speed Samples
+             * @default 0
+             */
+            speed_samples: number;
         };
         /** Inspection */
         Inspection: {
@@ -8742,6 +8768,8 @@ export interface components {
             reason: string;
             /** Retain */
             retain: boolean;
+            /** Sample Percent */
+            sample_percent?: number | null;
         };
         /** RetentionReview */
         RetentionReview: {

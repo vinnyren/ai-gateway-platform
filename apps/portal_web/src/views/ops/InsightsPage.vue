@@ -182,6 +182,7 @@ function selectDay(day: string) {
         <div>
           <dt>流式首包 P95</dt><dd>{{ latency(total.first_byte_p95_ms) }}</dd>
           <small>{{ number(total.first_byte_samples) }} 个样本</small>
+          <small title="成功且含首包时间的调用，按出首包后总输出与总生成时长计算，排除首个 Token">生成速度 {{ total.output_per_second ?? '—' }} Token/s · {{ total.speed_samples ?? 0 }} 次</small>
         </div>
       </dl>
 

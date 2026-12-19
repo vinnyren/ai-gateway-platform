@@ -75,6 +75,12 @@ async function requestBudget(reason: string) {
     })
   )
 }
+const capturePercent = ref(100)
+async function changeCapture(reason:string) {
+  await unwrap(api.POST('/api/v1/departments/{department_id}/content-retention-requests', {
+    ...path.value, body:{retain:true,sample_percent:capturePercent.value,reason}
+  }))
+}
 async function requestRetention(reason: string) {
   await unwrap(api.POST('/api/v1/departments/{department_id}/content-retention-requests', { ...path.value, body: { retain: !props.department.retain_content, reason } }))
 }
@@ -160,7 +166,7 @@ const activeEmployees = computed(() => (employees.data.value ?? []).filter(e => 
           <h2 class="text-lg font-semibold">{{ department.name }}</h2>
           <STag size="sm" variant="soft" :color="department.status === 'active' ? 'success' : 'secondary'" :content="statusLabel(department.status)" />
           <STag v-if="department.budget_suspended" size="sm" color="destructive" variant="soft" content="超预算停用中" />
-          <STag v-if="department.retain_content" size="sm" color="warning" variant="soft" content="留存调用内容" />
+          <STag v-if="department.retain_content" size="sm" color="warning" variant="soft" :content="'留存调用内容 · ' + (department.content_sample_percent ?? 100) + '%'" />
           <STag v-if="department.experiment_access" size="sm" color="info" variant="soft" content="可用实验渠道" />
         </div>
         <dl class="grid grid-cols-1 gap-1 text-sm md:grid-cols-2">
@@ -206,6 +212,12 @@ const activeEmployees = computed(() => (employees.data.value ?? []).filter(e => 
             description="开启后该部门的调用内容加密留存，可在审批后调阅；关闭后到期销毁。需审批。"
             :action="requestRetention"
           />
+          <ActionDialog v-if="department.retain_content && can('content_retention:request')" label="申请采样率"
+            description="仅对新调用的请求与响应正文抽样。计量、审计及已保全内容保持原样。经合规审批后生效。"
+            :ready="Number.isInteger(capturePercent) && capturePercent >= 1 && capturePercent <= 100 && capturePercent !== department.content_sample_percent"
+            @open="capturePercent = department.content_sample_percent ?? 100" :action="changeCapture">
+            <label>正文采样百分比 <input type="number" min="1" max="100" v-model.number="capturePercent"/></label>
+          </ActionDialog>
           <ActionDialog
             v-if="can('department:set_experiment_access')"
             :label="department.experiment_access ? '关闭实验渠道' : '开通实验渠道'"

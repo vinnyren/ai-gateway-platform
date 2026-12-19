@@ -15,7 +15,7 @@ from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -57,6 +57,14 @@ class ContentArchive:
 
 class RetentionChange(BaseModel):
     retain: bool
+    sample_percent: int | None = Field(None, ge=1, le=100, strict=True)
+
+
+def _retention_values(department: Department) -> dict[str, Any]:
+    values: dict[str, Any] = {"retain_content": department.retain_content}
+    if department.content_sample_percent != 100:
+        values["content_sample_percent"] = department.content_sample_percent
+    return values
 
 
 async def _load_department(
@@ -71,7 +79,7 @@ async def _load_department(
 
 
 async def _retention_snapshot(session: AsyncSession, target_id: str) -> dict[str, Any]:
-    return {"retain_content": (await _load_department(session, target_id)).retain_content}
+    return _retention_values(await _load_department(session, target_id))
 
 
 async def _retention_apply(
@@ -80,9 +88,11 @@ async def _retention_apply(
     target_id = approval.target_id
     assert isinstance(payload, RetentionChange)
     department = await _load_department(session, target_id, lock=True)
-    before = {"retain_content": department.retain_content}
+    before = _retention_values(department)
     department.retain_content = payload.retain
-    return before, {"retain_content": department.retain_content}
+    if payload.retain and payload.sample_percent is not None:
+        department.content_sample_percent = payload.sample_percent
+    return before, _retention_values(department)
 
 
 async def _retention_project(session: AsyncSession, litellm: LiteLLMAdmin, target_id: str) -> None:

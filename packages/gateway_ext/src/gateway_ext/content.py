@@ -34,7 +34,16 @@ def mark_retention(user_api_key_dict: Any, data: dict[str, Any]) -> None:
             metadata.pop(OPT_OUT_FIELD, None)
     key_meta = getattr(user_api_key_dict, "metadata", None) or {}
     team_meta = getattr(user_api_key_dict, "team_metadata", None) or {}
-    if key_meta.get("kind") != "internal" or team_meta.get("retain_content") is not False:
+    if key_meta.get("kind") != "internal":
+        return
+    # 仅信任鉴权得到的 Team 配置。一次调用只在进入时抽样，客户端元数据不可覆盖。
+    percent = team_meta.get("content_sample_percent", 100)
+    if (
+        team_meta.get("retain_content") is not False
+        and type(percent) is int
+        and 1 <= percent <= 100
+        and (percent == 100 or secrets.randbelow(100) < percent)
+    ):
         return
     data.setdefault("metadata", {})[OPT_OUT_FIELD] = _OPT_OUT_TOKEN
     if isinstance(data.get("litellm_metadata"), dict):
