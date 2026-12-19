@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from gw_domain.points import PointPolicy
 from gw_domain.price_book import PriceBook
-from gw_domain.pricing import Usage, compute_amount
+from gw_domain.pricing import Usage
 from portal_api.models import LedgerEntry, LedgerTxn, PriceBookVersion, UsageRecord
 
 SAMPLE_LIMIT = 5000
@@ -70,7 +70,15 @@ async def replay(session: AsyncSession, row: PriceBookVersion) -> Replay:
             if item.unpriced or rule is None:
                 missing += 1
                 continue
-            quote = book.points.convert(compute_amount(rule, Usage(**item.usage)))
+            usage = Usage(**item.usage)
+            quote = book.points.convert(
+                book.billing.amount(rule, usage, item.succeeded),
+                model=item.model,
+                channel=item.channel_id,
+                group=item.price_tier,
+                at=item.budget_at or item.occurred_at,
+                tokens=usage.total_tokens,
+            )
             matched += 1
             original += item.bill_micros
             forecast += quote.micros

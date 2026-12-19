@@ -5,6 +5,7 @@
 """
 
 from dataclasses import dataclass, field
+from typing import Literal
 
 from gw_domain.money import Micro, ceil_div
 
@@ -37,6 +38,10 @@ class Usage:
         ):
             if getattr(self, name) < 0:
                 raise ValueError(f"{name} must be non-negative")
+
+    @property
+    def total_tokens(self) -> int:
+        return self.prompt_tokens + self.output_tokens + self.reasoning_tokens
 
     @property
     def prompt_tokens(self) -> int:
@@ -95,11 +100,44 @@ class PriceRule:
         return selected
 
 
-def compute_amount(rule: PriceRule, usage: Usage) -> Micro:
+@dataclass(frozen=True, slots=True)
+class BillingPolicy:
+    """现金账以 1 微元为单位。只允许将预扣的上界向下调整。"""
+
+    rounding: Literal["up", "nearest", "down"] = "up"
+    failure: Literal["usage", "waive", "with_output"] = "usage"
+
+    def __post_init__(self) -> None:
+        if self.rounding not in ("up", "nearest", "down") or self.failure not in (
+            "usage",
+            "waive",
+            "with_output",
+        ):
+            raise ValueError("invalid billing policy")
+
+    def waived(self, usage: Usage, succeeded: bool) -> bool:
+        return not succeeded and (
+            self.failure == "waive"
+            or (
+                self.failure == "with_output"
+                and not (usage.output_tokens or usage.reasoning_tokens)
+            )
+        )
+
+    def amount(self, rule: PriceRule, usage: Usage, succeeded: bool) -> int:
+        return (
+            0
+            if self.waived(usage, succeeded)
+            else compute_amount(rule, usage, rounding=self.rounding)
+        )
+
+
+def compute_amount(
+    rule: PriceRule, usage: Usage, *, rounding: Literal["up", "nearest", "down"] = "up"
+) -> Micro:
     """按价目规则计算一次调用的金额。
 
-    先以「微元 × token」为单位精确累加，最后只做一次向上取整到微元，
-    因此单次调用的取整误差小于 1 微元，且不会少收。
+    先以「微元 × token」为单位精确累加，最后按版本舍入一次。预扣和渠道成本默认向上取整。
     """
     p = rule.prices_for(usage)
     cache_read = p.input if p.cache_read is None else p.cache_read
@@ -113,4 +151,7 @@ def compute_amount(rule: PriceRule, usage: Usage) -> Micro:
         + usage.output_tokens * p.output
         + usage.reasoning_tokens * reasoning
     )
-    return Micro(ceil_div(scaled, TOKENS_PER_PRICE_UNIT) + rule.per_request)
+    if rounding == "up":
+        return Micro(ceil_div(scaled, TOKENS_PER_PRICE_UNIT) + rule.per_request)
+    bias = TOKENS_PER_PRICE_UNIT // 2 if rounding == "nearest" else 0
+    return Micro((scaled + bias) // TOKENS_PER_PRICE_UNIT + rule.per_request)

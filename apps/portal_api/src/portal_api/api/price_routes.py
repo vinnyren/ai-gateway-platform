@@ -106,7 +106,7 @@ async def quote(
         rule = book.sell_rule(body.model, body.tier, body.customer_org_id)
         if rule is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "model or tier is not priced")
-        sell = compute_amount(rule, usage)
+        sell = book.billing.amount(rule, usage, body.succeeded)
     if body.channel is not None:
         cost_rule = book.cost_rule(body.channel)
         if cost_rule is None:
@@ -114,7 +114,14 @@ async def quote(
         cost = compute_amount(cost_rule, usage)
     result = QuoteOut(version=book_row.version, sell_micros=sell, cost_micros=cost)
     if include_points and sell is not None:
-        result.points = book.points.convert(sell)
+        result.points = book.points.convert(
+            sell,
+            model=body.model or "",
+            channel=body.channel or "",
+            group=body.tier,
+            at=body.started_at or datetime.now(BILLING_TZ),
+            tokens=usage.total_tokens,
+        )
     return result
 
 

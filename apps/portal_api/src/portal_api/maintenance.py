@@ -80,7 +80,7 @@ from gw_contracts.content_archive import ObjectStore
 from gw_contracts.litellm_admin import LiteLLMAdmin
 from gw_domain.plans import BILLING_TZ
 from gw_domain.statements import Period, last_closed_period
-from portal_api import alerts, channels, notifications, run_center, sms
+from portal_api import alerts, channels, notifications, point_maintenance, run_center, sms
 from portal_api import experiment_guard as guard
 from portal_api.approvals import reapply_approved
 from portal_api.audit_anchor import anchor_store, anchor_tail
@@ -282,13 +282,19 @@ async def reconcile_ledger(settings: Settings) -> int:
     try:
         async with make_sessionmaker(engine)() as session:
             check = await reconcile_ledger_check(session)
+        point_differences = 0
+        if settings.env in {"dev", "test", "e2e"}:
+            point_differences = await point_maintenance.run(engine, datetime.now(UTC))
     finally:
         await engine.dispose()
     FINDINGS.differences = len(check.drifted_accounts) + len(check.unbalanced_txns)
     FINDINGS.difference_micros = abs(check.total_micros) + sum(
         abs(cached - actual) for _, cached, actual in check.drifted_accounts
     )
-    if not check.ok:
+    FINDINGS.differences += point_differences
+    if point_differences:
+        logger.error("reconcile-ledger: %d point differences", point_differences)
+    if not check.ok or point_differences:
         logger.error(
             "reconcile-ledger: differences found: drifted_accounts=%s unbalanced_txns=%s total=%d",
             check.drifted_accounts,

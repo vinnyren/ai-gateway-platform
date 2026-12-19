@@ -236,6 +236,8 @@ class QuoteIn(BaseModel):
     """按某个价目表版本试算一次调用：给 model 算售价，给 channel 算成本价，可同时给。"""
 
     usage: UsageIn
+    started_at: AwareDatetime | None = None
+    succeeded: bool = True
     model: str | None = None
     tier: str = "standard"
     customer_org_id: str | None = None

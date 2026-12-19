@@ -26,7 +26,7 @@ import redis.asyncio as redis
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from gw_contracts import ledger_store
+from gw_contracts import ledger_store, point_store
 from gw_contracts.billing_state import BillingState, Hold
 from gw_contracts.events import PrincipalKind, Reservation, UsageEvent, hold_settle_key
 from gw_domain.money import MICRO_PER_YUAN
@@ -74,7 +74,15 @@ def _channel_cost(event: UsageEvent, book: PriceBook | None, usage: Usage) -> in
 
 
 class Settler:
-    def __init__(self, engine: AsyncEngine, valkey: "redis.Redis") -> None:
+    def __init__(
+        self,
+        engine: AsyncEngine,
+        valkey: "redis.Redis",
+        *,
+        trial_point_orgs: frozenset[uuid.UUID] = frozenset(),
+    ) -> None:
+        # 仅用于隔离测试台的显式白名单。生产启动路径不传入该参数。
+        self.trial_point_orgs = trial_point_orgs
         self.engine = engine
         self.state = BillingState(valkey)
         self._books: dict[int, PriceBook] = {}
@@ -142,6 +150,8 @@ class Settler:
             if org is None:
                 logger.error("usage for unknown customer org %s call=%s", org_id, event.call_id)
                 return None
+            if org_id in self.trial_point_orgs:
+                await point_store.lock(conn, org_id)
             done = (
                 await conn.execute(
                     text(
@@ -185,7 +195,7 @@ class Settler:
         book = await self._book(conn, version) if version is not None else None
         usage = Usage(**event.usage.model_dump())
         rule = book.sell_rule(event.model, tier, event.principal_id) if book else None
-        bill = compute_amount(rule, usage) if rule is not None else 0
+        bill = book.billing.amount(rule, usage, event.succeeded) if book and rule else 0
         cost = _channel_cost(event, book, usage)
         response_cost = _response_cost_micros(event.response_cost)
         if rule is None:
@@ -204,12 +214,50 @@ class Settler:
                 uuid.UUID(str(basis.plan_bucket_id)),
                 basis.plan_field,
             )  # 预扣记在套餐桶上：按桶的计量单位记用量，不从余额扣
-            plan_units = actual_units(plan_unit, list_micros=bill, usage=usage)
+            if not book or not book.billing.waived(usage, event.succeeded):
+                plan_units = actual_units(plan_unit, list_micros=bill, usage=usage)
             bill = 0
         budget_at = from_ms(basis.created_ms) if basis else event.occurred_at
         spend_day = billing_date(budget_at)
+        quote = (
+            book.points.convert(
+                bill,
+                model=event.model,
+                channel=event.channel_id,
+                group=tier,
+                at=budget_at,
+                tokens=usage.total_tokens,
+            )
+            if book and rule
+            else None
+        )
         txn_id = None
-        if bill > 0:
+        org_id = uuid.UUID(event.principal_id)
+        snapshot = asdict(quote) if quote else None
+        if (
+            org_id in self.trial_point_orgs
+            and plan_unit is None
+            and quote
+            and snapshot
+            and version is not None
+        ):
+            await point_store.consume(
+                conn,
+                org_id,
+                key,
+                version,
+                quote,
+                event.model,
+                usage.total_tokens,
+                budget_at,
+                usage=event.usage.model_dump(),
+                group=tier,
+                channel=event.channel_id,
+                succeeded=event.succeeded,
+            )
+            snapshot["wallet"] = True
+            bill = 0
+        elif bill > 0:
             posted = await ledger_store.consume(
                 conn,
                 uuid.UUID(event.principal_id),
@@ -256,7 +304,7 @@ class Settler:
                 "day": spend_day,
                 "budget_at": budget_at,
                 "tags": list(basis.billing_tags) if basis else [],
-                "points": json.dumps(asdict(book.points.convert(bill))) if book and rule else None,
+                "points": json.dumps(snapshot) if snapshot else None,
                 "at": event.occurred_at,
             },
         )

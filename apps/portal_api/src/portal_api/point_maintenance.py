@@ -1,0 +1,45 @@
+"""本地试运行的对账与到期提醒。仅写站内信，无外部通知或支付。"""
+
+import uuid
+from datetime import datetime, timedelta
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from gw_contracts import point_store
+from gw_domain.plans import BILLING_TZ
+
+
+async def run(engine: AsyncEngine, now: datetime) -> int:
+    async with engine.connect() as db:
+        orgs = list(await db.scalars(text("SELECT DISTINCT org FROM point_txn")))
+    differences = 0
+    for org in orgs:
+        async with engine.begin() as db:
+            report = await point_store.reconcile(db, org, now, save=True)
+            if report.discrepancies:
+                differences += len(report.discrepancies)
+                continue
+            await point_store.expire(db, org, now)
+            for b in await point_store.batches(db, org):
+                if (
+                    b.source == "gift"
+                    and b.remaining
+                    and b.expires
+                    and now < b.expires <= now + timedelta(days=7)
+                ):
+                    await db.execute(
+                        text("""
+                        INSERT INTO customer_notification(id,customer_org_id,kind,title,body)
+                        VALUES (:id,:org,'points_expiring','试运行赠点即将到期',:body)
+                        ON CONFLICT(id) DO NOTHING
+                    """),
+                        {
+                            "id": uuid.uuid5(uuid.NAMESPACE_URL, f"point-expiry:{org}:{b.id}"),
+                            "org": org,
+                            "body": f"{b.remaining // 100}.{b.remaining % 100:02d} 赠送点点"
+                            f"将于 {b.expires.astimezone(BILLING_TZ):%Y-%m-%d %H:%M} 到期，"
+                            "仅限本地试运行。",
+                        },
+                    )
+    return differences

@@ -1,0 +1,238 @@
+"""点点账本。仅隔离环境的财务人员可以作试运行分录。"""
+
+import uuid
+from dataclasses import asdict
+from datetime import UTC, datetime
+from typing import Literal
+
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from gw_contracts import point_store
+from gw_domain.point_wallet import Batch, Entry, WalletError
+from gw_domain.points import PointQuote
+from gw_domain.price_book import PriceBook
+from gw_domain.pricing import Usage
+from portal_api import audit, customer
+from portal_api.api.deps import ActorDep, PrincipalDep, SessionDep, require, require_org
+from portal_api.api.schemas import UsageIn
+from portal_api.models import CustomerOrgStatus, PriceBookVersion
+from portal_api.price_book import latest
+
+router = APIRouter(prefix="/customer-orgs/{org_id}/point-wallet")
+
+
+class PointCommand(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    request_id: uuid.UUID
+    version: int = Field(gt=0, le=2147483647, strict=True)
+    kind: Literal[
+        "paid",
+        "gift",
+        "plan",
+        "addon",
+        "renew",
+        "upgrade",
+        "downgrade",
+        "refund",
+        "cancel",
+        "trial",
+    ]
+    units: int = Field(default=0, ge=0, le=10**10, strict=True)
+    unit: Literal["points", "requests", "tokens"] = "points"
+    price_micros: int = Field(default=0, ge=0, le=10**12, strict=True)
+    months: Literal[1, 3, 12] = 1
+    days: int = Field(default=30, ge=1, le=3650, strict=True)
+    batch: str = Field(default="", max_length=100)
+    model: str = Field(default="*", min_length=1, max_length=200)
+    name: str = Field(default="", max_length=64)
+    usage: UsageIn | None = None
+    channel: str = Field(default="", max_length=200)
+    succeeded: bool = True
+
+
+class PointTransaction(BaseModel):
+    key: str
+    kind: str
+    at: datetime
+    version: int
+    rate_id: int
+    rate: int
+    micros: int | None
+    quote: PointQuote | None
+    entries: list[Entry]
+
+
+class PointWallet(BaseModel):
+    trial_enabled: bool
+    current_version: int | None
+    batches: list[Batch]
+    transactions: list[PointTransaction]
+    frozen: bool
+    monthly_residue: dict[str, str]
+
+
+def _enabled(request: Request) -> bool:
+    return request.app.state.settings.env in {"dev", "test", "e2e"}
+
+
+async def _snapshot(session: AsyncSession, org_id: uuid.UUID, request: Request) -> PointWallet:
+    await point_store.lock(session, org_id)
+    args = {"org": org_id}
+    rows = await session.execute(
+        text("""
+        SELECT t.key,t.kind,t.at,t.version,t.rate_id,r.rate,f.micros,t.quote,
+            coalesce((SELECT jsonb_agg(jsonb_build_object(
+                'batch',e.batch,'units',e.units,'covered',e.covered) ORDER BY e.batch)
+                FROM point_entry e WHERE (e.org,e.key)=(t.org,t.key)), '[]'::jsonb) entries
+        FROM point_txn t JOIN point_rate r ON t.rate_id=r.id
+        LEFT JOIN point_funds f ON (f.org,f.key)=(t.org,t.key)
+        WHERE t.org=:org ORDER BY t.seq DESC LIMIT 100
+    """),
+        args,
+    )
+    monthly = await session.execute(
+        text("""
+        SELECT to_char(t.at AT TIME ZONE 'Asia/Shanghai','YYYY-MM') AS month_key,
+               sum(residue)::text residue
+        FROM point_rounding r JOIN point_txn t USING(org,key) WHERE org=:org
+        GROUP BY 1 ORDER BY 1 DESC LIMIT 12
+    """),
+        args,
+    )
+    version = await latest(session)
+    return PointWallet(
+        trial_enabled=_enabled(request),
+        current_version=version.version if version else None,
+        batches=await point_store.batches(session, org_id),
+        transactions=[PointTransaction.model_validate(row) for row in rows.mappings()],
+        frozen=bool(
+            await session.scalar(
+                text("SELECT 1 FROM point_check WHERE org=:org AND mismatches>0 LIMIT 1"), args
+            )
+        ),
+        monthly_residue={row.month_key: row.residue for row in monthly},
+    )
+
+
+@router.get("")
+async def read_wallet(
+    org_id: uuid.UUID, request: Request, session: SessionDep, principal: PrincipalDep
+) -> PointWallet:
+    await require_org(request, session, principal, org_id, "ledger", "read")
+    await customer.load_org(session, org_id)
+    return await _snapshot(session, org_id, request)
+
+
+@router.post("/orders")
+async def point_order(
+    org_id: uuid.UUID,
+    body: PointCommand,
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    actor: ActorDep,
+) -> PointWallet:
+    await require(request, session, principal, None, "ledger", "adjust_request")
+    if not _enabled(request):
+        raise HTTPException(403, "当前环境未开放点点试运行")
+    org = await customer.load_org(session, org_id, share=True)
+    if org.status != CustomerOrgStatus.ACTIVE:
+        raise HTTPException(409, "仅正常客户可参与试运行")
+    row = await session.get(PriceBookVersion, body.version)
+    if row is None:
+        raise HTTPException(404, "价目不存在")
+    book = PriceBook.parse(row.content)
+    key = f"trial:{body.request_id}"
+    await point_store.lock(session, org_id)
+    now = datetime.now(UTC)
+    try:
+        if body.kind == "trial":
+            if body.usage is None or sum(body.usage.model_dump().values()) > 10**9:
+                raise WalletError("请提供有效计量数据")
+            rule = book.sell_rule(body.model, org.price_tier, str(org_id))
+            if rule is None or (
+                body.channel
+                and (
+                    body.channel not in book.channels
+                    or book.channels[body.channel].model != body.model
+                )
+            ):
+                raise WalletError("缺少匹配的模型、渠道或价格等级")
+            usage = Usage(**body.usage.model_dump())
+            quote = book.points.convert(
+                book.billing.amount(rule, usage, body.succeeded),
+                model=body.model,
+                channel=body.channel,
+                group=org.price_tier,
+                at=now,
+                tokens=usage.total_tokens,
+            )
+            current = await latest(session)
+            if (not current or current.version != body.version) and not await session.scalar(
+                text("SELECT 1 FROM point_txn WHERE org=:org AND key=:key"),
+                {"org": org_id, "key": key},
+            ):
+                raise WalletError("价目已更新，请重新确认")
+            created = await point_store.consume(
+                session,
+                org_id,
+                key,
+                body.version,
+                quote,
+                body.model,
+                usage.total_tokens,
+                now,
+                trial=True,
+                usage=body.usage.model_dump(),
+                channel=body.channel,
+                group=org.price_tier,
+                succeeded=body.succeeded,
+            )
+        else:
+            if body.model != "*" and body.model not in book.models:
+                raise WalletError("套餐模型未定价")
+            order = point_store.Order(
+                **body.model_dump(exclude={"request_id", "usage", "channel", "succeeded"})
+            )
+            created = await point_store.order(session, org_id, key, order, now)
+    except WalletError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    if created:
+        await audit.append(
+            session,
+            actor,
+            f"point_trial.{body.kind}",
+            "customer_org",
+            str(org_id),
+            after=body.model_dump(mode="json"),
+        )
+    result = await _snapshot(session, org_id, request)
+    await session.commit()
+    return result
+
+
+@router.post("/reconcile")
+async def check_points(
+    org_id: uuid.UUID,
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    actor: ActorDep,
+) -> point_store.PointCheck:
+    await require(request, session, principal, None, "ledger", "adjust_request")
+    if not _enabled(request):
+        raise HTTPException(403, "当前环境未开放点点试运行")
+    await customer.load_org(session, org_id)
+    await point_store.lock(session, org_id)
+    now = datetime.now(UTC)
+    check = await point_store.reconcile(session, org_id, now, save=True)
+    if not check.discrepancies and await point_store.expire(session, org_id, now):
+        check = await point_store.reconcile(session, org_id, now, save=True)
+    await audit.append(
+        session, actor, "point_trial.reconcile", "customer_org", str(org_id), after=asdict(check)
+    )
+    await session.commit()
+    return check
