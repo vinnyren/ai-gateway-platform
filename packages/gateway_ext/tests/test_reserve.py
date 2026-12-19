@@ -149,9 +149,21 @@ async def test_department_keys_are_not_reserved(valkey: "redis.Redis") -> None:
         metadata={"kind": "internal", "token_id": "t", "department_id": "d"}, team_metadata={}
     )
     data = _data()
-    data["metadata"][BILLING_FIELD] = {"hold_id": "forged"}
+    data["metadata"][BILLING_FIELD] = {"hold_id": "forged", "price_version": 1}
     await reserver.reserve(auth, data)
-    assert BILLING_FIELD not in data["metadata"]
+    assert data["metadata"][BILLING_FIELD] == {"price_version": VERSION}
+    event = build_usage_event(
+        {
+            "litellm_params": {"metadata": data["metadata"]},
+            "standard_logging_object": {
+                "id": "r1",
+                "status": "success",
+                "call_type": "arerank",
+                "metadata": {"user_api_key_auth_metadata": auth.metadata},
+            },
+        }
+    )
+    assert event is not None and event.price_version == VERSION and event.hold_id is None
 
 
 async def test_fail_closed_when_valkey_is_down() -> None:
@@ -160,8 +172,8 @@ async def test_fail_closed_when_valkey_is_down() -> None:
         reserver = Reserver(broken, refresh_s=0)
         error = await _rejected(reserver, _auth(str(uuid.uuid4())), _data())
         assert (error.code, error.type) == ("503", "billing_unavailable")
-        # 部门令牌不经过 Valkey，照常放行
-        internal = SimpleNamespace(metadata={"kind": "internal"}, team_metadata={})
+        # 部门令牌查不到快照时仍放行
+        internal = SimpleNamespace(metadata={"kind": "internal", "department_id": "d"})
         await reserver.reserve(internal, _data())
     finally:
         await broken.aclose()

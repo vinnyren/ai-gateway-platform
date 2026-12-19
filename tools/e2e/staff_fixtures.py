@@ -17,9 +17,9 @@ from gw_contracts.content_archive import ContentKeyStore, KeyRing, ObjectStore, 
 from gw_contracts.events import ContentRecord, PrincipalKind
 from gw_domain.identity import resident_id_check
 from gw_domain.statements import Period
-from portal_api import audit, credit, ledger
+from portal_api import audit, budget_guard, credit, ledger
 from portal_api.content import ContentArchive
-from portal_api.models import CustomerOrg
+from portal_api.models import BudgetPeriod, CustomerOrg, Department
 
 Headers = Callable[[str, str], dict[str, str]]
 Kind = Literal[
@@ -28,6 +28,7 @@ Kind = Literal[
     "payments",
     "statement",
     "report",
+    "budget",
     "governance",
     "governance-split",
     "audit",
@@ -142,6 +143,36 @@ async def _seed(
             raise RuntimeError(f"fixture {path}: {response.status_code} {response.text}")
         return dict(response.json()) if response.content else {}
 
+    if kind == "budget":
+        name = f"预算核查组-{tag}"
+        dept = await post("/departments", "admin", {"name": name})
+        async with app.state.sessionmaker() as session, session.begin():
+            department = await session.get(Department, uuid.UUID(dept["id"]))
+            department.budget_period = BudgetPeriod.DAILY
+            department.budget_micros = 10_000_000
+        tz = app.state.settings.report_timezone
+        today = budget_guard.local_today(tz)
+        await app.state.clickhouse.insert(
+            "usage_daily",
+            [
+                {
+                    "day": today.isoformat(),
+                    "principal_kind": "department",
+                    "principal_id": dept["id"],
+                    "token_id": "budget-token",
+                    "model": "e2e-chat",
+                    "channel_id": "test-channel",
+                    "calls": 3,
+                    "cost_micros": 1_500_000,
+                    "cost_missing_calls": 2,
+                    "computed_at": datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S.000"),
+                }
+            ],
+        )
+        await budget_guard.enforce(
+            app.state.sessionmaker, app.state.litellm, app.state.clickhouse, today, tz
+        )
+        return data | {"dept": name}
     if kind == "employees":
         dept = await post("/departments", "admin", {"name": f"员工部-{tag}"})
         for n in range(32):

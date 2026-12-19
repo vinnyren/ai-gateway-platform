@@ -1,9 +1,11 @@
 from datetime import UTC, date, datetime
 from typing import Any
 
+import redis.asyncio as redis
+
 from gw_contracts.clickhouse import ClickHouse
 from gw_contracts.events import PrincipalKind, UsageEvent, UsageTokens
-from portal_worker.rollup import recent_window, rollup
+from portal_worker.rollup import UsageStream, recent_window, rollup
 from portal_worker.usage_sink import to_row
 
 TZ = "Asia/Shanghai"
@@ -122,3 +124,40 @@ async def test_rollup_distinguishes_free_from_missing_cost(ch: ClickHouse) -> No
     assert await ch.query(
         "SELECT calls, cost_micros, cost_missing_calls FROM usage_daily FINAL"
     ) == [{"calls": 3, "cost_micros": 1000, "cost_missing_calls": 1}]
+
+
+async def test_empty_days_have_markers_only_after_successful_rollup(ch: ClickHouse) -> None:
+    since, until = date(2026, 12, 12), date(2026, 12, 14)
+    await rollup(ch, since, until, TZ)
+    await rollup(ch, since, until, TZ)
+    assert await ch.query("SELECT day, timezone FROM usage_rollup_day FINAL ORDER BY day") == [
+        {"day": "2026-12-12", "timezone": TZ},
+        {"day": "2026-12-13", "timezone": TZ},
+    ]
+    assert await _daily(ch) == []
+
+
+async def test_stream_lag_and_pending_prevent_confirmation(
+    ch: ClickHouse,
+    valkey: "redis.Redis",
+    stream: str,
+) -> None:
+    queue = UsageStream(valkey, "guard", stream)
+    since, until = date(2026, 12, 12), date(2026, 12, 13)
+
+    async def confirmed() -> bool:
+        await rollup(ch, since, until, TZ, stream=queue)
+        [row] = await ch.query("SELECT stream_synced FROM usage_rollup_day FINAL")
+        return bool(row["stream_synced"])
+
+    assert not await confirmed()
+    await valkey.xgroup_create(stream, "guard", id="0", mkstream=True)
+    assert await confirmed()
+    key = await valkey.xadd(stream, {"event": "test"})
+    assert not await confirmed()
+    await valkey.xreadgroup("guard", "consumer", {stream: ">"}, count=1)
+    assert not await confirmed()
+    await valkey.xack(stream, "guard", key)
+    assert await confirmed()
+    await valkey.xadd(stream + ":dead", {"event": "malformed"})
+    assert not await confirmed()

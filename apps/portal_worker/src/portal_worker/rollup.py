@@ -11,10 +11,16 @@ usage_daily（ReplacingMergeTree，同一维度键保留最新一次计算）。
 import asyncio
 import contextlib
 import logging
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
+import redis.asyncio as redis
+
+from gw_contracts.billing_state import billing_lag
 from gw_contracts.clickhouse import ClickHouse
+from gw_contracts.events import USAGE_STREAM
+from portal_worker.stream_sink import DEAD_LETTER_SUFFIX
 
 logger = logging.getLogger("portal_worker.rollup")
 
@@ -71,15 +77,54 @@ WITH_ARCHIVING = (
 )
 
 
+@dataclass(frozen=True)
+class UsageStream:
+    client: "redis.Redis"
+    group: str
+    name: str = USAGE_STREAM
+
+    async def caught_up(self) -> bool:
+        """读取进度失败也允许生成报表，但预算决策不能视为零使用。"""
+        try:
+            if await billing_lag(self.client, self.name, self.group) != 0:
+                return False
+            pending = await self.client.xpending(self.name, self.group)
+            return pending["pending"] == 0 and not await self.client.xlen(
+                self.name + DEAD_LETTER_SUFFIX
+            )
+        except redis.RedisError:
+            logger.exception("cannot verify usage stream progress")
+            return False
+
+
 async def rollup(
-    ch: ClickHouse, since: date, until: date, tz: str, *, source: str = "usage_event FINAL"
+    ch: ClickHouse,
+    since: date,
+    until: date,
+    tz: str,
+    *,
+    source: str = "usage_event FINAL",
+    stream: UsageStream | None = None,
 ) -> None:
     """重算 [since, until) 各日（按 tz 切日）的汇总，替换区间内此前的全部汇总行。"""
     ZoneInfo(tz)  # 无效时区尽早报错
     run_at = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
+    synced = await stream.caught_up() if stream else False
     params = {"since": since.isoformat(), "until": until.isoformat(), "tz": tz, "run_at": run_at}
     await ch.command(_ROLLUP_SQL.replace("__SOURCE__", source), params=params)
     await ch.command(_PRUNE_SQL, params=params)
+    await ch.insert(
+        "usage_rollup_day",
+        (
+            {
+                "day": (since + timedelta(days=i)).isoformat(),
+                "timezone": tz,
+                "computed_at": run_at,
+                "stream_synced": synced,
+            }
+            for i in range((until - since).days)
+        ),
+    )
 
 
 def recent_window(tz: str, days: int, now: datetime | None = None) -> tuple[date, date]:
@@ -89,13 +134,13 @@ def recent_window(tz: str, days: int, now: datetime | None = None) -> tuple[date
 
 
 async def run_periodic(
-    ch: ClickHouse, stop: asyncio.Event, *, tz: str, days: int, interval: float
+    ch: ClickHouse, stop: asyncio.Event, *, tz: str, days: int, interval: float, stream: UsageStream
 ) -> None:
     """每 interval 秒重算最近 days 天，直到 stop。失败只记日志，下一轮重试。"""
     while not stop.is_set():
         since, until = recent_window(tz, days)
         try:
-            await rollup(ch, since, until, tz)
+            await rollup(ch, since, until, tz, stream=stream)
         except Exception:
             logger.exception("usage rollup %s..%s failed; will retry", since, until)
         with contextlib.suppress(TimeoutError):

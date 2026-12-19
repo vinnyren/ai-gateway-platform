@@ -9,15 +9,16 @@ from datetime import date, datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response, status
-from pydantic import BaseModel
-from sqlalchemy import select
+from pydantic import BaseModel, Field
+from sqlalchemy import String, cast, func, select
 
 from gw_contracts.clickhouse import ClickHouse, ClickHouseError
-from portal_api import audit, cost_report
+from portal_api import audit, budget_guard, cost_report
 from portal_api.api.deps import INTERNAL_CONTROL, ActorDep, PrincipalDep, SessionDep, require
 from portal_api.authz import departments_allowing
+from portal_api.budget_spend import PeriodSpend, period_spend
 from portal_api.cost_report import CostReport, Dimension
-from portal_api.models import Department
+from portal_api.models import AuditLog, BudgetPeriod, Department
 
 router = APIRouter(prefix="/api/v1/reports")
 
@@ -189,3 +190,112 @@ async def department_costs_csv(
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+class BudgetCheckOut(BaseModel):
+    id: int
+    department_id: uuid.UUID
+    name: str
+    period: BudgetPeriod
+    start: date
+    through: date
+    usage: PeriodSpend
+    suspended: bool
+    resolved: bool
+    note: str | None
+
+
+class BudgetCheckIn(BaseModel):
+    note: str = Field(min_length=1, max_length=2000, pattern=r"\S")
+
+
+def _check(row: AuditLog, department: Department) -> BudgetCheckOut:
+    return BudgetCheckOut.model_validate(
+        {
+            **(row.after or {}),
+            "id": row.id,
+            "name": department.name,
+            "suspended": department.budget_suspended,
+            "resolved": row.action == budget_guard.CLOSED,
+            "note": row.note or (row.after or {}).get("last_note"),
+        }
+    )
+
+
+@router.get("/budget-checks", dependencies=INTERNAL_CONTROL)
+async def budget_checks(
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    actor: ActorDep,
+) -> list[BudgetCheckOut]:
+    await require(request, session, principal, None, *PERMISSION)
+    latest = (
+        select(func.max(AuditLog.id))
+        .where(AuditLog.resource_type == budget_guard.CHECK_TYPE)
+        .group_by(AuditLog.resource_id)
+    )
+    rows = await session.execute(
+        select(AuditLog, Department)
+        .join(
+            Department, cast(Department.id, String) == AuditLog.after["department_id"].as_string()
+        )
+        .where(AuditLog.id.in_(latest), AuditLog.action != budget_guard.CLOSED)
+        .order_by(Department.budget_suspended.desc(), AuditLog.id.desc())
+    )
+    checks = [_check(row, department) for row, department in rows]
+    await audit.append(
+        session, actor, "budget_checks.read", "cost_report", "all", after={"rows": len(checks)}
+    )
+    await session.commit()
+    return checks
+
+
+@router.post("/budget-checks/{check_id}/verify", dependencies=INTERNAL_CONTROL)
+async def verify_budget_check(
+    check_id: int,
+    body: BudgetCheckIn,
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    actor: ActorDep,
+) -> BudgetCheckOut:
+    """重读任务对应账期的汇总。补齐后才关闭任务，停用与解封仍由预算任务执行。"""
+    await require(request, session, principal, None, *PERMISSION)
+    await require(request, session, principal, None, "budget", "approve")
+    row = await session.get(AuditLog, check_id)
+    if row is None or row.resource_type != budget_guard.CHECK_TYPE or not row.after:
+        raise HTTPException(404, "核查任务不存在")
+    department = await session.get(
+        Department, uuid.UUID(str(row.after["department_id"])), with_for_update=True
+    )
+    latest = await budget_guard.latest_check(session, row.resource_id)
+    if department is None or latest != row or row.action == budget_guard.CLOSED:
+        raise HTTPException(409, "核查任务已更新，请刷新后重试")
+    check = _check(row, department)
+    ch = request.app.state.clickhouse
+    if ch is None:
+        raise HTTPException(503, "未配置用量库")
+    try:
+        amounts = await period_spend(
+            ch,
+            [(check.department_id, check.start)],
+            check.through,
+            request.app.state.settings.report_timezone,
+        )
+    except ClickHouseError as exc:
+        raise HTTPException(503, "无法读取用量库") from exc
+    saved = await budget_guard.track_check(
+        session,
+        department,
+        amounts[department.id],
+        check.start,
+        check.through,
+        period=check.period,
+        actor=actor,
+        note=body.note.strip(),
+    )
+    assert saved is not None
+    result = _check(saved, department)
+    await session.commit()
+    return result

@@ -1,7 +1,7 @@
 """从 LiteLLM 回调参数构建结算事件（方案 5.5）。
 
-只读 StandardLoggingPayload（kwargs["standard_logging_object"]），它是 LiteLLM 给日志
-回调的稳定结构。字段来源由 P1 实测确认：
+预扣号和价目版本取自 pre-call 写入的 metadata。计量字段取自 LiteLLM 日志回调的
+StandardLoggingPayload（kwargs["standard_logging_object"]）。字段来源由 P1 实测确认：
 - 令牌 metadata：metadata.user_api_key_auth_metadata（门户签发 key 时写入）
 - 模型 / 渠道：model_group / model_id（即 model_info.id）
 - 用量：metadata.usage_object；prompt_tokens 含缓存，completion_tokens 含推理
@@ -71,7 +71,8 @@ def build_usage_event(kwargs: dict[str, Any]) -> UsageEvent | None:
         if payload.get("stream") is True and first is not None and start <= first < end:
             first_byte_ms = round((first - start) * 1000)
     cost = payload.get("response_cost")
-    stash = billing_stash(kwargs) if principal_kind is PrincipalKind.CUSTOMER_ORG else {}
+    stash = billing_stash(kwargs)
+    hold_id = stash.get("hold_id") if principal_kind is PrincipalKind.CUSTOMER_ORG else None
     version = stash.get("price_version")
     return UsageEvent(
         call_id=str(kwargs.get("litellm_call_id") or payload["id"]),
@@ -88,6 +89,6 @@ def build_usage_event(kwargs: dict[str, Any]) -> UsageEvent | None:
         occurred_at=occurred_at,
         duration_ms=duration_ms,
         first_byte_ms=first_byte_ms,
-        hold_id=str(stash["hold_id"]) if stash.get("hold_id") else None,
+        hold_id=str(hold_id) if hold_id else None,
         price_version=version if isinstance(version, int) else None,
     )

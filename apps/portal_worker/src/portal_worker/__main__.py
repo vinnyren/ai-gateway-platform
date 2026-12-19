@@ -35,7 +35,7 @@ from gw_contracts.litellm_admin import LiteLLMAdmin
 from gw_contracts.valkey import connect
 from portal_worker import audit_mirror, billing_sync, metrics, moderation_sink, price_sync
 from portal_worker.content_sink import ContentSink
-from portal_worker.rollup import rollup, run_periodic
+from portal_worker.rollup import UsageStream, rollup, run_periodic
 from portal_worker.settings import WorkerSettings
 from portal_worker.settlement import Settler
 from portal_worker.trace_sink import TraceSink
@@ -138,6 +138,7 @@ async def run(settings: WorkerSettings, stop: asyncio.Event | None = None) -> No
                     tz=settings.report_timezone,
                     days=settings.rollup_days,
                     interval=settings.rollup_interval_s,
+                    stream=UsageStream(valkey, settings.consumer_group),
                 )
             )
             group.create_task(
@@ -183,10 +184,18 @@ async def migrate_clickhouse(settings: WorkerSettings) -> list[str]:
 
 async def rollup_usage(settings: WorkerSettings, since: date, until: date | None) -> None:
     ch = _clickhouse(settings)
+    valkey = connect(settings.valkey_url)
     try:
         end = until or (datetime.now(ZoneInfo(settings.report_timezone)).date() + timedelta(days=1))
-        await rollup(ch, since, end, settings.report_timezone)
+        await rollup(
+            ch,
+            since,
+            end,
+            settings.report_timezone,
+            stream=UsageStream(valkey, settings.consumer_group),
+        )
     finally:
+        await valkey.aclose()
         await ch.aclose()
     logger.info("usage rollup recomputed %s..%s (%s)", since, end, settings.report_timezone)
 

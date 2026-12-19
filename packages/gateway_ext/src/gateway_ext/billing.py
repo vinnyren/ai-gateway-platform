@@ -108,7 +108,7 @@ class Reserver:
     async def reserve(
         self, user_api_key_dict: Any, data: dict[str, Any], *, input_only: bool = False
     ) -> None:
-        """客户组织令牌预扣；其他令牌直接返回。预扣失败时抛 ProxyException。"""
+        """客户组织令牌预扣，部门令牌只记录版本。预扣失败时抛 ProxyException。"""
         try:
             outcome = await self._reserve(user_api_key_dict, data, input_only=input_only)
         except ProxyException as exc:
@@ -126,6 +126,17 @@ class Reserver:
             if isinstance(metadata, dict):
                 metadata.pop(BILLING_FIELD, None)
         key_meta = getattr(user_api_key_dict, "metadata", None) or {}
+        if key_meta.get("kind") == "internal" and key_meta.get("department_id"):
+            try:
+                snapshot = await self._price_snapshot()
+            except Exception:
+                logger.warning(
+                    "department price snapshot unavailable; use event time", exc_info=True
+                )
+                return None
+            if snapshot is not None:
+                _stash(data, {"price_version": snapshot.version})
+            return None
         if key_meta.get("kind") != "customer":
             return None
         org_id = str(key_meta.get(CUSTOMER_ORG_FIELD) or "")
@@ -179,10 +190,7 @@ class Reserver:
             raise _reject(403, "account_inactive", "客户组织未开通或已停用")
         if result not in (ReserveResult.OK, ReserveResult.PLAN):
             raise _reject(503, "billing_unavailable", "预扣失败，请重试")
-        stash = {"hold_id": hold_id, "price_version": snapshot.version}
-        data.setdefault("metadata", {})[BILLING_FIELD] = stash
-        if isinstance(data.get("litellm_metadata"), dict):
-            data["litellm_metadata"][BILLING_FIELD] = stash
+        _stash(data, {"hold_id": hold_id, "price_version": snapshot.version})
         return "plan" if result is ReserveResult.PLAN else "ok"
 
     async def release_unused(self, kwargs: dict[str, Any]) -> None:
@@ -232,6 +240,12 @@ def _prompt_bytes(data: dict[str, Any]) -> int:
 
 def _reject(code: int, kind: str, message: str) -> ProxyException:
     return ProxyException(message=message, type=kind, param=None, code=code)
+
+
+def _stash(data: dict[str, Any], stash: dict[str, Any]) -> None:
+    data.setdefault("metadata", {})[BILLING_FIELD] = stash
+    if isinstance(data.get("litellm_metadata"), dict):
+        data["litellm_metadata"][BILLING_FIELD] = stash
 
 
 def billing_stash(kwargs: dict[str, Any]) -> dict[str, Any]:

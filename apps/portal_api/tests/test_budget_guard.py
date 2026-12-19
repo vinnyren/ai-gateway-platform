@@ -1,7 +1,7 @@
 """部门配额第二层：周期花费超出预算 → 停用 team 并告警；新周期或预算调高后恢复。"""
 
 import uuid
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -11,7 +11,8 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from gw_contracts.clickhouse import ClickHouse
-from portal_api.budget_guard import enforce, period_start
+from portal_api.budget_guard import enforce, local_today, period_start
+from portal_api.budget_spend import period_spend
 from portal_api.models import AuditLog, BudgetPeriod, Department
 from portal_api.projection import team_id_for
 
@@ -55,13 +56,22 @@ def _headers(idp: FakeIdP) -> None:
     _admin_headers.update(idp.headers(ADMIN, ["platform_admin"]))
 
 
-async def _usage(ch: ClickHouse, department_id: uuid.UUID, day: date, cost: int) -> None:
+async def _usage(
+    ch: ClickHouse,
+    department_id: uuid.UUID,
+    day: date,
+    cost: int,
+    *,
+    missing: int | None = None,
+    token: str | None = None,
+    at: str = "2026-12-16 10:00:00.000",
+) -> None:
     row: dict[str, Any] = {
         "principal_kind": "department",
         "principal_id": str(department_id),
         "day": day.isoformat(),
         "project_id": "",
-        "token_id": f"tok-{uuid.uuid4().hex[:6]}",
+        "token_id": token or f"tok-{uuid.uuid4().hex[:6]}",
         "employee_id": "",
         "model": "fake-chat",
         "channel_id": "chan-1",
@@ -73,7 +83,8 @@ async def _usage(ch: ClickHouse, department_id: uuid.UUID, day: date, cost: int)
         "output_tokens": 5,
         "reasoning_tokens": 0,
         "cost_micros": cost,
-        "computed_at": "2026-12-16 10:00:00.000",
+        "computed_at": at,
+        "cost_missing_calls": missing,
     }
     await ch.insert("usage_daily", [row])
 
@@ -229,3 +240,150 @@ async def test_over_budget_manual_block_is_not_claimed(
         )
     report = await enforce(sessionmaker, litellm.admin(), ch, TODAY)
     assert report.resumed == [] and team["blocked"] is True
+
+
+async def _marker(ch: ClickHouse, day: date, at: str) -> None:
+    await ch.insert(
+        "usage_rollup_day",
+        [
+            {
+                "day": day.isoformat(),
+                "timezone": "Asia/Shanghai",
+                "computed_at": at,
+                "stream_synced": True,
+            }
+        ],
+    )
+
+
+async def test_missing_marker_is_not_zero_and_all_days_must_be_covered(ch: ClickHouse) -> None:
+    dept = uuid.uuid4()
+    now = datetime(2026, 12, 16, 10, 0, tzinfo=UTC)
+    days = [(dept, TODAY - timedelta(days=1))]
+
+    async def synced() -> bool:
+        return (await period_spend(ch, days, TODAY, now=now))[dept].complete
+
+    empty = (await period_spend(ch, days, TODAY, now=now))[dept]
+    assert not empty.complete and empty.computed_at is None
+    await _marker(ch, TODAY, "2026-12-16 09:20:00.000")
+    await _marker(ch, TODAY - timedelta(days=1), "2026-12-15 15:59:59.000")
+    assert not await synced()
+    await _marker(ch, TODAY - timedelta(days=1), "2026-12-15 16:00:00.000")
+    assert not await synced()
+    await _marker(ch, TODAY, "2026-12-16 09:59:00.000")
+    confirmed = (await period_spend(ch, days, TODAY, now=now))[dept]
+    assert confirmed.complete and confirmed.calls == 0 and confirmed.cost_micros == 0
+    assert confirmed.computed_at == now - timedelta(minutes=1)
+    assert not (await period_spend(ch, days, TODAY, "UTC", now=now))[dept].complete
+    await ch.insert(
+        "usage_event",
+        [
+            {
+                "principal_kind": "department",
+                "principal_id": str(dept),
+                "call_id": "late",
+                "occurred_at": "2026-12-15 03:40:00.000",
+                "ingested_at": "2026-12-16 09:59:30.000",
+                "cost_reported": True,
+            }
+        ],
+    )
+    assert not await synced()
+
+
+async def test_gap_stays_suspended_and_budget_raise_must_cover_previous_spend(
+    client: httpx.AsyncClient,
+    sessionmaker: async_sessionmaker[AsyncSession],
+    litellm: FakeLiteLLM,
+    ch: ClickHouse,
+) -> None:
+    dept = await _department(client, sessionmaker, "财务部", 100, BudgetPeriod.MONTHLY)
+    await _usage(ch, dept, TODAY, 200, token="one", missing=0)
+    await _usage(ch, dept, TODAY, 0, token="two", missing=1)
+    await _usage(ch, dept, TODAY, 0, token="three")
+    report = await enforce(sessionmaker, litellm.admin(), ch, TODAY)
+    assert report.verification == report.suspended == [dept]
+    await _usage(ch, dept, TODAY, 0, token="one", missing=0, at="2026-12-16 10:01:00.000")
+    async with sessionmaker() as session, session.begin():
+        await session.execute(
+            update(Department).where(Department.id == dept).values(budget_micros=150)
+        )
+    report = await enforce(sessionmaker, litellm.admin(), ch, TODAY)
+    assert report.still_suspended == [dept] and not report.resumed
+    assert litellm.teams[team_id_for(dept)]["blocked"]
+    report = await enforce(sessionmaker, litellm.admin(), ch, date(2027, 1, 1))
+    assert report.resumed == [dept] and report.verification == [dept]
+
+
+async def test_period_reset_cannot_release_again_after_a_new_overrun(
+    client: httpx.AsyncClient,
+    sessionmaker: async_sessionmaker[AsyncSession],
+    litellm: FakeLiteLLM,
+    ch: ClickHouse,
+) -> None:
+    dept = await _department(client, sessionmaker, "统计部", 100, BudgetPeriod.MONTHLY)
+    january = date(2027, 1, 1)
+    await _usage(ch, dept, TODAY, 200)
+    await _usage(ch, dept, january, 150, token="one")
+    assert (await enforce(sessionmaker, litellm.admin(), ch, TODAY)).suspended == [dept]
+    assert (await enforce(sessionmaker, litellm.admin(), ch, january)).still_suspended == [dept]
+    await _usage(ch, dept, january, 0, token="one", at="2027-01-02 00:00:00.000")
+    assert (await enforce(sessionmaker, litellm.admin(), ch, january)).still_suspended == [dept]
+
+
+async def test_verification_queue_rechecks_without_unblocking_and_rejects_stale_actions(
+    report_client: httpx.AsyncClient,
+    sessionmaker: async_sessionmaker[AsyncSession],
+    litellm: FakeLiteLLM,
+    ch: ClickHouse,
+    idp: FakeIdP,
+) -> None:
+    client = report_client
+    dept = await _department(client, sessionmaker, "核查部", 100, BudgetPeriod.DAILY)
+    day = local_today("Asia/Shanghai") - timedelta(days=1)
+    initial = (datetime.now(UTC) - timedelta(seconds=5)).strftime("%Y-%m-%d %H:%M:%S.000")
+    await _usage(ch, dept, day, 200, token="known", at=initial, missing=0)
+    await _usage(ch, dept, day, 0, token="missing", at=initial, missing=1)
+    await _usage(ch, dept, day, 0, token="unknown", at=initial)
+    await enforce(sessionmaker, litellm.admin(), ch, day)
+    path = "/api/v1/reports/budget-checks"
+    finance = idp.headers("reviewer", ["finance"])
+    auditor = idp.headers("reader", ["auditor"])
+    assert (await client.get(path, headers=idp.headers("d", ["dept_admin"]))).status_code == 403
+    [task] = (await client.get(path, headers=auditor)).json()
+    assert task["suspended"] and not task["resolved"]
+    assert task["usage"]["cost_missing_calls"] == task["usage"]["cost_unknown_calls"] == 1
+    assert task["usage"]["cost_micros"] == 200
+    await enforce(sessionmaker, litellm.admin(), ch, day)
+    assert (await client.get(path, headers=finance)).json() == [task]
+    url = f"{path}/{task['id']}/verify"
+    payload = {"note": "等待明细补报"}
+    assert (await client.post(url, headers=auditor, json=payload)).status_code == 403
+    assert (await client.post(url, headers=finance, json={"note": " "})).status_code == 422
+    checked = (await client.post(url, headers=finance, json=payload)).json()
+    assert not checked["resolved"] and checked["note"] == payload["note"]
+    assert (await client.post(url, headers=finance, json=payload)).status_code == 409
+    at = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S.000")
+    for token in ("known", "missing", "unknown"):
+        await _usage(ch, dept, day, 0, token=token, at=at, missing=0)
+        await ch.insert(
+            "usage_event",
+            [
+                {
+                    "principal_kind": "department",
+                    "principal_id": str(dept),
+                    "call_id": token,
+                    "occurred_at": f"{day} 02:00:00.000",
+                    "ingested_at": initial,
+                    "cost_reported": True,
+                }
+            ],
+        )
+    await _marker(ch, day, at)
+    url = f"{path}/{checked['id']}/verify"
+    resolved = (await client.post(url, headers=finance, json={"note": "已补齐"})).json()
+    assert resolved["resolved"] and resolved["usage"]["synchronized"]
+    assert await _suspended(sessionmaker, dept)
+    assert (await client.get(path, headers=finance)).json() == []
+    assert (await enforce(sessionmaker, litellm.admin(), ch, day)).resumed == [dept]

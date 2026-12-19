@@ -55,6 +55,23 @@ class Settled:
     occurred_at: datetime | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class DepartmentCost:
+    price_version: int | None
+    cost_micros: int | None
+
+
+def _channel_cost(event: UsageEvent, book: PriceBook | None, usage: Usage) -> int | None:
+    rule = book.cost_rule(event.channel_id) if book else None
+    response = _response_cost_micros(event.response_cost)
+    if rule is None:
+        return response
+    cost = compute_amount(rule, usage)
+    if response is not None:
+        metrics.compare_cost(cost, response)
+    return cost
+
+
 class Settler:
     def __init__(self, engine: AsyncEngine, valkey: "redis.Redis") -> None:
         self.engine = engine
@@ -71,7 +88,9 @@ class Settler:
             self._books[version] = PriceBook.parse(content)  # 版本不可变，可以一直缓存
         return self._books[version]
 
-    async def _fallback_version(self, conn: AsyncConnection, at: datetime) -> int | None:
+    async def _fallback_version(
+        self, conn: AsyncConnection, at: datetime, *, customer: bool = True
+    ) -> int | None:
         version = await conn.scalar(
             text(
                 "SELECT version FROM price_book WHERE published_at <= :at"
@@ -79,9 +98,25 @@ class Settler:
             ),
             {"at": at},
         )
-        if version is None:  # 调用早于第一个版本（时钟偏差）：用最早的版本
+        if version is None and customer:  # 调用早于第一个版本（时钟偏差）：用最早的版本
             version = await conn.scalar(text("SELECT min(version) FROM price_book"))
         return None if version is None else int(version)
+
+    async def department_cost(self, event: UsageEvent) -> DepartmentCost:
+        """只查渠道成本。旧事件和快照不可用时取调用发生前已发布的版本。"""
+        assert event.principal_kind is PrincipalKind.DEPARTMENT
+        version = event.price_version
+        if version is None or version not in self._books:
+            async with self.engine.connect() as conn:
+                if version is None:
+                    version = await self._fallback_version(conn, event.occurred_at, customer=False)
+                if version is not None and await self._book(conn, version) is None:
+                    logger.error("department price version %s missing", version)
+                    return DepartmentCost(version, None)
+        book = self._books.get(version) if version is not None else None
+        return DepartmentCost(
+            version, _channel_cost(event, book, Usage(**event.usage.model_dump()))
+        )
 
     async def settle(self, event: UsageEvent) -> Settled | None:
         """结算一个客户组织事件；组织不存在时返回 None（记错误、不入账）。"""
@@ -149,11 +184,8 @@ class Settler:
         usage = Usage(**event.usage.model_dump())
         rule = book.sell_rule(event.model, tier, event.principal_id) if book else None
         bill = compute_amount(rule, usage) if rule is not None else 0
-        cost_rule = book.cost_rule(event.channel_id) if book else None
+        cost = _channel_cost(event, book, usage)
         response_cost = _response_cost_micros(event.response_cost)
-        cost = compute_amount(cost_rule, usage) if cost_rule is not None else response_cost
-        if cost_rule is not None and response_cost is not None and cost is not None:
-            metrics.compare_cost(cost, response_cost)
         if rule is None:
             logger.error(
                 "unpriced customer usage: model=%s tier=%s version=%s call=%s",

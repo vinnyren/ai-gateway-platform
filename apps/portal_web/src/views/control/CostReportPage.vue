@@ -92,7 +92,7 @@ const columns = computed(() => [
   <section class="flex flex-col gap-4">
     <div>
       <h1 class="text-xl font-semibold">成本报表</h1>
-      <p class="text-sm text-muted-foreground">按报表时区自然月统计，阶梯价与按次费须另核对。不选部门时为全公司（需全局查看权限）。</p>
+      <p class="text-sm text-muted-foreground">按报表时区自然月统计。部门成本按调用时的渠道价计算，未定价时采用上游回报。不选部门时为全公司（需全局查看权限）。</p>
     </div>
     <div class="flex flex-wrap items-end gap-2">
       <label class="flex flex-col gap-1 text-xs">月份<input v-model="month" type="month" class="h-9 rounded border bg-card px-2 text-sm" /></label>

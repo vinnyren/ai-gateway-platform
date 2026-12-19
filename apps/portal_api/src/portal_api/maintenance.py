@@ -181,7 +181,11 @@ async def budget_guard(settings: Settings) -> int:
     )
     try:
         report = await enforce(
-            make_sessionmaker(engine), litellm, ch, local_today(settings.report_timezone)
+            make_sessionmaker(engine),
+            litellm,
+            ch,
+            local_today(settings.report_timezone),
+            settings.report_timezone,
         )
     finally:
         await ch.aclose()
@@ -189,13 +193,14 @@ async def budget_guard(settings: Settings) -> int:
         await engine.dispose()
     logger.info(
         "budget-guard done: checked=%d suspended=%d resumed=%d still_suspended=%d "
-        "manually_blocked=%d failed=%d",
+        "manually_blocked=%d failed=%d verification=%d",
         report.checked,
         len(report.suspended),
         len(report.resumed),
         len(report.still_suspended),
         len(report.manually_blocked),
         len(report.failed),
+        len(report.verification),
     )
     # 新停用或网关调用失败时非零退出，让 CronJob 告警
     return 1 if report.alert else 0

@@ -8,13 +8,14 @@ import { formatMicros } from '../../format'
 import ActionDialog from '../../staff/ActionDialog.vue'
 import { flattenTree, subtreeIds } from '../../staff/departments'
 import { useStaff } from '../../staff/perms'
+import BudgetChecks from './BudgetChecks.vue'
 import DepartmentDetail from './DepartmentDetail.vue'
 
 // 下拉选项的值不能是空串
 const NO_PARENT = 'none'
 
 const queryClient = useQueryClient()
-const { can } = useStaff()
+const { can, me } = useStaff()
 const departments = useQuery({ queryKey: ['departments'], queryFn: () => unwrap(api.GET('/api/v1/departments')) })
 const tree = computed(() => flattenTree(departments.data.value ?? []))
 const selected = ref<string | null>(null)
@@ -63,6 +64,7 @@ const movable = computed(() => (current.value ? subtreeIds(departments.data.valu
         <label v-if="can('department:update')" class="flex flex-col gap-1 text-sm">上级部门<SSelect v-model="parent" :items="parentItems" /></label>
       </ActionDialog>
     </div>
+    <BudgetChecks v-if="me.data.value?.global_permissions?.includes('cost_report:read')" />
     <SAlert v-if="departments.isError.value" color="destructive" :description="errorText(departments.error.value)" />
     <SEmpty v-if="departments.data.value && tree.length === 0" title="没有可见的部门" />
     <div v-else class="department-layout flex gap-4">
