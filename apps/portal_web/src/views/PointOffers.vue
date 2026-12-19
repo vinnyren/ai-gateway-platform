@@ -1,0 +1,148 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { useQuery } from '@tanstack/vue-query'
+import { api, errorText, unwrap, type Schemas } from '../api/client'
+import { formatMicros, formatTime } from '../format'
+import ActionDialog from '../staff/ActionDialog.vue'
+import { useLatestPriceBook } from '../staff/perms'
+
+type Offer = Schemas['OfferOut']
+type Order = Schemas['Subscribe']
+const props = defineProps<{orgId?:string;publish?:boolean;retire?:boolean}>()
+const emit = defineEmits<{changed:[]}>()
+const shelf = useQuery({
+  queryKey:['point-offers',computed(()=>props.orgId ?? 'staff')],
+  queryFn:()=>unwrap(api.GET('/api/v1/point-offers',{params:{query:{org_id:props.orgId}}}))
+})
+const {content} = useLatestPriceBook(() => Boolean(props.publish))
+const visible = computed(() => (shelf.data.value?.offers ?? []).filter(o => !props.orgId || !o.retired ||
+  shelf.data.value?.subscriptions.some(s => s.offer===o.id && (s.current || Date.parse(s.starts)>Date.now()))))
+const active = computed(() => shelf.data.value?.subscriptions.find(s => s.current))
+const next = computed(() => shelf.data.value?.subscriptions.find(s => Date.parse(s.starts)>Date.now()))
+const title = (id:string) => visible.value.find(o=>o.id===id)?.name
+function display(unit:string,n:number) {
+  return unit==='points' ? (n/100).toFixed(2)+' 点' : n.toLocaleString()+(unit==='requests'?' 次':' token')
+}
+function defaults(): Schemas['OfferIn'] {
+  return {name:'',model:'*',unit:'requests',quantity:1000,price_micros:30000000,months:1,trial_days:7,trial_quantity:10}
+}
+const form = ref(defaults())
+const price = ref(30)
+const error = computed(() => {
+  const f=form.value
+  if (!f.name.trim() || !(price.value>0) || !(f.quantity>0)) return '请填写名称、售价和正式额度。'
+  if (f.trial_quantity>f.quantity || Boolean(f.trial_quantity)!==Boolean(f.trial_days)) return '试用天数和额度应同时填写。试用额度不能超过正式额度。'
+  return ''
+})
+async function publishOffer() {
+  const unit = form.value.unit==='points'?100:1
+  await unwrap(api.POST('/api/v1/point-offers',{body:{
+    ...form.value,price_micros:Math.round(price.value*1e6),quantity:Math.round(form.value.quantity*unit),
+    trial_quantity:Math.round(form.value.trial_quantity*unit)
+  }}))
+  await shelf.refetch()
+}
+async function retireOffer(o:Offer) {
+  await unwrap(api.POST('/api/v1/point-offers/{offer_id}/retire',{params:{path:{offer_id:o.id}}}))
+  await shelf.refetch()
+}
+const message = ref('')
+async function subscribe(o:Offer, action:Order['action']) {
+  const previous = action==='purchase' || action==='trial'?'':active.value?.key ?? ''
+  const slot=JSON.stringify(['trial-offer',props.orgId,o.id,action,previous,shelf.data.value?.version])
+  const key = sessionStorage.getItem(slot) ?? crypto.randomUUID()
+  sessionStorage.setItem(slot,key)
+  await unwrap(api.POST('/api/v1/customer-orgs/{org_id}/point-subscriptions',{
+    params:{path:{org_id:props.orgId!}},body:{request_id:key,version:shelf.data.value!.version!,offer:o.id,previous,action}
+  }))
+  sessionStorage.removeItem(slot)
+  message.value = '已更新「'+o.name+'」的试运行订阅'
+  await shelf.refetch()
+  emit('changed')
+}
+</script>
+
+<template>
+  <section v-if="shelf.error.value || (shelf.data.value?.enabled && (!orgId || visible.length))" class="offers work-panel p-5" aria-label="点点套餐货架">
+    <header>
+      <h2>点点套餐 · 本地试运行</h2>
+      <SButton variant="ghost" size="sm" @click="shelf.refetch()">刷新货架</SButton>
+      <ActionDialog v-if="publish" label="上架试运行套餐" :field="null" :ready="!error"
+        description="仅供本地试用。每个组织对每款套餐有一次试用机会。上架后要调价，请发布新套餐并下架原套餐。"
+        @open="form=defaults();price=30" :action="publishOffer">
+        <div class="fields">
+          <label>套餐名称<input v-model.trim="form.name" maxlength="100" required /></label>
+          <label>模型范围<select v-model="form.model"><option value="*">全部已定价模型</option>
+            <option v-for="m in Object.keys(content?.models ?? {})" :key="m" :value="m">{{ m }}</option>
+          </select></label>
+          <label>计量单位<select v-model="form.unit">
+            <option value="requests">调用次数</option><option value="tokens">Token</option><option value="points">点点</option>
+          </select></label>
+          <label>订阅周期<select v-model="form.months">
+            <option :value="1">月</option><option :value="3">季</option><option :value="12">年</option>
+          </select></label>
+          <label>售价（元）<input v-model.number="price" type="number" required min="0.01" step="0.01" /></label>
+          <label>正式额度<input v-model.number="form.quantity" type="number" required :min="form.unit==='points'?0.01:1" :step="form.unit==='points'?0.01:1" /></label>
+          <label>试用天数<input v-model.number="form.trial_days" type="number" min="0" max="30" required /></label>
+          <label>试用额度<input v-model.number="form.trial_quantity" type="number" min="0" :step="form.unit==='points'?0.01:1" required /></label>
+          <p>试用与正式额度使用相同单位。试用天数和额度都填 0 即不提供试用。套餐期满不滚存。</p>
+          <span v-if="error" class="text-destructive">{{error}}</span>
+        </div>
+      </ActionDialog>
+    </header>
+    <p>本地订阅只记录模拟收付，不会扣除现金。用完后依次扣加量包、赠送点点和付费点点。到期不滚存，续订或降级从下周期生效。</p>
+    <SAlert v-if="shelf.error.value" color="destructive" :description="errorText(shelf.error.value)" />
+    <p v-if="message" role="status">{{ message }}</p>
+    <p v-if="next">下一周期已安排「{{ title(next.offer) }}」，{{ formatTime(next.starts) }} 生效。</p>
+    <div class="grid-offers">
+      <article v-for="o in visible" :key="o.id" :aria-label="o.name">
+        <h3>{{ o.name }} <span v-if="o.retired"> · 已下架</span></h3>
+        <b>{{ formatMicros(o.price_micros) }} / {{ o.months }} 个月</b>
+        <p>{{ o.model==='*'?'全部模型':o.model }} · {{ display(o.unit,o.quantity) }}</p>
+        <p v-if="o.trial_days">试用 {{ o.trial_days }} 天 · {{ display(o.unit,o.trial_quantity) }}</p>
+        <template v-if="orgId && shelf.data.value?.version">
+          <div v-if="!active && !o.retired" class="buttons">
+            <ActionDialog v-if="o.trial_days && !shelf.data.value.tried.includes(o.id)" label="开始试用" :field="null"
+              :description="'立即开通 '+o.trial_days+' 天试用，到期不自动续费。'" :action="()=>subscribe(o,'trial')" />
+            <ActionDialog label="模拟订阅" :field="null" :description="'即日起在试运行账本登记 '+formatMicros(o.price_micros)" :action="()=>subscribe(o,'purchase')" />
+          </div>
+          <template v-if="active?.offer===o.id">
+            <progress :value="active.remaining" :max="active.quantity" aria-label="剩余额度"></progress>
+            <p>{{ active.action==='trial'?'试用中':'生效中' }} · 剩余 {{ display(o.unit,active.remaining) }} · 至 {{ formatTime(active.expires) }}</p>
+            <div class="buttons">
+              <ActionDialog v-if="active.action==='trial' && !o.retired" label="转正式订阅" :field="null"
+                :description="'结束试用，按 '+formatMicros(o.price_micros)+' 重新计算正式周期。'" :action="()=>subscribe(o,'upgrade')" />
+              <ActionDialog v-if="!next && !o.retired && active.action!=='trial'" label="续订一期" :field="null"
+                :description="'按 '+formatMicros(o.price_micros)+' 续订，当前周期到期后生效。'" :action="()=>subscribe(o,'renew')" />
+              <ActionDialog v-if="active.remaining" label="退订试运行套餐" color="destructive" :field="null"
+                :description="'立即终止当前批次，按未用额度比例退回模拟金额 '+formatMicros(active.cancel_micros)+'。已安排的下一期保持不变。'"
+                :action="()=>subscribe(o,'cancel')" />
+            </div>
+          </template>
+          <template v-else-if="active && !next && !o.retired">
+            <ActionDialog v-if="o.price_micros > active.price_micros && active.remaining" label="立即升级" :field="null"
+              :description="'剩余周期与未用额度取较低值抵扣，预计补差 '+formatMicros(o.price_micros-active.credit_micros)+'，以确认时刻为准。'"
+              :action="()=>subscribe(o,'upgrade')" />
+            <ActionDialog v-if="o.price_micros < active.price_micros" label="下周期降级" :field="null"
+              :description="'按 '+formatMicros(o.price_micros)+' 预订下一期，当前批次仍可使用至到期。'" :action="()=>subscribe(o,'downgrade')" />
+          </template>
+        </template>
+        <ActionDialog v-if="retire && !o.retired" label="下架试运行套餐" :field="null" color="destructive"
+          description="停止新增订阅，原批次在有效期内仍能使用、升级或退订。" :action="()=>retireOffer(o)" />
+      </article>
+    </div>
+  </section>
+</template>
+<style scoped>
+.offers {display:grid;gap:10px;font-size:13px;overflow-wrap:anywhere}
+header,.buttons {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+h2 {font-weight:600;font-size:16px;margin-right:auto}
+h3 {font-weight:600}
+.grid-offers,.fields {display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}
+.fields {font-size:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr))}
+.fields p,.fields span {grid-column:1/-1}
+input,select {display:block;margin-top:4px;padding:7px;border:1px solid hsl(var(--input));background:hsl(var(--background));width:100%;border-radius:6px}
+article {border:1px solid hsl(var(--border));border-radius:8px;padding:12px;display:grid;gap:8px;align-content:start}
+p {color:hsl(var(--muted-foreground))}
+progress {width:100%}
+</style>

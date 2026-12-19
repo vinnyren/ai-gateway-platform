@@ -11,7 +11,7 @@ from sqlalchemy import select
 
 from gw_domain.ledger import Account, customer_view
 from portal_api import approvals, customer, ledger
-from portal_api.api import closing_routes, point_routes
+from portal_api.api import closing_routes, commerce_routes, digest_routes, offer_routes, point_routes
 from portal_api.api.deps import ActorDep, PrincipalDep, SessionDep, require, require_org
 from portal_api.api.schemas import ApprovalOut, BalanceOut, LedgerAdjustIn, LedgerEntryOut
 from portal_api.models import Approval, LedgerAccount, LedgerEntry, LedgerTxn
@@ -19,6 +19,9 @@ from portal_api.models import Approval, LedgerAccount, LedgerEntry, LedgerTxn
 router = APIRouter(prefix="/api/v1")
 router.include_router(closing_routes.router)
 router.include_router(point_routes.router)
+router.include_router(commerce_routes.router)
+router.include_router(offer_routes.router)
+router.include_router(digest_routes.router)
 
 _NAMES = {
     Account.ORG_PAID: "paid",

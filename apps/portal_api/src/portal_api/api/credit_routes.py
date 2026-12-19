@@ -3,6 +3,7 @@
 授信设置、账单核销、逾期豁免都走通用审批（/api/v1/approvals/{id}/approve）。
 """
 
+import asyncio
 import io
 import uuid
 from datetime import UTC
@@ -10,6 +11,7 @@ from datetime import UTC
 from fastapi import APIRouter, HTTPException, Request, Response, status
 from openpyxl import Workbook
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from portal_api import approvals
 from portal_api.api.deps import ActorDep, PrincipalDep, SessionDep, require, require_org
@@ -125,6 +127,10 @@ async def export_statement(
     """账单 Excel：账单信息、按模型的调用汇总、核销记录。开票线下人工处理。"""
     statement = await load_statement(session, statement_id)
     await require_org(request, session, principal, statement.customer_org_id, "statement", "read")
+    return await statement_file(session, statement)
+
+
+async def statement_file(session: AsyncSession, statement: MonthlyStatement) -> Response:
     org = await session.get(CustomerOrg, statement.customer_org_id)
     assert org is not None
     usage = statement.usage_summary
@@ -172,7 +178,13 @@ async def export_statement(
             )
         )
     buffer = io.BytesIO()
-    book.save(buffer)
+    # 组织名、模型与核销凭据都来自外部输入，写为文本，避免打开账单时执行公式。
+    for tab in book.worksheets:
+        for cells in tab.iter_rows():
+            for cell in cells:
+                if cell.data_type == "f":
+                    cell.data_type = "s"
+    await asyncio.to_thread(book.save, buffer)
     name = f"statement-{statement.period}-{statement.customer_org_id}.xlsx"
     return Response(
         buffer.getvalue(),

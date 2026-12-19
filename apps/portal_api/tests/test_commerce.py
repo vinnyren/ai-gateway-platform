@@ -1,0 +1,267 @@
+"""客户提交与财务处理使用不同登录身份和真实 PostgreSQL。"""
+
+import asyncio
+import uuid
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import httpx
+from portal_fakes import FakeIdP
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from test_credit_api import _consume, _org
+from test_plans_api import _active_org
+from test_price_book_api import _content, _publish
+
+from gw_contracts import point_store
+from gw_domain.statements import Period
+from portal_api import credit, ledger
+
+
+async def test_monthly_invoice_reconciles_red_receipt_and_prevents_duplicate(
+    client: httpx.AsyncClient,
+    idp: FakeIdP,
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    org = await _org(client, idp, sessionmaker, "alice", 50000000)
+    await _consume(sessionmaker, org, 12500007)
+    period = Period.of(credit.today_bj())
+    await credit.issue_statements(sessionmaker, period, period.end + timedelta(hours=1))
+    own = idp.customer_headers("alice")
+    other = idp.customer_headers("bob")
+    fin = idp.headers("finance", ["finance"])
+    [bill] = (await client.get(f"/api/v1/customer-orgs/{org}/statements", headers=own)).json()
+    data = {"request_id": str(uuid.uuid4()), "title": "示例公司", "statement_id": bill["id"]}
+    url = f"/api/v1/customer-orgs/{org}/invoices"
+    assert (await client.post(url, headers=other, json=data)).status_code == 403
+    invoices = await asyncio.gather(
+        *(
+            client.post(url, headers=own, json={**data, "request_id": str(uuid.uuid4())})
+            for _ in range(2)
+        )
+    )
+    assert sorted(r.status_code for r in invoices) == [200, 409]
+    item = next(i.json() for i in invoices if i.status_code == 200)
+    ref = f"{url}/{item}"
+    issue = {"action": "issue", "reference": "ORIGINAL", "note": "已核对"}
+    assert (await client.post(ref, headers=own, json=issue)).status_code == 403
+    assert (await client.post(ref, headers=fin, json=issue)).status_code == 200
+    assert (await client.post(ref, headers=fin, json=issue)).status_code == 409
+    query = f"/api/v1/commerce?org_id={org}"
+    [issued] = (await client.get(query, headers=own)).json()["invoices"]
+    assert issued["micros"] == issued["net_micros"] == 12500000
+    assert (
+        await client.post(ref, headers=own, json={"action": "reverse_request", "note": "抬头错误"})
+    ).status_code == 200
+    assert (
+        await client.post(ref, headers=fin, json={**issue, "action": "reverse"})
+    ).status_code == 409
+    red = {"action": "reverse", "reference": "RED", "note": "完成红冲"}
+    assert (await client.post(ref, headers=fin, json=red)).status_code == 200
+    [reversed_] = (await client.get(query, headers=own)).json()["invoices"]
+    assert reversed_["net_micros"] == 0 and reversed_["red_receipt"] == "RED"
+    assert (await client.post(url, headers=own, json=data)).status_code == 200
+
+
+async def test_ticket_assignment_sla_customer_isolation_and_checked_compensation(
+    client: httpx.AsyncClient,
+    idp: FakeIdP,
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    org = await _active_org(client, idp, sessionmaker, "alice")
+    own = idp.customer_headers("alice")
+    fin = idp.headers("finance", ["finance"])
+    checker = idp.headers("admin", ["platform_admin"])
+    url = f"/api/v1/customer-orgs/{org}/tickets"
+    data = {
+        "request_id": str(uuid.uuid4()),
+        "severity": "critical",
+        "subject": "失败",
+        "note": "待核查",
+    }
+    assert (
+        await client.post(url, headers=own, json={**data, "call_id": "absent"})
+    ).status_code == 404
+    for _ in range(2):
+        result = await client.post(url, headers=own, json=data)
+        assert result.status_code == 200, result.text
+    ref = url + "/" + data["request_id"]
+    await client.get("/api/v1/me", headers=fin)
+    board = (await client.get("/api/v1/commerce", headers=fin)).json()
+    assert board["can_handle"] and len(board["tickets"]) == 1
+    assert (await client.get("/api/v1/commerce", headers=own)).status_code == 403
+    assert (
+        await client.get(f"/api/v1/commerce?org_id={org}", headers=idp.customer_headers("other"))
+    ).status_code == 403
+    async with sessionmaker.begin() as db:
+        await db.execute(text("UPDATE support_ticket SET due_at=now()-interval '1 hour'"))
+    assign = {"action": "assign", "assignee": board["operators"][0]["id"], "note": "已接单"}
+    assert (await client.post(ref, headers=own, json=assign)).status_code == 403
+    assert (await client.post(ref, headers=fin, json=assign)).status_code == 200
+    compensate = {"action": "compensate", "micros": 500000, "note": "试运行赔付"}
+    assert (await client.post(ref, headers=fin, json=compensate)).status_code == 200
+    assert (await client.post(ref, headers=fin, json=compensate)).status_code == 409
+    resolve = {"action": "resolve", "note": "已修复"}
+    assert (await client.post(ref, headers=fin, json=resolve)).status_code == 409
+    query = f"/api/v1/commerce?org_id={org}"
+    [ticket] = (await client.get(query, headers=own)).json()["tickets"]
+    assert ticket["overdue"] and ticket["compensation_status"] == "pending"
+    decide = f"/api/v1/approvals/{ticket['approval_id']}/approve"
+    assert (await client.post(decide, headers=fin, json={})).status_code == 403
+    assert (await client.post(decide, headers=checker, json={})).status_code == 200
+    assert (await client.post(ref, headers=fin, json=resolve)).status_code == 200
+    assert (
+        await client.post(ref, headers=own, json={"action": "close", "note": "确认"})
+    ).status_code == 200
+    [ticket] = (await client.get(query, headers=own)).json()["tickets"]
+    assert ticket["status"] == "closed" and ticket["ledger_txn_id"] and len(ticket["messages"]) == 5
+    async with sessionmaker() as db:
+        assert (await ledger.balances(db, org)).gifted_micros == 500000
+
+
+async def test_trial_upgrade_refund_and_replay(
+    client: httpx.AsyncClient,
+    idp: FakeIdP,
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    org = await _active_org(client, idp, sessionmaker, "alice")
+    own = idp.customer_headers("alice")
+    ops = idp.headers("ops", ["operations"])
+    await _publish(client, ops, idp.headers("finance", ["finance"]), _content())
+    shelf = "/api/v1/point-offers"
+    data = {
+        "name": "Coding Plan",
+        "model": "chat",
+        "unit": "requests",
+        "quantity": 100,
+        "price_micros": 30000000,
+        "months": 1,
+        "trial_days": 7,
+        "trial_quantity": 5,
+    }
+    assert (await client.post(shelf, headers=own, json=data)).status_code == 403
+    sku = (await client.post(shelf, headers=ops, json=data)).json()
+    command: dict[str, Any] = {
+        "request_id": str(uuid.uuid4()),
+        "offer": sku,
+        "version": 1,
+        "action": "trial",
+    }
+    url = f"/api/v1/customer-orgs/{org}/point-subscriptions"
+    trial = (await client.post(url, headers=own, json=command)).json()
+    assert (await client.post(url, headers=own, json=command)).json() == trial
+    dup = {**command, "request_id": str(uuid.uuid4())}
+    assert (await client.post(url, headers=own, json=dup)).status_code == 409
+    upgrade = {**dup, "action": "upgrade", "previous": trial}
+    result = await client.post(url, headers=own, json=upgrade)
+    assert result.status_code == 200, result.text
+    summary = (await client.get(f"{shelf}?org_id={org}", headers=own)).json()
+    assert sum(s["remaining"] for s in summary["subscriptions"]) == 100
+    assert (await client.post(f"{shelf}/{sku}/retire", headers=ops)).status_code == 200
+    cancel = {
+        **command,
+        "action": "cancel",
+        "previous": result.json(),
+        "request_id": str(uuid.uuid4()),
+    }
+    assert (await client.post(url, headers=own, json=cancel)).status_code == 200
+    async with sessionmaker() as db:
+        report = await point_store.reconcile(db, org, datetime.now(UTC))
+        assert not report.discrepancies and report.funds_micros == 0
+        assert await db.scalar(text("SELECT count(*) FROM ledger_txn")) == 0
+
+
+async def test_exports_digest_timeout_and_cross_org_isolation(
+    client: httpx.AsyncClient, idp: FakeIdP, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    from portal_api.api.digest_routes import deliver
+
+    org = await _org(client, idp, sessionmaker, "alice", 50000000)
+    own = idp.customer_headers("alice")
+    other = idp.customer_headers("bob")
+    await _consume(sessionmaker, org, 12500007)
+    period = Period.of(credit.today_bj())
+    await credit.issue_statements(sessionmaker, period, period.end + timedelta(hours=1))
+    [bill] = (await client.get(f"/api/v1/customer-orgs/{org}/statements", headers=own)).json()
+    base = f"/api/v1/customer-orgs/{org}/billing-digest"
+    assert (await client.put(base, headers=other, json={"frequency": "daily"})).status_code == 403
+    assert (await client.put(base, headers=own, json={"frequency": "daily"})).status_code == 200
+    args = {"statement_id": bill["id"], "request_id": str(uuid.uuid4())}
+    for _ in range(2):
+        queued = await client.post(base + "/exports", headers=own, json=args)
+        assert queued.status_code == 202, queued.text
+    path = base + "/exports/" + args["request_id"]
+    assert (await client.get(path, headers=other)).status_code == 403
+    assert (await client.get(path, headers=own)).content.startswith(b"PK")
+    result = (await client.get(base, headers=own)).json()
+    assert len(result["jobs"]) == 1 and result["jobs"][0]["ready_at"]
+    assert [r["days"] for r in result["estimates"]] == [7, 30]
+    now = datetime.now(UTC) + timedelta(days=1)
+    for _ in range(2):
+        await deliver(sessionmaker, now)
+    async with sessionmaker.begin() as db:
+        assert (
+            await db.scalar(
+                text("SELECT count(*) FROM customer_notification WHERE kind='billing_digest'")
+            )
+            == 1
+        )
+        assert (
+            await db.scalar(
+                text("SELECT count(*) FROM customer_notification WHERE kind='export_ready'")
+            )
+            == 1
+        )
+        await db.execute(text("UPDATE billing_export SET expires_at=now()-interval '1 second'"))
+    assert (await client.get(path, headers=own)).status_code == 404
+
+
+async def test_usage_forecast_full_days_reset_and_budget_boundary(
+    client: httpx.AsyncClient,
+    idp: FakeIdP,
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    from portal_api.api.digest_routes import outlook
+    from portal_api.models import CustomerBudgetVersion, UsageRecord
+
+    org = await _active_org(client, idp, sessionmaker, "forecast")
+    now = datetime(2026, 12, 10, 4, tzinfo=UTC)
+    async with sessionmaker.begin() as db:
+        db.add(
+            CustomerBudgetVersion(
+                customer_org_id=org,
+                subject_id=org,
+                version=1,
+                period="monthly",
+                cap_micros=900,
+                webhook=False,
+                operation_id=uuid.uuid4(),
+                effective_at=now - timedelta(days=30),
+                reset_at=now - timedelta(days=2),
+            )
+        )
+        for day, amount in [(10, 800), (7, 200), (1, 500), (0, 100)]:
+            at = now - timedelta(days=day, minutes=1)
+            db.add(
+                UsageRecord(
+                    settle_key=f"day{day}",
+                    call_id=str(day),
+                    customer_org_id=org,
+                    token_id="t",
+                    model="chat",
+                    channel_id="channel",
+                    usage={},
+                    usage_source="real",
+                    succeeded=True,
+                    price_tier="standard",
+                    bill_micros=amount,
+                    occurred_at=at,
+                    budget_at=at,
+                )
+            )
+        await db.flush()
+        cap, used, reset, projections = await outlook(db, org, now)
+        assert cap == 900 and used == 600 and reset and reset.date().month == 1
+        assert [p.actual_micros for p in projections] == [700, 1500]
+        assert projections[0].projected_end == now + timedelta(days=3)
+        assert projections[1].projected_end == now + timedelta(days=6)

@@ -10,6 +10,9 @@ import type { Schemas } from '../../api/client'
 import { useOrg } from '../../composables/org'
 import { formatMicros, formatTime, parseYuan, statusLabel } from '../../format'
 import PointWalletPanel from '../ops/PointWalletPanel.vue'
+import CommercePanel from '../CommercePanel.vue'
+import PointOffers from '../PointOffers.vue'
+import BillingDigest from './BillingDigest.vue'
 import RefundCard from './RefundCard.vue'
 
 type Order = Schemas['PaymentOrderOut']
@@ -21,6 +24,7 @@ const VOUCHER_TYPES = ['image/png', 'image/jpeg', 'application/pdf'] as const
 type VoucherType = (typeof VOUCHER_TYPES)[number]
 
 const queryClient = useQueryClient()
+const shelfRevision = ref(0)
 const { org, orgId } = useOrg()
 const path = computed(() => ({ path: { org_id: orgId.value as string } }))
 const enabled = computed(() => orgId.value !== null)
@@ -205,7 +209,7 @@ const firstError = computed(() =>
 <template>
   <section class="flex flex-col gap-4">
     <h1 class="text-xl font-semibold">充值与账单</h1>
-    <PointWalletPanel v-if="orgId" :key="orgId" :org-id="orgId" />
+    <PointWalletPanel v-if="orgId" :key="orgId+shelfRevision" :org-id="orgId" />
     <SAlert v-if="firstError" color="destructive" :description="errorText(firstError)" />
     <SAlert v-if="redeem.isSuccess.value" color="success" :description="`兑换成功，${formatMicros(redeem.data.value?.amount_micros ?? 0)} 已入账。`" />
     <SAlert v-if="transfer.isSuccess.value" color="success" description="转账回单已提交，财务核实到账后入账。" />
@@ -290,6 +294,9 @@ const firstError = computed(() =>
       </STable>
     </SCard>
 
+    <BillingDigest v-if="orgId" :key="'digest-'+orgId" :org-id="orgId" :bills="statements.data.value" />
+    <CommercePanel v-if="orgId" :key="orgId" :org-id="orgId" :bills="statements.data.value" />
+    <PointOffers v-if="orgId" :key="'shelf-'+orgId" :org-id="orgId" @changed="shelfRevision++" />
     <SDialog :open="qr !== null" title="微信扫码支付" description="支付完成后余额会自动更新。" @update:open="(open: boolean) => { if (!open) { qr = null; refresh() } }">
       <img v-if="qr" :src="qr.image" alt="微信支付二维码" class="mx-auto h-60 w-60" />
     </SDialog>

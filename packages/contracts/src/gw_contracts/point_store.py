@@ -161,6 +161,7 @@ class Order:
     batch: str = ""
     model: str = "*"
     name: str = ""
+    trial_days: int = 0
 
 
 def _order(
@@ -226,7 +227,11 @@ def _order(
                 raise WalletError("升级须选择更高价格的套餐，原套餐须有剩余额度")
             funds -= target.upgrade_credit(at)
             entries.append(Entry(target.id, -target.remaining))
-        expires = period_end(starts, order.months)
+        expires = (
+            starts + timedelta(days=order.trial_days)
+            if order.trial_days
+            else period_end(starts, order.months)
+        )
         if source != "addon":
             for lot in lots:
                 if lot.source != "plan" or not lot.expires:

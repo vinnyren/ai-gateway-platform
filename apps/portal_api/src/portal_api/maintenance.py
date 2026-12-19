@@ -519,7 +519,10 @@ async def notify_alerts_task(settings: Settings) -> int:
     """余额不足、授信将用尽、套餐将到期提醒（只写通知，投递由 send-email、send-sms 负责）。"""
     engine = make_engine(settings.database_url)
     try:
+        from portal_api.api.digest_routes import deliver
+
         run = await alerts.scan(make_sessionmaker(engine), settings)
+        await deliver(make_sessionmaker(engine), datetime.now(UTC))
     finally:
         await engine.dispose()
     logger.info(

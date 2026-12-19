@@ -9,6 +9,8 @@ import { formatMicros, formatTime } from '../../format'
 import ActionDialog from '../../staff/ActionDialog.vue'
 import { staffStatus, statusColor } from '../../staff/labels'
 import { parseAmount, toYuanInput } from '../../staff/money'
+import CommercePanel from '../CommercePanel.vue'
+import PointOffers from '../PointOffers.vue'
 import { useStaff } from '../../staff/perms'
 
 type Order = Schemas['PaymentOrderOut']
@@ -182,5 +184,7 @@ const columns = [
         </div>
       </template>
     </STable>
+    <CommercePanel :finance="can('payment:credit_request')" :compensate="can('ledger:adjust_request')" />
+    <PointOffers :publish="can('plan:request') && can('price_book:read')" :retire="can('plan:retire')" />
   </section>
 </template>

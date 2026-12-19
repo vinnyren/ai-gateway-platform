@@ -23,6 +23,27 @@ async def run(engine: AsyncEngine, now: datetime) -> int:
             await point_store.expire(db, org, now)
             for b in await point_store.batches(db, org):
                 if (
+                    b.source == "plan"
+                    and b.remaining
+                    and b.expires
+                    and b.active(now)
+                    and b.expires <= now + timedelta(days=7)
+                ):
+                    await db.execute(
+                        text("""
+                        INSERT INTO customer_notification(id,customer_org_id,kind,title,body)
+                        VALUES (:id,:org,'point_plan_expiring','试运行套餐即将到期',:body)
+                        ON CONFLICT(id) DO NOTHING
+                    """),
+                        {
+                            "id": uuid.uuid5(uuid.NAMESPACE_URL, f"point-renew:{org}:{b.id}"),
+                            "org": org,
+                            "body": f"批次 {b.id[-8:]} 将于 "
+                            f"{b.expires.astimezone(BILLING_TZ):%Y-%m-%d %H:%M} 到期，"
+                            "可在充值与账单中查看后续安排。剩余额度不滚存。",
+                        },
+                    )
+                if (
                     b.source == "gift"
                     and b.remaining
                     and b.expires
