@@ -10,6 +10,7 @@ test('白牌品牌色、链接、员工后台、内控关闭和留存状态', as
         name: '星河智算',
         primaryColor: '#006a62',
         footerText: '星河企业服务',
+        icp: '测试备案号',
         supportEmail: 'support@example.invalid',
         links: [{ label: '站点说明', url: 'https://example.invalid/about' }]
       }
@@ -20,6 +21,20 @@ test('白牌品牌色、链接、员工后台、内控关闭和留存状态', as
   await expect(page.getByRole('link', { name: '进入控制台' })).toHaveCSS('background-color', 'rgb(0, 106, 98)')
   await expect(page.locator('footer')).toContainText('星河企业服务')
   await expect(page.getByRole('link', { name: '站点说明' })).toHaveAttribute('href', 'https://example.invalid/about')
+  // 真实点击两个新窗口链接，拦截目标页面，隔离测试不向站外发请求。
+  for (const [name, target] of [
+    ['站点说明', 'https://example.invalid/about'],
+    ['测试备案号', 'https://beian.miit.gov.cn/']
+  ]) {
+    await page.context().route(target, route => route.fulfill({ contentType: 'text/html', body: 'fixture' }))
+    const [popup] = await Promise.all([
+      page.waitForEvent('popup'),
+      page.getByRole('link', { name }).click()
+    ])
+    await expect(popup).toHaveURL(target)
+    await expect(popup.locator('body')).toHaveText('fixture')
+    await popup.close()
+  }
   await page.goto('/control/departments')
   await expect(page).toHaveURL('/models')
   await login(page, 'admin', '/ops/runtime')

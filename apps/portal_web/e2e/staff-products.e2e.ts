@@ -1,10 +1,26 @@
-import { expect, test } from '@playwright/test'
-import { button, cancel, choose, clearFilter, close, colleague, decide, login, nav, numberField, open, row, runId, submit } from './staff-helpers'
+import { expect } from '@playwright/test'
+import { test, button, cancel, choose, clearFilter, close, decide, download, login, nav, numberField, open, row, runId, submit } from './staff-helpers'
 
-test('运营发布价目，财务审批后试算、上架模型、编辑与隐藏', async ({ page, browser }) => {
+test('运营发布价目，财务审批后试算、上架模型、编辑与隐藏', async ({ page, colleague }) => {
   const model = `staff-${runId()}`
   await login(page, 'ops', '/ops/approvals')
   await nav(page, '/ops/price-books')
+  await button(page, '导入厂商报价').click()
+  const rates = page.getByLabel('厂商报价 JSON')
+  await rates.fill('[]')
+  await expect(button(page, '生成差异报告')).toBeDisabled()
+  await rates.fill(JSON.stringify({
+    source:'隔离测试快照',as_of:'2026-01-01',models:{'e2e-chat':{currency:'CNY',input:1000000,output:8000000}}
+  }))
+  await button(page, '生成差异报告').click()
+  await page.getByText('模型 · e2e-chat · input').click()
+  await expect(page.getByText(/当前规则/)).toContainText('2000000')
+  const report = await download(page, () => button(page, '下载报告').click(), /^calibration-v.*\.json$/)
+  expect(JSON.parse(report.toString())).toMatchObject({changed:1,source:'隔离测试快照'})
+  await rates.fill('{}')
+  await expect(button(page, '下载报告')).toHaveCount(0)
+  await button(page, '收起校准').click()
+  await expect(page.getByText(/上次核对/)).toContainText('变化 1')
   const current = row(page, '当前')
   const book = await open(current, '查看', /价目表 v\d+/)
   await expect(book).toContainText('e2e-chat')
@@ -31,7 +47,7 @@ test('运营发布价目，财务审批后试算、上架模型、编辑与隐�
   const pending = row(page, model)
   await expect(button(pending, '撤回')).toBeVisible()
   await expect(button(pending, '批准')).toHaveCount(0)
-  const checker = await colleague(browser, 'finance', '/ops/approvals')
+  const checker = await colleague('finance', '/ops/approvals')
   await decide(checker, model, '批准', true)
   await nav(checker, '/ops/price-books')
   await expect(row(checker, '当前')).toBeVisible()
@@ -69,10 +85,10 @@ test('运营发布价目，财务审批后试算、上架模型、编辑与隐�
   await expect(button(checker, '编辑')).toHaveCount(0)
 })
 
-test('套餐经撤回、驳回、发布后下架，显示已下架开关有效', async ({ page, browser }) => {
+test('套餐经撤回、驳回、发布后下架，显示已下架开关有效', async ({ page, colleague }) => {
   const tag = runId()
   await login(page, 'ops', '/ops/approvals')
-  const checker = await colleague(browser, 'finance', '/ops/approvals')
+  const checker = await colleague('finance', '/ops/approvals')
   for (const [index, action] of (['撤回', '驳回', '撤回', '驳回', '批准'] as const).entries()) {
     const code = `pkg-${tag}-${index}`
     await nav(page, '/ops/plans')
@@ -86,7 +102,7 @@ test('套餐经撤回、驳回、发布后下架，显示已下架开关有效',
     await nav(page, '/ops/approvals')
     await expect(row(page, code)).toContainText('套餐发布')
     if (index === 0) {
-      const auditor = await colleague(browser, 'auditor', '/ops/approvals')
+      const auditor = await colleague('auditor', '/ops/approvals')
       const readOnly = row(auditor, code)
       await expect(button(readOnly, '详情')).toBeVisible()
       await expect(readOnly.getByRole('button')).toHaveCount(1)
@@ -113,7 +129,7 @@ test('套餐经撤回、驳回、发布后下架，显示已下架开关有效',
   await expect(plan).toHaveCount(0)
 })
 
-test('渠道创建、筛选、编辑、写入凭证、健康、停启与归档', async ({ page, browser }) => {
+test('渠道创建、筛选、编辑、写入凭证、健康、停启与归档', async ({ page, colleague }) => {
   const name = `staff-${runId()}`
   await login(page, 'ops', '/ops/approvals')
   await nav(page, '/ops/channels')
@@ -153,7 +169,12 @@ test('渠道创建、筛选、编辑、写入凭证、健康、停启与归档',
   const response = await submit(secret, undefined, '保存')
   expect(await response.text()).not.toContain('synthetic-e2e-placeholder')
   await expect(channel).not.toContainText('未设置密钥')
-  await button(channel, '健康').click()
+  const [latest] = await Promise.all([
+    page.waitForResponse(r => /\/api\/v1\/channels\/[^/]+$/.test(r.url()) && r.request().method() === 'GET'),
+    button(channel, '健康').click()
+  ])
+  expect(latest.ok()).toBeTruthy()
+  expect(await latest.text()).not.toContain('synthetic-e2e-placeholder')
   await expect(channel).toContainText('无调用')
   await submit(await open(channel, '停用'), name)
   await expect(channel).toContainText('已停用')
@@ -164,7 +185,7 @@ test('渠道创建、筛选、编辑、写入凭证、健康、停启与归档',
   await submit(await open(channel, '归档'), name)
   await expect(channel).toContainText('已归档')
   await expect(channel.getByRole('button')).toHaveCount(1)
-  const admin = await colleague(browser, 'admin', '/ops/channels')
+  const admin = await colleague('admin', '/ops/channels')
   const experiment = await open(admin, '新建渠道')
   await choose(experiment, '合规等级', '内部实验')
   await cancel(experiment)

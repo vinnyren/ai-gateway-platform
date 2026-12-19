@@ -1,12 +1,12 @@
-import { expect, test } from '@playwright/test'
-import { button, cancel, choose, clearFilter, close, colleague, login, nav, open, popup, row, runId, seed, submit } from './staff-helpers'
+import { expect } from '@playwright/test'
+import { test, button, cancel, choose, clearFilter, close, login, nav, open, popup, row, runId, seed, submit } from './staff-helpers'
 
-test('自定义角色创建、编辑、授权与回收、账号停启、只读审计员和角色删除', async ({ page, browser }) => {
+test('自定义角色创建、编辑、授权与回收、账号停启、只读审计员和角色删除', async ({ page, colleague }) => {
   const tag = runId()
   const username = `read-${tag}`
   const code = `role_${tag}`
   const title = `审核员-${tag}`
-  const account = await colleague(browser, username, '/ops/system/audit')
+  const account = await colleague(username, '/ops/system/audit')
   await expect(account.getByText(/没有运营后台的任何权限/)).toBeVisible()
   await login(page, 'admin', '/ops/approvals')
   await nav(page, '/ops/system/roles')
@@ -80,7 +80,7 @@ test('自定义角色创建、编辑、授权与回收、账号停启、只读�
   await account.reload()
   await expect(row(account, 'e2e-chat')).toBeVisible()
 
-  const auditor = await colleague(browser, 'auditor', '/ops/system/roles')
+  const auditor = await colleague('auditor', '/ops/system/roles')
   await expect(row(auditor, code)).toBeVisible()
   await expect(button(auditor, '新建角色')).toHaveCount(0)
   const detail = await open(row(auditor, code), '查看', '角色详情')

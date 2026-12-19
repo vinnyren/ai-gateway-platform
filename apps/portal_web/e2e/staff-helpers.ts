@@ -1,5 +1,5 @@
-import { expect } from '@playwright/test'
-import type { APIRequestContext, Browser, Locator, Page } from '@playwright/test'
+import { expect, test as base } from '@playwright/test'
+import type { APIRequestContext, Locator, Page } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 
 type Scope = Page | Locator
@@ -30,11 +30,23 @@ export async function login(page: Page, username: string, path: string) {
   await expect(page).toHaveURL(path)
 }
 
-export async function colleague(browser: Browser, username: string, path: string) {
-  const other = await browser.newPage()
-  await login(other, username, path)
-  return other
-}
+// 多角色各用独立会话，用例结束即关闭，避免后台轮询和网络记录串入后续用例。
+type Colleague = (username: string, path: string) => Promise<Page>
+export const test = base.extend<{ colleague: Colleague }>({
+  colleague: async ({ browser }, use) => {
+    const pages: Page[] = []
+    try {
+      await use(async (username, path) => {
+        const other = await browser.newPage()
+        pages.push(other)
+        await login(other, username, path)
+        return other
+      })
+    } finally {
+      await Promise.all(pages.map(p => p.close()))
+    }
+  }
+})
 
 export async function nav(page: Page, path: string) {
   await page.locator(`nav a[href="${path}"]:visible`).click()

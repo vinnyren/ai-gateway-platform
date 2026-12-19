@@ -1,6 +1,6 @@
-import { expect, test } from '@playwright/test'
+import { expect } from '@playwright/test'
 import type { Page } from '@playwright/test'
-import { button, choose, close, colleague, decide, download, login, nav, open, popup, row, runId, seed, submit, tab } from './staff-helpers'
+import { test, button, choose, close, decide, download, login, nav, open, popup, row, runId, seed, submit, tab } from './staff-helpers'
 
 async function createDepartment(page: Page, name: string, parent = '（无上级）') {
   const create = await open(page, '新建部门')
@@ -119,7 +119,7 @@ test('内控建立部门树、调上级、管理员任免、项目与令牌、�
   await expect(employee).toContainText('正常')
 })
 
-test('内控审批中心分离申请与审批，调整和取消预算，关停与恢复内容留存', async ({ page, browser }) => {
+test('内控审批中心分离申请与审批，调整和取消预算，关停与恢复内容留存', async ({ page, colleague }) => {
   const tag = runId()
   const dept = `预算组-${tag}`
   await login(page, 'admin', '/control/departments')
@@ -132,7 +132,7 @@ test('内控审批中心分离申请与审批，调整和取消预算，关停�
   const mine = row(page, `预算-${tag}`)
   await expect(button(mine, '撤回')).toBeVisible()
   await expect(button(mine, '批准')).toHaveCount(0)
-  const checker = await colleague(browser, 'finance', '/control/departments')
+  const checker = await colleague('finance', '/control/departments')
   await nav(checker, '/control/approvals')
   await decide(checker, `预算-${tag}`, '批准', true)
   await page.reload()
@@ -147,7 +147,7 @@ test('内控审批中心分离申请与审批，调整和取消预算，关停�
   await page.reload()
   await selectDepartment(page, dept)
   await expect(page.getByText('不限', { exact: true })).toBeVisible()
-  const compliance = await colleague(browser, 'compliance', '/control/approvals')
+  const compliance = await colleague('compliance', '/control/approvals')
   for (const action of ['申请关闭内容留存', '申请开启内容留存']) {
     await submit(await open(page, action), `${action}-${tag}`)
     await decide(compliance, `${action}-${tag}`)
@@ -179,7 +179,7 @@ test('成本分摊，月份、部门和七种分组，下载真实 CSV', async (
   await expect(row(page, dept)).toContainText('¥1.50')
 })
 
-test('内容调阅由第二名合规人员审批，申请人读取加密测试内容', async ({ page, browser, request }) => {
+test('内容调阅由第二名合规人员审批，申请人读取加密测试内容', async ({ page, colleague, request }) => {
   const { tag, dept, call_date, call_id } = await seed(request, 'report')
   await login(page, 'compliance', '/control/approvals')
   await nav(page, '/control/content-access')
@@ -192,7 +192,7 @@ test('内容调阅由第二名合规人员审批，申请人读取加密测试�
   const target = row(page, call_id)
   await expect(target).toContainText('待处理')
   await expect(button(target, '查看内容')).toHaveCount(0)
-  const reviewer = await colleague(browser, 'reviewer', '/control/approvals')
+  const reviewer = await colleague('reviewer', '/control/approvals')
   await decide(reviewer, tag, '批准', true)
   await nav(reviewer, '/control/content-access')
   await expect(reviewer.getByText('我的调阅申请')).toBeVisible()

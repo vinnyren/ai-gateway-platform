@@ -1,11 +1,11 @@
-import { expect, test } from '@playwright/test'
-import { button, cancel, choose, clearFilter, close, colleague, decide, login, nav, numberField, open, popup, row, seed, submit, tab } from './staff-helpers'
+import { expect } from '@playwright/test'
+import { test, button, cancel, choose, clearFilter, close, decide, login, nav, numberField, open, popup, row, seed, submit, tab } from './staff-helpers'
 
-test('合规签核更新、撤销自动关停、补签和主动开关开户', async ({ page, browser }) => {
+test('合规签核更新、撤销自动关停、补签和主动开关开户', async ({ page, colleague }) => {
   await login(page, 'compliance', '/ops/approvals')
   await nav(page, '/ops/compliance')
   await expect(page.getByText('已开放客户开户')).toBeVisible()
-  const reader = await colleague(browser, 'ops', '/ops/compliance')
+  const reader = await colleague('ops', '/ops/compliance')
   await expect(reader.getByText('已开放客户开户')).toBeVisible()
   await expect(button(reader, '关闭开户')).toHaveCount(0)
   await expect(button(reader, '更新签核')).toHaveCount(0)
@@ -45,14 +45,14 @@ test('合规签核更新、撤销自动关停、补签和主动开关开户', as
   }
 })
 
-test('实名查看与人工审核、运营开户、改价格等级、授信、冻结和审批解冻', async ({ page, browser, request }) => {
+test('实名查看与人工审核、运营开户、改价格等级、授信、冻结和审批解冻', async ({ page, colleague, request }) => {
   const { org, identity, tag } = await seed(request, 'kyc')
   const other = await seed(request, 'kyc')
   await login(page, 'compliance', '/ops/approvals')
   await nav(page, '/ops/kyc')
   const pending = row(page, org)
   const denied = row(page, other.org)
-  const ops = await colleague(browser, 'ops', '/ops/kyc')
+  const ops = await colleague('ops', '/ops/kyc')
   await expect(row(ops, org)).toContainText('待处理')
   await expect(button(row(ops, org), '查看证件号')).toHaveCount(0)
   await expect(button(row(ops, org), '通过')).toHaveCount(0)
@@ -97,7 +97,7 @@ test('实名查看与人工审核、运营开户、改价格等级、授信、�
   await credit.getByLabel('授信额度').fill('520')
   await numberField(credit, '账期', 15)
   await submit(credit, `授信-${tag}`)
-  const finance = await colleague(browser, 'finance', '/ops/approvals')
+  const finance = await colleague('finance', '/ops/approvals')
   await decide(finance, `授信-${tag}`)
   await close(detail)
   await ops.reload()
@@ -117,9 +117,9 @@ test('实名查看与人工审核、运营开户、改价格等级、授信、�
   await expect(orgRow).toContainText('正常')
 })
 
-test('客户详情各标签、成员停用、令牌限额、调账和余额核对', async ({ page, browser, request }) => {
+test('客户详情各标签、成员停用、令牌限额、调账和余额核对', async ({ page, colleague, request }) => {
   const { org, tag, masked } = await seed(request, 'customer')
-  const finance = await colleague(browser, 'finance', '/ops/customer-orgs')
+  const finance = await colleague('finance', '/ops/customer-orgs')
   const account = await open(row(finance, org), '管理', '客户组织详情')
   const adjust = await open(account, '申请调账')
   await choose(adjust, '科目', '充值余额')

@@ -1,9 +1,9 @@
-import { expect, test } from '@playwright/test'
-import { button, cancel, choose, close, colleague, decide, download, login, nav, numberField, open, popup, row, runId, seed, submit } from './staff-helpers'
+import { expect } from '@playwright/test'
+import { test, button, cancel, choose, close, decide, download, login, nav, numberField, open, popup, row, runId, seed, submit } from './staff-helpers'
 
-test('财务核对回单与实收，复核入账、拒绝重复转账和退款、登记对公退款', async ({ page, browser, request }) => {
+test('财务核对回单与实收，复核入账、拒绝重复转账和退款、登记对公退款', async ({ page, colleague, request }) => {
   const { tag, bank0, bank1 } = await seed(request, 'payments')
-  const checker = await colleague(browser, 'admin', '/ops/approvals')
+  const checker = await colleague('admin', '/ops/approvals')
   await login(page, 'finance', '/ops/approvals')
   await nav(page, '/ops/payments')
   const order = row(page, bank0)
@@ -81,13 +81,25 @@ test('财务调整单日充值和退款上限，校验后恢复原值', async ({
   await expect(page.getByText(/单日充值上限 ¥201,000.00、退款上限 ¥89,000.00/)).toHaveCount(0)
 })
 
-test('月结账单导出、全局宽限、单笔宽限、审批核销和查询已结清', async ({ page, browser, request }) => {
+test('月结账单导出、全局宽限、单笔宽限、审批核销和查询已结清', async ({ page, colleague, request }) => {
   const { tag, org, until } = await seed(request, 'statement')
-  const checker = await colleague(browser, 'admin', '/ops/approvals')
+  const checker = await colleague('admin', '/ops/approvals')
   await login(page, 'finance', '/ops/approvals')
   await nav(page, '/ops/statements')
   const bill = row(page, org)
   await expect(bill).toContainText('¥123.45')
+  const preview = await open(bill, '打印账单', '月结账单摘要')
+  await expect(preview).toContainText('¥123.45')
+  await page.emulateMedia({ media: 'print' })
+  await expect(page.locator('.statement-print')).toBeVisible()
+  await expect(page.locator('header.app-header')).toBeHidden()
+  expect((await page.pdf({format:'A4'})).subarray(0,4).toString()).toBe('%PDF')
+  await page.emulateMedia({ media: 'screen' })
+  await page.evaluate(() => { window.print = () => document.body.setAttribute('data-print', 'requested') })
+  await button(preview, '打印或存为 PDF').click()
+  await expect(page.locator('body')).toHaveAttribute('data-print', 'requested')
+  await button(preview, '关闭预览').click()
+  await expect(preview).toBeHidden()
   const file = await download(page, () => button(bill, '导出').click(), /^statement-.*\.xlsx$/)
   expect(file.subarray(0, 2).toString()).toBe('PK')
   expect(file.includes(Buffer.from('xl/workbook.xml'))).toBeTruthy()
@@ -114,7 +126,7 @@ test('月结账单导出、全局宽限、单笔宽限、审批核销和查询�
   await expect(bill).toHaveCount(0)
 })
 
-test('运营申请兑换码，财务复核，一次性 CSV 导出和取消', async ({ page, browser }) => {
+test('运营申请兑换码，财务复核，一次性 CSV 导出和取消', async ({ page, colleague }) => {
   const memo = `兑换-${runId()}`
   await login(page, 'ops', '/ops/approvals')
   await nav(page, '/ops/redeem')
@@ -125,7 +137,7 @@ test('运营申请兑换码，财务复核，一次性 CSV 导出和取消', asy
   await issue.getByLabel('有效期至').fill(new Date(Date.now() + 86400000 * 30).toISOString().slice(0, 16))
   await issue.getByLabel('批次说明').fill(memo)
   await submit(issue, memo)
-  const checker = await colleague(browser, 'finance', '/ops/approvals')
+  const checker = await colleague('finance', '/ops/approvals')
   await decide(checker, memo)
   await nav(checker, '/ops/redeem')
   await expect(row(checker, memo)).toContainText('实付')
