@@ -10,6 +10,7 @@ import { api, unwrap } from '../../api/client'
 import type { Schemas } from '../../api/client'
 import { useOrg } from '../../composables/org'
 import { formatMicros, formatTime, parseYuan } from '../../format'
+import { refundableMicros } from '../../refunds'
 import ActionDialog from '../../staff/ActionDialog.vue'
 
 type Order = Schemas['PaymentOrderOut']
@@ -31,13 +32,13 @@ const refunds = useQuery({
   enabled: computed(() => orgId.value !== null)
 })
 
-/** 可原路退回的线上支付单：已入账、还有未退金额 */
-const refundable = (o: Order) => (o.paid_amount_micros ?? 0) - o.refunded_micros
+/** 可原路退回的线上支付单：已入账、扣掉已退与待审核的申请后还有余额 */
+const refundable = (o: Order) => refundableMicros(o, refunds.data.value ?? [])
 const originals = computed(() =>
   props.orders
     .filter(o => o.channel !== 'bank_transfer' && o.status === 'credited' && refundable(o) > 0)
     .map(o => ({
-      label: `${formatTime(o.created_at)} ${CHANNELS[o.channel] ?? o.channel} ${formatMicros(o.paid_amount_micros ?? 0)}（可退 ${formatMicros(refundable(o))}）`,
+      label: `${formatTime(o.created_at)} ${CHANNELS[o.channel] ?? o.channel} ${formatMicros(o.paid_amount_micros || o.amount_micros)}（可退 ${formatMicros(refundable(o))}）`,
       value: o.id
     }))
 )
