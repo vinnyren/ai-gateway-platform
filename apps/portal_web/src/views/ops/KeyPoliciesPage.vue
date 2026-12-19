@@ -129,7 +129,7 @@ async function revoke() {
     <div class="spread">
       <div>
         <h1>虚拟密钥策略</h1>
-        <p>按令牌别名查询网关策略。服务账号跟随项目，不随个人离职失效。</p>
+        <p>按令牌别名或完整标签查询网关策略。服务账号跟随项目，不随个人离职失效。</p>
       </div>
       <ActionDialog
         v-if="services"
@@ -139,14 +139,7 @@ async function revoke() {
         confirm-text="签发"
         :ready="!!project && !!name && models.length > 0 && duration >= 1 && duration <= 366"
         :action="create"
-        @open="
-          name = ''
-          project = ''
-          duration = 30
-          models = []
-          cidrs = ''
-          issued = ''
-        "
+        @open="name = ''; project = ''; duration = 30; models = []; cidrs = ''; issued = ''"
       >
         <div class="gate flex flex-col gap-3">
           <label
@@ -182,13 +175,9 @@ async function revoke() {
       <SCard title="已签发令牌" description="仅展示未吊销的记录，到期时间以网关鉴权为准。">
         <form
           class="flex gap-2"
-          @submit.prevent="
-            q = keywords.trim()
-            offset = 0
-            index.refetch()
-          "
+          @submit.prevent="q = keywords.trim(); offset = 0; index.refetch()"
         >
-          <input v-model="keywords" placeholder="输入令牌别名" aria-label="令牌别名" /><SButton
+          <input v-model="keywords" placeholder="令牌别名或标签" aria-label="令牌别名" /><SButton
             type="submit"
             size="sm"
             variant="outline"
@@ -232,7 +221,7 @@ async function revoke() {
                 已用 {{ info.spend }} / {{ info.ceiling ?? '不限' }} · {{ info.duration || '未设置周期' }} ·
                 网关计价单位
               </p>
-              <p v-if="info.temp_amount">临时增额 {{ info.temp_amount }} · {{ info.temp_until }}</p>
+              <p v-if="info.temp_amount">临时增额 {{ info.temp_amount }} · {{ formatTime(info.temp_until!) }} 到期，到期后暂停调用直至对账恢复原额度。</p>
             </div>
             <SButton size="sm" variant="outline" @click="inspect(choice)">重新核对</SButton>
           </div>

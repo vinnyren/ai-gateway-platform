@@ -14,6 +14,7 @@ const route = useRoute()
 const canWrite = computed(() => can('integration:manage'))
 const groups: Record<Kind, string> = {
   guard: '内容护栏',
+  policy: '护栏策略组',
   mcp: 'MCP 服务',
   toolset: '工具集',
   agent: 'A2A 智能体',
@@ -29,6 +30,7 @@ const modes = { pre_call: '调用前', post_call: '调用后', during_call: '并
 const checks: Record<string, string> = {
   ...groups,
   tools: '工具发现',
+  agent_usage: '智能体用量',
   servers: '服务健康',
   health: '代理就绪',
   backlog: '请求队列',
@@ -111,6 +113,7 @@ function edit(row?: Entry) {
         mode: 'pre_call',
         scope: 'both',
         action: 'BLOCK',
+        guards: [],
         skip_system: false,
         skip_tool: false,
         threshold: 0.8,
@@ -198,10 +201,7 @@ async function verify() {
       <SButton
         variant="outline"
         :loading="report.isFetching.value"
-        @click="
-          report.refetch()
-          inventory.refetch()
-        "
+        @click="report.refetch(); inventory.refetch()"
         >刷新网关</SButton
       >
     </div>
@@ -211,8 +211,8 @@ async function verify() {
           ['执行中', 'in_flight_requests'],
           ['排队中', 'queued_requests'],
           ['已拒绝', 'rejected_requests'],
-          ['护栏检查', 'totalRequests'],
-          ['护栏拦截', 'totalBlocked']
+          ['近 7 日护栏检查', 'totalRequests'],
+          ['近 7 日护栏拦截', 'totalBlocked']
         ]"
         :key="label"
       >
@@ -290,6 +290,7 @@ async function verify() {
           {{
             kind === 'guard'
               ? '可先按需挂载并试检，确认后再默认启用。'
+              : kind === 'policy' ? '策略组发布即定版。通过策略名引用，变更时新建一组并迁移调用。'
               : '只允许管理员预先批准的服务。变更前请核对调用权限。'
           }}
         </p>
@@ -303,6 +304,9 @@ async function verify() {
         description="此资源读取失败，请检查网关权限和运行状态。"
       />
       <p v-else-if="!rows.length && !editing" class="py-7 text-center">网关尚未登记此类资源</p>
+      <div v-if="kind === 'agent'" class="line">
+        近 7 日合计 · 请求 {{ metrics.agent_total_api_requests ?? '—' }} · 失败 {{ metrics.agent_total_failed_requests ?? '—' }} · Token {{ metrics.agent_total_tokens ?? '—' }} · 网关成本 {{ metrics.agent_total_spend ?? '—' }}
+      </div>
       <article v-for="r in rows" :key="r.identifier" class="line spread">
         <div>
           <strong>{{ r.name }}</strong>
@@ -310,6 +314,9 @@ async function verify() {
             {{ r.summary }} · {{ !r.managed ? '外部管理' : r.drift ? '远端有变化' : '平台管理' }} ·
             {{ r.revision.slice(0, 8) }}
           </p>
+          <p v-if="kind === 'policy'">{{ r.references?.join(' · ') }}</p>
+          <p v-if="kind === 'mcp'">{{ r.status === 'healthy' ? '运行正常' : r.status === 'unhealthy' ? '连接异常' : '健康状态未知' }}</p>
+          <p v-if="r.counters?.requestsEvaluated !== undefined">近 7 日检查 {{r.counters.requestsEvaluated}} 次 · 平均耗时 {{r.counters.avgLatency ?? '—'}} ms · 成本 {{r.counters.cost ?? '—'}}</p>
           <p v-if="r.spec?.signal">来源信号 #{{ r.spec.signal }}</p>
         </div>
         <div v-if="canWrite && r.managed" class="flex flex-wrap gap-2">
@@ -318,15 +325,10 @@ async function verify() {
             size="sm"
             variant="ghost"
             :disabled="r.drift"
-            @click="
-              test = r
-              editing = undefined
-              notice = ''
-              input = ''
-            "
+            @click="test = r; editing = undefined; notice = ''; input = ''"
             >试检</SButton
           >
-          <SButton size="sm" variant="outline" @click="edit(r)">{{
+          <SButton v-if="kind!=='policy'" size="sm" variant="outline" @click="edit(r)">{{
             r.drift ? '核对并重发' : '修改'
           }}</SButton>
           <ActionDialog
@@ -364,6 +366,11 @@ async function verify() {
             >{{ kind === 'guard' ? '评审准则或说明' : '用途说明'
             }}<input v-model="editing.description" maxlength="300"
           /></label>
+          <fieldset v-if="kind==='policy'">
+            <legend>选择已核对的护栏</legend>
+            <label v-for="g in board.objects.filter(r=>r.family==='guard' && r.managed && !r.drift)" :key="g.identifier" class="tick"><input type="checkbox" v-model="editing.guards" :value="g.name"/>{{g.name}}</label>
+            <p v-if="!editing.guards?.length">至少选择一条由平台管理的内容护栏。</p>
+          </fieldset>
           <template v-if="kind === 'guard'">
             <label
               >护栏类型<select v-model="editing.provider">

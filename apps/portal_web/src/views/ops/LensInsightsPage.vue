@@ -111,10 +111,7 @@ async function save(p: Schemas['Pattern']) {
         <SButton
           variant="outline"
           :loading="summary.isFetching.value"
-          @click="
-            summary.refetch()
-            alerts.refetch()
-          "
+          @click="summary.refetch(); alerts.refetch()"
           >刷新洞察</SButton
         >
       </div>
@@ -131,6 +128,7 @@ async function save(p: Schemas['Pattern']) {
       description="先检查证据，再编辑评审准则。发布前可选择仅记录，验证影响范围。"
     >
       <div v-if="!alerts.data.value.length"><p>没有匹配的调查信号</p></div>
+      <div class="max-h-44 overflow-y-auto" tabindex="0" aria-label="最近 50 条信号">
       <div v-for="f in alerts.data.value" :key="f.id" class="spread line">
         <span>#{{ f.id }} · {{ labels[f.category] }} · {{ f.model || '未标注模型' }}</span>
         <div class="flex gap-4">
@@ -141,6 +139,7 @@ async function save(p: Schemas['Pattern']) {
             >创建护栏 →</RouterLink
           >
         </div>
+      </div>
       </div>
     </SCard>
     <div class="fields">

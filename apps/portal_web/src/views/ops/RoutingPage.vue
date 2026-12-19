@@ -241,16 +241,17 @@ function newBudget(p: Policy) {
             <b>{{ usage.provider }} · 实际用量 {{ usage.spend }} / {{ usage.daily }} 元</b>
             <progress :max="usage.daily" :value="usage.spend" :aria-label="usage.provider + ' 日预算用量'" />
           </div>
-          <h2 class="subsection">精确响应缓存</h2>
+          <h2 class="subsection">响应缓存</h2>
           <p>进程后端 {{ board.cache_backend ?? '未加载' }} · {{ board.cache_enabled ? '已启动' : '未启动' }} · TTL {{ board.cache_ttl ?? '—' }} 秒 · {{ board.cache_isolated ? '已设置隔离前缀与单轮限制' : '未确认隔离参数' }}</p>
           <div class="fields">
             <label>缓存后端<select v-model="policy.cache">
+              <option v-for="key in board.approved_caches" :value="key" :key="key" :disabled="key !== policy.cache_plan">{{ backends[key as keyof typeof backends]?.[0] }}{{ key === policy.cache_plan ? '' : '（先选择目标）' }}</option>
               <option value="off">关闭</option><option value="local">本地内存</option>
               <option value="redis" :disabled="!board.redis_ready">Redis / Valkey{{ board.redis_ready ? '' : '（未预置）' }}</option>
             </select></label>
             <label v-if="policy.cache !== 'off'">有效期（秒）<input v-model.number="policy.cache_ttl" type="number" min="1" max="86400" required /></label>
           </div>
-          <p>仅缓存显式选择 use-cache 的单轮、非流式文本对话，按主体、令牌和模型隔离。每次发布都会切换缓存命名空间。缓存命中与供应商提示词缓存分开统计。</p>
+          <p>仅缓存显式选择 use-cache 的单轮、非流式文本对话，按主体、令牌和模型隔离。使用下游客户身份时跳过缓存。每次发布都会切换缓存命名空间。缓存命中与供应商提示词缓存分开统计。</p>
           <h2 class="subsection">缓存迁移计划</h2>
           <div class="fields">
             <label>目标后端<select v-model="policy.cache_plan">
@@ -258,10 +259,10 @@ function newBudget(p: Policy) {
             </select></label>
             <label v-if="policy.cache_plan.endsWith('-semantic')">相似度阈值（%）<input v-model.number="policy.similarity" type="number" min="70" max="100" required /></label>
           </div>
-          <p>计划随版本保存，不切换当前后端，不接收凭据。存储与语义缓存需单独部署，完成租户隔离和数据留存验证后才能开放。</p>
+          <p>先选择目标，核对隔离和留存，再在上方选择已预置的缓存后端并发布。只选目标将保存计划。语义缓存会将问题交给配置的嵌入模型。</p>
           <p v-if="policy.cache_plan !== 'none'" class="warning">
             {{ backends[policy.cache_plan][1] }} {{ policy.cache_plan.endsWith('-semantic') ? '仅评估单轮问答，禁止多轮和工具调用。' : '' }}
-            当前进程{{ board.cache_backend === policy.cache_plan ? '已检测到目标类型，仍需单独验收。' : '尚未加载目标类型。' }}
+            {{ board.approved_caches.includes(policy.cache_plan) ? '部署已登记。发布后请核对进程回读与实际命中。' : '网关未预置此后端，当前仅保存计划。' }}
           </p>
         </fieldset>
         <div v-if="draft" class="work-panel block-panel">

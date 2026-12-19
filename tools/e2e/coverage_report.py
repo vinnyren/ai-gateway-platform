@@ -10,6 +10,8 @@ from zipfile import ZipFile
 
 SRC = Path(__file__).resolve().parents[2] / "apps/portal_web/src"
 SPECIAL = {
+    "/api/v1/lens/v1/traces": "views/ops/LensPage.vue",
+    "/api/v1/lens/internal-view/skills/{fingerprint}": "views/ops/LensInsightsPage.vue",
     "/api/v1/governance/retention/evidence.json": "views/control/GovernancePage.vue",
     "/api/v1/insights/traffic.csv": "views/ops/TrafficPanel.vue",
     "/api/v1/insights.csv": "views/ops/InsightsPage.vue",

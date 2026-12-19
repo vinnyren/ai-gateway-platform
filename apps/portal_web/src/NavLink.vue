@@ -4,6 +4,12 @@ import { RouterLink } from 'vue-router'
 
 defineProps<{ to: string; label: string }>()
 const icons: Record<string, string> = {
+  gateway: 'lucide:waypoints',
+  'key-policies': 'lucide:key-round',
+  lens: 'lucide:scan-search',
+  'lens-insights': 'lucide:chart-pie',
+  routing: 'lucide:route',
+  downstream: 'lucide:contact-round',
   integrations: 'lucide:network',
   governance: 'lucide:file-check-2',
   insights: 'lucide:chart-no-axes-combined',

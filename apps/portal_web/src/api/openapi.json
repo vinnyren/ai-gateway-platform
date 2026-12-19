@@ -105,6 +105,84 @@
         "title": "AccountIdsIn",
         "type": "object"
       },
+      "Allocation": {
+        "properties": {
+          "alternative": {
+            "default": "",
+            "title": "Alternative",
+            "type": "string"
+          },
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "channel": {
+            "title": "Channel",
+            "type": "string"
+          },
+          "cost": {
+            "title": "Cost",
+            "type": "integer"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "incomplete": {
+            "title": "Incomplete",
+            "type": "integer"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "person": {
+            "title": "Person",
+            "type": "string"
+          },
+          "project": {
+            "title": "Project",
+            "type": "string"
+          },
+          "scenario_saving": {
+            "default": 0,
+            "title": "Scenario Saving",
+            "type": "integer"
+          },
+          "team": {
+            "title": "Team",
+            "type": "string"
+          },
+          "tokens": {
+            "title": "Tokens",
+            "type": "integer"
+          },
+          "trace": {
+            "default": "",
+            "title": "Trace",
+            "type": "string"
+          }
+        },
+        "required": [
+          "team",
+          "person",
+          "project",
+          "model",
+          "category",
+          "channel",
+          "cost",
+          "tokens",
+          "calls",
+          "incomplete",
+          "failed"
+        ],
+        "title": "Allocation",
+        "type": "object"
+      },
       "AllocationRow": {
         "properties": {
           "calls": {
@@ -1305,6 +1383,39 @@
         "title": "Calibration",
         "type": "object"
       },
+      "CallLookup": {
+        "properties": {
+          "call_id": {
+            "maxLength": 160,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_:.@/+\\-]+$",
+            "title": "Call Id",
+            "type": "string"
+          },
+          "entity_id": {
+            "pattern": "^[A-Za-z0-9_@+-][A-Za-z0-9._@:+-]{0,255}$",
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "organization",
+              "team",
+              "member",
+              "legacy"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "entity_id",
+          "call_id"
+        ],
+        "title": "CallLookup",
+        "type": "object"
+      },
       "Capture": {
         "properties": {
           "event_id": {
@@ -1337,6 +1448,47 @@
           "occurred_at"
         ],
         "title": "Capture",
+        "type": "object"
+      },
+      "CaseDraft": {
+        "additionalProperties": false,
+        "properties": {
+          "dataset": {
+            "pattern": "^[\\w.:/+-]{1,96}$",
+            "title": "Dataset",
+            "type": "string"
+          },
+          "expected": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Expected",
+            "type": "string"
+          },
+          "sample": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Sample",
+            "type": "string"
+          },
+          "trace_id": {
+            "anyOf": [
+              {
+                "pattern": "^[a-f0-9]{32}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trace Id"
+          }
+        },
+        "required": [
+          "dataset",
+          "sample",
+          "expected"
+        ],
+        "title": "CaseDraft",
         "type": "object"
       },
       "CatalogMenuOut": {
@@ -2772,6 +2924,830 @@
         "title": "CreditSetIn",
         "type": "object"
       },
+      "CustomerBudget": {
+        "properties": {
+          "allowed_models": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allowed Models"
+          },
+          "budget_duration": {
+            "anyOf": [
+              {
+                "pattern": "^[1-9][0-9]{0,5}(s|m|h|d|w|mo)$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget Duration"
+          },
+          "budget_limits": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/CustomerWindow"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget Limits"
+          },
+          "cap_policy": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pause_until_reset",
+                  "pause_allow_increase"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cap Policy"
+          },
+          "max_budget": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Budget"
+          },
+          "model_rpm_limit": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "minimum": 0.0,
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Rpm Limit"
+          },
+          "model_tpm_limit": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "minimum": 0.0,
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Tpm Limit"
+          },
+          "rpm_limit": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rpm Limit"
+          },
+          "soft_budget": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Soft Budget"
+          },
+          "tpm_limit": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tpm Limit"
+          }
+        },
+        "title": "CustomerBudget",
+        "type": "object"
+      },
+      "CustomerChange": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "create",
+              "update",
+              "delete"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "alias": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alias"
+          },
+          "blocked": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blocked"
+          },
+          "budget": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CustomerBudget"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "budget_id": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_@+-][A-Za-z0-9._@:+-]{0,255}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget Id"
+          },
+          "budget_override": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CustomerBudget"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "budget_override_expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget Override Expires At"
+          },
+          "id": {
+            "pattern": "^[A-Za-z0-9_@+-][A-Za-z0-9._@:+-]{0,255}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "organization",
+              "team",
+              "member",
+              "legacy"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "note": {
+            "maxLength": 500,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Note",
+            "type": "string"
+          },
+          "parent_org_id": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_@+-][A-Za-z0-9._@:+-]{0,255}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Org Id"
+          },
+          "parent_team_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "pattern": "^[A-Za-z0-9_@+-][A-Za-z0-9._@:+-]{0,255}$",
+                  "type": "string"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Team Ids"
+          }
+        },
+        "required": [
+          "kind",
+          "action",
+          "id",
+          "note"
+        ],
+        "title": "CustomerChange",
+        "type": "object"
+      },
+      "CustomerCharge": {
+        "properties": {
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "spend": {
+            "title": "Spend",
+            "type": "number"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "tokens": {
+            "title": "Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "model",
+          "tokens",
+          "spend",
+          "duration_ms",
+          "status"
+        ],
+        "title": "CustomerCharge",
+        "type": "object"
+      },
+      "CustomerConnection": {
+        "properties": {
+          "deliveries": {
+            "items": {
+              "$ref": "#/components/schemas/CustomerDelivery"
+            },
+            "title": "Deliveries",
+            "type": "array"
+          },
+          "org_alias": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_@+-][A-Za-z0-9._@:+-]{0,255}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Org Alias"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "signer_online": {
+            "title": "Signer Online",
+            "type": "boolean"
+          },
+          "strict": {
+            "title": "Strict",
+            "type": "boolean"
+          },
+          "token_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token Id"
+          },
+          "tokens": {
+            "items": {
+              "$ref": "#/components/schemas/CustomerToken"
+            },
+            "title": "Tokens",
+            "type": "array"
+          },
+          "webhook": {
+            "title": "Webhook",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "token_id",
+          "org_alias",
+          "strict",
+          "webhook",
+          "revision",
+          "signer_online",
+          "deliveries",
+          "tokens"
+        ],
+        "title": "CustomerConnection",
+        "type": "object"
+      },
+      "CustomerDay": {
+        "properties": {
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "metrics": {
+            "$ref": "#/components/schemas/CustomerMetrics"
+          }
+        },
+        "required": [
+          "date",
+          "metrics"
+        ],
+        "title": "CustomerDay",
+        "type": "object"
+      },
+      "CustomerDelivery": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "attempts": {
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "entity_id": {
+            "title": "Entity Id",
+            "type": "string"
+          },
+          "event": {
+            "enum": [
+              "budget_crossed",
+              "soft_budget_crossed"
+            ],
+            "title": "Event",
+            "type": "string"
+          },
+          "http_status": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Http Status"
+          },
+          "scope": {
+            "enum": [
+              "customer_org",
+              "customer_team",
+              "customer_member"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "delivered",
+              "failed",
+              "unconfigured"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "event",
+          "scope",
+          "entity_id",
+          "status",
+          "attempts"
+        ],
+        "title": "CustomerDelivery",
+        "type": "object"
+      },
+      "CustomerDirectory": {
+        "properties": {
+          "limits": {
+            "$ref": "#/components/schemas/CustomerLimits"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/CustomerNode"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "organizations": {
+            "items": {
+              "$ref": "#/components/schemas/CustomerNode"
+            },
+            "title": "Organizations",
+            "type": "array"
+          },
+          "teams": {
+            "items": {
+              "$ref": "#/components/schemas/CustomerNode"
+            },
+            "title": "Teams",
+            "type": "array"
+          },
+          "templates": {
+            "$ref": "#/components/schemas/CustomerTemplates"
+          }
+        },
+        "required": [
+          "limits",
+          "organizations",
+          "teams",
+          "members",
+          "templates"
+        ],
+        "title": "CustomerDirectory",
+        "type": "object"
+      },
+      "CustomerIncrease": {
+        "properties": {
+          "customer_member_id": {
+            "title": "Customer Member Id",
+            "type": "string"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          },
+          "requested_max_budget": {
+            "title": "Requested Max Budget",
+            "type": "number"
+          },
+          "review_notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Notes"
+          },
+          "status": {
+            "enum": [
+              "pending_review",
+              "approved",
+              "rejected"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "submitted_at": {
+            "format": "date-time",
+            "title": "Submitted At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "request_id",
+          "customer_member_id",
+          "requested_max_budget",
+          "expires_at",
+          "reason",
+          "status",
+          "submitted_at",
+          "review_notes"
+        ],
+        "title": "CustomerIncrease",
+        "type": "object"
+      },
+      "CustomerLimits": {
+        "properties": {
+          "any_limit_reached": {
+            "title": "Any Limit Reached",
+            "type": "boolean"
+          },
+          "limits_apply": {
+            "title": "Limits Apply",
+            "type": "boolean"
+          },
+          "members_per_team_limit": {
+            "title": "Members Per Team Limit",
+            "type": "integer"
+          },
+          "organization_count": {
+            "title": "Organization Count",
+            "type": "integer"
+          },
+          "organization_limit": {
+            "title": "Organization Limit",
+            "type": "integer"
+          },
+          "teams_per_organization_limit": {
+            "title": "Teams Per Organization Limit",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "limits_apply",
+          "organization_limit",
+          "teams_per_organization_limit",
+          "members_per_team_limit",
+          "organization_count",
+          "any_limit_reached"
+        ],
+        "title": "CustomerLimits",
+        "type": "object"
+      },
+      "CustomerMetrics": {
+        "properties": {
+          "api_requests": {
+            "title": "Api Requests",
+            "type": "integer"
+          },
+          "cache_creation_input_tokens": {
+            "default": 0,
+            "title": "Cache Creation Input Tokens",
+            "type": "integer"
+          },
+          "cache_read_input_tokens": {
+            "default": 0,
+            "title": "Cache Read Input Tokens",
+            "type": "integer"
+          },
+          "completion_tokens": {
+            "title": "Completion Tokens",
+            "type": "integer"
+          },
+          "customer_margin_spend": {
+            "default": 0,
+            "title": "Customer Margin Spend",
+            "type": "number"
+          },
+          "failed_requests": {
+            "title": "Failed Requests",
+            "type": "integer"
+          },
+          "prompt_tokens": {
+            "title": "Prompt Tokens",
+            "type": "integer"
+          },
+          "spend": {
+            "title": "Spend",
+            "type": "number"
+          },
+          "successful_requests": {
+            "title": "Successful Requests",
+            "type": "integer"
+          },
+          "total_tokens": {
+            "title": "Total Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "spend",
+          "api_requests",
+          "successful_requests",
+          "failed_requests",
+          "total_tokens",
+          "prompt_tokens",
+          "completion_tokens"
+        ],
+        "title": "CustomerMetrics",
+        "type": "object"
+      },
+      "CustomerNode": {
+        "properties": {
+          "alias": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alias"
+          },
+          "blocked": {
+            "default": false,
+            "title": "Blocked",
+            "type": "boolean"
+          },
+          "budget": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CustomerBudget"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "budget_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget Id"
+          },
+          "budget_override": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CustomerBudget"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "budget_override_expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget Override Expires At"
+          },
+          "budget_reset_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget Reset At"
+          },
+          "budget_usage": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/CustomerUsageWindow"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget Usage"
+          },
+          "effective_budget": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CustomerBudget"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "parent_org_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Org Id"
+          },
+          "parent_team_ids": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Parent Team Ids",
+            "type": "array"
+          },
+          "spend": {
+            "default": 0,
+            "title": "Spend",
+            "type": "number"
+          },
+          "templates": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CustomerTemplates"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "CustomerNode",
+        "type": "object"
+      },
       "CustomerOrgOut": {
         "properties": {
           "billing_mode": {
@@ -2897,6 +3873,276 @@
           "created_at"
         ],
         "title": "CustomerOrgOut",
+        "type": "object"
+      },
+      "CustomerPolicy": {
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "maxLength": 500,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Note",
+            "type": "string"
+          },
+          "org_alias": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_@+-][A-Za-z0-9._@:+-]{0,255}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Org Alias"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "strict": {
+            "title": "Strict",
+            "type": "boolean"
+          },
+          "token_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token Id"
+          },
+          "webhook": {
+            "title": "Webhook",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "token_id",
+          "org_alias",
+          "strict",
+          "webhook",
+          "revision",
+          "note"
+        ],
+        "title": "CustomerPolicy",
+        "type": "object"
+      },
+      "CustomerTemplate": {
+        "properties": {
+          "allowed_models": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allowed Models"
+          },
+          "budget_duration": {
+            "anyOf": [
+              {
+                "pattern": "^[1-9][0-9]{0,5}(s|m|h|d|w|mo)$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget Duration"
+          },
+          "budget_id": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_@+-][A-Za-z0-9._@:+-]{0,255}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget Id"
+          },
+          "budget_limits": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/CustomerWindow"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget Limits"
+          },
+          "cap_policy": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pause_until_reset",
+                  "pause_allow_increase"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cap Policy"
+          },
+          "max_budget": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Budget"
+          },
+          "model_rpm_limit": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "minimum": 0.0,
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Rpm Limit"
+          },
+          "model_tpm_limit": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "minimum": 0.0,
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Tpm Limit"
+          },
+          "name": {
+            "maxLength": 256,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Name",
+            "type": "string"
+          },
+          "rpm_limit": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rpm Limit"
+          },
+          "soft_budget": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Soft Budget"
+          },
+          "tpm_limit": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tpm Limit"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "CustomerTemplate",
+        "type": "object"
+      },
+      "CustomerTemplates": {
+        "properties": {
+          "budget_groups_revision": {
+            "title": "Budget Groups Revision",
+            "type": "string"
+          },
+          "default_budget_template_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Budget Template Id"
+          },
+          "default_budgets": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/CustomerTemplate"
+            },
+            "title": "Default Budgets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "budget_groups_revision"
+        ],
+        "title": "CustomerTemplates",
+        "type": "object"
+      },
+      "CustomerToken": {
+        "properties": {
+          "alias": {
+            "title": "Alias",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "alias"
+        ],
+        "title": "CustomerToken",
         "type": "object"
       },
       "CustomerTokenIn": {
@@ -3067,6 +4313,73 @@
           "revoked_at"
         ],
         "title": "CustomerTokenOut",
+        "type": "object"
+      },
+      "CustomerUsageWindow": {
+        "properties": {
+          "budget_duration": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Budget Duration"
+          },
+          "max_budget": {
+            "title": "Max Budget",
+            "type": "number"
+          },
+          "reset_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reset At"
+          },
+          "spend": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spend"
+          }
+        },
+        "required": [
+          "max_budget"
+        ],
+        "title": "CustomerUsageWindow",
+        "type": "object"
+      },
+      "CustomerWindow": {
+        "properties": {
+          "budget_duration": {
+            "pattern": "^[1-9][0-9]{0,5}(s|m|h|d|w|mo)$",
+            "title": "Budget Duration",
+            "type": "string"
+          },
+          "max_budget": {
+            "minimum": 0.0,
+            "title": "Max Budget",
+            "type": "number"
+          }
+        },
+        "required": [
+          "budget_duration",
+          "max_budget"
+        ],
+        "title": "CustomerWindow",
         "type": "object"
       },
       "DataScope": {
@@ -3581,6 +4894,214 @@
         "title": "ExperimentAccessIn",
         "type": "object"
       },
+      "Finding": {
+        "properties": {
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "trace_id": {
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "trace_id",
+          "model",
+          "category"
+        ],
+        "title": "Finding",
+        "type": "object"
+      },
+      "GatewayIndex": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/GatewayOperation"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "items"
+        ],
+        "title": "GatewayIndex",
+        "type": "object"
+      },
+      "GatewayKeyInfo": {
+        "properties": {
+          "ceiling": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ceiling"
+          },
+          "duration": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "spend": {
+            "title": "Spend",
+            "type": "number"
+          },
+          "temp_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temp Amount"
+          },
+          "temp_until": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temp Until"
+          },
+          "values": {
+            "$ref": "#/components/schemas/PolicyValues"
+          }
+        },
+        "required": [
+          "revision",
+          "values",
+          "spend",
+          "temp_amount",
+          "temp_until",
+          "duration",
+          "ceiling"
+        ],
+        "title": "GatewayKeyInfo",
+        "type": "object"
+      },
+      "GatewayOperation": {
+        "properties": {
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "group": {
+            "title": "Group",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "verb": {
+            "title": "Verb",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "verb",
+          "group",
+          "summary",
+          "fields"
+        ],
+        "title": "GatewayOperation",
+        "type": "object"
+      },
+      "GatewayStatus": {
+        "properties": {
+          "checks": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Checks",
+            "type": "object"
+          },
+          "metrics": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Metrics",
+            "type": "object"
+          },
+          "objects": {
+            "items": {
+              "$ref": "#/components/schemas/ResourceOut"
+            },
+            "title": "Objects",
+            "type": "array"
+          },
+          "sample": {
+            "title": "Sample",
+            "type": "boolean"
+          },
+          "targets": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Targets",
+            "type": "array"
+          },
+          "tools": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tools",
+            "type": "array"
+          }
+        },
+        "required": [
+          "objects",
+          "targets",
+          "checks",
+          "metrics",
+          "tools",
+          "sample"
+        ],
+        "title": "GatewayStatus",
+        "type": "object"
+      },
       "GraceDaysIn": {
         "properties": {
           "days": {
@@ -3686,6 +5207,36 @@
           "lines"
         ],
         "title": "GroupCheck",
+        "type": "object"
+      },
+      "GuardTest": {
+        "properties": {
+          "direction": {
+            "default": "request",
+            "enum": [
+              "request",
+              "response"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "name": {
+            "pattern": "^gw_[a-zA-Z0-9_]{2,50}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "sample": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Sample",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "sample"
+        ],
+        "title": "GuardTest",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -3872,6 +5423,84 @@
           "at_ms"
         ],
         "title": "IncidentIn",
+        "type": "object"
+      },
+      "IncreaseChange": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "request",
+              "approve",
+              "reject"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "id": {
+            "pattern": "^[A-Za-z0-9_@+-][A-Za-z0-9._@:+-]{0,255}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "note": {
+            "maxLength": 500,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Note",
+            "type": "string"
+          },
+          "requested_max_budget": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested Max Budget"
+          }
+        },
+        "required": [
+          "action",
+          "id",
+          "note"
+        ],
+        "title": "IncreaseChange",
+        "type": "object"
+      },
+      "IncreaseQueue": {
+        "properties": {
+          "requests": {
+            "items": {
+              "$ref": "#/components/schemas/CustomerIncrease"
+            },
+            "title": "Requests",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "requests",
+          "total"
+        ],
+        "title": "IncreaseQueue",
         "type": "object"
       },
       "InsightCall": {
@@ -4371,6 +6000,40 @@
         "title": "IntegrationSummary",
         "type": "object"
       },
+      "InternalLens": {
+        "properties": {
+          "patterns": {
+            "items": {
+              "$ref": "#/components/schemas/Pattern"
+            },
+            "title": "Patterns",
+            "type": "array"
+          },
+          "personal": {
+            "title": "Personal",
+            "type": "boolean"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/Allocation"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "window": {
+            "title": "Window",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rows",
+          "patterns",
+          "personal",
+          "window"
+        ],
+        "title": "InternalLens",
+        "type": "object"
+      },
       "InvoiceIn": {
         "additionalProperties": false,
         "properties": {
@@ -4753,6 +6416,88 @@
         "title": "IssuedTokenOut",
         "type": "object"
       },
+      "KeyChoice": {
+        "properties": {
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "scope",
+          "models",
+          "expires_at"
+        ],
+        "title": "KeyChoice",
+        "type": "object"
+      },
+      "KeyDirectory": {
+        "properties": {
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "more": {
+            "title": "More",
+            "type": "boolean"
+          },
+          "projects": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Projects",
+            "type": "object"
+          },
+          "tokens": {
+            "items": {
+              "$ref": "#/components/schemas/KeyChoice"
+            },
+            "title": "Tokens",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tokens",
+          "projects",
+          "models",
+          "more"
+        ],
+        "title": "KeyDirectory",
+        "type": "object"
+      },
       "KycDecisionIn": {
         "properties": {
           "approve": {
@@ -5045,6 +6790,1112 @@
           "created_at"
         ],
         "title": "LedgerEntryOut",
+        "type": "object"
+      },
+      "LensAnswer": {
+        "additionalProperties": false,
+        "properties": {
+          "answer": {
+            "maxLength": 4096,
+            "title": "Answer",
+            "type": "string"
+          },
+          "cost_micros": {
+            "anyOf": [
+              {
+                "maximum": 1000000000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Micros"
+          },
+          "duration_ms": {
+            "maximum": 86400000.0,
+            "minimum": 0.0,
+            "title": "Duration Ms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "answer",
+          "duration_ms",
+          "cost_micros"
+        ],
+        "title": "LensAnswer",
+        "type": "object"
+      },
+      "LensCase": {
+        "additionalProperties": false,
+        "properties": {
+          "dataset": {
+            "pattern": "^[\\w.:/+-]{1,96}$",
+            "title": "Dataset",
+            "type": "string"
+          },
+          "expected": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Expected",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "sample": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Sample",
+            "type": "string"
+          },
+          "trace_id": {
+            "anyOf": [
+              {
+                "pattern": "^[a-f0-9]{32}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trace Id"
+          }
+        },
+        "required": [
+          "dataset",
+          "sample",
+          "expected",
+          "id"
+        ],
+        "title": "LensCase",
+        "type": "object"
+      },
+      "LensEval": {
+        "properties": {
+          "baseline_id": {
+            "title": "Baseline Id",
+            "type": "integer"
+          },
+          "candidate_id": {
+            "title": "Candidate Id",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "dataset": {
+            "title": "Dataset",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "report": {
+            "$ref": "#/components/schemas/LensReport"
+          }
+        },
+        "required": [
+          "id",
+          "created_at",
+          "dataset",
+          "mode",
+          "baseline_id",
+          "candidate_id",
+          "report"
+        ],
+        "title": "LensEval",
+        "type": "object"
+      },
+      "LensEvidence": {
+        "properties": {
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "signal_id": {
+            "title": "Signal Id",
+            "type": "integer"
+          },
+          "span_id": {
+            "pattern": "^[a-f0-9]{16}$",
+            "title": "Span Id",
+            "type": "string"
+          },
+          "trace_id": {
+            "pattern": "^[a-f0-9]{32}$",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trace_id",
+          "span_id",
+          "signal_id",
+          "duration_ms",
+          "error"
+        ],
+        "title": "LensEvidence",
+        "type": "object"
+      },
+      "LensExperiment": {
+        "additionalProperties": false,
+        "properties": {
+          "baseline_id": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 9007199254740991.0,
+            "title": "Baseline Id",
+            "type": "integer"
+          },
+          "candidate_id": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 9007199254740991.0,
+            "title": "Candidate Id",
+            "type": "integer"
+          },
+          "dataset": {
+            "pattern": "^[\\w.:/+-]{1,96}$",
+            "title": "Dataset",
+            "type": "string"
+          },
+          "max_cost_micros": {
+            "anyOf": [
+              {
+                "maximum": 100000000000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Cost Micros"
+          },
+          "max_p95_ms": {
+            "anyOf": [
+              {
+                "maximum": 86400000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max P95 Ms"
+          },
+          "min_quality": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Min Quality",
+            "type": "integer"
+          },
+          "mode": {
+            "enum": [
+              "offline",
+              "gateway"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "pairs": {
+            "items": {
+              "$ref": "#/components/schemas/LensPair"
+            },
+            "maxItems": 100,
+            "title": "Pairs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "dataset",
+          "baseline_id",
+          "candidate_id",
+          "mode",
+          "min_quality"
+        ],
+        "title": "LensExperiment",
+        "type": "object"
+      },
+      "LensFinding": {
+        "properties": {
+          "category": {
+            "enum": [
+              "error",
+              "slow",
+              "loop",
+              "quality",
+              "safety"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/LensEvidence"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "occurrences": {
+            "title": "Occurrences",
+            "type": "integer"
+          },
+          "operation": {
+            "title": "Operation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "category",
+          "model",
+          "operation",
+          "occurrences",
+          "evidence"
+        ],
+        "title": "LensFinding",
+        "type": "object"
+      },
+      "LensGate": {
+        "properties": {
+          "candidate_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate Id"
+          },
+          "evaluation_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evaluation Id"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          }
+        },
+        "required": [
+          "evaluation_id",
+          "candidate_id",
+          "passed",
+          "reasons"
+        ],
+        "title": "LensGate",
+        "type": "object"
+      },
+      "LensInvestigation": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/LensFinding"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "hours": {
+            "maximum": 336.0,
+            "minimum": 1.0,
+            "title": "Hours",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "pattern": "^[\\w.:/+-]{1,96}$",
+                "type": "string"
+              },
+              {
+                "const": "",
+                "type": "string"
+              }
+            ],
+            "title": "Model"
+          },
+          "reviewed": {
+            "title": "Reviewed",
+            "type": "integer"
+          },
+          "reviewer": {
+            "anyOf": [
+              {
+                "pattern": "^[\\w.:/+-]{1,96}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewer"
+          },
+          "schedule_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schedule Id"
+          },
+          "slow_ms": {
+            "maximum": 86400000.0,
+            "minimum": 1.0,
+            "title": "Slow Ms",
+            "type": "integer"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "hours",
+          "slow_ms",
+          "model",
+          "id",
+          "created_at",
+          "schedule_id",
+          "reviewed",
+          "truncated",
+          "findings"
+        ],
+        "title": "LensInvestigation",
+        "type": "object"
+      },
+      "LensLab": {
+        "properties": {
+          "cases": {
+            "items": {
+              "$ref": "#/components/schemas/LensCase"
+            },
+            "title": "Cases",
+            "type": "array"
+          },
+          "gateway_models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Gateway Models",
+            "type": "array"
+          },
+          "prompts": {
+            "items": {
+              "$ref": "#/components/schemas/LensPrompt"
+            },
+            "title": "Prompts",
+            "type": "array"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/LensEval"
+            },
+            "title": "Runs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "prompts",
+          "cases",
+          "runs",
+          "gateway_models"
+        ],
+        "title": "LensLab",
+        "type": "object"
+      },
+      "LensPair": {
+        "additionalProperties": false,
+        "properties": {
+          "baseline": {
+            "$ref": "#/components/schemas/LensAnswer"
+          },
+          "candidate": {
+            "$ref": "#/components/schemas/LensAnswer"
+          },
+          "case_id": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 9007199254740991.0,
+            "title": "Case Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "case_id",
+          "baseline",
+          "candidate"
+        ],
+        "title": "LensPair",
+        "type": "object"
+      },
+      "LensPrompt": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "model": {
+            "pattern": "^[\\w.:/+-]{1,96}$",
+            "title": "Model",
+            "type": "string"
+          },
+          "name": {
+            "pattern": "^[\\w.+-]{1,96}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "temperature": {
+            "maximum": 2.0,
+            "minimum": 0.0,
+            "title": "Temperature",
+            "type": "number"
+          },
+          "template": {
+            "maxLength": 4096,
+            "pattern": "\\{\\{input\\}\\}",
+            "title": "Template",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "model",
+          "temperature",
+          "template",
+          "id",
+          "version",
+          "active",
+          "created_at"
+        ],
+        "title": "LensPrompt",
+        "type": "object"
+      },
+      "LensPublish": {
+        "additionalProperties": false,
+        "properties": {
+          "previous_id": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 9007199254740991.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Id"
+          },
+          "prompt_id": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 9007199254740991.0,
+            "title": "Prompt Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "prompt_id",
+          "previous_id"
+        ],
+        "title": "LensPublish",
+        "type": "object"
+      },
+      "LensReport": {
+        "properties": {
+          "baseline": {
+            "$ref": "#/components/schemas/LensScore"
+          },
+          "candidate": {
+            "$ref": "#/components/schemas/LensScore"
+          },
+          "case_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Case Ids",
+            "type": "array"
+          },
+          "max_cost_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Cost Micros"
+          },
+          "max_p95_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max P95 Ms"
+          },
+          "min_quality": {
+            "title": "Min Quality",
+            "type": "integer"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          }
+        },
+        "required": [
+          "baseline",
+          "candidate",
+          "case_ids",
+          "passed",
+          "reasons",
+          "min_quality",
+          "max_p95_ms",
+          "max_cost_micros"
+        ],
+        "title": "LensReport",
+        "type": "object"
+      },
+      "LensReview": {
+        "additionalProperties": false,
+        "properties": {
+          "hours": {
+            "maximum": 336.0,
+            "minimum": 1.0,
+            "title": "Hours",
+            "type": "integer"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "pattern": "^[\\w.:/+-]{1,96}$",
+                "type": "string"
+              },
+              {
+                "const": "",
+                "type": "string"
+              }
+            ],
+            "title": "Model"
+          },
+          "reviewer": {
+            "anyOf": [
+              {
+                "pattern": "^[\\w.:/+-]{1,96}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewer"
+          },
+          "slow_ms": {
+            "maximum": 86400000.0,
+            "minimum": 1.0,
+            "title": "Slow Ms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "hours",
+          "slow_ms",
+          "model"
+        ],
+        "title": "LensReview",
+        "type": "object"
+      },
+      "LensReviews": {
+        "properties": {
+          "investigations": {
+            "items": {
+              "$ref": "#/components/schemas/LensInvestigation"
+            },
+            "title": "Investigations",
+            "type": "array"
+          },
+          "reviewers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reviewers",
+            "type": "array"
+          },
+          "schedules": {
+            "items": {
+              "$ref": "#/components/schemas/LensSchedule"
+            },
+            "title": "Schedules",
+            "type": "array"
+          }
+        },
+        "required": [
+          "schedules",
+          "investigations",
+          "reviewers"
+        ],
+        "title": "LensReviews",
+        "type": "object"
+      },
+      "LensRule": {
+        "additionalProperties": false,
+        "properties": {
+          "hours": {
+            "maximum": 336.0,
+            "minimum": 1.0,
+            "title": "Hours",
+            "type": "integer"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "pattern": "^[\\w.:/+-]{1,96}$",
+                "type": "string"
+              },
+              {
+                "const": "",
+                "type": "string"
+              }
+            ],
+            "title": "Model"
+          },
+          "slow_ms": {
+            "maximum": 86400000.0,
+            "minimum": 1.0,
+            "title": "Slow Ms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "hours",
+          "slow_ms",
+          "model"
+        ],
+        "title": "LensRule",
+        "type": "object"
+      },
+      "LensSaved": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "title": "LensSaved",
+        "type": "object"
+      },
+      "LensSchedule": {
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "hours": {
+            "maximum": 336.0,
+            "minimum": 1.0,
+            "title": "Hours",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "last_failure": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Failure"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "pattern": "^[\\w.:/+-]{1,96}$",
+                "type": "string"
+              },
+              {
+                "const": "",
+                "type": "string"
+              }
+            ],
+            "title": "Model"
+          },
+          "next_run": {
+            "format": "date-time",
+            "title": "Next Run",
+            "type": "string"
+          },
+          "slow_ms": {
+            "maximum": 86400000.0,
+            "minimum": 1.0,
+            "title": "Slow Ms",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "hours",
+          "slow_ms",
+          "model",
+          "id",
+          "next_run",
+          "last_failure",
+          "enabled"
+        ],
+        "title": "LensSchedule",
+        "type": "object"
+      },
+      "LensScore": {
+        "properties": {
+          "cost_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Micros"
+          },
+          "misses": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Misses",
+            "type": "array"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "p95_ms": {
+            "title": "P95 Ms",
+            "type": "integer"
+          },
+          "quality": {
+            "title": "Quality",
+            "type": "number"
+          }
+        },
+        "required": [
+          "model",
+          "quality",
+          "p95_ms",
+          "cost_micros",
+          "misses"
+        ],
+        "title": "LensScore",
+        "type": "object"
+      },
+      "LensSignal": {
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "enum": [
+              "error",
+              "slow",
+              "loop",
+              "quality",
+              "safety"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "span_id": {
+            "pattern": "^[a-f0-9]{16}$",
+            "title": "Span Id",
+            "type": "string"
+          },
+          "trace_id": {
+            "pattern": "^[a-f0-9]{32}$",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trace_id",
+          "span_id",
+          "category",
+          "id",
+          "created_at",
+          "model"
+        ],
+        "title": "LensSignal",
+        "type": "object"
+      },
+      "LensSpan": {
+        "properties": {
+          "cost_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Micros"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "boolean"
+          },
+          "input_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Tokens"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "operation": {
+            "title": "Operation",
+            "type": "string"
+          },
+          "output_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Tokens"
+          },
+          "parent_id": {
+            "title": "Parent Id",
+            "type": "string"
+          },
+          "roles": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Roles",
+            "type": "array"
+          },
+          "session_ref": {
+            "title": "Session Ref",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "span_id": {
+            "pattern": "^[a-f0-9]{16}$",
+            "title": "Span Id",
+            "type": "string"
+          },
+          "start_ms": {
+            "title": "Start Ms",
+            "type": "integer"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          },
+          "trace_id": {
+            "pattern": "^[a-f0-9]{32}$",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trace_id",
+          "span_id",
+          "parent_id",
+          "session_ref",
+          "operation",
+          "model",
+          "tool",
+          "start_ms",
+          "duration_ms",
+          "failed",
+          "error",
+          "roles",
+          "input_tokens",
+          "output_tokens",
+          "cost_micros",
+          "source"
+        ],
+        "title": "LensSpan",
+        "type": "object"
+      },
+      "LensTrace": {
+        "properties": {
+          "at_ms": {
+            "title": "At Ms",
+            "type": "integer"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "failures": {
+            "title": "Failures",
+            "type": "integer"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "session_ref": {
+            "title": "Session Ref",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "steps": {
+            "title": "Steps",
+            "type": "integer"
+          },
+          "trace_id": {
+            "pattern": "^[a-f0-9]{32}$",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trace_id",
+          "source",
+          "session_ref",
+          "model",
+          "at_ms",
+          "duration_ms",
+          "failures",
+          "steps"
+        ],
+        "title": "LensTrace",
         "type": "object"
       },
       "MarketplaceModelOut": {
@@ -6274,6 +9125,50 @@
         "title": "Page[StaffAccountOut]",
         "type": "object"
       },
+      "Pattern": {
+        "properties": {
+          "cost": {
+            "title": "Cost",
+            "type": "integer"
+          },
+          "evidence": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "incomplete": {
+            "title": "Incomplete",
+            "type": "integer"
+          },
+          "sessions": {
+            "title": "Sessions",
+            "type": "integer"
+          },
+          "steps": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "fingerprint",
+          "steps",
+          "sessions",
+          "evidence",
+          "incomplete",
+          "cost"
+        ],
+        "title": "Pattern",
+        "type": "object"
+      },
       "PaymentCreditIn": {
         "properties": {
           "bank_reference": {
@@ -6817,6 +9712,112 @@
           "signed_months"
         ],
         "title": "PolicyReview",
+        "type": "object"
+      },
+      "PolicyValues": {
+        "additionalProperties": false,
+        "properties": {
+          "aliases": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "maxProperties": 50,
+            "title": "Aliases",
+            "type": "object"
+          },
+          "blocked": {
+            "default": false,
+            "title": "Blocked",
+            "type": "boolean"
+          },
+          "daily": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 100000000.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily"
+          },
+          "hours": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 168.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hours"
+          },
+          "parallel": {
+            "anyOf": [
+              {
+                "maximum": 100000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parallel"
+          },
+          "rpm": {
+            "anyOf": [
+              {
+                "maximum": 10000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rpm"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Tags",
+            "type": "array"
+          },
+          "temp": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 10000000.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temp"
+          },
+          "tpm": {
+            "anyOf": [
+              {
+                "maximum": 2000000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tpm"
+          }
+        },
+        "title": "PolicyValues",
         "type": "object"
       },
       "PoolIn": {
@@ -7615,6 +10616,41 @@
         "title": "ProjectionOut",
         "type": "object"
       },
+      "PromptDraft": {
+        "additionalProperties": false,
+        "properties": {
+          "model": {
+            "pattern": "^[\\w.:/+-]{1,96}$",
+            "title": "Model",
+            "type": "string"
+          },
+          "name": {
+            "pattern": "^[\\w.+-]{1,96}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "temperature": {
+            "maximum": 2.0,
+            "minimum": 0.0,
+            "title": "Temperature",
+            "type": "number"
+          },
+          "template": {
+            "maxLength": 4096,
+            "pattern": "\\{\\{input\\}\\}",
+            "title": "Template",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "model",
+          "temperature",
+          "template"
+        ],
+        "title": "PromptDraft",
+        "type": "object"
+      },
       "Provider": {
         "description": "上游类型；值即 LiteLLM 的 provider 前缀（openai_compatible 除外）。",
         "enum": [
@@ -8247,6 +11283,345 @@
         "title": "Report",
         "type": "object"
       },
+      "ResourceChange": {
+        "properties": {
+          "note": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Note",
+            "type": "string"
+          },
+          "revision": {
+            "default": "",
+            "maxLength": 64,
+            "title": "Revision",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/ResourceSpec"
+          }
+        },
+        "required": [
+          "spec",
+          "note"
+        ],
+        "title": "ResourceChange",
+        "type": "object"
+      },
+      "ResourceOut": {
+        "properties": {
+          "counters": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Counters",
+            "type": "object"
+          },
+          "drift": {
+            "default": false,
+            "title": "Drift",
+            "type": "boolean"
+          },
+          "family": {
+            "enum": [
+              "guard",
+              "policy",
+              "mcp",
+              "agent",
+              "toolset",
+              "pass"
+            ],
+            "title": "Family",
+            "type": "string"
+          },
+          "identifier": {
+            "title": "Identifier",
+            "type": "string"
+          },
+          "managed": {
+            "default": false,
+            "title": "Managed",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "references": {
+            "items": {
+              "type": "string"
+            },
+            "title": "References",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "spec": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResourceSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "default": "",
+            "title": "Status",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "family",
+          "name",
+          "identifier",
+          "revision",
+          "summary"
+        ],
+        "title": "ResourceOut",
+        "type": "object"
+      },
+      "ResourceResult": {
+        "properties": {
+          "state": {
+            "enum": [
+              "published",
+              "retired",
+              "uncertain"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "text"
+        ],
+        "title": "ResourceResult",
+        "type": "object"
+      },
+      "ResourceSpec": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "default": "BLOCK",
+            "enum": [
+              "BLOCK",
+              "MASK"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "active": {
+            "default": false,
+            "title": "Active",
+            "type": "boolean"
+          },
+          "anonymizer": {
+            "default": "",
+            "title": "Anonymizer",
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "maxLength": 300,
+            "title": "Description",
+            "type": "string"
+          },
+          "family": {
+            "enum": [
+              "guard",
+              "policy",
+              "mcp",
+              "agent",
+              "toolset",
+              "pass"
+            ],
+            "title": "Family",
+            "type": "string"
+          },
+          "group": {
+            "default": "internal",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,47}$",
+            "title": "Group",
+            "type": "string"
+          },
+          "guards": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Guards",
+            "type": "array"
+          },
+          "judge": {
+            "default": "",
+            "maxLength": 100,
+            "title": "Judge",
+            "type": "string"
+          },
+          "method": {
+            "default": "POST",
+            "enum": [
+              "GET",
+              "POST",
+              "PUT",
+              "PATCH"
+            ],
+            "title": "Method",
+            "type": "string"
+          },
+          "mode": {
+            "default": "pre_call",
+            "enum": [
+              "pre_call",
+              "post_call",
+              "during_call",
+              "logging_only"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "name": {
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_]{1,49}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "parallel": {
+            "default": 5,
+            "maximum": 1000.0,
+            "minimum": 1.0,
+            "title": "Parallel",
+            "type": "integer"
+          },
+          "provider": {
+            "default": "litellm_content_filter",
+            "enum": [
+              "litellm_content_filter",
+              "presidio",
+              "generic_guardrail_api",
+              "llm_as_a_judge"
+            ],
+            "title": "Provider",
+            "type": "string"
+          },
+          "rpm": {
+            "default": 60,
+            "maximum": 1000000.0,
+            "minimum": 1.0,
+            "title": "Rpm",
+            "type": "integer"
+          },
+          "scope": {
+            "default": "both",
+            "enum": [
+              "both",
+              "streaming",
+              "non_streaming"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "signal": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signal"
+          },
+          "skip_system": {
+            "default": false,
+            "title": "Skip System",
+            "type": "boolean"
+          },
+          "skip_tool": {
+            "default": false,
+            "title": "Skip Tool",
+            "type": "boolean"
+          },
+          "target": {
+            "default": "",
+            "title": "Target",
+            "type": "string"
+          },
+          "terms": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Terms",
+            "type": "array"
+          },
+          "threshold": {
+            "default": 0.8,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Threshold",
+            "type": "number"
+          },
+          "timeout": {
+            "default": 30,
+            "maximum": 300.0,
+            "minimum": 1.0,
+            "title": "Timeout",
+            "type": "integer"
+          },
+          "tools": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Tools",
+            "type": "array"
+          },
+          "tpm": {
+            "default": 200000,
+            "maximum": 1000000000.0,
+            "minimum": 1.0,
+            "title": "Tpm",
+            "type": "integer"
+          },
+          "transport": {
+            "default": "http",
+            "enum": [
+              "http",
+              "sse"
+            ],
+            "title": "Transport",
+            "type": "string"
+          },
+          "unit_cost": {
+            "default": 0,
+            "maximum": 1000.0,
+            "minimum": 0.0,
+            "title": "Unit Cost",
+            "type": "number"
+          }
+        },
+        "required": [
+          "family",
+          "name"
+        ],
+        "title": "ResourceSpec",
+        "type": "object"
+      },
       "RetentionPolicy": {
         "properties": {
           "anchor_days": {
@@ -8757,6 +12132,731 @@
         "title": "RotationIn",
         "type": "object"
       },
+      "RouteBudget": {
+        "additionalProperties": false,
+        "properties": {
+          "daily": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 1000000000.0,
+            "title": "Daily",
+            "type": "number"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/Provider"
+          }
+        },
+        "required": [
+          "provider",
+          "daily"
+        ],
+        "title": "RouteBudget",
+        "type": "object"
+      },
+      "RouteDeployment": {
+        "properties": {
+          "context": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context"
+          },
+          "cooldown": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cooldown"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ModelKind"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "order": {
+            "title": "Order",
+            "type": "integer"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/Provider"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "rpm": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rpm"
+          },
+          "tpm": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tpm"
+          },
+          "weight": {
+            "title": "Weight",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "model",
+          "provider",
+          "kind",
+          "order",
+          "weight",
+          "rpm",
+          "tpm",
+          "context",
+          "ready",
+          "cooldown"
+        ],
+        "title": "RouteDeployment",
+        "type": "object"
+      },
+      "RouteFallback": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "fallbacks",
+              "context_window_fallbacks",
+              "content_policy_fallbacks"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "source": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$",
+            "title": "Source",
+            "type": "string"
+          },
+          "targets": {
+            "items": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$",
+              "type": "string"
+            },
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Targets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "kind",
+          "source",
+          "targets"
+        ],
+        "title": "RouteFallback",
+        "type": "object"
+      },
+      "RouteGroup": {
+        "additionalProperties": false,
+        "properties": {
+          "members": {
+            "items": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$",
+              "type": "string"
+            },
+            "maxItems": 32,
+            "minItems": 1,
+            "title": "Members",
+            "type": "array"
+          },
+          "name": {
+            "pattern": "^[a-z][a-z0-9-]{1,62}$",
+            "title": "Name",
+            "type": "string"
+          },
+          "strategy": {
+            "anyOf": [
+              {
+                "enum": [
+                  "simple-shuffle",
+                  "least-busy",
+                  "latency-based-routing",
+                  "cost-based-routing",
+                  "usage-based-routing",
+                  "usage-based-routing-v2"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "priority",
+                "type": "string"
+              }
+            ],
+            "title": "Strategy"
+          }
+        },
+        "required": [
+          "name",
+          "strategy",
+          "members"
+        ],
+        "title": "RouteGroup",
+        "type": "object"
+      },
+      "RouteRetry": {
+        "additionalProperties": false,
+        "properties": {
+          "count": {
+            "maximum": 5.0,
+            "minimum": 0.0,
+            "title": "Count",
+            "type": "integer"
+          },
+          "error": {
+            "enum": [
+              "TimeoutErrorRetries",
+              "RateLimitErrorRetries",
+              "InternalServerErrorRetries",
+              "ServiceUnavailableErrorRetries",
+              "ContentPolicyViolationErrorRetries",
+              "BadRequestErrorRetries",
+              "AuthenticationErrorRetries",
+              "NotFoundErrorRetries",
+              "DefaultRetries"
+            ],
+            "title": "Error",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          }
+        },
+        "required": [
+          "model",
+          "error",
+          "count"
+        ],
+        "title": "RouteRetry",
+        "type": "object"
+      },
+      "RouteSpend": {
+        "properties": {
+          "daily": {
+            "title": "Daily",
+            "type": "number"
+          },
+          "provider": {
+            "$ref": "#/components/schemas/Provider"
+          },
+          "reset_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reset At"
+          },
+          "spend": {
+            "title": "Spend",
+            "type": "number"
+          }
+        },
+        "required": [
+          "provider",
+          "daily",
+          "spend",
+          "reset_at"
+        ],
+        "title": "RouteSpend",
+        "type": "object"
+      },
+      "RoutingBoard": {
+        "properties": {
+          "active_limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active Limit"
+          },
+          "approved_caches": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Approved Caches",
+            "type": "array"
+          },
+          "cache_backend": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache Backend"
+          },
+          "cache_enabled": {
+            "title": "Cache Enabled",
+            "type": "boolean"
+          },
+          "cache_isolated": {
+            "title": "Cache Isolated",
+            "type": "boolean"
+          },
+          "cache_ttl": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache Ttl"
+          },
+          "checked_at": {
+            "format": "date-time",
+            "title": "Checked At",
+            "type": "string"
+          },
+          "deployments": {
+            "items": {
+              "$ref": "#/components/schemas/RouteDeployment"
+            },
+            "title": "Deployments",
+            "type": "array"
+          },
+          "differences": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Differences",
+            "type": "array"
+          },
+          "dynamic_loaded": {
+            "title": "Dynamic Loaded",
+            "type": "boolean"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/RoutingVersion"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "in_flight": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "In Flight"
+          },
+          "issues": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "observed": {
+            "title": "Observed",
+            "type": "string"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/RoutingPolicy"
+          },
+          "preflight": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preflight"
+          },
+          "redis_ready": {
+            "title": "Redis Ready",
+            "type": "boolean"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "spend": {
+            "items": {
+              "$ref": "#/components/schemas/RouteSpend"
+            },
+            "title": "Spend",
+            "type": "array"
+          },
+          "state": {
+            "enum": [
+              "new",
+              "matched",
+              "drift",
+              "unavailable"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision",
+          "observed",
+          "policy",
+          "history",
+          "deployments",
+          "state",
+          "differences",
+          "issues",
+          "preflight",
+          "redis_ready",
+          "in_flight",
+          "active_limit",
+          "dynamic_loaded",
+          "approved_caches",
+          "cache_backend",
+          "cache_ttl",
+          "cache_isolated",
+          "cache_enabled",
+          "spend",
+          "checked_at"
+        ],
+        "title": "RoutingBoard",
+        "type": "object"
+      },
+      "RoutingChange": {
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "maxLength": 300,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Note",
+            "type": "string"
+          },
+          "observed": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Observed",
+            "type": "string"
+          },
+          "policy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoutingPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "previous": {
+            "minimum": 0.0,
+            "title": "Previous",
+            "type": "integer"
+          },
+          "restore": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Restore"
+          }
+        },
+        "required": [
+          "previous",
+          "observed",
+          "note"
+        ],
+        "title": "RoutingChange",
+        "type": "object"
+      },
+      "RoutingPolicy": {
+        "additionalProperties": false,
+        "properties": {
+          "allowed_fails": {
+            "default": 3,
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Allowed Fails",
+            "type": "integer"
+          },
+          "borrow": {
+            "items": {
+              "enum": [
+                "team",
+                "key",
+                "customer_organization"
+              ],
+              "type": "string"
+            },
+            "maxItems": 3,
+            "title": "Borrow",
+            "type": "array"
+          },
+          "budgets": {
+            "items": {
+              "$ref": "#/components/schemas/RouteBudget"
+            },
+            "maxItems": 32,
+            "title": "Budgets",
+            "type": "array"
+          },
+          "cache": {
+            "default": "off",
+            "enum": [
+              "off",
+              "local",
+              "redis",
+              "s3",
+              "gcs",
+              "redis-semantic",
+              "valkey-semantic",
+              "qdrant-semantic"
+            ],
+            "title": "Cache",
+            "type": "string"
+          },
+          "cache_plan": {
+            "default": "none",
+            "enum": [
+              "none",
+              "s3",
+              "gcs",
+              "redis-semantic",
+              "valkey-semantic",
+              "qdrant-semantic"
+            ],
+            "title": "Cache Plan",
+            "type": "string"
+          },
+          "cache_ttl": {
+            "default": 300,
+            "maximum": 86400.0,
+            "minimum": 1.0,
+            "title": "Cache Ttl",
+            "type": "integer"
+          },
+          "cooldown": {
+            "default": 5,
+            "maximum": 3600.0,
+            "minimum": 1.0,
+            "title": "Cooldown",
+            "type": "integer"
+          },
+          "dynamic": {
+            "default": false,
+            "title": "Dynamic",
+            "type": "boolean"
+          },
+          "enforce_limits": {
+            "default": true,
+            "title": "Enforce Limits",
+            "type": "boolean"
+          },
+          "fallback": {
+            "items": {
+              "$ref": "#/components/schemas/RouteFallback"
+            },
+            "maxItems": 128,
+            "title": "Fallback",
+            "type": "array"
+          },
+          "global_limit": {
+            "default": 0,
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Global Limit",
+            "type": "integer"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/RouteGroup"
+            },
+            "maxItems": 64,
+            "title": "Groups",
+            "type": "array"
+          },
+          "latency_percent": {
+            "default": 0,
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Latency Percent",
+            "type": "integer"
+          },
+          "multiple": {
+            "default": 1.5,
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Multiple",
+            "type": "number"
+          },
+          "retries": {
+            "default": 2,
+            "maximum": 5.0,
+            "minimum": 0.0,
+            "title": "Retries",
+            "type": "integer"
+          },
+          "retry_after": {
+            "default": 0,
+            "maximum": 60.0,
+            "minimum": 0.0,
+            "title": "Retry After",
+            "type": "integer"
+          },
+          "retry_rules": {
+            "items": {
+              "$ref": "#/components/schemas/RouteRetry"
+            },
+            "maxItems": 128,
+            "title": "Retry Rules",
+            "type": "array"
+          },
+          "saturation": {
+            "default": 50,
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Saturation",
+            "type": "integer"
+          },
+          "similarity": {
+            "default": 85,
+            "maximum": 100.0,
+            "minimum": 70.0,
+            "title": "Similarity",
+            "type": "integer"
+          },
+          "split": {
+            "items": {
+              "enum": [
+                "team",
+                "key",
+                "customer_organization"
+              ],
+              "type": "string"
+            },
+            "maxItems": 3,
+            "title": "Split",
+            "type": "array"
+          },
+          "sticky": {
+            "default": false,
+            "title": "Sticky",
+            "type": "boolean"
+          },
+          "strategy": {
+            "default": "simple-shuffle",
+            "enum": [
+              "simple-shuffle",
+              "least-busy",
+              "latency-based-routing",
+              "cost-based-routing",
+              "usage-based-routing",
+              "usage-based-routing-v2"
+            ],
+            "title": "Strategy",
+            "type": "string"
+          },
+          "timeout": {
+            "default": 120,
+            "maximum": 600.0,
+            "minimum": 1.0,
+            "title": "Timeout",
+            "type": "integer"
+          },
+          "weighted": {
+            "default": false,
+            "title": "Weighted",
+            "type": "boolean"
+          }
+        },
+        "title": "RoutingPolicy",
+        "type": "object"
+      },
+      "RoutingVersion": {
+        "properties": {
+          "actor": {
+            "title": "Actor",
+            "type": "string"
+          },
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/RoutingPolicy"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "actor",
+          "note",
+          "at",
+          "policy"
+        ],
+        "title": "RoutingVersion",
+        "type": "object"
+      },
       "Run": {
         "properties": {
           "difference_micros": {
@@ -9032,6 +13132,64 @@
           "elapsed_ms"
         ],
         "title": "ServiceStatus",
+        "type": "object"
+      },
+      "SetPolicy": {
+        "properties": {
+          "note": {
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Note",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "values": {
+            "$ref": "#/components/schemas/PolicyValues"
+          }
+        },
+        "required": [
+          "values",
+          "revision",
+          "note"
+        ],
+        "title": "SetPolicy",
+        "type": "object"
+      },
+      "SignalDraft": {
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "enum": [
+              "error",
+              "slow",
+              "loop",
+              "quality",
+              "safety"
+            ],
+            "title": "Category",
+            "type": "string"
+          },
+          "span_id": {
+            "pattern": "^[a-f0-9]{16}$",
+            "title": "Span Id",
+            "type": "string"
+          },
+          "trace_id": {
+            "pattern": "^[a-f0-9]{32}$",
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trace_id",
+          "span_id",
+          "category"
+        ],
+        "title": "SignalDraft",
         "type": "object"
       },
       "SignoffIn": {
@@ -9792,6 +13950,61 @@
           "retryable"
         ],
         "title": "TaskStatus",
+        "type": "object"
+      },
+      "TemplateChange": {
+        "additionalProperties": false,
+        "properties": {
+          "default_budget_template": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Budget Template"
+          },
+          "default_budgets": {
+            "items": {
+              "$ref": "#/components/schemas/CustomerTemplate"
+            },
+            "title": "Default Budgets",
+            "type": "array"
+          },
+          "expected_revision": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Expected Revision",
+            "type": "string"
+          },
+          "note": {
+            "maxLength": 500,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Note",
+            "type": "string"
+          },
+          "org_id": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_@+-][A-Za-z0-9._@:+-]{0,255}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Org Id"
+          }
+        },
+        "required": [
+          "expected_revision",
+          "default_budgets",
+          "default_budget_template",
+          "note"
+        ],
+        "title": "TemplateChange",
         "type": "object"
       },
       "TokenCidrsIn": {
@@ -14228,6 +18441,391 @@
         "summary": "Issue Token"
       }
     },
+    "/api/v1/downstream": {
+      "get": {
+        "operationId": "directory_api_v1_downstream_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerDirectory"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Directory"
+      }
+    },
+    "/api/v1/downstream/charges": {
+      "post": {
+        "operationId": "lookup_api_v1_downstream_charges_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CallLookup"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CustomerCharge"
+                  },
+                  "title": "Response Lookup Api V1 Downstream Charges Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Lookup"
+      }
+    },
+    "/api/v1/downstream/connection": {
+      "get": {
+        "operationId": "connection_api_v1_downstream_connection_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CustomerConnection"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Connection"
+      },
+      "put": {
+        "operationId": "configure_api_v1_downstream_connection_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomerPolicy"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Configure"
+      }
+    },
+    "/api/v1/downstream/entities": {
+      "post": {
+        "operationId": "change_api_v1_downstream_entities_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomerChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change"
+      }
+    },
+    "/api/v1/downstream/increases": {
+      "get": {
+        "operationId": "increases_api_v1_downstream_increases_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IncreaseQueue"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Increases"
+      },
+      "post": {
+        "operationId": "increase_api_v1_downstream_increases_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IncreaseChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Increase"
+      }
+    },
+    "/api/v1/downstream/legacy": {
+      "get": {
+        "operationId": "legacy_api_v1_downstream_legacy_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 256,
+              "title": "Search",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CustomerNode"
+                  },
+                  "title": "Response Legacy Api V1 Downstream Legacy Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Legacy"
+      }
+    },
+    "/api/v1/downstream/templates": {
+      "put": {
+        "operationId": "templates_api_v1_downstream_templates_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TemplateChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Templates"
+      }
+    },
+    "/api/v1/downstream/usage": {
+      "get": {
+        "operationId": "usage_api_v1_downstream_usage_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "organization",
+                "team",
+                "member",
+                "legacy"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "entity_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_@+-][A-Za-z0-9._@:+-]{0,255}$",
+              "title": "Entity Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "start",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "end",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "model",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 256,
+              "title": "Model",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CustomerDay"
+                  },
+                  "title": "Response Usage Api V1 Downstream Usage Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Usage"
+      }
+    },
     "/api/v1/email-messages": {
       "get": {
         "description": "运营：通知邮件发送记录（排查 SMTP 故障、管理员没有已验证邮箱）。",
@@ -14594,6 +19192,310 @@
         "tags": [
           "organization"
         ]
+      }
+    },
+    "/api/v1/gateway/guard-test": {
+      "post": {
+        "operationId": "guard_test_api_v1_gateway_guard_test_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GuardTest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Guard Test Api V1 Gateway Guard Test Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Guard Test"
+      }
+    },
+    "/api/v1/gateway/inventory": {
+      "get": {
+        "operationId": "inventory_api_v1_gateway_inventory_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayIndex"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Inventory"
+      }
+    },
+    "/api/v1/gateway/keys": {
+      "get": {
+        "operationId": "directory_api_v1_gateway_keys_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 100,
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeyDirectory"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Directory"
+      }
+    },
+    "/api/v1/gateway/keys/service": {
+      "post": {
+        "operationId": "service_api_v1_gateway_keys_service_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TokenIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssuedTokenOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Service"
+      }
+    },
+    "/api/v1/gateway/keys/{uid}": {
+      "get": {
+        "operationId": "info_api_v1_gateway_keys__uid__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "uid",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Uid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayKeyInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Info"
+      },
+      "put": {
+        "operationId": "save_api_v1_gateway_keys__uid__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "uid",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Uid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetPolicy"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayKeyInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save"
+      }
+    },
+    "/api/v1/gateway/resources": {
+      "get": {
+        "operationId": "resources_api_v1_gateway_resources_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GatewayStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Resources"
+      },
+      "put": {
+        "operationId": "save_resource_api_v1_gateway_resources_put",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "retire",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Retire",
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResourceChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResourceResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Save Resource"
       }
     },
     "/api/v1/governance/months/{month}": {
@@ -16152,6 +21054,845 @@
           }
         },
         "summary": "Reveal Submission"
+      }
+    },
+    "/api/v1/lens/cases": {
+      "post": {
+        "operationId": "add_case_api_v1_lens_cases_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CaseDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LensSaved"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Case",
+        "tags": [
+          "Lens"
+        ]
+      }
+    },
+    "/api/v1/lens/evaluations": {
+      "post": {
+        "operationId": "evaluate_api_v1_lens_evaluations_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LensExperiment"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LensEval"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Evaluate",
+        "tags": [
+          "Lens"
+        ]
+      }
+    },
+    "/api/v1/lens/gates/{sha}": {
+      "get": {
+        "operationId": "gate_api_v1_lens_gates__sha__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sha",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{40}$",
+              "title": "Sha",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "dataset",
+            "required": true,
+            "schema": {
+              "pattern": "^[\\w.:/+-]{1,96}$",
+              "title": "Dataset",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "baseline_id",
+            "required": true,
+            "schema": {
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "title": "Baseline Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_quality",
+            "required": true,
+            "schema": {
+              "maximum": 100,
+              "minimum": 0,
+              "title": "Min Quality",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_p95_ms",
+            "required": true,
+            "schema": {
+              "maximum": 86400000,
+              "minimum": 1,
+              "title": "Max P95 Ms",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_cost_micros",
+            "required": true,
+            "schema": {
+              "maximum": 100000000000000,
+              "minimum": 0,
+              "title": "Max Cost Micros",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LensGate"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Gate",
+        "tags": [
+          "Lens"
+        ]
+      }
+    },
+    "/api/v1/lens/internal-view": {
+      "get": {
+        "operationId": "overview_api_v1_lens_internal_view_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 7,
+              "maximum": 14,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalLens"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Overview"
+      }
+    },
+    "/api/v1/lens/internal-view/findings": {
+      "get": {
+        "operationId": "findings_api_v1_lens_internal_view_findings_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "signal",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "exclusiveMinimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Signal"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Finding"
+                  },
+                  "title": "Response Findings Api V1 Lens Internal View Findings Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Findings"
+      }
+    },
+    "/api/v1/lens/internal-view/skills/{fingerprint}": {
+      "get": {
+        "operationId": "export_skill_api_v1_lens_internal_view_skills__fingerprint__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "fingerprint",
+            "required": true,
+            "schema": {
+              "title": "Fingerprint",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 7,
+              "maximum": 14,
+              "minimum": 1,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Skill"
+      }
+    },
+    "/api/v1/lens/investigations": {
+      "get": {
+        "operationId": "reviews_api_v1_lens_investigations_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LensReviews"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Reviews",
+        "tags": [
+          "Lens"
+        ]
+      },
+      "post": {
+        "operationId": "investigate_api_v1_lens_investigations_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LensReview"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LensInvestigation"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Investigate",
+        "tags": [
+          "Lens"
+        ]
+      }
+    },
+    "/api/v1/lens/lab": {
+      "get": {
+        "operationId": "lab_api_v1_lens_lab_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LensLab"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Lab",
+        "tags": [
+          "Lens"
+        ]
+      }
+    },
+    "/api/v1/lens/prompts": {
+      "post": {
+        "operationId": "draft_api_v1_lens_prompts_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromptDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LensSaved"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Draft",
+        "tags": [
+          "Lens"
+        ]
+      }
+    },
+    "/api/v1/lens/prompts/{name}/live": {
+      "get": {
+        "operationId": "live_api_v1_lens_prompts__name__live_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "pattern": "^[\\w.:/+-]{1,96}$",
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LensPrompt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Live",
+        "tags": [
+          "Lens"
+        ]
+      }
+    },
+    "/api/v1/lens/releases": {
+      "post": {
+        "operationId": "publish_api_v1_lens_releases_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LensPublish"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LensSaved"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Publish",
+        "tags": [
+          "Lens"
+        ]
+      }
+    },
+    "/api/v1/lens/schedules": {
+      "post": {
+        "operationId": "schedule_api_v1_lens_schedules_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LensRule"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LensSchedule"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Schedule",
+        "tags": [
+          "Lens"
+        ]
+      }
+    },
+    "/api/v1/lens/schedules/{job_id}": {
+      "patch": {
+        "operationId": "toggle_api_v1_lens_schedules__job_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "title": "Job Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "enabled",
+            "required": true,
+            "schema": {
+              "title": "Enabled",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LensSchedule"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Toggle",
+        "tags": [
+          "Lens"
+        ]
+      }
+    },
+    "/api/v1/lens/signals": {
+      "get": {
+        "operationId": "signals_api_v1_lens_signals_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LensSignal"
+                  },
+                  "title": "Response Signals Api V1 Lens Signals Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Signals",
+        "tags": [
+          "Lens"
+        ]
+      },
+      "post": {
+        "operationId": "flag_api_v1_lens_signals_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignalDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LensSignal"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Flag",
+        "tags": [
+          "Lens"
+        ]
+      }
+    },
+    "/api/v1/lens/traces": {
+      "get": {
+        "operationId": "traces_api_v1_lens_traces_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "hours",
+            "required": false,
+            "schema": {
+              "default": 336,
+              "maximum": 336,
+              "minimum": 1,
+              "title": "Hours",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "model",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 256,
+              "title": "Model",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "pattern": "^[a-f0-9]{0,32}$",
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "errors",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Errors",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 100000,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LensTrace"
+                  },
+                  "title": "Response Traces Api V1 Lens Traces Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Traces",
+        "tags": [
+          "Lens"
+        ]
+      }
+    },
+    "/api/v1/lens/traces/{trace_id}": {
+      "get": {
+        "operationId": "trace_steps_api_v1_lens_traces__trace_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "trace_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-f0-9]{32}$",
+              "title": "Trace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LensSpan"
+                  },
+                  "title": "Response Trace Steps Api V1 Lens Traces  Trace Id  Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Trace Steps",
+        "tags": [
+          "Lens"
+        ]
+      }
+    },
+    "/api/v1/lens/v1/traces": {
+      "post": {
+        "operationId": "ingest_api_v1_lens_v1_traces_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Ingest",
+        "tags": [
+          "Lens"
+        ]
       }
     },
     "/api/v1/marketplace": {
@@ -18186,6 +23927,60 @@
           }
         },
         "summary": "Cost Departments"
+      }
+    },
+    "/api/v1/routing": {
+      "get": {
+        "operationId": "routing_state_api_v1_routing_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoutingBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Routing State"
+      },
+      "put": {
+        "operationId": "publish_routing_api_v1_routing_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoutingChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoutingBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Publish Routing"
       }
     },
     "/api/v1/sms-blacklist": {

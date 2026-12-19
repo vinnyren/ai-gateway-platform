@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { api, errorText, unwrap, type Schemas } from '../../api/client'
 import { formatTime } from '../../format'
-
+import DownstreamCall from './DownstreamCall.vue'
 const props = defineProps<{ kind: Schemas['CustomerChange']['kind']; row: Schemas['CustomerNode'] }>()
 const open = ref(false)
 const day = (offset: number) => new Date(Date.now() - offset * 86400000).toISOString().slice(0, 10)
@@ -76,6 +76,7 @@ function query() {
       </div>
       <p v-else-if="!usage.isPending.value">所选范围暂无用量。代理异步汇总可能存在延迟。</p>
       <SButton variant="outline" @click="open = false">关闭</SButton>
+      <DownstreamCall v-if="open" :kind="kind" :identity="row.id"/>
     </div>
   </SDialog>
 </template>

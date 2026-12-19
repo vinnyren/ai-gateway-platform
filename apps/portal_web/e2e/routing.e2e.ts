@@ -72,6 +72,14 @@ test('路由分组、降级、缓存和预算发布，移动端恢复，审计�
   await click('编辑策略')
   for (const label of ['移除分组', '移除重试', '移除降级', '移除预算']) await click(label)
   await click('取消')
+  for (const backend of ['s3', 'gcs', 'redis-semantic', 'valkey-semantic', 'qdrant-semantic']) {
+    await click('编辑策略')
+    await page.getByLabel('目标后端').selectOption(backend)
+    await page.getByLabel('缓存后端').selectOption(backend)
+    const updated = await save('验证隔离预设 ' + backend)
+    expect(updated.cache_backend).toBe(backend)
+    await fits()
+  }
   await click('重新同步')
   await save('重新投影', '确认同步')
   await page.locator('.rule').filter({ hasText: '初始策略' }).getByRole('button', { name: '恢复此版' }).click()

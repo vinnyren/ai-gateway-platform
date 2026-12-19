@@ -13,6 +13,10 @@ async function usage(page: Page, id: string) {
   await dialog.getByLabel('模型 ID').fill('e2e-chat')
   await button(dialog, '查询用量').click()
   await expect(dialog).toContainText('600 / 200')
+  await dialog.getByLabel('请求 ID').fill('demo-' + id)
+  await button(dialog, '查询单笔费用').click()
+  await expect(dialog).toContainText('800 Token')
+  await expect(dialog).not.toContainText('redact-me')
   await button(dialog, '关闭').last().click()
   await expect(dialog).toBeHidden()
 }
