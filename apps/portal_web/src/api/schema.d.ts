@@ -4177,6 +4177,61 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Overview */
+        get: operations["overview_api_v1_status_get"];
+        put?: never;
+        /** Publish */
+        post: operations["publish_api_v1_status_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/status/feed.xml": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Feed */
+        get: operations["feed_api_v1_status_feed_xml_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/status/verification": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Verification
+         * @description 对公开别名汇总，任一正式渠道缺证时均不声称整体通过。
+         */
+        get: operations["verification_api_v1_status_verification_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tokens/{token_id}/allowed-cidrs": {
         parameters: {
             query?: never;
@@ -9763,6 +9818,53 @@ export interface components {
          * @enum {string}
          */
         Provider: "cohere" | "hosted_vllm" | "openai" | "anthropic" | "gemini" | "vertex_ai" | "bedrock" | "deepseek" | "dashscope" | "volcengine" | "zai" | "moonshot" | "openai_compatible";
+        /** PublicEvent */
+        PublicEvent: {
+            /**
+             * Component
+             * @enum {string}
+             */
+            component: "接口服务" | "计量与结算" | "管理工作台";
+            /** End */
+            end?: string | null;
+            /** Message */
+            message: string;
+            /**
+             * Published At
+             * Format: date-time
+             */
+            published_at: string;
+            /** Start */
+            start?: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "处理中" | "恢复观察" | "已恢复" | "计划维护" | "取消维护";
+        };
+        /** Publish */
+        Publish: {
+            /**
+             * Component
+             * @enum {string}
+             */
+            component: "接口服务" | "计量与结算" | "管理工作台";
+            /** End */
+            end?: string | null;
+            /** Message */
+            message: string;
+            /** Note */
+            note: string;
+            /** Revision */
+            revision: number;
+            /** Start */
+            start?: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "处理中" | "恢复观察" | "已恢复" | "计划维护" | "取消维护";
+        };
         /**
          * QuoteIn
          * @description 按某个价目表版本试算一次调用：给 model 算售价，给 channel 算成本价，可同时给。
@@ -11170,6 +11272,20 @@ export interface components {
             /** Received Micros */
             received_micros: number;
         };
+        /** StatusOverview */
+        StatusOverview: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Calls */
+            calls: string;
+            /** Events */
+            events: components["schemas"]["PublicEvent"][];
+            /** Revision */
+            revision: number;
+        };
         /**
          * SubjectType
          * @enum {string}
@@ -11601,6 +11717,15 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /** Verification */
+        Verification: {
+            /** Last At */
+            last_at?: string | null;
+            /** Model */
+            model: string;
+            /** Verdict */
+            verdict: string;
         };
         /** VoucherIn */
         VoucherIn: {
@@ -20171,6 +20296,99 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    overview_api_v1_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatusOverview"];
+                };
+            };
+        };
+    };
+    publish_api_v1_status_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Publish"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: number;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    feed_api_v1_status_feed_xml_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    verification_api_v1_status_verification_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Verification"][];
                 };
             };
         };

@@ -52,6 +52,7 @@ const controlPages: RouteRecordRaw[] = [
 
 const routes: RouteRecordRaw[] = [
   { path: '/', redirect: '/models' },
+  { path: '/status', name: 'status', component: () => import('./views/ServiceStatus.vue') },
   { path: '/models', name: 'marketplace', component: () => import('./views/MarketplacePage.vue') },
   { path: '/auth/callback', name: 'auth-callback', component: () => import('./views/AuthCallback.vue') },
   { path: '/about/licenses', name: 'licenses', component: () => import('./views/AboutLicensesPage.vue') },

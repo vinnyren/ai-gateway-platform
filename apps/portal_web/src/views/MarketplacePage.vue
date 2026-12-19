@@ -102,6 +102,7 @@ const quoted = computed(() =>
       <div>
         <h1>模型广场</h1>
         <p>人民币计价，单价按百万 token 展示。</p>
+        <RouterLink class="text-primary underline text-sm" to="/status">服务状态与模型验真</RouterLink>
         <p v-if="market.data.value?.price_version">
           价目表第 {{ market.data.value.price_version }} 版<template v-if="orgId">
             · 价格等级 {{ market.data.value.price_tier }}</template

@@ -44,6 +44,7 @@ from portal_api.api import (
     run_routes,
     sms_routes,
     staff_routes,
+    status_routes,
     traffic_routes,
 )
 from portal_api.api.routes import router
@@ -223,6 +224,7 @@ def create_app(
     app.state.kyc_verifier = kyc.build_verifier(settings)
     app.include_router(router)
     app.include_router(run_routes.router)
+    app.include_router(status_routes.router)
     app.include_router(insight_routes.router)
     app.include_router(intelligence_routes.router)
     app.include_router(lens_routes.router)

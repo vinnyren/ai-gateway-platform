@@ -8,6 +8,7 @@ import type { Schemas } from '../../api/client'
 import { formatMicros, formatTime } from '../../format'
 import ActionDialog from '../../staff/ActionDialog.vue'
 import { useStaff } from '../../staff/perms'
+import ServiceStatus from '../ServiceStatus.vue'
 import IncidentDesk from './IncidentDesk.vue'
 import ProbeResults from './ProbeResults.vue'
 
@@ -116,6 +117,10 @@ const retryLabel = (j: Job) => {
       </SButton>
     </div>
     <IncidentDesk />
+    <details class="ds-panel p-4">
+      <summary class="font-semibold cursor-pointer">公开状态与维护公告</summary>
+      <ServiceStatus managed :write="can('maintenance:retry')" />
+    </details>
     <SAlert v-if="services.isError.value" color="destructive" :description="errorText(services.error.value)" />
     <div v-else class="services">
       <span v-if="!portal.isPending.value">

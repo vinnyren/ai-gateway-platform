@@ -15468,6 +15468,149 @@
         "title": "Provider",
         "type": "string"
       },
+      "PublicEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "component": {
+            "enum": [
+              "接口服务",
+              "计量与结算",
+              "管理工作台"
+            ],
+            "title": "Component",
+            "type": "string"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "message": {
+            "maxLength": 320,
+            "minLength": 2,
+            "title": "Message",
+            "type": "string"
+          },
+          "published_at": {
+            "format": "date-time",
+            "title": "Published At",
+            "type": "string"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          },
+          "state": {
+            "enum": [
+              "处理中",
+              "恢复观察",
+              "已恢复",
+              "计划维护",
+              "取消维护"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "component",
+          "state",
+          "message",
+          "published_at"
+        ],
+        "title": "PublicEvent",
+        "type": "object"
+      },
+      "Publish": {
+        "additionalProperties": false,
+        "properties": {
+          "component": {
+            "enum": [
+              "接口服务",
+              "计量与结算",
+              "管理工作台"
+            ],
+            "title": "Component",
+            "type": "string"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "message": {
+            "maxLength": 320,
+            "minLength": 2,
+            "title": "Message",
+            "type": "string"
+          },
+          "note": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Note",
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          },
+          "state": {
+            "enum": [
+              "处理中",
+              "恢复观察",
+              "已恢复",
+              "计划维护",
+              "取消维护"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "component",
+          "state",
+          "message",
+          "note",
+          "revision"
+        ],
+        "title": "Publish",
+        "type": "object"
+      },
       "QuoteIn": {
         "description": "按某个价目表版本试算一次调用：给 model 算售价，给 channel 算成本价，可同时给。",
         "properties": {
@@ -19389,6 +19532,38 @@
         "title": "StatementSettleIn",
         "type": "object"
       },
+      "StatusOverview": {
+        "properties": {
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "calls": {
+            "title": "Calls",
+            "type": "string"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/PublicEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "as_of",
+          "calls",
+          "events"
+        ],
+        "title": "StatusOverview",
+        "type": "object"
+      },
       "SubjectType": {
         "enum": [
           "individual",
@@ -20657,6 +20832,36 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "Verification": {
+        "properties": {
+          "last_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last At"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "verdict": {
+            "title": "Verdict",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model",
+          "verdict"
+        ],
+        "title": "Verification",
         "type": "object"
       },
       "VoucherIn": {
@@ -33281,6 +33486,98 @@
         "tags": [
           "credit"
         ]
+      }
+    },
+    "/api/v1/status": {
+      "get": {
+        "operationId": "overview_api_v1_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusOverview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Overview"
+      },
+      "post": {
+        "operationId": "publish_api_v1_status_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Publish"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "integer"
+                  },
+                  "title": "Response Publish Api V1 Status Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Publish"
+      }
+    },
+    "/api/v1/status/feed.xml": {
+      "get": {
+        "operationId": "feed_api_v1_status_feed_xml_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Feed"
+      }
+    },
+    "/api/v1/status/verification": {
+      "get": {
+        "description": "对公开别名汇总，任一正式渠道缺证时均不声称整体通过。",
+        "operationId": "verification_api_v1_status_verification_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Verification"
+                  },
+                  "title": "Response Verification Api V1 Status Verification Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Verification"
       }
     },
     "/api/v1/tokens/{token_id}/allowed-cidrs": {
