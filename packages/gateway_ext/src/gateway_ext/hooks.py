@@ -26,6 +26,7 @@ from litellm.proxy._types import ProxyException
 
 from gateway_ext import (
     admission,
+    batches,
     cost_routing,
     downstream,
     experiment,
@@ -97,6 +98,7 @@ class GatewayHooks(CustomLogger):
         if self.policy_task is None:
             self.policy_task = asyncio.create_task(routing_policy.watch(proxy_server))
         routes = routing.rank_aliases(rerank)
+        routes.include_router(batches.endpoints())
         routes.include_router(
             routing_policy.endpoints(proxy_server, dynamic_type=NativeDynamicRateLimiter)
         )

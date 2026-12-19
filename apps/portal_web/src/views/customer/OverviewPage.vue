@@ -8,6 +8,7 @@ import { webConfig } from '../../auth'
 import { useOrg } from '../../composables/org'
 import { formatMicros, statusLabel } from '../../format'
 import ContactPhoneCard from './ContactPhoneCard.vue'
+import BatchTasks from './BatchTasks.vue'
 
 const { me, org, orgId, isAdmin } = useOrg()
 
@@ -131,6 +132,8 @@ const byModel = computed(() => {
     </SCard>
 
     <ContactPhoneCard v-if="org.data.value" />
+    <BatchTasks v-if="org.data.value" :key="orgId ?? ''" :gateway="config.data.value?.gateway_base_url ?? ''"
+      :models="market.data.value?.models.filter(m => m.capabilities.includes('chat')).map(m => m.model) ?? []" />
 
     <SCard title="接入" description="使用控制台签发的令牌作为 API Key。切换模型时，请从模型广场复制模型 ID。">
       <pre class="overflow-x-auto rounded bg-muted p-3 text-xs"><code ref="example">curl {{ gateway }}/chat/completions \

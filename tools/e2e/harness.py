@@ -64,7 +64,7 @@ from release_upstream import mount_release_upstream  # noqa: E402
 from sqlalchemy import text  # noqa: E402
 from staff_fixtures import MemoryObjects, mount_staff_fixtures  # noqa: E402
 
-from gateway_ext import source_ip  # noqa: E402
+from gateway_ext import batches, source_ip  # noqa: E402
 from gateway_ext.billing import Reserver  # noqa: E402
 from gateway_ext.publisher import UsagePublisher  # noqa: E402
 from gateway_ext.usage import build_usage_event  # noqa: E402
@@ -313,6 +313,32 @@ def mount_gateway(app: FastAPI, litellm: FakeLiteLLM, valkey: redis.Redis) -> No
     """``POST /e2e/call``：模拟一次经网关的调用（LiteLLM 鉴权 → 预扣 → 上游 → 结算事件）。"""
     reserver = Reserver(valkey, refresh_s=0)
     publisher = UsagePublisher(valkey, min_replicas=0)
+
+    app.include_router(batches.endpoints(valkey))
+
+    @app.get("/v1/models", include_in_schema=False)
+    async def batch_models(request: Request) -> JSONResponse:
+        key = request.headers.get("authorization", "").removeprefix("Bearer ")
+        if hash_key(key) not in litellm.keys:
+            return _error(401, "invalid_api_key", "令牌无效或已吊销")
+        return JSONResponse({"data": [{"id": MODEL}]})
+
+    @app.post("/v1/chat/completions", include_in_schema=False)
+    async def batch_chat(request: Request) -> JSONResponse:
+        payload = await request.json()
+        await asyncio.sleep(0.15)
+        result = await call(
+            CallIn(
+                api_key=request.headers.get("authorization", "").removeprefix("Bearer "),
+                model=payload["model"],
+                prompt=payload["messages"][0]["content"],
+                prompt_tokens=8,
+                completion_tokens=2,
+            ),
+            request,
+        )
+        result.headers["x-request-id"] = uuid.uuid4().hex
+        return result
 
     @app.post("/e2e/call", include_in_schema=False)
     async def call(body: CallIn, request: Request) -> JSONResponse:
