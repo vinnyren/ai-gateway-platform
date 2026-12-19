@@ -6,13 +6,14 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import httpx
+import pytest
 from portal_fakes import FakeIdP
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from gw_contracts import ledger_store
 from gw_domain.ledger import Account, gift, top_up
-from portal_api import alerts, sms
+from portal_api import alerts, notifications, sms
 from portal_api.models import (
     CustomerNotification,
     CustomerOrg,
@@ -229,7 +230,8 @@ async def test_optional_sms_template_skipped_when_not_registered(
             raise AssertionError("未报备的模板不该发送")
 
     service = sms.Sms(cast(Any, _Gateway()), cast(Any, None), SETTINGS)
-    run = await sms.deliver(sessionmaker, service, now=NOW + timedelta(minutes=1))
+    # 短信入队时 next_attempt_at 取数据库当前时间，投递时刻须以真实时钟为准，不能用固定的 NOW
+    run = await sms.deliver(sessionmaker, service, now=datetime.now(UTC) + timedelta(minutes=1))
     assert (run.sent, run.skipped) == (0, 1)
     async with sessionmaker() as session:
         message = await session.scalar(
@@ -302,3 +304,48 @@ async def test_org_admin_sets_low_balance_threshold(
     # 恢复平台默认
     r = await client.put(url, json={"low_balance_threshold_micros": None}, headers=admin)
     assert r.json()["effective_low_balance_threshold_micros"] == default
+
+
+async def test_long_plan_name_is_truncated_and_failures_do_not_block_others(
+    sessionmaker: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    org_id = await _org(sessionmaker)
+    await _top_up(sessionmaker, org_id, 50_000_000)
+    due = NOW + timedelta(days=1)
+    async with sessionmaker() as session, session.begin():
+        plan = Plan(code="long", name="长" * 200, price_micros=0, duration_days=30, buckets=[])
+        session.add(plan)
+        await session.flush()
+        long_plan = plan.id
+    long_sub = await _subscribe(sessionmaker, org_id, long_plan, due)
+
+    # 第一份订阅出错只回滚它自己，后面的照常提醒，任务记 failed
+    other_org = await _org(sessionmaker)
+    await _top_up(sessionmaker, other_org, 50_000_000)
+    other_sub = await _subscribe(
+        sessionmaker, other_org, await _plan(sessionmaker, "short"), due + timedelta(hours=1)
+    )
+    real_notify = notifications.notify
+    calls = 0
+
+    async def flaky(*args: Any, **kwargs: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise RuntimeError("boom")
+        return await real_notify(*args, **kwargs)
+
+    monkeypatch.setattr(notifications, "notify", flaky)
+    run = await alerts.scan(sessionmaker, SETTINGS, now=NOW)
+    assert (run.failed, run.plan_expiring) == ([long_sub], [other_sub])
+
+    monkeypatch.setattr(notifications, "notify", real_notify)
+    run = await alerts.scan(sessionmaker, SETTINGS, now=NOW)
+    assert (run.failed, run.plan_expiring) == ([], [long_sub])
+    async with sessionmaker() as session:
+        notice = await session.scalar(
+            select(CustomerNotification).where(CustomerNotification.customer_org_id == org_id)
+        )
+        assert notice is not None
+        assert len(notice.title) == notifications.TITLE_MAX and notice.title.endswith("…")
+        assert "长" * 200 in notice.body
