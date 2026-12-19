@@ -1,0 +1,147 @@
+"""分摊精度、归属质量、复核隔离、异议和过期保护。"""
+
+import csv
+import io
+from datetime import UTC, datetime
+from decimal import Decimal
+
+import pytest
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
+from hypothesis import given
+from hypothesis import strategies as st
+from pydantic import ValidationError
+
+from portal_api import governance as g
+from portal_api.api.governance_routes import router
+from portal_api.models import AuditLog
+from portal_api.settings import Settings
+
+
+def _row(cost: int, **overrides: object) -> g.AllocationRow:
+    return g.AllocationRow.model_validate(
+        {
+            "department_id": "d1",
+            "department": "开发",
+            "project_id": "p1",
+            "project": "=1+1",
+            "channel_id": "c",
+            "model": "m",
+            "calls": 1,
+            "cost_micros": cost,
+            "missing_calls": 0,
+            "unknown_calls": 0,
+            "issue": None,
+        }
+        | overrides
+    )
+
+
+def _report(
+    rows: list[g.AllocationRow],
+    event: g.Reconciliation | None = None,
+    closed: bool = True,
+) -> g.MonthlyGovernance:
+    log = (
+        AuditLog(
+            id=1, actor="a", occurred_at=datetime.now(UTC), note="依据", after=event.model_dump()
+        )
+        if event
+        else None
+    )
+    return g.summarize("2025-01", "Asia/Shanghai", rows, None, closed, log)
+
+
+def _invoice(report: g.MonthlyGovernance) -> g.Reconciliation:
+    body = g.InvoiceIn(
+        reference=" ref ", amount_yuan="1.000000", revision=report.revision, note="已核对"
+    )
+    return g.transition(report, body, "a")
+
+
+def _approve(report: g.MonthlyGovernance, actor: str = "b") -> g.Reconciliation:
+    return g.transition(
+        report,
+        g.CostDecisionIn(revision=report.revision, note="非本人提交", decision="approve"),
+        actor,
+    )
+
+
+@given(st.lists(st.integers(1, 10**12), min_size=1, max_size=40), st.integers(1, 10**15))
+def test_exact_allocation(costs: list[int], invoice: int) -> None:
+    shares = g.allocate(costs, invoice)
+    assert sum(shares) == invoice
+    for share, cost in zip(shares, costs, strict=True):
+        assert abs(share * sum(costs) - invoice * cost) < sum(costs)
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "0.0000001", "NaN", "1e10", ""])
+def test_invalid_invoice(value: str) -> None:
+    with pytest.raises(ValidationError):
+        g.InvoiceIn(reference="a", amount_yuan=value, revision="a" * 64, note="核对")
+
+
+@pytest.mark.parametrize(
+    ("row", "closed"),
+    [
+        (_row(995_000), True),  # 恰好 0.5%
+        (_row(1_005_000), True),
+        (_row(1_000_000, issue="未标记项目"), True),
+        (_row(1_000_000, missing_calls=1), True),
+        (_row(1_000_000, unknown_calls=1), True),
+        (_row(1_000_000), False),
+        (_row(0), True),
+    ],
+)
+def test_blockers_prevent_approval(row: g.AllocationRow, closed: bool) -> None:
+    submitted = _report([row], _invoice(_report([row])), closed)
+    assert submitted.blockers and not submitted.allocated_yuan
+    with pytest.raises(HTTPException) as exc:
+        _approve(submitted)
+    assert exc.value.status_code == 409
+
+
+def test_dual_control_disputes_export_and_drift() -> None:
+    rows = [_row(500_000), _row(495_001, project_id="p2")]
+    submitted = _report(rows, _invoice(_report(rows)))
+    assert not submitted.blockers
+    with pytest.raises(HTTPException) as exc:
+        _approve(submitted, "a")
+    assert exc.value.status_code == 403
+    decision = _approve(submitted)
+    approved = _report(rows, decision)
+    data = list(csv.reader(io.StringIO(g.export_csv(approved))))
+    assert data[1][4] == "'=1+1"
+    assert sum(Decimal(row[9]) for row in data[1:]) == 1
+    dispute = g.transition(
+        approved, g.CostDecisionIn(revision=approved.revision, decision="dispute", note="异议"), "a"
+    )
+    disputed = _report(rows, dispute)
+    changed = _report([_row(500_000, project_id="p3"), rows[1]], decision)
+    assert changed.stage == "stale"
+    assert disputed.stage == "disputed"
+    for report in (submitted, disputed, changed):
+        with pytest.raises(HTTPException):
+            g.export_csv(report)
+    with pytest.raises(HTTPException):
+        _approve(disputed)
+    with pytest.raises(HTTPException):
+        _invoice(approved)
+    with pytest.raises(HTTPException):
+        g.check_revision(approved.revision, changed.revision)
+
+
+def test_whitelabel_hidden_even_without_credentials() -> None:
+    app = FastAPI()
+    app.include_router(router)
+    app.state.settings = Settings(internal_control_enabled=False)
+    client = TestClient(app)
+    for method, path in [
+        ("GET", "months/2025-01"),
+        ("GET", "months/2025-01/allocation.csv"),
+        ("POST", "months/2025-01/invoice"),
+        ("POST", "months/2025-01/decision"),
+        ("GET", "retention"),
+        ("POST", "retention/review"),
+    ]:
+        assert client.request(method, "/api/v1/governance/" + path, json={}).status_code == 404

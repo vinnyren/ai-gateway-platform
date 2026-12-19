@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { api, errorText, unwrap } from '../../api/client'
 import type { Schemas } from '../../api/client'
 import { formatTime } from '../../format'
+import { site } from '../../site'
 import ActionDialog from '../../staff/ActionDialog.vue'
 import { useStaff } from '../../staff/perms'
 
@@ -19,6 +20,7 @@ const onboarding = useQuery({ queryKey: ['onboarding'], queryFn: () => unwrap(ap
 const refresh = () =>
   Promise.all([
     queryClient.invalidateQueries({ queryKey: ['compliance-checklist'] }),
+    queryClient.invalidateQueries({ queryKey: ['governance-retention'] }),
     queryClient.invalidateQueries({ queryKey: ['onboarding'] })
   ])
 
@@ -88,6 +90,7 @@ async function setOnboarding(enabled: boolean, note: string) {
       <SCard v-for="item in checklist.data.value?.items ?? []" :key="item.key" :title="item.title">
         <div class="flex flex-col gap-2 text-sm">
           <STag class="self-start" size="sm" variant="soft" :color="item.signed ? 'success' : 'warning'" :content="item.signed ? '已签核' : '未签核'" />
+          <RouterLink v-if="item.numeric && site.internalControl && can('governance:read')" class="text-primary underline" to="/admin/governance?tab=retention">核对留存配置与复核记录</RouterLink>
           <template v-if="item.signed">
             <div><span class="text-muted-foreground">凭据：</span>{{ item.reference }}</div>
             <div v-if="item.numeric"><span class="text-muted-foreground">数值：</span>{{ item.value }}</div>

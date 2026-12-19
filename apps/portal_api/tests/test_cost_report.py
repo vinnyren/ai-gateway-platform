@@ -198,6 +198,8 @@ async def test_permissions(
     a, b = world["a"], world["b"]
     month = {"month": "2026-12"}
     bob = idp.headers(a["bob"])
+    scopes = await report_client.get("/api/v1/reports/departments", headers=bob)
+    assert scopes.json() == [{"id": a["dept"], "name": "研发部"}]
     # 部门管理员只能看本部门
     r = await report_client.get(URL, params=month | {"department_id": a["dept"]}, headers=bob)
     assert r.status_code == 200
@@ -269,3 +271,30 @@ def test_yuan_formatting() -> None:
     assert yuan(1) == "0.000001"
     assert yuan(12_345_678) == "12.345678"
     assert yuan(-1_500_000) == "-1.500000"
+
+
+async def test_cost_access_audits_only_scope_and_counts(
+    report_client: httpx.AsyncClient, idp: FakeIdP, world: dict[str, Any]
+) -> None:
+    department = world["a"]["dept"]
+    headers = idp.headers(world["a"]["bob"])
+    params = {"month": "2026-12", "department_id": department, "group_by": "project"}
+    result = await report_client.get(URL, params=params, headers=headers)
+    assert result.json()["total"]["cost_unknown_calls"] == 6
+    csv_result = await report_client.get(URL + ".csv", params=params, headers=headers)
+    assert "成本状态未知次数" in csv_result.text
+    events = (
+        await report_client.get(
+            "/api/v1/audit/events", params={"action": "cost_report."}, headers=_admin(idp)
+        )
+    ).json()["items"]
+    assert [e["action"] for e in events] == ["cost_report.export", "cost_report.read"]
+    for event in events:
+        assert event["resource_id"] == department and event["actor"] == world["a"]["bob"]
+        assert event["before"] is None and event["note"] is None
+        assert event["after"] == {
+            "start": "2026-12-01",
+            "end": "2027-01-01",
+            "group_by": "project",
+            "rows": 2,
+        }

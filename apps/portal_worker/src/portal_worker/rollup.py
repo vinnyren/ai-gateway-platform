@@ -21,7 +21,7 @@ logger = logging.getLogger("portal_worker.rollup")
 _ROLLUP_SQL = """
 INSERT INTO usage_daily (day, principal_kind, principal_id, project_id, token_id, employee_id,
     model, channel_id, calls, failed_calls, input_tokens, cache_read_tokens, cache_write_tokens,
-    output_tokens, reasoning_tokens, cost_micros, bill_micros, computed_at)
+    output_tokens, reasoning_tokens, cost_micros, bill_micros, computed_at, cost_missing_calls)
 SELECT
     toDate(occurred_at, {tz:String}) AS day,
     principal_kind,
@@ -40,7 +40,8 @@ SELECT
     sum(reasoning_tokens),
     sum(cost_micros),
     sum(ifNull(bill_micros, 0)),
-    {run_at:DateTime64(3, 'UTC')}
+    {run_at:DateTime64(3, 'UTC')},
+    countIf(NOT cost_reported)
 FROM __SOURCE__
 WHERE occurred_at >= toDateTime({since:Date}, {tz:String})
   AND occurred_at < toDateTime({until:Date}, {tz:String})

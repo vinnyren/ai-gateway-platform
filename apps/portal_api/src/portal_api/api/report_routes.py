@@ -10,16 +10,37 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel
+from sqlalchemy import select
 
 from gw_contracts.clickhouse import ClickHouse, ClickHouseError
-from portal_api import cost_report
-from portal_api.api.deps import INTERNAL_CONTROL, PrincipalDep, SessionDep, require
+from portal_api import audit, cost_report
+from portal_api.api.deps import INTERNAL_CONTROL, ActorDep, PrincipalDep, SessionDep, require
+from portal_api.authz import departments_allowing
 from portal_api.cost_report import CostReport, Dimension
 from portal_api.models import Department
 
 router = APIRouter(prefix="/api/v1/reports")
 
 PERMISSION = ("cost_report", "read")
+
+
+class CostDepartmentOut(BaseModel):
+    id: uuid.UUID
+    name: str
+
+
+@router.get("/departments", dependencies=INTERNAL_CONTROL)
+async def cost_departments(
+    request: Request, session: SessionDep, principal: PrincipalDep
+) -> list[CostDepartmentOut]:
+    """仅返回可查看成本的部门，不假设组织目录与报表的授权完全一致。"""
+    visible = await departments_allowing(
+        session, request.app.state.enforcer, principal, *PERMISSION
+    )
+    query = select(Department.id, Department.name).order_by(Department.name)
+    if visible is not None:
+        query = query.where(Department.id.in_(visible))
+    return [CostDepartmentOut(id=key, name=name) for key, name in await session.execute(query)]
 
 
 class CostRowOut(BaseModel):
@@ -33,6 +54,8 @@ class CostRowOut(BaseModel):
     output_tokens: int
     reasoning_tokens: int
     cost_micros: int
+    cost_missing_calls: int
+    cost_unknown_calls: int
     cost_yuan: str
 
 
@@ -57,9 +80,9 @@ def _range(month: str | None, start: date | None, end: date | None) -> tuple[dat
             raise HTTPException(422, "give either month or start/end")
         try:
             first = datetime.strptime(month, "%Y-%m").date()
+            nxt = date(first.year + first.month // 12, first.month % 12 + 1, 1)
         except ValueError as exc:
             raise HTTPException(422, "month must be YYYY-MM") from exc
-        nxt = date(first.year + first.month // 12, first.month % 12 + 1, 1)
         return first, nxt
     if start is None or end is None:
         raise HTTPException(422, "give month or both start and end")
@@ -93,6 +116,25 @@ async def _report(
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "usage store error") from exc
 
 
+async def _log_access(
+    session: SessionDep, actor: ActorDep, report: CostReport, action: str
+) -> None:
+    await audit.append(
+        session,
+        actor,
+        action,
+        "cost_report",
+        str(report.department_id or "all"),
+        after={
+            "start": report.start.isoformat(),
+            "end": report.end.isoformat(),
+            "group_by": report.group_by.value,
+            "rows": len(report.rows),
+        },
+    )
+    await session.commit()
+
+
 Month = Annotated[str | None, Query(description="YYYY-MM，与 start/end 二选一")]
 Start = Annotated[date | None, Query(description="起始日（含）")]
 End = Annotated[date | None, Query(description="结束日（不含）")]
@@ -105,6 +147,7 @@ async def department_costs(
     request: Request,
     session: SessionDep,
     principal: PrincipalDep,
+    actor: ActorDep,
     month: Month = None,
     start: Start = None,
     end: End = None,
@@ -112,6 +155,7 @@ async def department_costs(
     department_id: DepartmentId = None,
 ) -> dict[str, Any]:
     report = await _report(request, session, principal, month, start, end, group_by, department_id)
+    await _log_access(session, actor, report, "cost_report.read")
     return {
         "start": report.start,
         "end": report.end,
@@ -129,6 +173,7 @@ async def department_costs_csv(
     request: Request,
     session: SessionDep,
     principal: PrincipalDep,
+    actor: ActorDep,
     month: Month = None,
     start: Start = None,
     end: End = None,
@@ -136,6 +181,7 @@ async def department_costs_csv(
     department_id: DepartmentId = None,
 ) -> Response:
     report = await _report(request, session, principal, month, start, end, group_by, department_id)
+    await _log_access(session, actor, report, "cost_report.export")
     scope = str(department_id) if department_id else "all"
     filename = f"department-costs_{scope}_{report.start}_{report.end}_{group_by}.csv"
     return Response(

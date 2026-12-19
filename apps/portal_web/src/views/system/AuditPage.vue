@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** 审计日志检索与哈希链校验（方案 5.11）。 */
 import { computed, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { useMutation, useQuery } from '@tanstack/vue-query'
 
 import { api, errorText, unwrap } from '../../api/client'
@@ -9,7 +10,8 @@ import { formatTime } from '../../format'
 
 type Event = Schemas['AuditEventOut']
 
-const filters = reactive({ actor: '', action: '', resource_type: '', resource_id: '', start: '', end: '' })
+const initialAction = useRoute().query.action === 'governance.' ? 'governance.' : ''
+const filters = reactive({ actor: '', action: initialAction, resource_type: '', resource_id: '', start: '', end: '' })
 const applied = ref({ ...filters })
 // 游标分页：栈里存每一页的 before_id，第一页为 undefined
 const cursors = ref<(number | undefined)[]>([undefined])

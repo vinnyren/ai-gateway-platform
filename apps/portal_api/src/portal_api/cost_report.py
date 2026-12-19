@@ -57,12 +57,19 @@ METRICS = (
     "cost_micros",
 )
 
+QUALITY = ("cost_missing_calls", "cost_unknown_calls")
+
 _REPORT_SQL = """
-SELECT {key} AS key, {sums}, toString(max(computed_at)) AS computed_at
-FROM usage_daily FINAL
-WHERE principal_kind = 'department'
-  AND day >= {{start:Date}} AND day < {{end:Date}}
-  {department_filter}
+SELECT {key} AS key, {sums}, toString(max(computed_at)) AS computed_at,
+       sum(ifNull(cost_missing_calls, 0)) AS cost_missing_calls,
+       sum(unknown_calls) AS cost_unknown_calls
+FROM (
+    SELECT *, if(isNull(cost_missing_calls), calls, 0) AS unknown_calls
+    FROM usage_daily FINAL
+    WHERE principal_kind = 'department'
+      AND day >= {{start:Date}} AND day < {{end:Date}}
+      {department_filter}
+)
 GROUP BY key
 ORDER BY cost_micros DESC, key
 """
@@ -84,6 +91,8 @@ class CostRow:
     output_tokens: int = 0
     reasoning_tokens: int = 0
     cost_micros: int = 0
+    cost_missing_calls: int = 0
+    cost_unknown_calls: int = 0
 
 
 @dataclass(frozen=True)
@@ -137,11 +146,13 @@ async def department_costs(
         CostRow(
             key=r["key"],
             label=labels.get(r["key"], r["key"]),
-            **{m: int(r[m]) for m in METRICS},
+            **{m: int(r[m]) for m in METRICS + QUALITY},
         )
         for r in raw
     ]
-    total = CostRow(key="", label="合计", **{m: sum(getattr(r, m) for r in rows) for m in METRICS})
+    total = CostRow(
+        key="", label="合计", **{m: sum(getattr(r, m) for r in rows) for m in METRICS + QUALITY}
+    )
     # 只看本报表覆盖到的汇总行：区间外、其他部门的重算时间与这份数据无关
     computed_at = max(
         (datetime.fromisoformat(r["computed_at"]).replace(tzinfo=UTC) for r in raw), default=None
@@ -195,6 +206,8 @@ _CSV_HEADER = {
     "cache_write_tokens": "缓存写tokens",
     "output_tokens": "输出tokens",
     "reasoning_tokens": "推理tokens",
+    "cost_missing_calls": "成本缺报次数",
+    "cost_unknown_calls": "成本状态未知次数",
 }
 
 

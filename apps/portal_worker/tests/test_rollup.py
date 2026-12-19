@@ -108,3 +108,17 @@ async def test_rebuild_in_new_timezone_drops_obsolete_groups(ch: ClickHouse) -> 
     assert [(r["day"], r["calls"]) for r in await _daily(ch)] == [("2026-12-13", 1)]
     await rollup(ch, date(2026, 12, 12), date(2026, 12, 14), "UTC")
     assert [(r["day"], r["calls"]) for r in await _daily(ch)] == [("2026-12-12", 1)]
+
+
+async def test_rollup_distinguishes_free_from_missing_cost(ch: ClickHouse) -> None:
+    at = datetime(2026, 12, 12, 3, 0, tzinfo=UTC)
+    await _insert(
+        ch,
+        _event("free", at, response_cost=0.0),
+        _event("missing", at, response_cost=None),
+        _event("paid", at),
+    )
+    await rollup(ch, date(2026, 12, 12), date(2026, 12, 13), TZ)
+    assert await ch.query(
+        "SELECT calls, cost_micros, cost_missing_calls FROM usage_daily FINAL"
+    ) == [{"calls": 3, "cost_micros": 1000, "cost_missing_calls": 1}]
