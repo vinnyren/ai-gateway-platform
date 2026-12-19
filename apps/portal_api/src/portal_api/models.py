@@ -1030,7 +1030,7 @@ MODEL_CAPABILITIES = ("chat", "vision", "tools", "reasoning", "json", "embedding
 class ModelListing(Base):
     """模型广场的展示信息（运营维护）。价格不在这里：广场的价格一律取当前价目表（方案 5.6）。
 
-    价目表里有、此处没有的模型照常展示（只有模型名）；hidden 的模型不在广场展示，但不影响调用。
+    新模型以目录发布版本为准。迁移前的在架模型可继续使用展示资料，隐藏不撤销令牌。
     """
 
     __tablename__ = "model_listing"

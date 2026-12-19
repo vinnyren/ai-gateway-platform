@@ -693,6 +693,14 @@ class SellPriceOut(BaseModel):
 
 
 class MarketplaceModelOut(BaseModel):
+    product_kind: str | None = None
+    release_version: str | None = None
+    announcement: str | None = None
+    max_output: int | None = None
+    languages: list[str] = Field(default_factory=list)
+    documentation: str | None = None
+    members: list[str] = Field(default_factory=list)
+    plan_code: str | None = None
     model_kind: ModelKind | None
     dimensions: int | None
     max_documents: int | None

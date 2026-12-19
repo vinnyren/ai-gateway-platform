@@ -1,0 +1,411 @@
+"""目录发布的受控版本。报价来自已审批价目，供给证据来自渠道实际读回。"""
+
+import hashlib
+import json
+import uuid
+from datetime import UTC, datetime, timedelta
+from typing import Any, Literal
+
+from fastapi import HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select, text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from gw_domain.catalog import ComplianceLevel
+from gw_domain.price_book import DEFAULT_TIER, PriceBook, rule_to_spec
+from portal_api import audit, price_book
+from portal_api.api.schemas import ModelListingIn
+from portal_api.models import Channel, ChannelStatus, ModelListing, Plan
+from portal_api.probes import service
+from portal_api.release_models import ReleaseBinding
+
+
+class ProductSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    kind: Literal["single", "bundle", "plan"] = "single"
+    version: str = Field(max_length=80, default="")
+    members: list[str] = Field(default_factory=list, max_length=32)
+    plan_code: str = Field(default="", max_length=64)
+    combination: Literal["router", "pipeline", "ensemble"] = "router"
+    fallback: list[Literal["pack", "points", "block"]] = Field(
+        default=["block"], max_length=3
+    )
+    rollout: int = Field(default=100, ge=1, le=100)
+    audience: Literal["public", "customers", "preview"] = "public"
+    announcement: str = Field(default="", max_length=600)
+    migration: str = Field(default="", max_length=600)
+    successor: str = Field(default="", max_length=200)
+    contract_ref: str = Field(default="", max_length=160)
+    release_notes: str = Field(default="", max_length=500)
+    documentation: str = Field(default="", max_length=500)
+    price_version: int = Field(ge=0)
+    max_output: int | None = Field(default=None, ge=1, le=10000000)
+    languages: list[Literal["zh", "en", "ja", "multilingual"]] = Field(
+        default_factory=list, max_length=4
+    )
+    listing: ModelListingIn
+
+
+class Feed(BaseModel):
+    channel: str
+    model: str
+    version: str
+    kind: str
+    mode: str
+    limits: int | None
+    status: str
+    reason: str
+    evidence: str
+
+
+class ProductLine(BaseModel):
+    model: str
+    price_in: int | None
+    price_out: int | None
+    price_fixed: int | None
+    price_hit: int | None
+    price_fill: int | None
+    revision: int = 0
+    legacy: bool = False
+    status: str = "idle"
+    author: str | None = None
+    reviewer: str | None = None
+    message: str | None = None
+    updated_at: datetime | None = None
+    live: ProductSpec | None = None
+    draft: ProductSpec | None = None
+    feeds: list[Feed] = Field(default_factory=list)
+    problems: list[str] = Field(default_factory=list)
+    live_problems: list[str] = Field(default_factory=list)
+
+
+class PlanOption(BaseModel):
+    code: str
+    name: str
+    days: int
+    price_micros: int
+    members: list[str]
+    limits: list[str]
+
+
+class ProductDesk(BaseModel):
+    version: int
+    points_per_yuan: int
+    lines: list[ProductLine]
+    plans: list[PlanOption]
+
+
+class ProductChange(BaseModel, extra="forbid"):
+    model: str = Field(min_length=1, max_length=200)
+    revision: int = Field(ge=0)
+    action: Literal["check", "save", "submit", "approve", "reject", "withdraw", "retire"]
+    spec: ProductSpec | None = None
+    note: str = Field(min_length=1, max_length=500, pattern=r"\S")
+
+
+async def feed(session: AsyncSession, c: Channel, b: ReleaseBinding | None) -> Feed:
+    now = datetime.now(UTC)
+    mode = c.model_kind.mode
+    evidence = ""
+    if c.status != ChannelStatus.ACTIVE:
+        reason = "渠道已停用"
+    elif c.secret_expires_at and c.secret_expires_at <= now:
+        reason = "凭据已到期"
+    elif c.projection_error or not c.projected_at:
+        reason = "网关投影尚未成功"
+    elif not b or not b.observed or not b.read_at:
+        reason = "尚未绑定共享连接或未完成回读"
+    elif not b.trial or not b.trial.get("ok") or b.candidate != c.upstream_model:
+        reason = "当前上游版本缺少通过的试跑"
+    elif not b.trial.get("checked_at") or datetime.fromisoformat(
+        b.trial["checked_at"]
+    ) < now - timedelta(days=7):
+        reason = "试跑已超过七天"
+    elif not b.trial.get("estimated_micros") and b.trial.get("estimated_micros") != 0:
+        reason = "试跑缺少计费证据"
+    elif b.stage not in ("live", "stable"):
+        reason = "渠道仍在测试组或灰度中"
+    else:
+        reason = ""
+        evidence = str(b.revision)
+        if mode == "chat":
+            board = await service.board(session, c, now)
+            if board.admission != "eligible":
+                reason = {
+                    "expired": "缺少有效的正式验真基线",
+                    "sandbox": "沙箱不能作为正式验真",
+                    "hold": "存在未解决的验真异常",
+                    "awaiting": "待完成全量探针",
+                }.get(board.admission, "待验真")
+            evidence += ":" + str(board.revision)
+    return Feed(
+        channel=c.name,
+        model=c.model,
+        version=c.upstream_model,
+        kind=c.model_kind.value,
+        mode=mode,
+        limits=c.context_tokens,
+        status="blocked" if reason else "ready",
+        reason=reason or "试跑与回读通过",
+        evidence=evidence,
+    )
+
+
+def checks(desk: ProductDesk, model: str, spec: ProductSpec) -> list[str]:
+    issues = []
+    lines = {r.model: r for r in desk.lines}
+    line = lines[model]
+    if spec.price_version != desk.version or not desk.version:
+        issues.append("价目版本已变化，请重新绑定")
+    if line.price_in is None:
+        issues.append("缺少当前标准售价")
+    if not spec.version or not spec.announcement or not spec.release_notes:
+        issues.append("填写发布版本、变更说明和客户公告")
+    if spec.documentation and not spec.documentation.startswith("https://"):
+        issues.append("文档链接必须为 HTTPS 地址")
+    if (
+        spec.listing.hidden
+        or not spec.listing.display_name.strip()
+        or not spec.listing.vendor.strip()
+    ):
+        issues.append("展示名称、厂商为必填项，发布时不可隐藏")
+    if not spec.listing.capabilities:
+        issues.append("请声明模型能力")
+    if not spec.contract_ref:
+        issues.append("填写授权或供给合同凭据编号")
+    names = spec.members
+    if len(set(names)) != len(names) or model in names:
+        issues.append("成员不能重复或引用商品本身")
+    if spec.kind == "single" and (names or spec.plan_code):
+        issues.append("单模型不可附带成员或套餐")
+    if spec.kind == "bundle" and (len(names) < 2 or not line.price_fixed or spec.plan_code):
+        issues.append("组合需至少两个成员、独立可试跑的组合别名及按次售价")
+    if spec.kind == "plan":
+        plan = next((p for p in desk.plans if p.code == spec.plan_code), None)
+        if not plan or not names or set(names) != set(plan.members) or "*" in names:
+            issues.append("请选择成员范围明确且与授权模型完全匹配的在售套餐")
+        if (
+            not spec.fallback
+            or len(set(spec.fallback)) != len(spec.fallback)
+            or spec.fallback[-1] != "block"
+        ):
+            issues.append("兜底链应无重复并以拦截结束")
+    for name in dict.fromkeys([model, *names]):
+        target = lines.get(name)
+        if not target or target.price_in is None or not target.feeds:
+            issues.append(f"{name} 缺少有效定价或授权渠道")
+            continue
+        for item in target.feeds:
+            if item.status != "ready":
+                issues.append(f"{item.channel} · {item.reason}")
+            if name == model:
+                caps = set(spec.listing.capabilities)
+                if (item.mode != "chat" and caps != {item.mode}) or (
+                    item.mode == "chat"
+                    and ("chat" not in caps or caps.intersection({"embedding", "rerank"}))
+                ):
+                    issues.append(f"{item.channel} 声明能力与协议不一致")
+                if item.limits and (spec.listing.context_tokens or 0) > item.limits:
+                    issues.append(f"{item.channel} 上下文超出上游限制")
+    if (
+        spec.max_output
+        and spec.listing.context_tokens
+        and spec.max_output > spec.listing.context_tokens
+    ):
+        issues.append("输出上限不能高于上下文")
+    if spec.successor and (spec.successor == model or spec.successor not in lines):
+        issues.append("替代模型无效")
+    return list(dict.fromkeys(issues))
+
+
+async def desk(session: AsyncSession) -> ProductDesk:
+    latest = await price_book.latest(session)
+    book = PriceBook.parse(latest.content) if latest else None
+    entries = {
+        r.model: r
+        for r in (await session.execute(text("SELECT * FROM catalog_release"))).mappings()
+    }
+    listings = set(await session.scalars(select(ModelListing.model)))
+    groups: dict[str, list[Feed]] = {}
+    for c, b in await session.execute(
+        select(Channel, ReleaseBinding)
+        .outerjoin(ReleaseBinding, ReleaseBinding.channel_id == Channel.id)
+        .where(
+            Channel.compliance_level != ComplianceLevel.INTERNAL_EXPERIMENT,
+            Channel.status != ChannelStatus.ARCHIVED,
+        )
+        .order_by(Channel.name)
+    ):
+        if c.status == ChannelStatus.ACTIVE:
+            groups.setdefault(c.model, []).append(await feed(session, c, b))
+    lines = []
+    for model in sorted(set(entries) | listings | set(groups) | set(book.models if book else {})):
+        if model.startswith("exp/"):
+            continue
+        rule = book.sell_rule(model, DEFAULT_TIER, None) if book and model in book.models else None
+        price = rule_to_spec(rule) if rule else {}
+        lines.append(
+            ProductLine.model_validate(
+                dict(entries.get(model, {}))
+                | {
+                    "model": model,
+                    "price_in": price.get("input"),
+                    "price_out": price.get("output"),
+                    "price_fixed": price.get("per_request"),
+                    "price_hit": price.get("cache_read"),
+                    "price_fill": price.get("cache_write"),
+                    "feeds": groups.get(model, []),
+                }
+            )
+        )
+    plans = []
+    for p in await session.scalars(select(Plan).where(Plan.status == "active").order_by(Plan.code)):
+        plans.append(
+            PlanOption(
+                code=p.code,
+                name=p.name,
+                days=p.duration_days,
+                price_micros=p.price_micros,
+                members=sorted({n for bucket in p.buckets for n in bucket["models"]}),
+                limits=[f"{b['limit']} {b['unit']} / {b['window']}" for b in p.buckets],
+            )
+        )
+    result = ProductDesk(
+        version=latest.version if latest else 0,
+        points_per_yuan=book.points.points_per_yuan if book else 100,
+        lines=lines,
+        plans=plans,
+    )
+    for line in lines:
+        if line.draft:
+            line.problems = checks(result, line.model, line.draft)
+        if line.live:
+            line.live_problems = checks(result, line.model, line.live)
+    return result
+
+
+def exposure(model: str, spec: ProductSpec, org_id: uuid.UUID | None) -> bool:
+    if not org_id:
+        return spec.audience == "public" and spec.rollout == 100
+    if spec.audience == "preview":
+        return False
+    bucket = int.from_bytes(hashlib.sha256(f"{model}:{org_id}".encode()).digest()[:8], "big") % 100
+    return bucket < spec.rollout
+
+
+def fingerprint(line: ProductLine, spec: ProductSpec, board: ProductDesk) -> str:
+    names = {line.model, *spec.members}
+    data = [f.model_dump() for row in board.lines if row.model in names for f in row.feeds]
+    return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
+
+
+async def change(session: AsyncSession, actor: audit.Actor, body: ProductChange) -> ProductLine:
+    await session.execute(text("SELECT pg_advisory_xact_lock(7929,1)"))
+    board = await desk(session)
+    line = next((x for x in board.lines if x.model == body.model), None)
+    if not line:
+        raise HTTPException(404, "模型不在授权供给或价目中")
+    if body.revision != line.revision:
+        raise HTTPException(409, "版本已更新，请刷新后再操作")
+    action = body.action
+    spec = body.spec
+    values: dict[str, Any] = {
+        "model": body.model,
+        "author": line.author,
+        "status": line.status,
+        "legacy": line.legacy,
+        "reviewer": line.reviewer,
+        "message": body.note.strip(),
+        "draft": line.draft,
+        "live": line.live,
+        "proof": None,
+    }
+    if action in ("save", "check", "submit"):
+        if not spec:
+            raise HTTPException(422, "缺少商品配置")
+        line.problems = checks(board, line.model, spec)
+        if action == "check":
+            return line
+        if line.status == "review":
+            raise HTTPException(409, "待复核版本须先撤回")
+        if action == "submit" and line.problems:
+            raise HTTPException(409, "；".join(line.problems))
+        values.update(
+            author=actor.subject,
+            draft=spec,
+            reviewer=None,
+            status="review" if action == "submit" else "draft",
+            proof=fingerprint(line, spec, board),
+        )
+    elif action == "retire":
+        if not line.live and not line.legacy:
+            raise HTTPException(409, "没有在架版本")
+        if not spec or not spec.announcement or not spec.migration:
+            raise HTTPException(422, "需要下架公告和存量迁移方案")
+        if line.status == "review":
+            raise HTTPException(409, "请先撤回待复核变更")
+        if (
+            line.live
+            and line.live.kind == "plan"
+            and (
+                not spec.successor
+                or not any(
+                    row.model == spec.successor
+                    and row.model != line.model
+                    and row.live
+                    and row.live.kind == "plan"
+                    and not row.live_problems
+                    for row in board.lines
+                )
+            )
+        ):
+            raise HTTPException(422, "需指定在架替代套餐")
+        values.update(legacy=False, live=None, status="retired", draft=spec, author=actor.subject)
+    elif action == "withdraw":
+        if line.status != "review" or line.author != actor.subject:
+            raise HTTPException(403, "仅申请人可撤回待审版本")
+        values.update(status="draft")
+    else:
+        if line.status != "review" or not line.draft:
+            raise HTTPException(409, "没有待审版本")
+        if line.author == actor.subject:
+            raise HTTPException(403, "申请人不可自行复核")
+        if action == "approve":
+            proof = await session.scalar(
+                text("SELECT proof FROM catalog_release WHERE model=:m"), {"m": body.model}
+            )
+            if line.problems or proof != fingerprint(line, line.draft, board):
+                raise HTTPException(409, "准入证据变化，请撤回后重新检查")
+            values.update(live=line.draft, legacy=False, draft=None, status="live")
+        else:
+            values.update(status="rejected")
+        values.update(reviewer=actor.subject)
+    for key in ("live", "draft"):
+        values[key] = values[key].model_dump_json() if values[key] else None
+    await session.execute(
+        text("""
+        INSERT INTO catalog_release(model,revision,legacy,live,draft,status,author,
+          reviewer,message,proof)
+        VALUES(:model,1,:legacy,CAST(:live AS jsonb),CAST(:draft AS jsonb),
+          :status,:author,:reviewer,:message,:proof)
+        ON CONFLICT(model) DO UPDATE SET revision=catalog_release.revision+1,legacy=EXCLUDED.legacy,
+        live=EXCLUDED.live,draft=EXCLUDED.draft,status=EXCLUDED.status,author=EXCLUDED.author,
+        reviewer=EXCLUDED.reviewer,message=EXCLUDED.message,proof=EXCLUDED.proof,updated_at=now()
+    """),
+        values,
+    )
+    await audit.append(
+        session,
+        actor,
+        "catalog." + action,
+        "catalog_release",
+        body.model,
+        after={
+            "revision": line.revision + 1,
+            "status": values["status"],
+            "spec": json.loads(values["draft"] or values["live"] or "null"),
+        },
+        note=body.note.strip(),
+    )
+    await session.commit()
+    return next(x for x in (await desk(session)).lines if x.model == body.model)

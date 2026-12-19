@@ -5,11 +5,12 @@
 
 import uuid
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from gw_domain.price_book import PriceBook, rule_to_spec
 from portal_api.api.schemas import MarketplaceModelOut, MarketplaceOut, SellPriceOut
+from portal_api.catalog_release import ProductSpec, exposure
 from portal_api.models import Channel, ChannelStatus, ModelListing
 from portal_api.price_book import latest
 
@@ -39,8 +40,27 @@ async def marketplace(
     org = str(org_id) if org_id is not None else None
     exclusive = book.exclusive.get(org, {}) if org is not None else {}
     entries: list[tuple[int, str, MarketplaceModelOut]] = []
+    published = {
+        r.model: r
+        for r in (
+            await session.execute(
+                text(
+                    "SELECT model,legacy,live FROM catalog_release WHERE legacy OR live IS NOT NULL"
+                )
+            )
+        ).mappings()
+    }
     for model in book.models:
-        listing = listings.get(model)
+        entry = published.get(model)
+        if not entry or model.startswith("exp/"):
+            continue
+        spec_product = ProductSpec.model_validate(entry.live) if entry.live else None
+        if spec_product:
+            if not exposure(model, spec_product, org_id) or model not in groups:
+                continue
+            if any(name not in groups for name in spec_product.members):
+                continue
+        listing = spec_product.listing if spec_product else listings.get(model)
         if listing is not None and listing.hidden:
             continue
         rule = book.sell_rule(model, tier, org)
@@ -57,7 +77,11 @@ async def marketplace(
                 )
             else:
                 caps = [mode]
-            context = group.context_tokens or context
+            context = (
+                min(group.context_tokens, context)
+                if group.context_tokens and context
+                else (group.context_tokens or context)
+            )
         spec = rule_to_spec(rule)
         spec.pop("currency")
         entries.append(
@@ -66,6 +90,14 @@ async def marketplace(
                 model,
                 MarketplaceModelOut(
                     model=model,
+                    product_kind=spec_product.kind if spec_product else None,
+                    release_version=spec_product.version if spec_product else None,
+                    announcement=spec_product.announcement if spec_product else None,
+                    members=spec_product.members if spec_product else [],
+                    max_output=spec_product.max_output if spec_product else None,
+                    languages=list(spec_product.languages) if spec_product else [],
+                    documentation=spec_product.documentation if spec_product else None,
+                    plan_code=spec_product.plan_code if spec_product else None,
                     display_name=listing.display_name if listing else model,
                     vendor=listing.vendor if listing else None,
                     description=listing.description if listing else "",

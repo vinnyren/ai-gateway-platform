@@ -7,7 +7,8 @@ import { api, errorText, unwrap } from '../../api/client'
 import type { Schemas } from '../../api/client'
 import { formatTime } from '../../format'
 import ActionDialog from '../../staff/ActionDialog.vue'
-import { useLatestPriceBook, useStaff } from '../../staff/perms'
+import ProductEditor from './ProductEditor.vue'
+import { useStaff } from '../../staff/perms'
 
 type Listing = Schemas['ModelListingOut']
 type Capability = NonNullable<Schemas['ModelListingIn']['capabilities']>[number]
@@ -26,17 +27,28 @@ const CAPABILITIES: Record<Capability, string> = {
 const queryClient = useQueryClient()
 const { can } = useStaff()
 const listings = useQuery({ queryKey: ['model-listings'], queryFn: () => unwrap(api.GET('/api/v1/model-listings')) })
-const { content } = useLatestPriceBook(() => can('price_book:read'))
-
-interface Row {
-  model: string
-  listing: Listing | null
+const desk=useQuery({queryKey:['product-desk'],queryFn:()=>unwrap(api.GET('/api/v1/catalog/products'))})
+const selected=ref('')
+const stage=ref('all')
+type Row=Schemas['ProductLine']&{listing:Listing|null}
+const rows=computed<Row[]>(()=> (desk.data.value?.lines??[]).map(line=>({...line,listing:listings.data.value?.find(m=>m.model===line.model)??null})))
+const current=computed(()=>rows.value.find(r=>r.model===selected.value))
+const labels:Record<string,string>={review:'待复核',draft:'草稿',rejected:'已退回',retired:'已下架',live:'已发布'}
+function state(row:Row) {
+  return labels[row.status] || (row.legacy && !row.listing?.hidden?'存量展示':row.listing?.hidden?'已隐藏':'未上架')
 }
-const rows = computed<Row[]>(() => {
-  const listed = new Map((listings.data.value ?? []).map(l => [l.model, l]))
-  const models = new Set([...Object.keys(content.value?.models ?? {}), ...listed.keys()])
-  return [...models].sort().map(model => ({ model, listing: listed.get(model) ?? null }))
-})
+const stats=computed(()=>[
+  {id:'all',title:'全部商品',count:rows.value.length},
+  {id:'active',title:'目录在架',count:rows.value.filter(live).length},
+  {id:'review',title:'待复核',count:rows.value.filter(r=>r.status==='review').length},
+  {id:'blocked',title:'待补配置',count:rows.value.filter(blocked).length}
+])
+const live=(r:Row)=>!!((r.live && r.live.audience!=='preview') || (r.legacy&&!r.listing?.hidden))
+const blocked=(r:Row)=>!r.feeds?.length || !!r.feeds?.some(f=>f.status!=='ready') || r.price_in==null || !!r.problems?.length
+function updated(line:Schemas['ProductLine']){
+  queryClient.setQueryData<Schemas['ProductDesk']>(['product-desk'],d=>d?{...d,lines:d.lines.map(x=>x.model===line.model?line:x)}:d)
+  void queryClient.invalidateQueries({queryKey:['marketplace']})
+}
 
 const form = reactive({
   display_name: '',
@@ -82,51 +94,56 @@ async function save(row: Row) {
   )
   await queryClient.invalidateQueries({ queryKey: ['model-listings'] })
 }
-const priced = (model: string) => model in (content.value?.models ?? {})
-const filter = ref('')
-const visible = computed(() => rows.value.filter(r => !filter.value.trim() || r.model.includes(filter.value.trim())))
-
-const columns = [
-  { accessorKey: 'model', header: '模型' },
-  { accessorKey: 'listing', header: '展示信息' },
-  { accessorKey: 'status', header: '状态' }
-]
+const filter=ref('')
+const visible=computed(()=>rows.value.filter(r=>(stage.value==='all'||(stage.value==='active'?live(r):stage.value==='blocked'?blocked(r):r.status===stage.value)) &&
+  [r.model,r.listing?.display_name,r.listing?.vendor,r.draft?.listing.display_name,r.live?.listing.display_name].some(x=>x?.toLowerCase().includes(filter.value.trim().toLowerCase()))))
+const columns=[{accessorKey:'model',header:'模型 / 商品'},{accessorKey:'listing',header:'展示资料'},{accessorKey:'price_in',header:'供给与计价'},{accessorKey:'status',header:'状态与操作'}]
 </script>
-
 <template>
-  <section class="flex flex-col gap-4">
-    <div>
-      <h1 class="text-xl font-semibold">模型上架</h1>
-      <p class="text-sm text-muted-foreground">价目表中有售价的模型可在模型广场展示；隐藏后客户看不到，但已有令牌仍可调用。</p>
+<section class="flex flex-col gap-4">
+  <header>
+    <h1 class="text-xl font-semibold">模型上架</h1>
+    <p class="text-sm text-muted-foreground">先配置渠道与价目，再定义商品。保存资料不会发布新商品。复核通过后按组织范围展示，隐藏和下架均不吊销已有令牌。</p>
+  </header>
+  <SAlert v-if="desk.error.value || listings.error.value" color="destructive" :description="errorText(desk.error.value || listings.error.value)"/>
+  <ProductEditor v-if="current && desk.data.value" :key="current.model" :line="current" :material="current.listing??undefined" :desk="desk.data.value" @back="selected=''" @changed="updated"/>
+  <template v-else>
+    <div class="catalog-stats ds-panel">
+      <button v-for="s in stats" :key="s.id" :aria-pressed="stage===s.id" @click="stage=s.id">{{s.title}} <strong>{{s.count}}</strong></button>
     </div>
-    <SInput v-model="filter" placeholder="筛选模型" class="w-64" aria-label="筛选模型" clearable />
-    <SAlert v-if="listings.isError.value" color="destructive" :description="errorText(listings.error.value)" />
-    <STable :columns="columns" :data="visible" :row-key="(row: Row) => row.model" :multiple="false">
-      <template #model="{ row }">
-        <code class="text-sm">{{ row.model }}</code>
-        <STag v-if="content && can('price_book:read') && !priced(row.model)" class="ml-1" size="xs" color="warning" variant="soft" content="价目表无售价" />
-      </template>
-      <template #listing="{ row }">
-        <div v-if="row.listing" class="flex flex-col text-sm">
-          <span>{{ row.listing.display_name }} · {{ row.listing.vendor }}</span>
-          <span class="text-xs text-muted-foreground">
-            {{ row.listing.capabilities.map((c: string) => CAPABILITIES[c as Capability] ?? c).join('、') }} · 排序 {{ row.listing.sort_order }} ·
-            {{ formatTime(row.listing.updated_at) }}
-          </span>
-        </div>
-        <span v-else class="text-muted-foreground">未维护</span>
-      </template>
-      <template #status="{ row }">
-        <div class="flex items-center gap-2">
-          <STag
-            size="sm"
-            variant="soft"
-            :color="!row.listing ? 'secondary' : row.listing.hidden ? 'warning' : 'success'"
-            :content="!row.listing ? '未上架' : row.listing.hidden ? '已隐藏' : '展示中'"
-          />
+    <div class="ds-panel">
+      <div class="ds-toolbar">
+        <SInput v-model="filter" class="w-64 max-w-full" aria-label="筛选模型" placeholder="模型 ID、名称或厂商" clearable />
+        <span class="text-sm">当前价目 v{{desk.data.value?.version??'—'}}</span>
+        <RouterLink v-if="can('channel:read')" class="text-primary" to="/admin/channels">接入渠道 ↗</RouterLink>
+        <RouterLink v-if="can('price_book:read')" class="text-primary" to="/admin/price-books">设置售价 ↗</RouterLink>
+        <SButton variant="outline" :loading="desk.isFetching.value" @click="desk.refetch(); listings.refetch()">刷新目录</SButton>
+      </div>
+      <p v-if="!visible.length && !desk.isFetching.value" class="ds-empty">没有符合条件的商品。接入新渠道或新增价目后，候选模型会显示在这里。</p>
+      <STable v-else :columns="columns" :data="visible" :row-key="(r:Row)=>r.model" :multiple="false">
+        <template #model="{row}"><code>{{row.model}}</code>
+          <small class="block text-muted-foreground">{{row.draft?.kind==='plan'||row.live?.kind==='plan'?'套餐':row.draft?.kind==='bundle'||row.live?.kind==='bundle'?'组合模型':'单模型'}} · 修订 {{row.revision}}</small>
+        </template>
+        <template #listing="{row}">
+          <div v-if="row.live||row.draft">{{(row.draft??row.live)?.listing.display_name}} · {{(row.draft??row.live)?.listing.vendor}}
+            <small class="block">{{row.draft?.version||row.live?.version}} · {{formatTime(row.updated_at)}}</small>
+          </div>
+          <div v-else-if="row.listing">{{row.listing.display_name}} · {{row.listing.vendor}}
+            <small class="block">{{row.listing.capabilities.map((c:string)=>CAPABILITIES[c as Capability]??c).join('、')}} · 排序 {{row.listing.sort_order}}</small>
+          </div>
+          <span v-else class="text-muted-foreground">未维护</span>
+        </template>
+        <template #price_in="{row}">
+          <span>{{row.price_in==null?'缺少售价':'已有标准价'}} · {{row.feeds?.length??0}} 渠道</span>
+          <small class="block" :class="{'text-warning':blocked(row)}">{{row.problems?.[0]||row.live_problems?.[0]||row.feeds?.find((f:Schemas['Feed'])=>f.status!=='ready')?.reason || (row.feeds?.length?'试跑与回读通过':'待接入渠道')}}</small>
+        </template>
+        <template #status="{row}">
+          <div class="flex flex-wrap items-center gap-2">
+            <STag size="sm" variant="soft" :color="live(row)?'success':'secondary'" :content="state(row)"/>
+            <SButton size="sm" variant="outline" @click="selected=row.model">{{!can('catalog:manage')?'查看配置':row.status==='review'?'查看复核':'配置上架'}}</SButton>
           <ActionDialog
-            v-if="can('catalog:manage')"
-            :label="row.listing ? '编辑' : '上架'"
+            v-if="can('catalog:manage') && !row.live && !row.draft"
+            :label="row.listing ? '编辑资料' : '填写资料'"
             variant="ghost"
             :title="`模型展示信息 · ${row.model}`"
             :field="null"
@@ -150,10 +167,22 @@ const columns = [
               />
             </div>
             <label class="flex flex-col gap-1 text-sm">排序（小的在前）<SInputNumber v-model="form.sort_order" /></label>
-            <label class="flex items-center gap-2 text-sm"><SSwitch v-model="form.hidden" />在模型广场隐藏</label>
+            <label class="flex items-center gap-2 text-sm"><SSwitch v-model="form.hidden" />隐藏存量展示资料</label>
           </ActionDialog>
         </div>
       </template>
     </STable>
+    </div>
+    <p class="text-xs text-muted-foreground">存量展示沿用升级前的公开资料。新商品需要检查配置并提交复核。待补配置包括无授权渠道、未完成试跑或缺少售价的商品。</p>
+  </template>
   </section>
 </template>
+
+<style scoped>
+.catalog-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));overflow:hidden}
+.catalog-stats button{display:flex;justify-content:space-between;align-items:center;padding:15px 20px;font-size:14px;cursor:pointer;border-bottom:2px solid transparent;gap:10px}
+.catalog-stats button[aria-pressed=true]{color:hsl(var(--primary));background:#f2faf9;border-color:currentColor}
+strong{font-size:21px;font-variant-numeric:tabular-nums}
+small{font-size:12px;margin-top:5px;max-width:210px;overflow-wrap:anywhere;white-space:normal}
+@media(max-width:740px){.catalog-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.catalog-stats button{padding:9px 12px}}
+</style>

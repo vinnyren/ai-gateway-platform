@@ -41,7 +41,9 @@ async def _signup(client: httpx.AsyncClient, idp: FakeIdP, sub: str) -> str:
     return org_id
 
 
-async def test_web_config_and_marketplace(client: httpx.AsyncClient, idp: FakeIdP) -> None:
+async def test_web_config_and_marketplace(
+    client: httpx.AsyncClient, idp: FakeIdP, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
     r = await client.get("/api/v1/web-config")  # 公开
     assert r.status_code == 200
     assert (r.json()["client_id"], r.json()["payment_channels"]) == ("portal-web", [])
@@ -83,6 +85,17 @@ async def test_web_config_and_marketplace(client: httpx.AsyncClient, idp: FakeId
 
     market = (await client.get("/api/v1/marketplace")).json()
     assert market["price_tier"] == "standard" and market["price_version"] == 1
+    assert market["models"] == []  # 定价和维护展示资料不能绕过发布
+    from sqlalchemy import text
+
+    async with sessionmaker.begin() as session:
+        await session.execute(
+            text(
+                "INSERT INTO catalog_release(model,legacy) VALUES ('chat',true),"
+                "('openai/gpt-x',true)"
+            )
+        )
+    market = (await client.get("/api/v1/marketplace")).json()
     gpt, chat = market["models"]  # sort_order 小的在前；没有展示信息的模型只有模型名
     assert (gpt["display_name"], gpt["vendor"], gpt["capabilities"]) == (
         "GPT X",

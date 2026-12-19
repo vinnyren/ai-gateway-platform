@@ -217,12 +217,17 @@ const quoted = computed(() =>
             /></span>
             <div>
               <h2>{{ m.display_name }}</h2>
+              <small v-if="m.release_version">{{ m.release_version }} · {{ m.product_kind === 'plan' ? '套餐' : m.product_kind === 'bundle' ? '组合模型' : '单模型' }}</small>
               <small>{{ m.vendor ?? '其他' }}</small>
             </div>
           </div>
           <button type="button" class="copy" :title="'复制模型名 ' + m.model" @click="copy(m.model)">
             模型 ID · {{ m.model }} <Icon icon="lucide:copy" />
           </button>
+          <p v-if="m.announcement">{{ m.announcement }}</p>
+          <small v-if="m.members?.length">成员模型 {{ m.members.join('、') }}</small>
+          <small v-if="m.max_output">最大输出 {{ m.max_output }} Token</small>
+          <a v-if="m.documentation?.startsWith('https://')" :href="m.documentation" target="_blank" rel="noopener noreferrer">查看接入文档 ↗</a>
           <small v-if="m.model_kind">{{ kindLabels[m.model_kind] }} · {{ modelPath(m.model_kind) }}</small>
           <p v-if="m.description">{{ m.description }}</p>
           <div class="flex flex-wrap gap-2">

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watchEffect } from 'vue'
+import PageHelp from './PageHelp.vue'
 import WorkspaceNav from './WorkspaceNav.vue'
 import NavLink from './NavLink.vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
@@ -156,6 +157,7 @@ const signup = useMutation({
         :title="statusLabel(org.data.value.status)"
         :description="NOTICES[org.data.value.status]"
       />
+      <PageHelp v-if="allowed" :key="route.path" :path="route.path"/>
       <RouterView v-if="allowed" />
       <SEmpty v-else-if="route.path !== '/admin'" title="没有访问此页面的权限" description="请选择菜单中的其他功能，或联系管理员。" />
     </div>

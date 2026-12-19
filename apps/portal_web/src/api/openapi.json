@@ -5372,6 +5372,66 @@
         "title": "ExperimentAccessIn",
         "type": "object"
       },
+      "Feed": {
+        "properties": {
+          "channel": {
+            "title": "Channel",
+            "type": "string"
+          },
+          "evidence": {
+            "title": "Evidence",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "limits": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limits"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "channel",
+          "model",
+          "version",
+          "kind",
+          "mode",
+          "limits",
+          "status",
+          "reason",
+          "evidence"
+        ],
+        "title": "Feed",
+        "type": "object"
+      },
       "Finding": {
         "properties": {
           "category": {
@@ -9674,6 +9734,17 @@
       },
       "MarketplaceModelOut": {
         "properties": {
+          "announcement": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Announcement"
+          },
           "capabilities": {
             "items": {
               "type": "string"
@@ -9711,10 +9782,28 @@
             "title": "Display Name",
             "type": "string"
           },
+          "documentation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Documentation"
+          },
           "exclusive": {
             "default": false,
             "title": "Exclusive",
             "type": "boolean"
+          },
+          "languages": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Languages",
+            "type": "array"
           },
           "max_documents": {
             "anyOf": [
@@ -9726,6 +9815,24 @@
               }
             ],
             "title": "Max Documents"
+          },
+          "max_output": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Output"
+          },
+          "members": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Members",
+            "type": "array"
           },
           "model": {
             "title": "Model",
@@ -9741,8 +9848,41 @@
               }
             ]
           },
+          "plan_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan Code"
+          },
           "price": {
             "$ref": "#/components/schemas/SellPriceOut"
+          },
+          "product_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Kind"
+          },
+          "release_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Release Version"
           },
           "vendor": {
             "anyOf": [
@@ -11359,6 +11499,50 @@
         "title": "PhoneCodeOut",
         "type": "object"
       },
+      "PlanOption": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "days": {
+            "title": "Days",
+            "type": "integer"
+          },
+          "limits": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Limits",
+            "type": "array"
+          },
+          "members": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "price_micros": {
+            "title": "Price Micros",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "days",
+          "price_micros",
+          "members",
+          "limits"
+        ],
+        "title": "PlanOption",
+        "type": "object"
+      },
       "PlanOut": {
         "properties": {
           "buckets": {
@@ -12483,6 +12667,420 @@
           "samples"
         ],
         "title": "ProbeTrace",
+        "type": "object"
+      },
+      "ProductChange": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "check",
+              "save",
+              "submit",
+              "approve",
+              "reject",
+              "withdraw",
+              "retire"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "model": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Model",
+            "type": "string"
+          },
+          "note": {
+            "maxLength": 500,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Note",
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "spec": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "model",
+          "revision",
+          "action",
+          "note"
+        ],
+        "title": "ProductChange",
+        "type": "object"
+      },
+      "ProductDesk": {
+        "properties": {
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/ProductLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "plans": {
+            "items": {
+              "$ref": "#/components/schemas/PlanOption"
+            },
+            "title": "Plans",
+            "type": "array"
+          },
+          "points_per_yuan": {
+            "title": "Points Per Yuan",
+            "type": "integer"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "points_per_yuan",
+          "lines",
+          "plans"
+        ],
+        "title": "ProductDesk",
+        "type": "object"
+      },
+      "ProductLine": {
+        "properties": {
+          "author": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author"
+          },
+          "draft": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "feeds": {
+            "items": {
+              "$ref": "#/components/schemas/Feed"
+            },
+            "title": "Feeds",
+            "type": "array"
+          },
+          "legacy": {
+            "default": false,
+            "title": "Legacy",
+            "type": "boolean"
+          },
+          "live": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProductSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "live_problems": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Live Problems",
+            "type": "array"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "price_fill": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Fill"
+          },
+          "price_fixed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Fixed"
+          },
+          "price_hit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Hit"
+          },
+          "price_in": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price In"
+          },
+          "price_out": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Out"
+          },
+          "problems": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Problems",
+            "type": "array"
+          },
+          "reviewer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewer"
+          },
+          "revision": {
+            "default": 0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "status": {
+            "default": "idle",
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "model",
+          "price_in",
+          "price_out",
+          "price_fixed",
+          "price_hit",
+          "price_fill"
+        ],
+        "title": "ProductLine",
+        "type": "object"
+      },
+      "ProductSpec": {
+        "additionalProperties": false,
+        "properties": {
+          "announcement": {
+            "default": "",
+            "maxLength": 600,
+            "title": "Announcement",
+            "type": "string"
+          },
+          "audience": {
+            "default": "public",
+            "enum": [
+              "public",
+              "customers",
+              "preview"
+            ],
+            "title": "Audience",
+            "type": "string"
+          },
+          "combination": {
+            "default": "router",
+            "enum": [
+              "router",
+              "pipeline",
+              "ensemble"
+            ],
+            "title": "Combination",
+            "type": "string"
+          },
+          "contract_ref": {
+            "default": "",
+            "maxLength": 160,
+            "title": "Contract Ref",
+            "type": "string"
+          },
+          "documentation": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Documentation",
+            "type": "string"
+          },
+          "fallback": {
+            "items": {
+              "enum": [
+                "pack",
+                "points",
+                "block"
+              ],
+              "type": "string"
+            },
+            "maxItems": 3,
+            "title": "Fallback",
+            "type": "array"
+          },
+          "kind": {
+            "default": "single",
+            "enum": [
+              "single",
+              "bundle",
+              "plan"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "languages": {
+            "items": {
+              "enum": [
+                "zh",
+                "en",
+                "ja",
+                "multilingual"
+              ],
+              "type": "string"
+            },
+            "maxItems": 4,
+            "title": "Languages",
+            "type": "array"
+          },
+          "listing": {
+            "$ref": "#/components/schemas/ModelListingIn"
+          },
+          "max_output": {
+            "anyOf": [
+              {
+                "maximum": 10000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Output"
+          },
+          "members": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 32,
+            "title": "Members",
+            "type": "array"
+          },
+          "migration": {
+            "default": "",
+            "maxLength": 600,
+            "title": "Migration",
+            "type": "string"
+          },
+          "plan_code": {
+            "default": "",
+            "maxLength": 64,
+            "title": "Plan Code",
+            "type": "string"
+          },
+          "price_version": {
+            "minimum": 0.0,
+            "title": "Price Version",
+            "type": "integer"
+          },
+          "release_notes": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Release Notes",
+            "type": "string"
+          },
+          "rollout": {
+            "default": 100,
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Rollout",
+            "type": "integer"
+          },
+          "successor": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Successor",
+            "type": "string"
+          },
+          "version": {
+            "default": "",
+            "maxLength": 80,
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "price_version",
+          "listing"
+        ],
+        "title": "ProductSpec",
         "type": "object"
       },
       "ProfileIn": {
@@ -17717,6 +18315,60 @@
           }
         },
         "summary": "Put Payment Limits"
+      }
+    },
+    "/api/v1/catalog/products": {
+      "get": {
+        "operationId": "product_desk_api_v1_catalog_products_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductDesk"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Product Desk"
+      },
+      "post": {
+        "operationId": "revise_product_api_v1_catalog_products_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductLine"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revise Product"
       }
     },
     "/api/v1/channels": {

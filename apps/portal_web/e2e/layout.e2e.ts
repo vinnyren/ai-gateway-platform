@@ -9,6 +9,11 @@ async function checkPages(page: Page, expected: number) {
   expect(paths).toHaveLength(expected)
   for (const path of paths) {
     await nav(page, path)
+    const guide=page.locator('details.help')
+    await guide.locator('summary').click()
+    await expect(guide.getByText('如何操作',{exact:true}),path).toBeVisible()
+    await expect(guide.locator('p').nth(1),path).not.toBeEmpty()
+    await guide.locator('summary').click()
     await expect(page.locator('.workspace-body h1').first(), path).toBeVisible()
     await expect(page.locator('.workspace-side [aria-current="page"]')).toHaveAttribute('href', path)
     for (const width of [1440, 390]) {

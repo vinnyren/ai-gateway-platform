@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException, Query, Request, status
 from sqlalchemy import select
 
 from gw_domain.price_book import DEFAULT_TIER
-from portal_api import audit, catalog, customer
+from portal_api import audit, catalog, catalog_release, customer
 from portal_api.api.deps import ActorDep, PrincipalDep, SessionDep, require, require_org
 from portal_api.api.schemas import (
     MarketplaceOut,
@@ -54,6 +54,26 @@ async def org_marketplace(
     org = await customer.load_org(session, org_id)
     await require_org(request, session, principal, org_id, "customer_org", "read")
     return await catalog.marketplace(session, org.price_tier, org_id)
+
+
+@router.get("/catalog/products")
+async def product_desk(
+    request: Request, session: SessionDep, principal: PrincipalDep
+) -> catalog_release.ProductDesk:
+    await require(request, session, principal, None, "catalog", "read")
+    return await catalog_release.desk(session)
+
+
+@router.post("/catalog/products")
+async def revise_product(
+    body: catalog_release.ProductChange,
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    actor: ActorDep,
+) -> catalog_release.ProductLine:
+    await require(request, session, principal, None, "catalog", "manage")
+    return await catalog_release.change(session, actor, body)
 
 
 @router.get("/model-listings", response_model=list[ModelListingOut])

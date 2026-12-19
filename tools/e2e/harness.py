@@ -58,6 +58,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "apps" / "portal_api" / "tests"))
 
 from customer_fixtures import mount_customer_fixtures  # noqa: E402
+from demo_catalog import mount_catalog_fixture  # noqa: E402
 from portal_fakes import FakeLiteLLM  # noqa: E402
 from release_upstream import mount_release_upstream  # noqa: E402
 from sqlalchemy import text  # noqa: E402
@@ -624,6 +625,7 @@ async def main() -> int:
 
             mount_release_upstream(app, fake)
             mount_staff_fixtures(app, idp.headers)
+            mount_catalog_fixture(app, idp.headers)
             mount_customer_fixtures(app, idp.headers)
             idp.mount(app)
             mount_gateway(app, fake, valkey)
@@ -635,6 +637,13 @@ async def main() -> int:
                 async with wrapped(app) as state:
                     await seed(app, idp)
                     async with app.state.sessionmaker.begin() as session:
+                        # 预置的是既有商品。后续新建的价格或展示资料仍须走正式发布流程。
+                        await session.execute(
+                            text(
+                                "INSERT INTO catalog_release(model,legacy) SELECT model,true"
+                                " FROM model_listing WHERE NOT hidden ON CONFLICT DO NOTHING"
+                            )
+                        )
                         await session.execute(
                             text("""
                             INSERT INTO maintenance_run (task,started_at,finished_at,exit_code)

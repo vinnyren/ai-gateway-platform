@@ -340,6 +340,8 @@ async def rotate(
     )
     for channel, binding in pairs:
         channel.secret_kek, channel.secret_sealed = box.seal(channel.id, secret)
+        channel.secret_version += 1
+        channel.secret_expires_at = None
         channel.updated_at = datetime.now(UTC)
         binding.revision += 1
         binding.trial = binding.observed = None
@@ -418,6 +420,8 @@ async def bind(
         raise HTTPException(503, "连接密钥不可用") from exc
     assert secret
     c.secret_kek, c.secret_sealed = box.seal(c.id, secret)
+    c.secret_version += 1
+    c.secret_expires_at = None
     c.rpm, c.tpm = body.rpm, body.tpm
     c.updated_at = datetime.now(UTC)
     session.add(

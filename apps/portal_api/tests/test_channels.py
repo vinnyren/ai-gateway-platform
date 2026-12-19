@@ -479,6 +479,7 @@ async def test_experiment_guard(
     ],
 )
 async def test_protocol_limits_and_marketplace(
+    sessionmaker: async_sessionmaker[AsyncSession],
     client: httpx.AsyncClient,
     litellm: FakeLiteLLM,
     staff: dict[str, dict[str, str]],
@@ -515,6 +516,13 @@ async def test_protocol_limits_and_marketplace(
     for key, value in extra.items():
         assert info["gw_" + key] == value
     await _publish(client, staff, _book(None))
+    from sqlalchemy import text
+
+    async with sessionmaker.begin() as s:
+        await s.execute(
+            text("INSERT INTO catalog_release(model,legacy) VALUES (:model,true)"),
+            {"model": body["model"]},
+        )
     market = await client.get("/api/v1/marketplace")
     model = market.json()["models"][0]
     assert model["model_kind"] == kind and model["capabilities"] == [mode]

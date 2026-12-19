@@ -162,6 +162,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/catalog/products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Product Desk */
+        get: operations["product_desk_api_v1_catalog_products_get"];
+        put?: never;
+        /** Revise Product */
+        post: operations["revise_product_api_v1_catalog_products_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/channels": {
         parameters: {
             query?: never;
@@ -5652,6 +5670,27 @@ export interface components {
             /** Note */
             note: string;
         };
+        /** Feed */
+        Feed: {
+            /** Channel */
+            channel: string;
+            /** Evidence */
+            evidence: string;
+            /** Kind */
+            kind: string;
+            /** Limits */
+            limits: number | null;
+            /** Mode */
+            mode: string;
+            /** Model */
+            model: string;
+            /** Reason */
+            reason: string;
+            /** Status */
+            status: string;
+            /** Version */
+            version: string;
+        };
         /** Finding */
         Finding: {
             /** Category */
@@ -7251,6 +7290,8 @@ export interface components {
         };
         /** MarketplaceModelOut */
         MarketplaceModelOut: {
+            /** Announcement */
+            announcement?: string | null;
             /** Capabilities */
             capabilities: string[];
             /** Context Tokens */
@@ -7261,17 +7302,31 @@ export interface components {
             dimensions: number | null;
             /** Display Name */
             display_name: string;
+            /** Documentation */
+            documentation?: string | null;
             /**
              * Exclusive
              * @default false
              */
             exclusive: boolean;
+            /** Languages */
+            languages?: string[];
             /** Max Documents */
             max_documents: number | null;
+            /** Max Output */
+            max_output?: number | null;
+            /** Members */
+            members?: string[];
             /** Model */
             model: string;
             model_kind: components["schemas"]["ModelKind"] | null;
+            /** Plan Code */
+            plan_code?: string | null;
             price: components["schemas"]["SellPriceOut"];
+            /** Product Kind */
+            product_kind?: string | null;
+            /** Release Version */
+            release_version?: string | null;
             /** Vendor */
             vendor: string | null;
         };
@@ -7826,6 +7881,21 @@ export interface components {
             /** Expires In S */
             expires_in_s: number;
         };
+        /** PlanOption */
+        PlanOption: {
+            /** Code */
+            code: string;
+            /** Days */
+            days: number;
+            /** Limits */
+            limits: string[];
+            /** Members */
+            members: string[];
+            /** Name */
+            name: string;
+            /** Price Micros */
+            price_micros: number;
+        };
         /** PlanOut */
         PlanOut: {
             /** Buckets */
@@ -8240,6 +8310,155 @@ export interface components {
              */
             trace_id: string;
             /** Version */
+            version: string;
+        };
+        /** ProductChange */
+        ProductChange: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "check" | "save" | "submit" | "approve" | "reject" | "withdraw" | "retire";
+            /** Model */
+            model: string;
+            /** Note */
+            note: string;
+            /** Revision */
+            revision: number;
+            spec?: components["schemas"]["ProductSpec"] | null;
+        };
+        /** ProductDesk */
+        ProductDesk: {
+            /** Lines */
+            lines: components["schemas"]["ProductLine"][];
+            /** Plans */
+            plans: components["schemas"]["PlanOption"][];
+            /** Points Per Yuan */
+            points_per_yuan: number;
+            /** Version */
+            version: number;
+        };
+        /** ProductLine */
+        ProductLine: {
+            /** Author */
+            author?: string | null;
+            draft?: components["schemas"]["ProductSpec"] | null;
+            /** Feeds */
+            feeds?: components["schemas"]["Feed"][];
+            /**
+             * Legacy
+             * @default false
+             */
+            legacy: boolean;
+            live?: components["schemas"]["ProductSpec"] | null;
+            /** Live Problems */
+            live_problems?: string[];
+            /** Message */
+            message?: string | null;
+            /** Model */
+            model: string;
+            /** Price Fill */
+            price_fill: number | null;
+            /** Price Fixed */
+            price_fixed: number | null;
+            /** Price Hit */
+            price_hit: number | null;
+            /** Price In */
+            price_in: number | null;
+            /** Price Out */
+            price_out: number | null;
+            /** Problems */
+            problems?: string[];
+            /** Reviewer */
+            reviewer?: string | null;
+            /**
+             * Revision
+             * @default 0
+             */
+            revision: number;
+            /**
+             * Status
+             * @default idle
+             */
+            status: string;
+            /** Updated At */
+            updated_at?: string | null;
+        };
+        /** ProductSpec */
+        ProductSpec: {
+            /**
+             * Announcement
+             * @default
+             */
+            announcement: string;
+            /**
+             * Audience
+             * @default public
+             * @enum {string}
+             */
+            audience: "public" | "customers" | "preview";
+            /**
+             * Combination
+             * @default router
+             * @enum {string}
+             */
+            combination: "router" | "pipeline" | "ensemble";
+            /**
+             * Contract Ref
+             * @default
+             */
+            contract_ref: string;
+            /**
+             * Documentation
+             * @default
+             */
+            documentation: string;
+            /** Fallback */
+            fallback?: ("pack" | "points" | "block")[];
+            /**
+             * Kind
+             * @default single
+             * @enum {string}
+             */
+            kind: "single" | "bundle" | "plan";
+            /** Languages */
+            languages?: ("zh" | "en" | "ja" | "multilingual")[];
+            listing: components["schemas"]["ModelListingIn"];
+            /** Max Output */
+            max_output?: number | null;
+            /** Members */
+            members?: string[];
+            /**
+             * Migration
+             * @default
+             */
+            migration: string;
+            /**
+             * Plan Code
+             * @default
+             */
+            plan_code: string;
+            /** Price Version */
+            price_version: number;
+            /**
+             * Release Notes
+             * @default
+             */
+            release_notes: string;
+            /**
+             * Rollout
+             * @default 100
+             */
+            rollout: number;
+            /**
+             * Successor
+             * @default
+             */
+            successor: string;
+            /**
+             * Version
+             * @default
+             */
             version: string;
         };
         /** ProfileIn */
@@ -10225,6 +10444,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PaymentLimitsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    product_desk_api_v1_catalog_products_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductDesk"];
+                };
+            };
+        };
+    };
+    revise_product_api_v1_catalog_products_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProductChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductLine"];
                 };
             };
             /** @description Validation Error */
