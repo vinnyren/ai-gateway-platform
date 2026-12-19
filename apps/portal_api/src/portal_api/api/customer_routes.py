@@ -328,6 +328,7 @@ async def issue_token(
         member_id=holder_id,
         alias=body.alias,
         models=body.models,
+        allowed_cidrs=body.allowed_cidrs,
     )
     issued = await token_issue.issue(
         session,

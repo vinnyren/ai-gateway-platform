@@ -1,5 +1,5 @@
 /**
- * 客户自助旅程：注册 → 实名 → 平台开户 → 充值 → 签发令牌 → 调用 → 调用明细与余额
+ * 客户自助旅程：注册 → 实名 → 平台开户 → 充值 → 签发令牌 → 来源 IP 白名单 → 调用 → 调用明细与余额
  * → 平台冻结 → 客户收到站内信（充值到账、冻结）→ 管理员自设余额提醒阈值。
  *
  * 平台侧前提（合规确认单、开户开关、价目表、模型上架）由测试台通过真实接口预置；
@@ -82,7 +82,26 @@ test('客户从注册到调用计费的完整旅程', async ({ page, browser, re
   expect(apiKey).toMatch(/^sk-/)
   await issued.press('Escape')
   await expect(issued).toBeHidden()
-  await expect(page.getByRole('row', { name: /生产环境/ })).toBeVisible()
+  const tokenRow = page.getByRole('row', { name: /生产环境/ })
+  await expect(tokenRow).toBeVisible()
+  await expect(tokenRow).toContainText('不限')
+
+  // 5b. 来源 IP 白名单：只放行文档网段时，本机调用在预扣之前就被网关拒绝（403）
+  async function setCidrs(text: string): Promise<void> {
+    await tokenRow.getByRole('button', { name: 'IP 白名单' }).click()
+    const dialog = page.getByRole('dialog', { name: 'IP 白名单：生产环境' })
+    await dialog.getByLabel('IP 或网段').fill(text)
+    await dialog.getByRole('button', { name: '保存', exact: true }).click()
+    await expect(dialog).toBeHidden()
+  }
+  await setCidrs('192.0.2.0/24')
+  await expect(tokenRow).toContainText('192.0.2.0/24')
+  const blocked = await request.post('/e2e/call', { data: { api_key: apiKey, model: 'e2e-chat', ...CALL } })
+  expect(blocked.status()).toBe(403)
+  expect(await blocked.text()).toContain('ip_not_allowed')
+  // 放行本机（测试台可能经 IPv4 或 IPv6 回环访问）
+  await setCidrs('127.0.0.0/8\n::1')
+  await expect(tokenRow).toContainText('127.0.0.0/8、::1/128')
 
   // 6. 用令牌经网关调用：开户与余额由 worker 下发到 Valkey 后预扣才会通过
   await expect

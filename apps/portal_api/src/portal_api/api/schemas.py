@@ -1,11 +1,12 @@
 import uuid
 from datetime import date, datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from gw_domain.catalog import ComplianceLevel, Provider
 from gw_domain.identity import SubjectType
+from gw_domain.network import MAX_CIDRS, CidrError, normalize_cidrs
 from portal_api.models import DataScope
 
 
@@ -65,9 +66,25 @@ class RoleBindingOut(_Out):
     role: str
 
 
+def _cidrs(values: list[str]) -> list[str]:
+    try:
+        return normalize_cidrs(values)
+    except CidrError as exc:
+        raise ValueError(str(exc)) from exc
+
+
+# 来源 IP 白名单：IPv4/IPv6 地址或网段，最多 MAX_CIDRS 条；空列表表示不限来源
+AllowedCidrs = Annotated[list[str], Field(max_length=MAX_CIDRS), AfterValidator(_cidrs)]
+
+
+class TokenCidrsIn(BaseModel):
+    allowed_cidrs: AllowedCidrs
+
+
 class TokenIn(BaseModel):
     alias: str = Field(min_length=1, max_length=100)
     models: list[str] = Field(default_factory=list, max_length=50)
+    allowed_cidrs: AllowedCidrs = Field(default_factory=list)
     project_id: uuid.UUID | None = None
     # 为空表示给自己签发；给他人签发需要 token:manage
     employee_id: uuid.UUID | None = None
@@ -84,6 +101,7 @@ class TokenOut(_Out):
     project_id: uuid.UUID | None
     alias: str
     models: list[str]
+    allowed_cidrs: list[str] = Field(default_factory=list)
     status: str
     created_at: datetime
     revoked_at: datetime | None
@@ -258,6 +276,7 @@ class PriceTierIn(NoteIn):
 class CustomerTokenIn(BaseModel):
     alias: str = Field(min_length=1, max_length=100)
     models: list[str] = Field(default_factory=list, max_length=50)
+    allowed_cidrs: AllowedCidrs = Field(default_factory=list)
     # 为空表示给自己签发；给其他成员签发需要 token:manage
     member_id: uuid.UUID | None = None
 
@@ -268,6 +287,7 @@ class CustomerTokenOut(_Out):
     member_id: uuid.UUID
     alias: str
     models: list[str]
+    allowed_cidrs: list[str] = Field(default_factory=list)
     status: str
     created_at: datetime
     revoked_at: datetime | None

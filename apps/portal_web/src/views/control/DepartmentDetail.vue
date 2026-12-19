@@ -5,9 +5,11 @@ import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { api, errorText, send, unwrap } from '../../api/client'
 import type { Schemas } from '../../api/client'
 import { formatMicros, formatTime, statusLabel } from '../../format'
+import { formatCidrs, parseCidrs } from '../../cidrs'
 import ActionDialog from '../../staff/ActionDialog.vue'
 import { parseAmount, toYuanInput } from '../../staff/money'
 import { useStaff } from '../../staff/perms'
+import TokenCidrsAction from '../TokenCidrsAction.vue'
 
 type Department = Schemas['DepartmentOut']
 
@@ -112,6 +114,7 @@ const alias = ref('')
 const tokenEmployee = ref(NONE)
 const tokenProject = ref(NONE)
 const tokenModels = ref('')
+const tokenCidrs = ref('')
 const issuedKey = ref<string | null>(null)
 async function issueToken() {
   const issued = await unwrap(
@@ -121,7 +124,8 @@ async function issueToken() {
         alias: alias.value.trim(),
         employee_id: tokenEmployee.value === NONE ? null : tokenEmployee.value,
         project_id: tokenProject.value === NONE ? null : tokenProject.value,
-        models: tokenModels.value.split(/[\s,，]+/).filter(Boolean)
+        models: tokenModels.value.split(/[\s,，]+/).filter(Boolean),
+        allowed_cidrs: parseCidrs(tokenCidrs.value)
       }
     })
   )
@@ -299,7 +303,7 @@ const activeEmployees = computed(() => (employees.data.value ?? []).filter(e => 
           confirm-text="签发"
           :ready="alias.trim() !== ''"
           :action="issueToken"
-          @open="alias = ''; tokenEmployee = NONE; tokenProject = NONE; tokenModels = ''"
+          @open="alias = ''; tokenEmployee = NONE; tokenProject = NONE; tokenModels = ''; tokenCidrs = ''"
         >
           <label class="flex flex-col gap-1 text-sm">名称<SInput v-model="alias" :maxlength="100" /></label>
           <label v-if="can('token:manage')" class="flex flex-col gap-1 text-sm">
@@ -311,6 +315,7 @@ const activeEmployees = computed(() => (employees.data.value ?? []).filter(e => 
             <SSelect v-model="tokenProject" :items="[{ label: '不归属项目', value: NONE }, ...(projects.data.value ?? []).map(p => ({ label: p.name, value: p.id }))]" />
           </label>
           <label class="flex flex-col gap-1 text-sm">限定模型（逗号分隔，留空不限）<SInput v-model="tokenModels" /></label>
+          <label class="flex flex-col gap-1 text-sm">IP 白名单（IP 或网段，逗号分隔，留空不限）<SInput v-model="tokenCidrs" /></label>
         </ActionDialog>
       </div>
       <SAlert v-if="tokenError" color="destructive" :description="tokenError" />
@@ -320,6 +325,7 @@ const activeEmployees = computed(() => (employees.data.value ?? []).filter(e => 
           { accessorKey: 'employee_id', header: '持有人' },
           { accessorKey: 'project_id', header: '项目' },
           { accessorKey: 'status', header: '状态' },
+          { accessorKey: 'allowed_cidrs', header: 'IP 白名单' },
           { accessorKey: 'created_at', header: '签发时间' },
           { accessorKey: 'id', header: '' }
         ]"
@@ -330,8 +336,16 @@ const activeEmployees = computed(() => (employees.data.value ?? []).filter(e => 
         <template #employee_id="{ value }">{{ value ? employeeName.get(String(value)) ?? value : '—' }}</template>
         <template #project_id="{ value }">{{ value ? projectName.get(String(value)) ?? value : '—' }}</template>
         <template #status="{ value }">{{ statusLabel(String(value)) }}</template>
+        <template #allowed_cidrs="{ row }">{{ formatCidrs(row.allowed_cidrs) }}</template>
         <template #created_at="{ value }">{{ formatTime(value as string) }}</template>
         <template #id="{ row }">
+          <TokenCidrsAction
+            v-if="row.status === 'active' && (can('token:manage') || (can('token:issue_own') && ownToken(row)))"
+            :token-id="row.id"
+            :alias="row.alias"
+            :cidrs="row.allowed_cidrs"
+            @done="refresh('dept-tokens')"
+          />
           <SPopconfirm
             v-if="row.status === 'active' && (can('token:manage') || (can('token:revoke_own') && ownToken(row)))"
             title="吊销后该令牌立即失效，不可恢复。"

@@ -128,6 +128,10 @@ litellm:
     failOpen: false
     # 未遇句末标点时最多积攒的字符数，超过即强制送审（截断粒度上限）
     maxSentenceChars: 200
+  # 令牌来源 IP 白名单（方案 5.17）：网关前面会追加 X-Forwarded-For 的可信代理层数。
+  # 经 Ingress 为 1；前面再有一层也追加该头的云负载均衡则为 2。设小了调用方可伪造来源，
+  # 设大了取到的是代理地址；请求绕过这些代理直连网关时，绑定了白名单的令牌一律被拒
+  trustedProxyHops: 1
   terminationGracePeriodSeconds: 120
   # LiteLLM 协调库熔断：连续失败后熔断，期间限流与花费计数退回各副本本地（放大 N 倍），
   # 过了恢复时间才重新探测。默认 60 s 会让一次 Valkey 主库切换之后整整一分钟限流不准；

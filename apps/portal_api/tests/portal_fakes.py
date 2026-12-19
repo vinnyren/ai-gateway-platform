@@ -121,6 +121,11 @@ class FakeLiteLLM:
                 key_hash = hash_key(plaintext)
                 self.keys[key_hash] = body | {"token": key_hash}
                 return httpx.Response(200, json={"key": plaintext, "token_id": key_hash})
+            case "/key/update":
+                if body["key"] not in self.keys:
+                    return httpx.Response(404, json={"detail": "key not found"})
+                self.keys[body["key"]]["metadata"] = body["metadata"]  # 1.113：整体替换
+                return httpx.Response(200, json=self.keys[body["key"]])
             case "/key/list":
                 alias = request.url.params.get("key_alias")
                 found = [k for k in self.keys.values() if k["key_alias"] == alias]

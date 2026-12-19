@@ -182,6 +182,13 @@ class LiteLLMAdmin:
         key_hash = data.get("token_id") or hash_key(plaintext)
         return IssuedKey(plaintext=plaintext, key_hash=str(key_hash))
 
+    async def update_key_metadata(self, key_hash: str, metadata: dict[str, Any]) -> None:
+        """整体替换 key 的 metadata（/key/update 不合并：调用方须传完整的一份）。
+
+        key 传哈希即可：LiteLLM 只对 sk- 开头的值再做哈希。
+        """
+        await self._call("POST", "/key/update", json={"key": key_hash, "metadata": metadata})
+
     async def find_key_hash(self, alias: str) -> str | None:
         data = await self._call(
             "GET", "/key/list", params={"key_alias": alias, "return_full_object": "true"}

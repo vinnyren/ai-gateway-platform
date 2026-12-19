@@ -1565,6 +1565,14 @@
             "title": "Alias",
             "type": "string"
           },
+          "allowed_cidrs": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 16,
+            "title": "Allowed Cidrs",
+            "type": "array"
+          },
           "member_id": {
             "anyOf": [
               {
@@ -1597,6 +1605,13 @@
           "alias": {
             "title": "Alias",
             "type": "string"
+          },
+          "allowed_cidrs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Allowed Cidrs",
+            "type": "array"
           },
           "created_at": {
             "format": "date-time",
@@ -2162,6 +2177,13 @@
             "title": "Alias",
             "type": "string"
           },
+          "allowed_cidrs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Allowed Cidrs",
+            "type": "array"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -2262,6 +2284,13 @@
           "alias": {
             "title": "Alias",
             "type": "string"
+          },
+          "allowed_cidrs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Allowed Cidrs",
+            "type": "array"
           },
           "created_at": {
             "format": "date-time",
@@ -5318,6 +5347,23 @@
         "title": "SubjectType",
         "type": "string"
       },
+      "TokenCidrsIn": {
+        "properties": {
+          "allowed_cidrs": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 16,
+            "title": "Allowed Cidrs",
+            "type": "array"
+          }
+        },
+        "required": [
+          "allowed_cidrs"
+        ],
+        "title": "TokenCidrsIn",
+        "type": "object"
+      },
       "TokenIn": {
         "properties": {
           "alias": {
@@ -5325,6 +5371,14 @@
             "minLength": 1,
             "title": "Alias",
             "type": "string"
+          },
+          "allowed_cidrs": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 16,
+            "title": "Allowed Cidrs",
+            "type": "array"
           },
           "employee_id": {
             "anyOf": [
@@ -5423,6 +5477,13 @@
           "alias": {
             "title": "Alias",
             "type": "string"
+          },
+          "allowed_cidrs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Allowed Cidrs",
+            "type": "array"
           },
           "created_at": {
             "format": "date-time",
@@ -12206,6 +12267,57 @@
         "tags": [
           "credit"
         ]
+      }
+    },
+    "/api/v1/tokens/{token_id}/allowed-cidrs": {
+      "put": {
+        "description": "修改来源 IP 白名单（方案 5.17）。持有人改自己的令牌用 issue_own，改他人的用 manage。",
+        "operationId": "set_token_cidrs_api_v1_tokens__token_id__allowed_cidrs_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Token Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TokenCidrsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Token Cidrs"
       }
     },
     "/api/v1/tokens/{token_id}/revoke": {

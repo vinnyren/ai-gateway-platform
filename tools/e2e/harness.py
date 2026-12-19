@@ -57,6 +57,7 @@ sys.path.insert(0, str(ROOT / "apps" / "portal_api" / "tests"))
 
 from portal_fakes import FakeLiteLLM  # noqa: E402
 
+from gateway_ext import source_ip  # noqa: E402
 from gateway_ext.billing import Reserver  # noqa: E402
 from gateway_ext.publisher import UsagePublisher  # noqa: E402
 from gateway_ext.usage import build_usage_event  # noqa: E402
@@ -303,7 +304,7 @@ def mount_gateway(app: FastAPI, litellm: FakeLiteLLM, valkey: redis.Redis) -> No
     publisher = UsagePublisher(valkey, min_replicas=0)
 
     @app.post("/e2e/call", include_in_schema=False)
-    async def call(body: CallIn) -> JSONResponse:
+    async def call(body: CallIn, request: Request) -> JSONResponse:
         key = litellm.keys.get(hash_key(body.api_key))
         if key is None:
             return _error(401, "invalid_api_key", "令牌无效或已吊销")
@@ -317,9 +318,12 @@ def mount_gateway(app: FastAPI, litellm: FakeLiteLLM, valkey: redis.Redis) -> No
             "messages": [{"role": "user", "content": body.prompt}],
             "max_tokens": body.completion_tokens,
             "litellm_call_id": call_id,
-            "metadata": {},
+            # 与 LiteLLM 一致：直连对端写进 metadata，请求头放在 proxy_server_request
+            "metadata": {"requester_ip_address": request.client.host if request.client else ""},
+            "proxy_server_request": {"headers": dict(request.headers)},
         }
         try:
+            source_ip.check(auth, data, hops=0)  # 测试台前面没有代理
             await reserver.reserve(auth, data)
         except ProxyException as exc:
             return _error(int(exc.code or 500), str(exc.type), str(exc.message))

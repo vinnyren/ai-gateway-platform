@@ -1,0 +1,60 @@
+"""令牌来源 IP 白名单的运行时校验（方案 5.17，替代 LiteLLM Enterprise 的 IP 白名单）。
+
+门户把规范化后的网段写在 key metadata.allowed_cidrs；为空或缺失（老令牌）表示不限来源。
+pre-call 最先执行：被拒的请求不审核、不预扣。
+
+调用方 IP 不用 LiteLLM 的 requester_ip_address 直接判断：打开 use_x_forwarded_for 时它是整串
+X-Forwarded-For（最左项调用方可伪造）。这里保持该选项关闭，requester_ip_address 即直连对端，
+再按 GATEWAY_TRUSTED_PROXY_HOPS（网关前面会追加 X-Forwarded-For 的可信代理层数，经 Ingress
+时为 1）从右往左数出调用方。推不出来（链比可信层数短：绕过入口直连网关）时拒绝。
+"""
+
+import os
+from collections.abc import Mapping
+from typing import Any
+
+from gateway_ext.billing import _reject
+from gw_contracts.events import ALLOWED_CIDRS_FIELD
+from gw_domain.network import allowed, client_ip
+
+_METADATA_FIELDS = ("metadata", "litellm_metadata")
+
+
+def trusted_hops() -> int:
+    hops = int(os.environ.get("GATEWAY_TRUSTED_PROXY_HOPS", "0"))
+    if hops < 0:
+        raise ValueError("GATEWAY_TRUSTED_PROXY_HOPS 不能为负")
+    return hops
+
+
+def _peer(data: dict[str, Any]) -> str | None:
+    """LiteLLM 写入的直连对端。
+
+    它写进 metadata 或 litellm_metadata（按路由），并覆盖请求体里的同名值；另一个字典里的
+    同名值则可能是调用方自己塞的，所以两处都有且不一致时视为无法确定。
+    """
+    seen = {
+        str(meta["requester_ip_address"])
+        for field in _METADATA_FIELDS
+        if isinstance(meta := data.get(field), dict) and meta.get("requester_ip_address")
+    }
+    return seen.pop() if len(seen) == 1 else None
+
+
+def _forwarded_for(data: dict[str, Any]) -> str | None:
+    request = data.get("proxy_server_request")
+    headers = request.get("headers") if isinstance(request, dict) else None
+    if not isinstance(headers, Mapping):
+        return None
+    values = [str(v) for k, v in headers.items() if str(k).lower() == "x-forwarded-for"]
+    return ", ".join(values) if values else None
+
+
+def check(user_api_key_dict: Any, data: dict[str, Any], hops: int | None = None) -> None:
+    meta = getattr(user_api_key_dict, "metadata", None)
+    cidrs = meta.get(ALLOWED_CIDRS_FIELD) if isinstance(meta, dict) else None
+    if not cidrs or not isinstance(cidrs, list):
+        return
+    ip = client_ip(_peer(data), _forwarded_for(data), trusted_hops() if hops is None else hops)
+    if ip is None or not allowed(ip, [str(c) for c in cidrs]):
+        raise _reject(403, "ip_not_allowed", "该令牌不允许从当前来源 IP 调用")
