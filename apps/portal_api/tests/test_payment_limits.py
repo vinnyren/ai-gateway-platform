@@ -149,3 +149,26 @@ async def test_daily_limits_are_configurable_and_enforced(
         orders, json={"channel": "sandbox", "amount_micros": 10_000 * YUAN}, headers=cust
     )
     assert r.status_code == 201, r.text
+
+
+async def test_daily_limits_persist_full_micros_range(
+    payment_client: httpx.AsyncClient,
+    idp: FakeIdP,
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    url = "/api/v1/billing-settings/payment-limits"
+    finance = idp.headers("cashier", ["finance"])
+    for limit, refund in [(201_000 * YUAN, 89_000 * YUAN), (10**17, 10**17), (0, 0)]:
+        values = {"topup_daily_micros": limit, "refund_daily_micros": refund}
+        response = await payment_client.put(
+            url, headers=finance, json=values | {"note": "微元上限"}
+        )
+        assert response.status_code == 200 and response.json() == values
+        assert (await payment_client.get(url, headers=finance)).json() == values
+    too_high = {"topup_daily_micros": 10**17 + 1, "refund_daily_micros": 0, "note": "超出上限"}
+    assert (await payment_client.put(url, headers=finance, json=too_high)).status_code == 422
+    async with sessionmaker() as session:
+        changes = await session.scalar(
+            text("SELECT count(*) FROM audit_log WHERE action = 'platform_setting.set'")
+        )
+    assert changes == 6
