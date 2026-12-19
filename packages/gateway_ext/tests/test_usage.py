@@ -107,3 +107,31 @@ def test_customer_org_event() -> None:
     )
     assert event is not None
     assert event.principal_kind == PrincipalKind.CUSTOMER_ORG and event.principal_id == "org-1"
+
+
+def test_latency_only_counts_observed_stream_starts() -> None:
+    params: dict[str, Any] = {"startTime": 100.125, "endTime": 101.5}
+    event = build_usage_event(_kwargs(**params, stream=True, completionStartTime=100.375))
+    assert event is not None
+    assert (event.duration_ms, event.first_byte_ms) == (1375, 250)
+    for stream, first in [(False, 100.25), (True, 101.5), (True, 0), (True, "bad"), (True, 102)]:
+        event = build_usage_event(_kwargs(**params, stream=stream, completionStartTime=first))
+        assert event is not None
+        assert (event.duration_ms, event.first_byte_ms) == (1375, None)
+
+
+def test_missing_or_invalid_timing_does_not_drop_usage() -> None:
+    for start in [None, False, "bad", 120, float("nan"), float("inf")]:
+        event = build_usage_event(_kwargs(startTime=start, endTime=101.5, stream=True))
+        assert event is not None and event.duration_ms is None and event.first_byte_ms is None
+    event = build_usage_event(_kwargs(startTime=101.5, endTime=101.5))
+    assert event is not None and event.duration_ms == 0
+
+
+def test_per_request_usage_for_successful_vector_and_rerank_calls() -> None:
+    for kind in ("embedding", "aembedding", "rerank", "arerank"):
+        event = build_usage_event(_kwargs(usage={}, call_type=kind))
+        assert event is not None and event.succeeded
+        assert sum(event.usage.model_dump().values()) == 0
+        assert build_usage_event(_kwargs(usage={}, call_type=kind, status="failure")) is None
+    assert build_usage_event(_kwargs(usage={}, call_type="acompletion")) is None

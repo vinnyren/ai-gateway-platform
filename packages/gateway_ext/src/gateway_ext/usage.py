@@ -16,7 +16,7 @@ from gw_contracts.events import (
     CUSTOMER_ORG_FIELD,
     PrincipalKind,
     UsageEvent,
-    has_usage,
+    is_metered_call,
     normalize_usage,
 )
 
@@ -36,8 +36,15 @@ def token_principal(key_meta: dict[str, Any]) -> tuple[PrincipalKind, str] | Non
     return (kind, str(principal_id)) if principal_id else None
 
 
+def _timestamp(value: object) -> float | None:
+    # 日志字段异常不应阻塞计量。只接受 Unix 秒数，拒绝布尔、NaN 和越界值。
+    if isinstance(value, int | float) and not isinstance(value, bool) and 0 < value < 2**34:
+        return float(value)
+    return None
+
+
 def build_usage_event(kwargs: dict[str, Any]) -> UsageEvent | None:
-    """返回结算事件；非门户签发的 key（如 master key）或没有任何用量的调用返回 None。"""
+    """返回结算事件；非门户签发的 key 或不可计量的调用返回 None。"""
     payload = kwargs.get("standard_logging_object")
     if not isinstance(payload, dict):
         return None
@@ -49,15 +56,20 @@ def build_usage_event(kwargs: dict[str, Any]) -> UsageEvent | None:
     principal_kind, principal_id = principal
 
     tokens = normalize_usage(metadata.get("usage_object") or {})
-    if not has_usage(tokens):  # 有 usage 即计费，包括失败与断连的调用；没有则无事可记
+    succeeded = payload.get("status") == "success"
+    if not is_metered_call(tokens, payload.get("call_type"), succeeded=succeeded):
         return None
 
-    end_time = payload.get("endTime")
-    occurred_at = (
-        datetime.fromtimestamp(end_time, UTC)
-        if isinstance(end_time, int | float)
-        else datetime.now(UTC)
-    )
+    start = _timestamp(payload.get("startTime"))
+    end = _timestamp(payload.get("endTime"))
+    occurred_at = datetime.fromtimestamp(end, UTC) if end is not None else datetime.now(UTC)
+    duration_ms = first_byte_ms = None
+    if start is not None and end is not None and 0 <= (end - start) * 1000 < 2**32 - 1:
+        duration_ms = round((end - start) * 1000)
+        first = _timestamp(payload.get("completionStartTime"))
+        # LiteLLM 缺少流式首包时间时以结束时间填充，不能将其计入首包样本。
+        if payload.get("stream") is True and first is not None and start <= first < end:
+            first_byte_ms = round((first - start) * 1000)
     cost = payload.get("response_cost")
     stash = billing_stash(kwargs) if principal_kind is PrincipalKind.CUSTOMER_ORG else {}
     version = stash.get("price_version")
@@ -72,8 +84,10 @@ def build_usage_event(kwargs: dict[str, Any]) -> UsageEvent | None:
         channel_id=str(payload.get("model_id") or ""),
         usage=tokens,
         response_cost=float(cost) if isinstance(cost, int | float) else None,
-        succeeded=payload.get("status") == "success",
+        succeeded=succeeded,
         occurred_at=occurred_at,
+        duration_ms=duration_ms,
+        first_byte_ms=first_byte_ms,
         hold_id=str(stash["hold_id"]) if stash.get("hold_id") else None,
         price_version=version if isinstance(version, int) else None,
     )

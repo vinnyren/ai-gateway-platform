@@ -9,11 +9,21 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 from worker_billing import T0, _event, _hold, _org, _paid, _publish_book, _token
 
-from gw_contracts.billing_state import DUE_KEY, BillingState, HoldRequest, ReserveResult
+from gw_contracts.billing_state import DUE_KEY, BillingState, Hold, HoldRequest, ReserveResult
 from gw_contracts.events import UsageEvent
 from gw_contracts.litellm_admin import LiteLLMAdminError
-from portal_worker.billing_sync import BillingSync
+from portal_worker.billing_sync import BillingSync, _event_from_logs
 from portal_worker.settlement import Settler
+
+
+def test_recovery_of_zero_token_request_requires_explicit_success() -> None:
+    hold = Hold("h", "org", "call", "token", 1, "standard", 100, 0, 100, 0, 0, 1000)
+    log = {"litellm_call_id": "call", "model_group": "rank", "call_type": "arerank"}
+    assert _event_from_logs(hold, [log]) is None
+    assert _event_from_logs(hold, [log | {"status": "failure"}]) is None
+    recovered = _event_from_logs(hold, [log | {"status": "success"}])
+    assert recovered is not None and recovered.hold_id == "h" and recovered.succeeded
+    assert recovered.usage.input_tokens == 0 and recovered.model == "rank"
 
 
 class FakeLiteLLM:

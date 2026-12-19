@@ -11,7 +11,7 @@ resync（每 balance_sync_interval_s 秒，全部客户组织）：
 sweep（每 hold_sweep_interval_s 秒）：处理已到期的预扣（回调超时未到）
     - PG 已结算（Valkey 退差那一步失败了）：按已入账金额补做退差
     - 否则按「令牌 key + call_id」查 LiteLLM SpendLogs：
-      有用量 → 构造结算事件发回结算流，走正常结算；没有 → 释放预扣
+      可计量（含按次调用） → 构造结算事件发回结算流，走正常结算；没有 → 释放预扣
     - 查询失败 → 推后重试
     释放后若迟到的回调又到了，结算按组织当前等级与当时生效的价目照常计费（见 settlement）。
 """
@@ -35,7 +35,7 @@ from gw_contracts.events import (
     USAGE_STREAM,
     PrincipalKind,
     UsageEvent,
-    has_usage,
+    is_metered_call,
     normalize_usage,
 )
 from gw_contracts.litellm_admin import LiteLLMAdmin
@@ -277,7 +277,9 @@ def _event_from_logs(hold: Hold, logs: list[dict[str, Any]]) -> UsageEvent | Non
                 "completion_tokens": log.get("completion_tokens"),
             }
         )
-        if not has_usage(tokens):
+        if not is_metered_call(
+            tokens, log.get("call_type"), succeeded=log.get("status") == "success"
+        ):
             continue
         spend = log.get("spend")
         return UsageEvent(

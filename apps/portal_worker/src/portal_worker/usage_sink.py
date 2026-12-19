@@ -44,10 +44,14 @@ def to_row(event: UsageEvent, settled: Settled | None = None) -> dict[str, Any]:
         "channel_id": event.channel_id,
         **event.usage.model_dump(),
         "cost_micros": cost,
+        "cost_reported": event.response_cost is not None
+        or (settled is not None and settled.cost_micros is not None),
         "bill_micros": settled.bill_micros if settled else None,
         "response_cost": event.response_cost,
         "price_version": settled.price_version if settled else event.price_version,
         "succeeded": event.succeeded,
+        "duration_ms": event.duration_ms,
+        "first_byte_ms": event.first_byte_ms,
         "usage_source": event.usage_source.value,
         "schema_version": event.schema_version,
     }

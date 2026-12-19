@@ -84,6 +84,13 @@ def has_usage(tokens: UsageTokens) -> bool:
     return any(tokens.model_dump().values())
 
 
+def is_metered_call(tokens: UsageTokens, call_type: object, *, succeeded: bool) -> bool:
+    """有用量即计量。按次收费的向量化与重排只有明确成功时才接受零 token。"""
+    return has_usage(tokens) or (
+        succeeded and call_type in ("embedding", "aembedding", "rerank", "arerank")
+    )
+
+
 class UsageEvent(BaseModel):
     """一次调用结束（成功、失败或被内容安全截断）后产生的结算事件。"""
 
@@ -104,6 +111,10 @@ class UsageEvent(BaseModel):
     price_version: int | None = Field(default=None, description="预扣时使用的价目表版本")
     succeeded: bool
     occurred_at: datetime
+    duration_ms: int | None = Field(default=None, ge=0, le=2**32 - 1, description="调用耗时")
+    first_byte_ms: int | None = Field(
+        default=None, ge=0, le=2**32 - 1, description="流式响应首包耗时，未采集时为空"
+    )
     usage_source: UsageSource = UsageSource.UPSTREAM
     employee_id: str | None = Field(default=None, description="部门令牌的持有员工")
     hold_id: str | None = Field(

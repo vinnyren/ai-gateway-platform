@@ -9,7 +9,8 @@ import redis.asyncio as redis
 from gw_contracts.clickhouse import ClickHouse, ClickHouseError
 from gw_contracts.clickhouse_migrate import migrate, migrations
 from gw_contracts.events import PrincipalKind, UsageEvent, UsageTokens
-from portal_worker.usage_sink import DEAD_LETTER_SUFFIX, UsageSink, cost_micros
+from portal_worker.settlement import Settled
+from portal_worker.usage_sink import DEAD_LETTER_SUFFIX, UsageSink, cost_micros, to_row
 
 
 def _event(call_id: str, **overrides: object) -> UsageEvent:
@@ -41,6 +42,17 @@ def _sink(
     valkey: "redis.Redis", ch: ClickHouse, stream: str, consumer: str = "c1", **kw: Any
 ) -> UsageSink:
     return UsageSink(valkey, ch, group="g", consumer=consumer, stream=stream, block_ms=50, **kw)
+
+
+def test_usage_latency_distinguishes_unsampled_from_zero() -> None:
+    legacy = to_row(_event("old"))
+    assert legacy["duration_ms"] is None and legacy["first_byte_ms"] is None
+    row = to_row(_event("new", duration_ms=123, first_byte_ms=0))
+    assert (row["duration_ms"], row["first_byte_ms"]) == (123, 0)
+    unknown = _event("unpriced", response_cost=None)
+    assert not to_row(unknown)["cost_reported"]
+    assert to_row(unknown, Settled(0, 0, 1))["cost_reported"]
+    assert to_row(_event("free", response_cost=0))["cost_reported"]
 
 
 def test_cost_micros_rounding() -> None:
