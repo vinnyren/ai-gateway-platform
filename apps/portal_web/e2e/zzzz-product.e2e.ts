@@ -68,6 +68,11 @@ test('上架资料、成员、真实准入检查、撤回、驳回、双人发�
   const market=(await (await request.get('/api/v1/marketplace')).json()).models
   expect(market.find((m:{model:string})=>m.model===model)).toMatchObject({inputs:['text'],outputs:['vector']})
   await page.getByRole('button',{name:/发布范围/}).click()
+  await page.getByLabel('组织覆盖比例').fill('35')
+  await expect(page.getByText('与线上版本比较')).toBeVisible()
+  await expect(page.locator('aside del')).toContainText('100%')
+  await page.getByLabel('组织覆盖比例').fill('100')
+  await expect(page.getByText('与线上版本比较')).toHaveCount(0)
   await page.getByLabel('存量迁移方案').fill('通知使用方，保留已有凭证')
   await submit(await open(page,'下架商品'),'测试期结束')
   expect(await inMarket()).toBeFalsy()

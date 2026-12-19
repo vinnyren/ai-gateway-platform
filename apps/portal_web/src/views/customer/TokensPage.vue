@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ModelScope from "../ModelScope.vue"
 import { computed, ref } from 'vue'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 
@@ -127,10 +128,7 @@ async function copyKey() {
           名称
           <SInput v-model="alias" required :maxlength="100" placeholder="例如：生产环境" class="w-64" />
         </label>
-        <label class="flex flex-col gap-1 text-sm">
-          模型白名单（留空继承组织权限）
-          <SInput v-model="models" placeholder="多个模型用逗号分隔" class="w-64" />
-        </label>
+        <ModelScope label="模型白名单" :org-id="orgId" hint="留空继承组织权限。临时令牌需指定模型。" v-model="models" class="w-72 max-w-full" />
         <label class="flex flex-col gap-1 text-sm">
           IP 白名单（选填，逗号分隔，留空不限）
           <SInput v-model="cidrs" placeholder="例如：203.0.113.0/24, 2001:db8::/32" class="w-96" />

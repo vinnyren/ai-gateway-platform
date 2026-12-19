@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ModelScope from "../ModelScope.vue"
 import { computed, reactive, ref, watch } from 'vue'
 import { api, errorText, unwrap } from '../../api/client'
 import type { Schemas } from '../../api/client'
@@ -64,9 +65,7 @@ async function save(reason: string) {
       <label>操作地址网段<SInput v-model="draft.operators" placeholder="例如 192.0.2.0/24" />
         <small>校验门户看到的操作人地址。经过代理时请核对代理配置，避免误拦截。</small>
       </label>
-      <label>允许模型<SInput v-model="draft.models" placeholder="多个模型名用逗号分隔" />
-        <small>填写后必须显式选择模型，令牌的模型范围不能超出此列表。</small>
-      </label>
+      <ModelScope label="允许模型" v-model="draft.models" hint="填写后须显式选择模型。令牌的模型范围不能超出此列表。" />
       <label>令牌来源网段<SInput v-model="draft.sources" placeholder="例如 198.51.100.0/24" />
         <small>控制应用调用网关的出口地址，令牌白名单只能使用此处允许的地址或更小的子网。</small>
       </label>

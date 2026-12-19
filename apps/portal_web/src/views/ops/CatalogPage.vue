@@ -44,7 +44,7 @@ const stats=computed(()=>[
   {id:'blocked',title:'待补配置',count:rows.value.filter(blocked).length}
 ])
 const live=(r:Row)=>!!((r.live && r.live.audience!=='preview') || (r.legacy&&!r.listing?.hidden))
-const blocked=(r:Row)=>!r.feeds?.length || !!r.feeds?.some(f=>f.status!=='ready') || r.price_in==null || !!r.problems?.length
+const blocked=(r:Row)=>!r.feeds?.length || !!r.feeds?.some(f=>f.status!=='ready') || r.price_in==null || !!r.problems?.length || !!r.live_problems?.length
 function updated(line:Schemas['ProductLine']){
   queryClient.setQueryData<Schemas['ProductDesk']>(['product-desk'],d=>d?{...d,lines:d.lines.map(x=>x.model===line.model?line:x)}:d)
   void queryClient.invalidateQueries({queryKey:['marketplace']})
@@ -119,14 +119,18 @@ const columns=[{accessorKey:'model',header:'模型 / 商品'},{accessorKey:'list
         <RouterLink v-if="can('price_book:read')" class="text-primary" to="/admin/price-books">设置售价 ↗</RouterLink>
         <SButton variant="outline" :loading="desk.isFetching.value" @click="desk.refetch(); listings.refetch()">刷新目录</SButton>
       </div>
+      <p v-if="visible.some(r=>r.legacy)" class="text-sm text-muted-foreground">
+        存量展示沿用升级前的目录。编辑资料会直接更新存量展示。选择「配置上架」并完成复核后，后续发布统一走版本审核。
+      </p>
       <p v-if="!visible.length && !desk.isFetching.value" class="ds-empty">没有符合条件的商品。接入新渠道或新增价目后，候选模型会显示在这里。</p>
       <STable v-else :columns="columns" :data="visible" :row-key="(r:Row)=>r.model" :multiple="false">
         <template #model="{row}"><code>{{row.model}}</code>
-          <small class="block text-muted-foreground">{{row.draft?.kind==='plan'||row.live?.kind==='plan'?'套餐':row.draft?.kind==='bundle'||row.live?.kind==='bundle'?'组合模型':'单模型'}} · 修订 {{row.revision}}</small>
+          <small class="block text-muted-foreground">{{(row.draft??row.live)?.kind==='plan'?'套餐':(row.draft??row.live)?.kind==='bundle'?'组合模型':'单模型'}} · 修订 {{row.revision}}</small>
         </template>
         <template #listing="{row}">
           <div v-if="row.live||row.draft">{{(row.draft??row.live)?.listing.display_name}} · {{(row.draft??row.live)?.listing.vendor}}
-            <small class="block">{{row.draft?.version||row.live?.version}} · {{formatTime(row.updated_at)}}</small>
+            <small class="block">{{row.status==='retired'?'历史':row.draft?'待发布':'生效'}} {{row.draft?.version||row.live?.version}} · {{formatTime(row.updated_at)}}</small>
+            <small v-if="row.draft && row.live" class="block">线上仍为 {{row.live.version}}</small>
           </div>
           <div v-else-if="row.listing">{{row.listing.display_name}} · {{row.listing.vendor}}
             <small class="block">{{row.listing.capabilities.map((c:string)=>CAPABILITIES[c as Capability]??c).join('、')}} · 排序 {{row.listing.sort_order}}</small>

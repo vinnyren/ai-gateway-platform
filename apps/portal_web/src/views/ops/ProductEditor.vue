@@ -53,6 +53,29 @@ const rule=computed({
   get:()=>form.value.fallback?.join(',')??'block',
   set:(v:string)=>{form.value.fallback=v.split(',') as Spec['fallback']}
 })
+const audiences = { public: '公开广场和登录客户', customers: '仅登录客户', preview: '内部预览' }
+function summary(s: Spec) {
+  return {
+    '形态与版本': kinds[s.kind]+' · '+s.version,
+    '展示名称': s.listing.display_name,
+    '厂商':s.listing.vendor,
+    '能力':s.listing.capabilities?.map(c=>caps[c]).join('、'),
+    '成员':s.members?.join('、'),
+    '套餐':s.plan_code,
+    '上下文': s.listing.context_tokens,
+    '输出上限':s.max_output,
+    '绑定价目':'v'+s.price_version,
+    '范围':audiences[s.audience]+' · '+s.rollout+'%',
+    '公告':s.announcement
+  }
+}
+const comparison = computed(() => {
+  const original = props.line.live
+  if(!original) return []
+  const from=summary(original), to=summary(form.value)
+  return (Object.keys(from) as Array<keyof typeof from>).filter(k=>from[k]!==to[k])
+    .map(k=>({name:k, before:from[k]??'—', after:to[k]??'—'}))
+})
 const kindsChanged=()=>{ form.value.members=[]; form.value.plan_code=''; form.value.fallback=['block'] }
 const unit=(n?:number|null)=>n==null?'随基础价':formatUnitPrice(n)
 const notes:Record<Op,string>={check:'已检查当前填写内容',save:'已保存草稿，原有版本保持不变',submit:'待另一位运营或管理员复核',approve:'已复核发布',reject:'已退回修改',withdraw:'已撤回，可继续编辑',retire:'已停止目录展示，请按迁移方案处理存量用户'}
@@ -168,17 +191,35 @@ async function direct(action:'check'|'save') {
           <p>{{form.listing.description||'暂无介绍'}}</p>
           <div class="chips"><span v-for="c in form.listing.capabilities" :key="c">{{caps[c]}}</span></div>
           <p v-if="form.announcement">{{form.announcement}}</p>
-          <dl><dt>售价</dt><dd>{{line.price_in==null?'待定价':'v'+form.price_version}}</dd><dt>启用渠道</dt><dd>{{allFeeds.length}} 条</dd><dt>覆盖比例</dt><dd>{{form.rollout}}%</dd></dl>
+          <dl>
+            <dt>绑定价目</dt><dd>{{line.price_in==null?'待定价':'v'+form.price_version}}</dd>
+            <template v-if="line.price_in!=null && form.price_version===desk.version">
+              <dt>输入</dt><dd>{{unit(line.price_in)}}</dd>
+              <dt v-if="line.price_out">输出</dt><dd v-if="line.price_out">{{unit(line.price_out)}}</dd>
+              <dt v-if="line.price_fixed">按次</dt><dd v-if="line.price_fixed">{{formatMicros(line.price_fixed)}}</dd>
+            </template>
+            <dt>供给就绪</dt><dd>{{allFeeds.filter(f=>f.status==='ready').length}} / {{allFeeds.length}} 条</dd>
+            <dt>展示范围</dt><dd>{{audiences[form.audience]}} · {{form.rollout}}%</dd>
+          </dl>
+          <p v-if="form.price_version!==desk.version" class="warn">当前售价已更新。请在供给与售价中重新绑定并检查。</p>
+        </div>
+        <div v-if="comparison.length" class="ds-panel">
+          <h3>与线上版本比较</h3>
+          <dl v-for="d in comparison" :key="d.name">
+            <dt>{{d.name}}</dt><dd><del>{{d.before || '—'}}</del><br>{{d.after || '—'}}</dd>
+          </dl>
         </div>
         <div class="ds-panel">
           <h3>发布检查</h3>
+          <p v-if="line.live_problems?.length" class="warn">线上版本需复查 · {{line.live_problems.join('，')}}</p>
           <p v-if="line.author">申请人 {{line.author}} · 修订 {{line.revision}}</p>
           <p v-if="line.message">{{line.message}}</p>
           <p v-if="info" role="status">{{info}}</p>
           <p v-if="fault" role="alert" class="warn">{{fault}}</p>
           <ul v-if="checked?.length"><li v-for="msg in checked" :key="msg" class="warn">{{msg}}</li></ul>
-          <p v-else-if="checked">配置通过检查。提交及复核时会再次校验。</p>
-          <p v-else>检查商品资料、供给准入、售价与公告。保存草稿不会影响当前版本。</p>
+          <p v-else-if="checked && !review && line.status!=='retired'">配置通过检查。提交及复核时会再次校验。</p>
+          <p v-else-if="review">请逐项复核资料、供给和发布范围。审批只发布申请时的内容。</p>
+          <p v-else>核对资料、供给、售价与公告后，点击「检查配置」。通过后可提交复核。</p>
           <div class="actions links">
             <RouterLink v-if="can('channel:read')" to="/admin/channels">渠道配置 ↗</RouterLink>
             <RouterLink v-if="can('price_book:read')" to="/admin/price-books">价目表 ↗</RouterLink>

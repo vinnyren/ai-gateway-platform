@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ModelScope from "../ModelScope.vue"
 import { computed, ref } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 
@@ -351,7 +352,7 @@ const activeEmployees = computed(() => (employees.data.value ?? []).filter(e => 
             <SSelect v-model="tokenProject" :items="[{ label: '不归属项目', value: NONE }, ...(projects.data.value ?? []).map(p => ({ label: p.name, value: p.id }))]" />
           </label>
           <p class="text-xs text-muted-foreground">名称用于检索和审计，请勿填写密钥。只填写应用需要的模型及实际出口地址。有效期自签发时起算，到期后网关拒绝调用。</p>
-          <label class="flex flex-col gap-1 text-sm">限定模型（逗号分隔，留空继承部门授权）<SInput v-model="tokenModels" /></label>
+          <ModelScope label="限定模型" hint="留空继承部门授权，可填写已授权的内部别名。" v-model="tokenModels" />
           <label class="flex flex-col gap-1 text-sm">IP 白名单（IP 或网段，逗号分隔，留空不限）<SInput v-model="tokenCidrs" /></label>
           <div class="grid grid-cols-2 gap-2 text-sm">
             <label>环境<SSelect v-model="environment" :items="[{ label: '测试', value: 'test' }, { label: '生产', value: 'prod' }]" class="w-full" /></label>

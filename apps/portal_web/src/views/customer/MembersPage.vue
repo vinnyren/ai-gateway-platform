@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 
 import AccessReview from '../AccessReview.vue'
@@ -61,17 +61,34 @@ const visible = computed(() => (members.data.value ?? []).filter(m =>
   [m.display_name, m.email, statusLabel(m.role), statusLabel(m.status)].join(' ').includes(filter.value.trim())
 ))
 const selected = computed(() => visible.value.filter(m => picked.value.includes(m.id) && m.status === 'active' && m.id !== me.data.value?.member?.id))
-async function batch(note: string) {
-  const targets = selected.value.slice()
+const failed = ref<string[]>([])
+const retryable = computed(() => selected.value.filter(m => failed.value.includes(m.id)))
+watch(orgId, () => {
+  picked.value = []
+  failed.value = []
+  report.value = ''
+})
+async function batch(note: string, retry = false) {
+  const org = orgId.value
+  if (!org) return
+  const targets = (retry ? retryable : selected).value.slice()
+  if (!targets.length) throw new Error('可操作的成员已变化，请重新选择')
+  const failedIds: string[] = []
   const failures: string[] = []
   for (const m of targets) {
+    if (orgId.value !== org) return
     try {
       await unwrap(api.POST('/api/v1/customer-orgs/{org_id}/members/{member_id}/disable', {
-        params: { path: { ...path.value.path, member_id: m.id } }, body: { note }
+        params: { path: { org_id: org, member_id: m.id } }, body: { note }
       }))
       picked.value = picked.value.filter(id => id !== m.id)
-    } catch (e) { failures.push(m.display_name + ' · ' + errorText(e)) }
+    } catch (e) {
+      failedIds.push(m.id)
+      failures.push(m.display_name + ' · ' + errorText(e))
+    }
   }
+  if (orgId.value !== org) return
+  failed.value = retry ? failed.value.filter(id => !targets.some(m => m.id === id)).concat(failedIds) : failedIds
   report.value = `已停用 ${targets.length - failures.length} 人，失败 ${failures.length} 人。` + failures.join('，')
   await Promise.all([members.refetch(), metrics.refetch()])
 }
@@ -116,6 +133,10 @@ const columns = [
       <ActionDialog label="批量停用" color="destructive" :action="batch" :disabled="!selected.length"
         description="将逐一停用当前筛选范围内选中的成员并吊销其令牌，请核对名单。">
         <p>{{ selected.map(m => m.display_name).join('、') }}</p>
+      </ActionDialog>
+      <ActionDialog v-if="retryable.length" label="重试失败成员" color="destructive" :action="note => batch(note, true)"
+        description="仅重试上次失败且仍在筛选结果中勾选的生效成员。已成功的成员不会再次提交。">
+        <p>{{ retryable.map(m => m.display_name).join('、') }}</p>
       </ActionDialog>
     </div>
     <SAlert v-if="report" :description="report" />
