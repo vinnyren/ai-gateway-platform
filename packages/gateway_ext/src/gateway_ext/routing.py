@@ -136,7 +136,16 @@ def check_request(router: Any, data: dict[str, Any], call_type: str) -> bool:
             raise _reject(503, "model_unavailable", "模型渠道配置正在同步，请稍后重试")
         if ModelKind(next(iter(kinds))).mode != mode:
             raise _reject(400, "model_endpoint_mismatch", "请求接口与渠道的模型类型不符")
-        if any(data.get(k) for k in ("fallbacks", "api_base", "api_key", "custom_llm_provider")):
+        if any(
+            data.get(k)
+            for k in (
+                "fallbacks",
+                "api_base",
+                "api_key",
+                "custom_llm_provider",
+                "specific_deployment",
+            )
+        ):
             raise _reject(400, "invalid_request_error", "不允许覆盖平台配置的渠道")
         # 控制参数来自部署配置，不接受请求体覆盖。
         for key in ("timeout", "request_timeout", "max_retries", "num_retries", "model_info"):
@@ -145,6 +154,19 @@ def check_request(router: Any, data: dict[str, Any], call_type: str) -> bool:
     def minimum(name: str) -> int | None:
         return min((i[name] for i in managed if i.get(name) is not None), default=None)
 
+    if mode != "chat":
+        # 不能通过提供商的额外参数覆盖已经检查过的正文、维度或模型。
+        extra = data.get("extra_body")
+        if isinstance(extra, dict) and extra.keys() & {
+            "model",
+            "input",
+            "documents",
+            "query",
+            "top_n",
+            "dimensions",
+            "instruction",
+        }:
+            raise _reject(400, "invalid_request_error", "请使用顶层参数提供模型和检索输入")
     if mode == "rerank":
         _check_documents(data, minimum("gw_max_documents"))
     if mode == "embedding":

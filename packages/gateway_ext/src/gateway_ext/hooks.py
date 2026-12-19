@@ -81,10 +81,7 @@ class GatewayHooks(CustomLogger):
         input_only = routing.check_request(router, data, call_type)
         mark_retention(user_api_key_dict, data)
         await self.moderation.check_input(user_api_key_dict, data)  # 先审核：被拒的请求不预扣
-        if input_only:
-            await self.reserver.reserve(user_api_key_dict, data, input_only=True)
-        else:
-            await self.reserver.reserve(user_api_key_dict, data)
+        await self.reserver.reserve(user_api_key_dict, data, input_only=input_only)
         return data
 
     async def async_post_call_streaming_iterator_hook(

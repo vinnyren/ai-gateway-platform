@@ -9,7 +9,7 @@ const limits = defineModel<Limits>({ required: true })
 <template>
   <fieldset class="grid grid-cols-2 gap-3 text-sm">
     <legend class="mb-1 font-medium">调用限制</legend>
-    <p class="col-span-2 text-xs text-muted-foreground">留空使用默认设置。相同模型名按各渠道最小的上下文和文档数上限校验。</p>
+    <p class="col-span-full text-xs text-muted-foreground">留空使用默认设置。相同模型名按各渠道最小的上下文和文档数上限校验。</p>
     <label>每分钟请求数（RPM）<SInputNumber v-model="limits.rpm" :min="1" :max="10000000" /></label>
     <label>每分钟令牌数（TPM）<SInputNumber v-model="limits.tpm" :min="1" :max="2000000000" /></label>
     <label>超时（秒）<SInputNumber v-model="limits.timeout_seconds" :min="1" :max="600" /></label>

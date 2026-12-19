@@ -63,6 +63,8 @@ async def test_rank_alias_keeps_auth_and_body(path: str) -> None:
         ("rerank", "rerank", RANK | {"documents": ["one", "two", "three"]}),
         ("rerank", "rerank", RANK | {"documents": [{"x": "unreviewed"}]}),
         ("rerank", "rerank", RANK | {"fallbacks": ["other"]}),
+        ("rerank", "rerank", RANK | {"extra_body": {"documents": ["other"]}}),
+        ("embedding", "aembedding", {"input": "hi", "extra_body": {"dimensions": 23}}),
         (
             "embedding",
             "aembedding",

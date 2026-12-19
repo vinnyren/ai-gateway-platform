@@ -92,7 +92,9 @@ class _CountingReserver(Reserver):
         super().__init__()
         self.calls = 0
 
-    async def reserve(self, user_api_key_dict: Any, data: dict[str, Any]) -> None:
+    async def reserve(
+        self, user_api_key_dict: Any, data: dict[str, Any], *, input_only: bool = False
+    ) -> None:
         self.calls += 1
 
 
