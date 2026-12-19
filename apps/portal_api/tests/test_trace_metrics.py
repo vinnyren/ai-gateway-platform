@@ -47,12 +47,14 @@ async def test_retries_and_unmetered_failures(
         model="entry",
         duration_ms=42,
         call_id="private-call",
+        token_id="private-token",
         upstream_version="v3",
     )
     records = []
     for n in range(10):
         item = base | dict(
             request_id=f"private-{n}",
+            call_id=f"private-call-{n}" if n < 8 else "private-duplicate",
             channel_id="backup" if n == 2 else "a",
             succeeded=n >= 2,
             sequence=2 if n == 2 else 1,
@@ -81,6 +83,22 @@ async def test_retries_and_unmetered_failures(
         )
     await ch.insert("request_trace", records)
     await ch.insert("request_trace", records)
+    await ch.insert(
+        "usage_event",
+        [
+            {
+                **{
+                    k: base[k]
+                    for k in ("principal_kind", "principal_id", "token_id", "occurred_at", "model")
+                },
+                "call_id": cid,
+                "channel_id": "backup" if i == 0 else "a",
+                "cost_micros": 421,
+                "cost_reported": True,
+            }
+            for i, cid in enumerate(["private-call-2", "private-duplicate"])
+        ],
+    )
     assert (
         await health(ch, "a", datetime(2026, 12, 17, 13, 1, tzinfo=UTC), policy=HealthPolicy())
     ).failed == 3
@@ -101,6 +119,32 @@ async def test_retries_and_unmetered_failures(
         8,
     )
     assert len(report["recent"]) == 10
+    assert report["p95"] == 42 and report["duration_samples"] == 10
+    assert sum(c["cost_micros"] or 0 for c in report["recent"]) == 421
+    chosen = next(c for c in report["recent"] if len(c["steps"]) == 2)
+    ticket = f"{url}/{chosen['ref']}/incident"
+    payload = dict(at_ms=chosen["at_ms"], revision=0, note="recovered after fallback")
+    assert (
+        await report_client.post(ticket, headers=idp.headers("audit", ["auditor"]), json=payload)
+    ).status_code == 403
+    saved = await report_client.post(ticket, headers=h, json=payload)
+    assert saved.status_code == 200, saved.text
+    assert (await report_client.post(ticket, headers=h, json=payload)).status_code == 409
+    assert (
+        await report_client.post(ticket, headers=h, json=payload | {"revision": saved.json()})
+    ).is_success
+    scoped = await report_client.get(
+        url,
+        params=params
+        | {
+            "error_code": "429",
+            "channel_id": "backup",
+            "tenant_ref": chosen["tenant_ref"],
+            "upstream_version": "v3",
+        },
+        headers=h,
+    )
+    assert scoped.json()["requests"] == 1 and scoped.json()["recent"][0]["incident"] == "resolved"
     assert sum(len(r["steps"]) for r in report["recent"]) == 11
     for name, value, count in [
         ("channel_id", "backup", 1),

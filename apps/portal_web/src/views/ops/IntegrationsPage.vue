@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { RouterLink } from 'vue-router'
 import { api, errorText, unwrap } from '../../api/client'
 import type { Schemas } from '../../api/client'
+import { formatTime } from '../../format'
 import { useMenus, useStaff } from '../../staff/perms'
 import { groupMenus } from '../../workspace'
 
@@ -24,6 +25,13 @@ const services = useQuery({
   enabled: computed(() => can('maintenance:read')),
   retry: false
 })
+const checks = useQuery({
+  queryKey: ['integration-checks'],
+  queryFn: () => unwrap(api.GET('/api/v1/integrations/checks')),
+  enabled: computed(() => can('maintenance:read')),
+  retry: false, refetchOnWindowFocus: false
+})
+const stateLabels = { matched: '一致', different: '有差异', unavailable: '读取失败', unconfigured: '未配置回读', partial: '局部验证' }
 const draft = ref<Policy>()
 const previous = ref<Policy>()
 const note = ref('')
@@ -77,6 +85,33 @@ const links = computed(() => [
       </div>
       <SAlert v-if="services.isError.value" color="destructive" :description="errorText(services.error.value)" />
     </SCard>
+    <section v-if="can('maintenance:read')" aria-label="组件配置回读" class="work-panel p-4 min-w-0">
+      <div class="flex items-center justify-between gap-3 flex-wrap">
+        <div>
+          <h2 class="font-semibold">组件配置回读</h2>
+          <p class="text-xs text-muted-foreground">比对已管理字段和运行版本。局部验证仅表示所列检查通过，凭据不会回显。</p>
+        </div>
+        <SButton size="sm" variant="outline" :loading="checks.isFetching.value" @click="checks.refetch()">重新核对</SButton>
+      </div>
+      <SAlert v-if="checks.isError.value" color="destructive" :description="errorText(checks.error.value)" />
+      <div v-else class="overflow-auto mt-3">
+        <table class="w-full whitespace-nowrap text-left text-xs">
+          <thead><tr><th>组件</th><th>判定</th><th>配置依据</th><th>读取结果</th><th>检查时间</th><th>处置与所需权限</th></tr></thead>
+          <tbody>
+            <tr v-for="item in checks.data.value" :key="item.component">
+              <td class="font-semibold">{{ item.component }}</td>
+              <td :class="item.state === 'matched' ? 'text-emerald-700' : ['different', 'unavailable'].includes(item.state) ? 'text-destructive' : 'text-muted-foreground'">{{ stateLabels[item.state] }}</td>
+              <td>{{ item.expected }}</td><td>{{ item.actual }}</td><td>{{ formatTime(item.checked_at) }}</td>
+              <td>
+                <RouterLink v-if="paths.has(item.route) && can(item.permission)" :to="item.route" class="text-primary">{{ item.action }}</RouterLink>
+                <span v-else class="text-muted-foreground">{{ item.action }}</span>
+                <div class="text-muted-foreground mt-1">{{ item.permission }}</div>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
     <template v-if="info">
       <SCard title="渠道健康判定" description="优先统计上游尝试。缺少追踪时使用历史计量记录，低于门槛显示样本不足。规则只用于提示，不会自动切流。">
         <div class="flex flex-wrap gap-3 items-center">
@@ -102,7 +137,7 @@ const links = computed(() => [
           <div><dt>ClickHouse</dt><dd>报表时区 {{ info.report_timezone }}</dd></div>
           <div><dt>对象存储</dt><dd>凭据{{ info.object_storage_credentials ? '已配置' : '未配置' }} · 审计锚点 {{ info.audit_anchor_days }} 天</dd></div>
           <div><dt>消息渠道</dt><dd>邮件{{ info.email_configured ? '已配置' : '未配置' }} · 短信{{ info.sms_configured ? '已配置' : '未配置' }}</dd></div>
-          <div><dt>Langfuse</dt><dd>网关侧独立部署，门户未核验投递状态</dd></div>
+          <div><dt>Langfuse</dt><dd>仅核验配置的健康端点，投递状态需独立核对</dd></div>
         </dl>
       </SCard>
     </template>
@@ -110,6 +145,7 @@ const links = computed(() => [
 </template>
 
 <style scoped>
+th, td { padding: 9px 14px 9px 0; border-bottom: 1px solid hsl(var(--border)) }
 .entry, .service, input { padding: 8px 12px; border: 1px solid hsl(var(--border)); border-radius: 8px; background: white }
 .entry { color: var(--ink); font-weight: 500 }
 .entry:hover { background: var(--tint) }

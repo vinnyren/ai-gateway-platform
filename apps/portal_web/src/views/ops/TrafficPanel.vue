@@ -2,7 +2,10 @@
 import { ref, computed, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { api, unwrap, errorText, download } from '../../api/client'
-import { formatTime } from '../../format'
+import { formatMicros, formatTime } from '../../format'
+import ActionDialog from '../../staff/ActionDialog.vue'
+import { useStaff } from '../../staff/perms'
+import type { Schemas } from '../../api/client'
 
 const props = defineProps<{
   filters: { start: string; end: string; model?: string; channel_id?: string }
@@ -10,7 +13,26 @@ const props = defineProps<{
   dirty: boolean
 }>()
 const scope = ref<'' | 'department' | 'customer_org'>('')
-const query = computed(() => ({ ...props.filters, scope: scope.value || undefined }))
+const { can } = useStaff()
+const draft = ref({ error: '', version: '', tenant: '' })
+const criteria = ref({ ...draft.value })
+const query = computed(() => ({ ...props.filters, scope: scope.value || undefined,
+  error_code: criteria.value.error || undefined, upstream_version: criteria.value.version || undefined,
+  tenant_ref: criteria.value.tenant || undefined
+}))
+function clear() {
+  draft.value = { error: '', version: '', tenant: '' }
+  criteria.value = { ...draft.value }
+  scope.value = ''
+}
+async function incident(chain: Schemas['Chain'], note: string) {
+  try {
+    await unwrap(api.POST('/api/v1/insights/traffic/{ref}/incident', {
+      params: { path: { ref: chain.ref } },
+      body: { note, revision: chain.revision, at_ms: chain.at_ms }
+    }))
+  } finally { await traces.refetch() }
+}
 const traces = useQuery({
   queryKey: ['request-traffic', query],
   queryFn: () => unwrap(api.GET('/api/v1/insights/traffic', { params: { query: query.value } })),
@@ -49,8 +71,15 @@ async function exportCsv() {
       </select>
       <span class="text-xs text-muted-foreground grow">{{ data?.updated_ms ? '最近入库 ' + formatTime(new Date(data.updated_ms).toISOString()) : '等待追踪事件' }}</span>
       <SButton size="sm" variant="outline" :disabled="!data?.recent.length || dirty" :loading="saving" @click="exportCsv">导出请求链</SButton>
-      <SButton size="sm" :disabled="!data?.recent.length" :aria-expanded="open" @click="open = !open">{{ open ? '收起请求' : '查看请求链' }}</SButton>
+      <SButton size="sm" :disabled="!open && !data?.recent.length" :aria-expanded="open" @click="open = !open">{{ open ? '收起请求' : '查看请求链' }}</SButton>
     </header>
+    <form v-if="open" class="flex flex-wrap items-end gap-3 my-3" @submit.prevent="criteria = { ...draft }">
+      <label>错误码<input v-model.trim="draft.error" placeholder="例如 http_429" maxlength="64" /></label>
+      <label>上游版本<input v-model.trim="draft.version" placeholder="精确匹配" maxlength="256" /></label>
+      <label>租户摘要<input v-model.trim="draft.tenant" pattern="[a-f0-9]{16}" placeholder="16 位摘要" maxlength="16" /></label>
+      <SButton size="sm" type="submit" :disabled="dirty">筛选请求</SButton>
+      <SButton size="sm" type="button" variant="outline" @click="clear">清空追踪筛选</SButton>
+    </form>
     <p v-if="failure" role="alert" class="text-destructive">{{ failure }}</p>
     <p v-if="traces.error.value" role="alert" class="text-destructive">{{ errorText(traces.error.value) }}</p>
     <p v-else-if="!data" role="status">正在读取入口和上游记录…</p>
@@ -62,21 +91,33 @@ async function exportCsv() {
         <div><dt>上游调用前拒绝</dt><dd>{{ data.rejected }} <small>次</small></dd></div>
         <div><dt>重试或回退后成功</dt><dd>{{ data.recovered }} <small>次</small></dd></div>
       </dl>
+      <p class="text-xs text-muted-foreground mb-2">入口耗时 · {{ data.duration_samples }} 个样本
+        <span v-if="data.duration_samples">　P50 {{ data.p50 }} ms　P95 {{ data.p95 }} ms　P99 {{ data.p99 }} ms</span>
+      </p>
       <template v-if="open">
         <p class="text-xs text-muted-foreground">最近 20 条请求，按窗口内匹配的请求展示关联尝试。范围仅作用于追踪和请求链导出。</p>
         <div class="overflow-x-auto mt-2">
           <table>
-            <thead><tr><th>请求摘要</th><th>时间</th><th>模型</th><th>来源</th><th>结果</th><th>尝试</th></tr></thead>
+            <thead><tr><th>请求摘要</th><th>时间</th><th>模型</th><th>来源</th><th>结果</th><th>核对成本</th><th>异常工单</th><th>尝试</th></tr></thead>
             <tbody>
               <template v-for="r in data.recent" :key="r.ref">
                 <tr>
                   <td><code>{{ r.ref.slice(0, 12) }}</code></td><td>{{ formatTime(new Date(r.at_ms).toISOString()) }}</td>
                   <td>{{ r.model || '未匹配' }}</td><td>{{ r.scope === 'department' ? '部门' : r.scope === 'customer_org' ? '客户' : '未归属' }}</td>
                   <td :class="{ 'text-destructive': r.ok === false }">{{ r.ok == null ? '未收到最终结果' : r.ok ? '成功' : '失败' }} {{ stage[r.stage] || r.stage }} {{ r.error }}</td>
+                  <td>{{ r.cost_micros == null ? '未唯一匹配' : formatMicros(r.cost_micros) }}</td>
+                  <td>{{ r.incident ? (r.incident === 'open' ? '处理中' : '已解决') + ' #' + r.revision : '—' }}</td>
                   <td><SButton variant="ghost" size="sm" :aria-expanded="active === r.ref" @click="active = active === r.ref ? '' : r.ref">{{ active === r.ref ? '收起' : '展开' }} {{ r.steps.length }} 次</SButton></td>
                 </tr>
                 <tr v-if="active === r.ref">
-                  <td colspan="6" class="bg-muted/40">
+                  <td colspan="8" class="bg-muted/40">
+                    <div class="flex items-center gap-2">
+                      <span>租户摘要 <code>{{ r.tenant_ref }}</code></span>
+                      <ActionDialog v-if="can('channel:manage') && (r.ok === false || r.steps.some(s => !s.ok))"
+                        :label="r.incident === 'open' ? '标记解决' : r.incident ? '重新打开工单' : '登记异常'"
+                        :action="note => incident(r, note)" field="处置说明" size="sm"
+                        description="仅记录处置过程，不修改路由。请勿填写密钥或调用内容。" />
+                    </div>
                     <p v-if="!r.steps.length">未收到上游尝试，先检查入口拒绝阶段及采集状态。</p>
                     <ol><li v-for="s in r.steps" :key="s.sequence" class="py-1">
                       {{ s.sequence }} · {{ stage[s.stage] || s.stage }} · {{ s.channel || '未知渠道' }} → {{ s.target || r.model }} · {{ s.version || '未报版本' }} · {{ s.duration == null ? '无耗时' : s.duration + ' ms' }}
@@ -95,11 +136,13 @@ async function exportCsv() {
 
 <style scoped>
 .traffic { min-width: 0 }
-select { border: 1px solid var(--border); padding: .3rem .5rem; border-radius: 6px; background: var(--background) }
+label { display: grid; gap: .25rem; font-size: 12px }
+input,select { border: 1px solid hsl(var(--border)); padding: .3rem .5rem; border-radius: 6px; background: white; min-width: 0 }
+input { width: 175px }
 dl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 14px 0 4px }
-dt,small { color: var(--muted-foreground); font-size: 12px; font-weight: 400 }
+dt,small { color: hsl(var(--muted-foreground)); font-size: 12px; font-weight: 400 }
 dd { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; margin: 3px 0 }
 table { width: 100%; text-align: left; font-size: 13px; white-space: nowrap }
-td,th { border-bottom: 1px solid var(--border); padding: 7px 10px }
+td,th { border-bottom: 1px solid hsl(var(--border)); padding: 7px 10px }
 @media(max-width: 920px) { dl { grid-template-columns: repeat(2,minmax(0,1fr)) } small { display:block } }
 </style>

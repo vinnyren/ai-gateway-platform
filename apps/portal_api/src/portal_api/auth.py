@@ -69,6 +69,11 @@ class JwksCache:
         self._fetched_at = 0.0
         self._min_refresh = min_refresh
 
+    async def check_publication(self) -> bool:
+        """只检查上游签名键与已加载集合的交集，不替换认证缓存。"""
+        published = _signing_keys(await self._fetch())
+        return bool(published and (not self._keys or self._keys.keys() & published.keys()))
+
     async def key_for(self, kid: str) -> Any:
         if kid not in self._keys and time.monotonic() - self._fetched_at >= self._min_refresh:
             jwks = await self._fetch()
@@ -109,6 +114,9 @@ class TokenVerifier:
         # 权限判断按 realm 区分员工与成员，所以由部署显式指定，不依赖 realm 的实际命名
         self._realm = realm or issuer.rstrip("/").rsplit("/", 1)[-1]
 
+    async def check_issuers(self) -> int:
+        return int(await self._jwks.check_publication())
+
     @property
     def issuer(self) -> str:
         return self._issuer
@@ -147,6 +155,9 @@ class MultiRealmVerifier:
 
     def __init__(self, verifiers: list[TokenVerifier]) -> None:
         self._by_issuer = {v.issuer: v for v in verifiers}
+
+    async def check_issuers(self) -> int:
+        return sum([await v.check_issuers() for v in self._by_issuer.values()])
 
     async def verify(self, token: str) -> Principal:
         try:

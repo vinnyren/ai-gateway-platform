@@ -18,6 +18,7 @@ from portal_api.api import (
     catalog_routes,
     channel_routes,
     compliance_routes,
+    component_routes,
     content_routes,
     credit_routes,
     customer_routes,
@@ -200,6 +201,7 @@ def create_app(
     app.include_router(insight_routes.router)
     app.include_router(traffic_routes.router)
     app.include_router(integration_routes.router)
+    app.include_router(component_routes.router)
     app.include_router(governance_routes.router)
     app.include_router(approval_routes.router)
     app.include_router(content_routes.router)

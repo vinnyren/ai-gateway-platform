@@ -1440,6 +1440,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/insights/traffic/{ref}/incident": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Incident */
+        post: operations["incident_api_v1_insights_traffic__ref__incident_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/integrations": {
         parameters: {
             query?: never;
@@ -1467,6 +1484,23 @@ export interface paths {
         get?: never;
         /** Update Policy */
         put: operations["update_policy_api_v1_integrations_channel_health_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Checks */
+        get: operations["checks_api_v1_integrations_checks_get"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -2974,20 +3008,31 @@ export interface components {
         Chain: {
             /** At Ms */
             at_ms: number;
+            /** Cost Micros */
+            cost_micros: number | null;
             /** Error */
             error: string;
+            /** Incident */
+            incident?: ("open" | "resolved") | null;
             /** Model */
             model: string;
             /** Ok */
             ok: boolean | null;
             /** Ref */
             ref: string;
+            /**
+             * Revision
+             * @default 0
+             */
+            revision: number;
             /** Scope */
             scope: string;
             /** Stage */
             stage: string;
             /** Steps */
             steps: components["schemas"]["Attempt"][];
+            /** Tenant Ref */
+            tenant_ref: string;
         };
         /** ChainReportOut */
         ChainReportOut: {
@@ -3217,6 +3262,31 @@ export interface components {
          * @enum {string}
          */
         ComplianceLevel: "official" | "domestic_subscription" | "internal_experiment";
+        /** ComponentCheck */
+        ComponentCheck: {
+            /** Action */
+            action: string;
+            /** Actual */
+            actual: string;
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+            /** Component */
+            component: string;
+            /** Expected */
+            expected: string;
+            /** Permission */
+            permission: string;
+            /** Route */
+            route: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "matched" | "different" | "unavailable" | "unconfigured" | "partial";
+        };
         /** ContactPhoneIn */
         ContactPhoneIn: {
             /** Code */
@@ -3652,6 +3722,15 @@ export interface components {
              * @default 15
              */
             window_minutes: number;
+        };
+        /** IncidentIn */
+        IncidentIn: {
+            /** At Ms */
+            at_ms: number;
+            /** Note */
+            note: string;
+            /** Revision */
+            revision: number;
         };
         /** InsightCall */
         InsightCall: {
@@ -5606,6 +5685,14 @@ export interface components {
             attempt_ok: number;
             /** Attempts */
             attempts: number;
+            /** Duration Samples */
+            duration_samples: number;
+            /** P50 */
+            p50: number | null;
+            /** P95 */
+            p95: number | null;
+            /** P99 */
+            p99: number | null;
             /** Recent */
             recent: components["schemas"]["Chain"][];
             /** Recovered */
@@ -8753,6 +8840,9 @@ export interface operations {
                 end: string;
                 model?: string | null;
                 channel_id?: string | null;
+                error_code?: string | null;
+                upstream_version?: string | null;
+                tenant_ref?: string | null;
                 scope?: ("department" | "customer_org") | null;
             };
             header?: never;
@@ -8790,6 +8880,9 @@ export interface operations {
                 end: string;
                 model?: string | null;
                 channel_id?: string | null;
+                error_code?: string | null;
+                upstream_version?: string | null;
+                tenant_ref?: string | null;
                 scope?: ("department" | "customer_org") | null;
             };
             header?: never;
@@ -8805,6 +8898,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    incident_api_v1_insights_traffic__ref__incident_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IncidentIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": number;
                 };
             };
             /** @description Validation Error */
@@ -8867,6 +8995,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    checks_api_v1_integrations_checks_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComponentCheck"][];
                 };
             };
         };

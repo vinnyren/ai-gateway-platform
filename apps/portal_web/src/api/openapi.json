@@ -1064,9 +1064,35 @@
             "title": "At Ms",
             "type": "integer"
           },
+          "cost_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Micros"
+          },
           "error": {
             "title": "Error",
             "type": "string"
+          },
+          "incident": {
+            "anyOf": [
+              {
+                "enum": [
+                  "open",
+                  "resolved"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Incident"
           },
           "model": {
             "title": "Model",
@@ -1087,6 +1113,11 @@
             "title": "Ref",
             "type": "string"
           },
+          "revision": {
+            "default": 0,
+            "title": "Revision",
+            "type": "integer"
+          },
           "scope": {
             "title": "Scope",
             "type": "string"
@@ -1101,6 +1132,10 @@
             },
             "title": "Steps",
             "type": "array"
+          },
+          "tenant_ref": {
+            "title": "Tenant Ref",
+            "type": "string"
           }
         },
         "required": [
@@ -1111,7 +1146,9 @@
           "error",
           "ok",
           "scope",
-          "steps"
+          "steps",
+          "tenant_ref",
+          "cost_micros"
         ],
         "title": "Chain",
         "type": "object"
@@ -1962,6 +1999,62 @@
         ],
         "title": "ComplianceLevel",
         "type": "string"
+      },
+      "ComponentCheck": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "actual": {
+            "title": "Actual",
+            "type": "string"
+          },
+          "checked_at": {
+            "format": "date-time",
+            "title": "Checked At",
+            "type": "string"
+          },
+          "component": {
+            "title": "Component",
+            "type": "string"
+          },
+          "expected": {
+            "title": "Expected",
+            "type": "string"
+          },
+          "permission": {
+            "title": "Permission",
+            "type": "string"
+          },
+          "route": {
+            "title": "Route",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "matched",
+              "different",
+              "unavailable",
+              "unconfigured",
+              "partial"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "component",
+          "expected",
+          "actual",
+          "state",
+          "checked_at",
+          "action",
+          "permission",
+          "route"
+        ],
+        "title": "ComponentCheck",
+        "type": "object"
       },
       "ContactPhoneIn": {
         "properties": {
@@ -3158,6 +3251,35 @@
           }
         },
         "title": "HealthPolicy",
+        "type": "object"
+      },
+      "IncidentIn": {
+        "properties": {
+          "at_ms": {
+            "maximum": 4294967295000.0,
+            "minimum": 0.0,
+            "title": "At Ms",
+            "type": "integer"
+          },
+          "note": {
+            "maxLength": 300,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Note",
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "note",
+          "at_ms"
+        ],
+        "title": "IncidentIn",
         "type": "object"
       },
       "InsightCall": {
@@ -8329,6 +8451,43 @@
             "title": "Attempts",
             "type": "integer"
           },
+          "duration_samples": {
+            "title": "Duration Samples",
+            "type": "integer"
+          },
+          "p50": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P50"
+          },
+          "p95": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P95"
+          },
+          "p99": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P99"
+          },
           "recent": {
             "items": {
               "$ref": "#/components/schemas/Chain"
@@ -8372,7 +8531,11 @@
           "rejected",
           "recovered",
           "updated_ms",
-          "recent"
+          "recent",
+          "p50",
+          "p95",
+          "p99",
+          "duration_samples"
         ],
         "title": "Traffic",
         "type": "object"
@@ -13225,6 +13388,57 @@
           },
           {
             "in": "query",
+            "name": "error_code",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Error Code"
+            }
+          },
+          {
+            "in": "query",
+            "name": "upstream_version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Upstream Version"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tenant_ref",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-f0-9]{16}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tenant Ref"
+            }
+          },
+          {
+            "in": "query",
             "name": "scope",
             "required": false,
             "schema": {
@@ -13333,6 +13547,57 @@
           },
           {
             "in": "query",
+            "name": "error_code",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Error Code"
+            }
+          },
+          {
+            "in": "query",
+            "name": "upstream_version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Upstream Version"
+            }
+          },
+          {
+            "in": "query",
+            "name": "tenant_ref",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-f0-9]{16}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tenant Ref"
+            }
+          },
+          {
+            "in": "query",
             "name": "scope",
             "required": false,
             "schema": {
@@ -13373,6 +13638,56 @@
           }
         },
         "summary": "Export Traffic"
+      }
+    },
+    "/api/v1/insights/traffic/{ref}/incident": {
+      "post": {
+        "operationId": "incident_api_v1_insights_traffic__ref__incident_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "title": "Ref",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IncidentIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Incident Api V1 Insights Traffic  Ref  Incident Post",
+                  "type": "integer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Incident"
       }
     },
     "/api/v1/integrations": {
@@ -13429,6 +13744,28 @@
           }
         },
         "summary": "Update Policy"
+      }
+    },
+    "/api/v1/integrations/checks": {
+      "get": {
+        "operationId": "checks_api_v1_integrations_checks_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ComponentCheck"
+                  },
+                  "title": "Response Checks Api V1 Integrations Checks Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Checks"
       }
     },
     "/api/v1/kyc-submissions": {

@@ -22,6 +22,11 @@ test('统一入口按角色展示菜单，旧书签重新验权', async ({ page 
 test('集成管理仅管理员可改规则，刷新持久化，审计员只读', async ({ page, colleague }) => {
   await login(page, 'admin', '/admin/integrations')
   await button(page, '重新检测').click()
+  const checks = page.getByRole('region', {name:'组件配置回读'})
+  for (const component of ['PostgreSQL', 'ClickHouse', 'Keycloak']) {
+    await expect(checks.getByRole('row').filter({hasText: component})).toContainText('一致')
+  }
+  await Promise.all([page.waitForResponse(r => r.url().endsWith('/integrations/checks') && r.ok()), button(checks,'重新核对').click()])
   await button(page, '刷新配置').click()
   await button(page, '修改规则').click()
   await button(page, '取消').click()
