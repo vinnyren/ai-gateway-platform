@@ -285,6 +285,25 @@ async def _seed(
 
 
 def mount_staff_fixtures(app: FastAPI, headers: Headers) -> None:
+    @app.post("/e2e/staff/insight-pages", include_in_schema=False)
+    async def insight_pages() -> None:
+        await app.state.clickhouse.insert(
+            "usage_event",
+            [
+                dict(
+                    call_id=str(uuid.uuid4()),
+                    principal_kind="department",
+                    principal_id="test",
+                    channel_id=f"segment-{i:02d}",
+                    model="paging-fixture",
+                    input_tokens=50,
+                    succeeded=True,
+                    occurred_at=datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
+                )
+                for i in range(12)
+            ],
+        )
+
     @app.post("/e2e/staff/unmetered/{channel}", include_in_schema=False)
     async def unmetered(channel: str) -> None:
         from datetime import UTC, datetime
