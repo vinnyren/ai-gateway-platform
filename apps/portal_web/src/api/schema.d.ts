@@ -3136,6 +3136,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/routing/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reject Routing */
+        post: operations["reject_routing_api_v1_routing_reject_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/routing/simulate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Simulate Routing */
+        post: operations["simulate_routing_api_v1_routing_simulate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/routing/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Submit Routing */
+        post: operations["submit_routing_api_v1_routing_submit_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sms-blacklist": {
         parameters: {
             query?: never;
@@ -7890,6 +7941,10 @@ export interface components {
             context: number | null;
             /** Cooldown */
             cooldown: boolean | null;
+            /** Health */
+            health?: ("healthy" | "unhealthy" | "partial") | null;
+            /** Health At */
+            health_at?: string | null;
             kind: components["schemas"]["ModelKind"];
             /** Model */
             model: string;
@@ -7904,6 +7959,8 @@ export interface components {
             rpm: number | null;
             /** Tpm */
             tpm: number | null;
+            /** Updated At */
+            updated_at?: string | null;
             /** Weight */
             weight: number;
         };
@@ -7956,6 +8013,8 @@ export interface components {
             active_limit: number | null;
             /** Approved Caches */
             approved_caches: string[];
+            /** Billing Circuit Open */
+            billing_circuit_open: boolean | null;
             /** Cache Backend */
             cache_backend: string | null;
             /** Cache Enabled */
@@ -7983,13 +8042,23 @@ export interface components {
             issues: string[];
             /** Observed */
             observed: string;
+            /** Pending */
+            pending: components["schemas"]["RoutingSimulation"][];
             policy: components["schemas"]["RoutingPolicy"];
             /** Preflight */
             preflight: boolean | null;
+            /** Production */
+            production: boolean;
+            /** Queued */
+            queued: number | null;
             /** Redis Ready */
             redis_ready: boolean;
+            /** Rejected */
+            rejected: number | null;
             /** Revision */
             revision: number;
+            /** Semantic Opt Ins */
+            semantic_opt_ins: number | null;
             /** Spend */
             spend: components["schemas"]["RouteSpend"][];
             /**
@@ -8009,6 +8078,43 @@ export interface components {
             previous: number;
             /** Restore */
             restore?: number | null;
+        };
+        /** RoutingDecision */
+        RoutingDecision: {
+            /** Note */
+            note: string;
+            /** Simulation Id */
+            simulation_id: number;
+        };
+        /** RoutingDiff */
+        RoutingDiff: {
+            /** After */
+            after: string;
+            /** Before */
+            before: string;
+            /** Field */
+            field: string;
+        };
+        /** RoutingImpact */
+        RoutingImpact: {
+            /** Affected */
+            affected: boolean;
+            /** After */
+            after: string[];
+            /** Before */
+            before: string[];
+            /** Calls */
+            calls: number;
+            /** Model */
+            model: string;
+            /** Previous Fallbacks */
+            previous_fallbacks: {
+                [key: string]: string[];
+            };
+            /** Proposed Fallbacks */
+            proposed_fallbacks: {
+                [key: string]: string[];
+            };
         };
         /** RoutingPolicy */
         RoutingPolicy: {
@@ -8118,10 +8224,50 @@ export interface components {
              */
             weighted: boolean;
         };
+        /** RoutingSimulation */
+        RoutingSimulation: {
+            /** Actor */
+            actor: string;
+            /** Affected Calls */
+            affected_calls: number;
+            /** Affected Tenants */
+            affected_tenants: number;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Diff */
+            diff: components["schemas"]["RoutingDiff"][];
+            /** Drift */
+            drift: string[];
+            /** Impact */
+            impact: components["schemas"]["RoutingImpact"][];
+            /** Note */
+            note: string;
+            /** Observed */
+            observed: string;
+            policy: components["schemas"]["RoutingPolicy"];
+            /** Previous */
+            previous: number;
+            /** Restore */
+            restore: number | null;
+            /** Simulation Id */
+            simulation_id: number;
+        };
+        /** RoutingSubmission */
+        RoutingSubmission: {
+            /** Simulation Id */
+            simulation_id: number;
+        };
         /** RoutingVersion */
         RoutingVersion: {
             /** Actor */
             actor: string;
+            /** Applicant */
+            applicant: string | null;
+            /** Approval Note */
+            approval_note: string | null;
             /**
              * At
              * Format: date-time
@@ -8132,6 +8278,8 @@ export interface components {
             policy: components["schemas"]["RoutingPolicy"];
             /** Revision */
             revision: number;
+            /** Simulation Id */
+            simulation_id: number | null;
         };
         /** Run */
         Run: {
@@ -15079,7 +15227,106 @@ export interface operations {
         };
         requestBody: {
             content: {
+                "application/json": components["schemas"]["RoutingDecision"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoutingBoard"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reject_routing_api_v1_routing_reject_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoutingDecision"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoutingBoard"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    simulate_routing_api_v1_routing_simulate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
                 "application/json": components["schemas"]["RoutingChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoutingSimulation"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    submit_routing_api_v1_routing_submit_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoutingSubmission"];
             };
         };
         responses: {

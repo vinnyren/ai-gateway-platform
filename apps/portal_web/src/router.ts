@@ -11,6 +11,7 @@ const page = (path: string, load: () => Promise<unknown>): RouteRecordRaw => ({
 })
 
 const adminPages: RouteRecordRaw[] = [
+  page('overview', () => import('./views/ops/OverviewPage.vue')),
   page('approvals', () => import('./views/ops/ApprovalsPage.vue')),
   page('insights', () => import('./views/ops/InsightsPage.vue')),
   page('lens', () => import('./views/ops/LensPage.vue')),

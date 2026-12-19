@@ -146,7 +146,7 @@ test('手机导航可收合、切换功能和直达入口，页面不横向溢�
   await button(page, '管理工作台目录').click()
   await nav(page, '/admin/departments')
   await page.getByRole('link', { name: '管理工作台' }).click()
-  await expect(page).toHaveURL('/admin/approvals')
+  await expect(page).toHaveURL('/admin/overview')
   for (const path of ['/admin/customer-orgs', '/admin/price-books', '/admin/runtime', '/models', '/about/licenses']) {
     await page.goto(path)
     await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible()

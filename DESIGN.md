@@ -17,7 +17,7 @@
 
 以下为 Agent 根据样板页推断的实现约定。
 
-- 共用 [workspace.css](apps/portal_web/src/workspace.css) 的根变量。桌面顶栏高 64 px，侧栏宽 218 px，页面边距 18 至 40 px。白色内容面、低对比边框、深蓝灰文字。品牌色表达选中项和主操作。成功、警告、失败同时带文字。
+- 共用 [workspace.css](apps/portal_web/src/workspace.css) 的根变量。桌面顶栏高 64 px，侧栏宽 224 px，页面边距 18 至 40 px。白色内容面、低对比边框、深蓝灰文字。品牌色表达选中项和主操作。成功、警告、失败同时带文字。
 - 使用系统无衬线字，中文优先苹方或微软雅黑，金额和用量使用等宽数字，标识符用等宽字。区分模型展示名、可复制模型 ID、网关别名和上游回报版本。
 - 顶部保留模型广场和管理工作台。侧栏标示当前功能，员工可搜索获授权的菜单。宽度不超过 760 px 时使用 [WorkspaceNav](apps/portal_web/src/WorkspaceNav.vue) 的收合目录，切页收起。表格和代码块在容器内滚动。重要告警及可处理动作在手机首屏直接可见。
 - 优先沿用 VeanUI 和 [ActionDialog](apps/portal_web/src/staff/ActionDialog.vue)。危险操作明确对象、后果和原因。余额变动的重复提交沿用同一次业务操作号。提交中锁定操作，失败后保留可改的输入。

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { useQuery } from '@tanstack/vue-query'
 
 import { api, download, errorText, unwrap } from '../../api/client'
@@ -20,7 +21,12 @@ function defaults() {
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date())
   return { start: shift(today, -6), last: today, model: '', channel_id: '' }
 }
+const { day, metric: initialMetric } = useRoute().query
 const draft = ref(defaults())
+if (typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day) && Number.isFinite(Date.parse(day)) &&
+    day === shift(day, 0) && day >= draft.value.start && day <= draft.value.last) {
+  draft.value = { ...draft.value, start: day, last: day }
+}
 const applied = ref({ ...draft.value })
 const dirty = computed(() => JSON.stringify(draft.value) !== JSON.stringify(applied.value))
 const invalid = computed(() => {
@@ -102,6 +108,9 @@ const parts = computed(() => {
 })
 const metrics = { calls: '调用次数', failed_calls: '失败次数', tokens: 'Token 用量', cost: '渠道成本', duration: '耗时 P95', first: '流式首包 P95' }
 const metric = ref<keyof typeof metrics>('calls')
+if (typeof initialMetric === 'string' && Object.hasOwn(metrics, initialMetric)) {
+  metric.value = initialMetric as keyof typeof metrics
+}
 const points = computed(() => data.value?.series.map(d => {
   const value = {
     calls: d.calls, failed_calls: d.failed_calls, tokens: tokens(d), cost: d.cost_samples ? d.cost_micros : null,

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watchEffect } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watchEffect } from 'vue'
 import WorkspaceNav from './WorkspaceNav.vue'
 import NavLink from './NavLink.vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
@@ -32,6 +32,22 @@ const menus = useMenus()
 const search = ref('')
 const groups = computed(() => groupMenus(menus.data.value ?? []))
 const matches = computed(() => groupMenus(menus.data.value ?? [], search.value))
+const searchBox = ref<HTMLInputElement>()
+function focusSearch(event: KeyboardEvent) {
+  if (!event.repeat && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k' && searchBox.value?.offsetWidth) {
+    event.preventDefault()
+    searchBox.value.select()
+  }
+}
+function jump() {
+  const first = matches.value[0]?.items[0]
+  if (first && search.value) {
+    void router.push(first.path)
+    search.value = ''
+  }
+}
+onMounted(() => window.addEventListener('keydown', focusSearch))
+onUnmounted(() => window.removeEventListener('keydown', focusSearch))
 const customer = computed(() => session.realm === 'customer')
 const allowed = computed(() => groups.value.some(group => group.items.some(item => item.path === route.path)))
 watchEffect(() => {
@@ -121,7 +137,8 @@ const signup = useMutation({
     <WorkspaceNav title="管理工作台">
       <div v-if="customer" class="org-name">{{ org.data.value?.name ?? '…' }}</div>
       <div v-else class="nav-search">
-        <input v-model.trim="search" type="search" aria-label="搜索菜单" placeholder="搜索菜单" @keydown.esc="search = ''" />
+        <input ref="searchBox" v-model.trim="search" @keydown.enter="!$event.isComposing && jump()" type="search" aria-label="搜索菜单" placeholder="搜索菜单" @keydown.esc="search = ''" />
+        <kbd v-if="!search">⌘ K</kbd>
       </div>
       <p v-if="!matches.length" class="nav-section">未找到匹配的功能</p>
       <template v-for="group in matches" :key="group.key">

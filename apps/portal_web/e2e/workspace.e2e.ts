@@ -6,7 +6,7 @@ test('统一入口按角色展示菜单，旧书签重新验权', async ({ page 
   await button(page, '员工登录').click()
   await page.getByLabel('用户名').fill('ops')
   await button(page, '登录').click()
-  await expect(page).toHaveURL('/admin/approvals')
+  await expect(page).toHaveURL('/admin/overview')
   await expect(page.locator('nav a[href="/admin/governance"]')).toHaveCount(0)
   await page.goto('/control/governance')
   await expect(page).toHaveURL('/admin/governance')
@@ -45,4 +45,33 @@ test('集成管理仅管理员可改规则，刷新持久化，审计员只读',
   const reviewer = await colleague('auditor', '/admin/integrations')
   await expect(reviewer.getByText('渠道健康判定')).toBeVisible()
   await expect(button(reviewer, '修改规则')).toHaveCount(0)
+})
+
+test('概览刷新并按指标下钻，键盘搜索只跳到授权页面', async ({ page }) => {
+  await login(page, 'admin', '/admin/overview')
+  await button(page, '刷新概览').click()
+  for (const metric of ['failed', 'calls', 'tokens', 'cost']) {
+    await page.locator(`.kpis a[href*="metric=${metric}"]`).click()
+    await expect(page).toHaveURL('/admin/insights?metric=' + metric)
+    await expect(page.locator('.workspace-body h1')).toBeVisible()
+    await page.goBack()
+  }
+  await page.locator('.overview a[href="/admin/approvals"]').click()
+  await expect(page).toHaveURL('/admin/approvals')
+  await page.keyboard.press('Control+k')
+  const search = page.getByLabel('搜索菜单')
+  await expect(search).toBeFocused()
+  await search.fill('工作概览')
+  await search.press('Enter')
+  await expect(page).toHaveURL('/admin/overview')
+  await expect(search).toHaveValue('')
+  const shortcuts = page.locator('.shortcuts a')
+  const hrefs = await shortcuts.evaluateAll(nodes => nodes.map(n => n.getAttribute('href')!))
+  expect(hrefs.length).toBeGreaterThan(3)
+  for (const href of hrefs) {
+    await page.locator(`.shortcuts a[href="${href}"]`).click()
+    await expect(page).toHaveURL(href)
+    await expect(page.locator('.workspace-body h1')).toBeVisible()
+    await page.goBack()
+  }
 })

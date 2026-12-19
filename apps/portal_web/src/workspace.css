@@ -1,11 +1,11 @@
 /* Vue / Vean 共用浅色工作台。品牌主色由 brand.json 在根元素覆盖。 */
 html:root {
-  --primary: 241.3 59% 54.1%;
+  --primary: 186 89% 28%;
   --primary-foreground: 0 0% 100%;
   --foreground: 220.6 40.5% 16.5%;
   --muted-foreground: 216.9 18% 42.5%;
   --muted: 217.5 40% 96.1%;
-  --background: 220 50% 97.6%;
+  --background: 208 33% 97%;
   --card: 0 0% 100%;
   --success: 158 89% 25%;
   --warning: 31 92% 31%;
@@ -17,7 +17,7 @@ html:root {
   --ink: color-mix(in srgb, hsl(var(--primary)) 74%, #15243e);
   --gutter: clamp(18px, 2.3vw, 40px);
   --bar: 64px;
-  --rail: 218px;
+  --rail: 224px;
   color-scheme: light;
 }
 body {
@@ -159,7 +159,7 @@ button:not(:disabled),
   border-right: 1px solid hsl(var(--border));
 }
 .workspace-side nav {
-  padding: 20px 14px 32px;
+  padding: 0 12px 32px;
   position: sticky;
   top: var(--bar);
   max-height: calc(100dvh - var(--bar));
@@ -536,4 +536,28 @@ a.text-2xs {
   background: hsl(var(--background));
   border: 1px solid hsl(var(--border));
   border-radius: 8px;
+}
+
+.nav-search {
+  position: sticky;
+  top: 0;
+  background: white;
+  padding: 16px 3px 8px;
+  z-index: 1;
+}
+.nav-search kbd {
+  position: absolute;
+  right: 12px;
+  top: 25px;
+  font-size: 12px;
+  color: hsl(var(--muted-foreground));
+  pointer-events: none;
+}
+.org-name { padding-top: 18px; }
+.nav-section { font-weight: 600; letter-spacing: .05em; }
+.section-link.router-link-exact-active { box-shadow: inset 3px 0 hsl(var(--primary)); }
+@media(max-width:760px) {
+  .nav-search kbd { display: none; }
+  .nav-search { padding-top: 6px; }
+  .section-link { font-size: 13px; }
 }

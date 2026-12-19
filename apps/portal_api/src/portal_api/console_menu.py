@@ -110,6 +110,7 @@ ADMIN = Menu(
     "管理工作台",
     "/admin",
     children=(
+        Menu("ops.overview", "工作概览", "/admin/overview", requires=("observability:read",)),
         Menu(
             "ops.approvals",
             "审批中心",
@@ -316,7 +317,7 @@ ADMIN = Menu(
                 _p("moderation:unfreeze_approve", "审批解冻"),
             ),
         ),
-        Menu("ops.routing", "路由与容错", "/admin/routing", requires=("integration:read",)),
+        Menu("ops.routing", "网关配置中心", "/admin/routing", requires=("integration:read",)),
         Menu(
             "ops.channels",
             "渠道",

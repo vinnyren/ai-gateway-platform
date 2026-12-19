@@ -12328,6 +12328,34 @@
             ],
             "title": "Cooldown"
           },
+          "health": {
+            "anyOf": [
+              {
+                "enum": [
+                  "healthy",
+                  "unhealthy",
+                  "partial"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Health"
+          },
+          "health_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Health At"
+          },
           "kind": {
             "$ref": "#/components/schemas/ModelKind"
           },
@@ -12371,6 +12399,18 @@
               }
             ],
             "title": "Tpm"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
           },
           "weight": {
             "title": "Weight",
@@ -12575,6 +12615,17 @@
             "title": "Approved Caches",
             "type": "array"
           },
+          "billing_circuit_open": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Billing Circuit Open"
+          },
           "cache_backend": {
             "anyOf": [
               {
@@ -12657,6 +12708,13 @@
             "title": "Observed",
             "type": "string"
           },
+          "pending": {
+            "items": {
+              "$ref": "#/components/schemas/RoutingSimulation"
+            },
+            "title": "Pending",
+            "type": "array"
+          },
           "policy": {
             "$ref": "#/components/schemas/RoutingPolicy"
           },
@@ -12671,13 +12729,50 @@
             ],
             "title": "Preflight"
           },
+          "production": {
+            "title": "Production",
+            "type": "boolean"
+          },
+          "queued": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Queued"
+          },
           "redis_ready": {
             "title": "Redis Ready",
             "type": "boolean"
           },
+          "rejected": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rejected"
+          },
           "revision": {
             "title": "Revision",
             "type": "integer"
+          },
+          "semantic_opt_ins": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Semantic Opt Ins"
           },
           "spend": {
             "items": {
@@ -12702,6 +12797,12 @@
           "observed",
           "policy",
           "history",
+          "pending",
+          "production",
+          "billing_circuit_open",
+          "queued",
+          "rejected",
+          "semantic_opt_ins",
           "deployments",
           "state",
           "differences",
@@ -12771,6 +12872,113 @@
           "note"
         ],
         "title": "RoutingChange",
+        "type": "object"
+      },
+      "RoutingDecision": {
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "maxLength": 300,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Note",
+            "type": "string"
+          },
+          "simulation_id": {
+            "exclusiveMinimum": 0.0,
+            "title": "Simulation Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "simulation_id",
+          "note"
+        ],
+        "title": "RoutingDecision",
+        "type": "object"
+      },
+      "RoutingDiff": {
+        "properties": {
+          "after": {
+            "title": "After",
+            "type": "string"
+          },
+          "before": {
+            "title": "Before",
+            "type": "string"
+          },
+          "field": {
+            "title": "Field",
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "before",
+          "after"
+        ],
+        "title": "RoutingDiff",
+        "type": "object"
+      },
+      "RoutingImpact": {
+        "properties": {
+          "affected": {
+            "title": "Affected",
+            "type": "boolean"
+          },
+          "after": {
+            "items": {
+              "type": "string"
+            },
+            "title": "After",
+            "type": "array"
+          },
+          "before": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Before",
+            "type": "array"
+          },
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "previous_fallbacks": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Previous Fallbacks",
+            "type": "object"
+          },
+          "proposed_fallbacks": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Proposed Fallbacks",
+            "type": "object"
+          }
+        },
+        "required": [
+          "model",
+          "before",
+          "after",
+          "previous_fallbacks",
+          "proposed_fallbacks",
+          "affected",
+          "calls"
+        ],
+        "title": "RoutingImpact",
         "type": "object"
       },
       "RoutingPolicy": {
@@ -12976,11 +13184,137 @@
         "title": "RoutingPolicy",
         "type": "object"
       },
+      "RoutingSimulation": {
+        "properties": {
+          "actor": {
+            "title": "Actor",
+            "type": "string"
+          },
+          "affected_calls": {
+            "title": "Affected Calls",
+            "type": "integer"
+          },
+          "affected_tenants": {
+            "title": "Affected Tenants",
+            "type": "integer"
+          },
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "diff": {
+            "items": {
+              "$ref": "#/components/schemas/RoutingDiff"
+            },
+            "title": "Diff",
+            "type": "array"
+          },
+          "drift": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Drift",
+            "type": "array"
+          },
+          "impact": {
+            "items": {
+              "$ref": "#/components/schemas/RoutingImpact"
+            },
+            "title": "Impact",
+            "type": "array"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "observed": {
+            "title": "Observed",
+            "type": "string"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/RoutingPolicy"
+          },
+          "previous": {
+            "title": "Previous",
+            "type": "integer"
+          },
+          "restore": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Restore"
+          },
+          "simulation_id": {
+            "title": "Simulation Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "previous",
+          "observed",
+          "restore",
+          "policy",
+          "diff",
+          "drift",
+          "impact",
+          "affected_calls",
+          "affected_tenants",
+          "simulation_id",
+          "actor",
+          "note",
+          "at"
+        ],
+        "title": "RoutingSimulation",
+        "type": "object"
+      },
+      "RoutingSubmission": {
+        "additionalProperties": false,
+        "properties": {
+          "simulation_id": {
+            "exclusiveMinimum": 0.0,
+            "title": "Simulation Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "simulation_id"
+        ],
+        "title": "RoutingSubmission",
+        "type": "object"
+      },
       "RoutingVersion": {
         "properties": {
           "actor": {
             "title": "Actor",
             "type": "string"
+          },
+          "applicant": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applicant"
+          },
+          "approval_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Note"
           },
           "at": {
             "format": "date-time",
@@ -12997,11 +13331,25 @@
           "revision": {
             "title": "Revision",
             "type": "integer"
+          },
+          "simulation_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Simulation Id"
           }
         },
         "required": [
           "revision",
           "actor",
+          "applicant",
+          "approval_note",
+          "simulation_id",
           "note",
           "at",
           "policy"
@@ -24153,7 +24501,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RoutingChange"
+                "$ref": "#/components/schemas/RoutingDecision"
               }
             }
           },
@@ -24182,6 +24530,120 @@
           }
         },
         "summary": "Publish Routing"
+      }
+    },
+    "/api/v1/routing/reject": {
+      "post": {
+        "operationId": "reject_routing_api_v1_routing_reject_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoutingDecision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoutingBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Reject Routing"
+      }
+    },
+    "/api/v1/routing/simulate": {
+      "post": {
+        "operationId": "simulate_routing_api_v1_routing_simulate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoutingChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoutingSimulation"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Simulate Routing"
+      }
+    },
+    "/api/v1/routing/submit": {
+      "post": {
+        "operationId": "submit_routing_api_v1_routing_submit_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoutingSubmission"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoutingBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Submit Routing"
       }
     },
     "/api/v1/sms-blacklist": {
