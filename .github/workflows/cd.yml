@@ -115,7 +115,7 @@ jobs:
           [[ "$digest" == sha256:* ]] || { echo "拿不到镜像摘要"; exit 1; }
           mkdir -p digests && echo "$digest" > "digests/${{ matrix.key }}"
           echo "$REF@$digest" >> "$GITHUB_STEP_SUMMARY"
-      - uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: 签名（按摘要）
         run: cosign sign --yes "$REF@$(cat digests/${{ matrix.key }})"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -139,7 +139,7 @@ jobs:
           path: digests
           merge-multiple: true
       - &cosign
-        uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
       - uses: azure/setup-kubectl@776406bce94f63e41d621b960d78ee25c8b76ede # v4.0.1
       - &verify
