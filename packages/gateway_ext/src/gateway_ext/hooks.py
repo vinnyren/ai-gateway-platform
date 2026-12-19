@@ -165,6 +165,8 @@ class GatewayHooks(CustomLogger):
                 )
             )
             limits = admission.config(self.proxy)
+            if ctx := current.get():
+                await ctx.check(user_api_key_dict, limits)
             if limits.projects:
                 self.project.set(
                     project_budget.ProjectBudget.begin(

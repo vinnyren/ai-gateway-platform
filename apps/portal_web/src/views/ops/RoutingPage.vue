@@ -49,6 +49,15 @@ function describe(key: string) {
 const { can, me } = useStaff()
 const healthLabels = { healthy: '健康', unhealthy: '异常', partial: '部分异常' }
 const client = useQueryClient()
+const endpoints: Schemas['EndpointVersion']['endpoint'][] = ['chat/completions', 'completions', 'messages', 'responses', 'embeddings', 'rerank']
+function addVersion(p: Policy) {
+  const rows = p.admission.endpoints ??= []
+  const endpoint = endpoints.find(path => !rows.some(r => r.endpoint === path))
+  if (endpoint) rows.push({endpoint, v2:'off', tenants:[], sunset:null})
+}
+function setSunset(rule: Schemas['EndpointVersion'], event: Event) {
+  rule.sunset = (event.target as HTMLInputElement).value || null
+}
 const dimensions = {tenant:'租户或部门', key:'令牌', ip:'来源 IP', model:'入口模型'}
 const scopeNames = Object.keys(dimensions) as (keyof typeof dimensions)[]
 const projects = useQuery({
@@ -343,7 +352,35 @@ function newBudget(p: Policy) {
           </div>
         </fieldset>
         <fieldset :disabled="!editable || busy" class="work-panel block-panel">
-          <div class="bar"><h2>项目日预算</h2>
+          <div class="bar"><h2>接口版本与请求幂等</h2>
+            <SButton v-if="editable" size="sm" type="button" variant="outline"
+              :disabled="policy.admission.endpoints?.length === endpoints.length" @click="addVersion(policy)">登记接口</SButton>
+          </div>
+          <p>v1 保持开放。v2 使用相同的请求格式、权限和计费流程，默认关闭。可先为指定部门或客户组织试用，再向全部门户令牌开放。弃用公告会在 v1 响应头返回 Sunset 日期，到期不会自动关闭接口。</p>
+          <div v-for="(version,i) in policy.admission.endpoints" :key="i" class="rule">
+            <div class="fields">
+              <label>接口路径<select v-model="version.endpoint" aria-label="接口路径">
+                <option v-for="path in endpoints" :key="path" :value="path">/v1/{{ path }}</option>
+              </select></label>
+              <label>v2 开放范围<select v-model="version.v2" aria-label="v2 开放范围">
+                <option value="off">关闭</option><option value="pilot">限定试用</option><option value="all">全部门户令牌</option>
+              </select></label>
+              <label>v1 预计弃用日期<input type="date" :value="version.sunset ?? ''" @input="setSunset(version, $event)" /></label>
+            </div>
+            <template v-if="version.v2 === 'pilot'">
+              <div v-for="(_,j) in version.tenants" :key="j" class="fields">
+                <label>部门或客户组织 ID<input v-if="version.tenants" v-model.trim="version.tenants[j]" required maxlength="36" placeholder="填写主体 UUID" /></label>
+                <SButton v-if="editable" type="button" size="sm" variant="ghost" @click="version.tenants?.splice(j,1)">移除试用主体</SButton>
+              </div>
+              <SButton v-if="editable" type="button" size="sm" variant="outline" @click="version.tenants?.push('')">添加试用主体</SButton>
+            </template>
+            <SButton v-if="editable" type="button" size="sm" variant="ghost" @click="policy.admission.endpoints?.splice(i,1)">移除接口登记</SButton>
+          </div>
+          <div class="fields">
+            <label>幂等窗口（秒）<input type="number" v-model.number="policy.admission.idempotency_seconds" min="60" max="86400" required /></label>
+          </div>
+          <p>门户令牌调用时可携带 Idempotency-Key。相同密钥、幂等键、路径和正文重试将返回 409 与原请求状态，不重复执行。更换请求内容须更换幂等键。窗口从请求结束计时。</p>
+          <div class="bar subsection"><h2>项目日预算</h2>
             <SButton v-if="editable" size="sm" type="button" variant="outline"
               :disabled="!Object.keys(projectChoices).some(id => !policy?.admission.projects?.some(p => p.project === id))"
               @click="addProject(policy)">添加项目预算</SButton>

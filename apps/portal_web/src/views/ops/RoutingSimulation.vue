@@ -4,7 +4,7 @@ import type { Schemas } from '../../api/client'
 
 const props = defineProps<{ report: Schemas['RoutingSimulation'] }>()
 const labels: Record<keyof Schemas['RoutingPolicy'], string> = {
-  admission: '入口限流与项目预算', cost_plan: '成本与质量约束', key_rules: '密钥签发规则', strategy: '默认策略', latency_percent: '延迟容差（%）', retries: '同组重试次数', retry_after: '重试间隔（秒）',
+  admission: '接口版本、限流与项目预算', cost_plan: '成本与质量约束', key_rules: '密钥签发规则', strategy: '默认策略', latency_percent: '延迟容差（%）', retries: '同组重试次数', retry_after: '重试间隔（秒）',
   timeout: '超时（秒）', allowed_fails: '允许失败次数', cooldown: '冷却时长（秒）', sticky: '会话亲和',
   weighted: '加权切换', enforce_limits: '部署限流', groups: '路由分组', fallback: '降级链',
   retry_rules: '按异常重试', budgets: '供应商日预算', cache: '缓存后端', cache_ttl: '缓存有效期（秒）',
@@ -16,14 +16,14 @@ const triggers: Record<string, string> = {
 }
 const affected = computed(() => props.report.impact.filter(d => d.affected))
 const fields: Record<string,string> = {
-  ...labels, ...triggers, scope:'维度', scopes:'限流规则', rpm:'每分钟请求', tpm:'每分钟 Token', parallel:'并发',
+  ...labels, ...triggers, endpoints:'接口登记', endpoint:'路径', v2:'v2 范围', tenants:'试用主体', sunset:'预计弃用日期', idempotency_seconds:'幂等窗口（秒）', scope:'维度', scopes:'限流规则', rpm:'每分钟请求', tpm:'每分钟 Token', parallel:'并发',
   projects:'项目预算', project:'项目', daily_micros:'每天微元', wait_ms:'等待毫秒', floor:'质量底线',
   channels:'评分', channel:'渠道', quality:'质量', retry_percent:'预期重试率（%）', name:'组名',
   members:'组成员', model:'模型', count:'次数', error:'异常', kind:'条件', source:'来源', targets:'目标',
   provider:'供应商', daily:'日预算（元）', style:'命名规则', prefix:'前缀', pseudonym:'令牌摘要'
 }
 const values: Record<string,string> = {
-  ...triggers, tenant:'租户或部门', key:'令牌', ip:'来源 IP', model:'入口模型',
+  ...triggers, all:'全部门户令牌', pilot:'限定试用', tenant:'租户或部门', key:'令牌', ip:'来源 IP', model:'入口模型',
   team:'团队', customer_organization:'客户组织', 'simple-shuffle':'加权随机',
   'cost-based-routing':'最低成本', 'latency-based-routing':'最低延迟', 'least-busy':'最少并发',
   priority:'按成员优先级', off:'关闭', none:'无', free:'不限', local:'本地缓存'
@@ -35,7 +35,7 @@ function describe(value: unknown, field = ''): string {
   if (typeof value === 'boolean') return value ? '开启' : '关闭'
   if (value === null || value === '') return '未指定'
   const text = String(value)
-  return ['scope','kind','strategy','style','borrow','split','cache','cache_plan'].includes(field)
+  return ['v2','scope','kind','strategy','style','borrow','split','cache','cache_plan'].includes(field)
     ? values[text] ?? text : text
 }
 function display(value: string, field: string) {

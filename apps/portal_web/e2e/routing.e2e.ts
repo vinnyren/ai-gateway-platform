@@ -92,6 +92,14 @@ test('网关配置仿真、双人审批、路由分组、降级、缓存和预�
   await page.getByLabel('单令牌 TPM 上限').fill('32000')
   await page.getByLabel('单令牌并发上限').fill('6')
   await page.getByLabel('用令牌 ID 摘要替换上游 user').check()
+  await click('登记接口')
+  await page.getByLabel('接口路径').selectOption('messages')
+  await page.getByLabel('v2 开放范围').selectOption('pilot')
+  await click('添加试用主体')
+  await page.getByLabel('部门或客户组织 ID').fill('22222222-2222-4222-8222-222222222222')
+  await page.getByLabel('v1 预计弃用日期').fill('2028-01-01')
+  await page.getByLabel('幂等窗口（秒）').fill('7200')
+  await page.getByLabel('v2 开放范围').selectOption('all')
   await click('添加项目预算')
   await page.getByLabel('项目日上限（微元）').fill('5000000')
   await click('添加限流维度')
@@ -118,7 +126,7 @@ test('网关配置仿真、双人审批、路由分组、降级、缓存和预�
   const next = await save('发布容错策略')
   expect(next.policy).toMatchObject({
     key_rules: { style: 'ascii', prefix: 'svc-', rpm: 120, tpm: 32000, parallel: 6, pseudonym: true },
-    admission: {wait_ms:150, projects:[{daily_micros:5000000}], scopes:[{scope:'ip',rpm:60,parallel:8}]},
+    admission: {idempotency_seconds:7200, endpoints:[{endpoint:'messages',v2:'all',sunset:'2028-01-01'}],wait_ms:150, projects:[{daily_micros:5000000}], scopes:[{scope:'ip',rpm:60,parallel:8}]},
     global_limit: 18, dynamic: true, borrow: ['team'], split: ['key'], saturation: 78,
     cache_plan: 'valkey-semantic', similarity: 93,
     strategy: 'latency-based-routing', weighted: false, sticky: true, cache: 'redis',
@@ -126,7 +134,7 @@ test('网关配置仿真、双人审批、路由分组、降级、缓存和预�
   })
   await expect(page.getByText(/实际用量 0.5/)).toBeVisible()
   await click('编辑策略')
-  for (const label of ['移除分组', '移除重试', '移除降级', '移除预算', '移除项目预算', '移除限流维度']) await click(label)
+  for (const label of ['移除分组', '移除重试', '移除降级', '移除预算', '移除项目预算', '移除接口登记', '移除限流维度']) await click(label)
   await click('取消')
   for (const backend of ['s3', 'gcs', 'redis-semantic', 'valkey-semantic', 'qdrant-semantic']) {
     await click('编辑策略')

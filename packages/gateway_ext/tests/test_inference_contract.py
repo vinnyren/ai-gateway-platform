@@ -144,3 +144,68 @@ async def test_cold_guard_failure_is_closed() -> None:
     with pytest.raises(ProxyException) as error:
         await ModelGuards().read(client, "chat")
     assert error.value.type == "lens_guard_unavailable"
+
+
+async def test_authenticated_version_pilot_and_client_replay(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import os
+    import uuid
+
+    import redis.asyncio as redis
+
+    from gateway_ext import replay
+    from gw_contracts.admission import AdmissionLimits, EndpointVersion
+
+    if not os.getenv("WORKER_TEST_VALKEY_URL"):
+        pytest.skip("需要独立 Valkey")
+    cache = redis.from_url(os.environ["WORKER_TEST_VALKEY_URL"])
+    monkeypatch.setattr(replay, "_shared_client", lambda: cache)
+    tenant = uuid.uuid4()
+    config = AdmissionLimits(
+        endpoints=[
+            EndpointVersion.model_validate(
+                {"endpoint": "messages", "v2": "pilot", "tenants": [tenant], "sunset": "2028-01-01"}
+            )
+        ]
+    )
+    app = FastAPI()
+    app.add_middleware(InferenceContract)
+    reserve = AsyncMock()
+    hooks = GatewayHooks(reserver=reserve)
+    monkeypatch.setattr("gateway_ext.admission.config", lambda _: config)
+    key = {"kind": "internal", "department_id": str(tenant), "token_id": uuid.uuid4().hex}
+
+    @app.post("/v1/messages")
+    async def respond(request: Request) -> JSONResponse:
+        data = await request.json()
+        try:
+            await hooks.async_pre_call_hook(SimpleNamespace(metadata=key), None, data, "messages")
+        except ProxyException as exc:
+            return JSONResponse({"error": str(exc)}, int(exc.code))
+        return JSONResponse({"ok": True})
+
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://local"
+        ) as client:
+            assert "2028" in (await client.post("/v1/messages", json={})).headers["sunset"]
+
+            async def send(model: str) -> httpx.Response:
+                return await client.post(
+                    "/v2/messages", json={"model": model}, headers={"Idempotency-Key": "order"}
+                )
+
+            results = await asyncio.gather(send("chat"), send("chat"))
+            success, duplicate = sorted(results, key=lambda r: r.status_code)
+            assert success.status_code == 200 and success.headers["x-shuheng-api-version"] == "v2"
+            assert duplicate.status_code == 409
+            original = success.headers["x-request-id"]
+            assert duplicate.json()["error"]["original_request_id"] == original
+            assert (await send("chat")).json()["error"]["original_status"] == "200"
+            assert (await send("other")).json()["error"]["code"] == "idempotency_conflict"
+            assert reserve.reserve.await_count == 2
+            key["department_id"] = str(uuid.uuid4())
+            assert (await send("chat")).status_code == 403
+    finally:
+        await cache.aclose()
