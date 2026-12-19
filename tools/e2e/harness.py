@@ -90,6 +90,7 @@ STAFF_ROLES: dict[str, list[str]] = {
     "finance": ["finance"],
     "compliance": ["compliance"],
     "admin": ["platform_admin"],
+    "admin2": ["platform_admin"],
     "auditor": ["auditor"],
     "reviewer": ["compliance"],
 }

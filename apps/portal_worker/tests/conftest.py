@@ -10,7 +10,7 @@
 import asyncio
 import os
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 
 import asyncpg
@@ -104,23 +104,35 @@ async def pg() -> AsyncIterator[AsyncEngine]:
 PORTAL_DIR = Path(__file__).resolve().parents[2] / "portal_api"
 
 
-@pytest.fixture
-async def portal_db() -> AsyncIterator[AsyncEngine]:
-    """独立数据库，执行门户的全部迁移（结算依赖账本的约束与触发器，不能只建部分表）。"""
-    name = f"worker_p_{uuid.uuid4().hex[:8]}"
+@pytest.fixture(scope="session")
+def migrated_portal() -> Iterator[str]:
+    """和门户测试使用同一隔离方式。每个测试克隆一次已完整迁移的空库。"""
+    name = f"worker_tpl_{uuid.uuid4().hex[:8]}"
     try:
-        await _pg_admin(f'CREATE DATABASE "{name}"')
+        asyncio.run(_pg_admin(f'CREATE DATABASE "{name}"'))
     except (OSError, asyncpg.PostgresError) as exc:
         _unavailable("PostgreSQL", exc)
+    try:
+        base = POSTGRES_URL.rsplit("/", 1)[0].replace("postgresql://", "postgresql+asyncpg://", 1)
+        cfg = Config(str(PORTAL_DIR / "alembic.ini"))
+        cfg.attributes["database_url"] = f"{base}/{name}"
+        command.upgrade(cfg, "head")
+        yield name
+    finally:
+        asyncio.run(_pg_admin(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+
+
+@pytest.fixture
+async def portal_db(migrated_portal: str) -> AsyncIterator[AsyncEngine]:
+    name = f"worker_p_{uuid.uuid4().hex[:8]}"
+    await _pg_admin(f'CREATE DATABASE "{name}" TEMPLATE "{migrated_portal}"')
     base = POSTGRES_URL.rsplit("/", 1)[0].replace("postgresql://", "postgresql+asyncpg://", 1)
-    cfg = Config(str(PORTAL_DIR / "alembic.ini"))
-    cfg.attributes["database_url"] = f"{base}/{name}"
-    # alembic 的 env 自己跑事件循环，放到线程里执行
-    await asyncio.to_thread(command.upgrade, cfg, "head")
     engine = create_async_engine(f"{base}/{name}")
-    yield engine
-    await engine.dispose()
-    await _pg_admin(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+    try:
+        yield engine
+    finally:
+        await engine.dispose()
+        await _pg_admin(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
 
 
 @pytest.fixture
