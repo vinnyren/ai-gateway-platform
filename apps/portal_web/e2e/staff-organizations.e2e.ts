@@ -14,10 +14,12 @@ test('合规签核更新、撤销自动关停、补签和主动开关开户', as
   const retention = page.locator('div').filter({ has: page.getByText('调用内容留存期限法务确认', { exact: true }) })
     .filter({ has: button(page, '更新签核') }).last()
   const update = await open(retention, '更新签核')
+  await update.getByLabel('有效至').fill('2098-01-01T00:00')
   await update.getByLabel('凭据').fill('E2E-法务复核')
   await numberField(update, '数值', 6)
   await submit(update, '复核留存期限')
   await expect(retention).toContainText('E2E-法务复核')
+  await expect(retention).toContainText('2098')
   try {
     await submit(await open(retention, '撤销'), '待复核')
     await expect(page.getByText('未开放客户开户')).toBeVisible()

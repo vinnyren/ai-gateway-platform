@@ -155,6 +155,10 @@ def state(channel: Channel) -> dict[str, Any]:
         "upstream_model": channel.upstream_model,
         "base_url": channel.base_url,
         "has_secret": channel.secret_sealed is not None,
+        "secret_version": channel.secret_version or 0,
+        "secret_expires_at": channel.secret_expires_at.isoformat()
+        if channel.secret_expires_at
+        else None,
         "weight": channel.weight,
         "priority": channel.priority,
         "status": channel.status.value,
@@ -273,6 +277,10 @@ async def project(
             binding.observed = binding.read_at = None
         try:
             if channel.status is ChannelStatus.ACTIVE:
+                if channel.secret_expires_at and channel.secret_expires_at <= datetime.now(UTC):
+                    if not verify_only:
+                        await admin.delete_deployment(channel.name)
+                    raise ChannelError(409, "渠道凭据已到期，需轮换后重新投影")
                 if channel.secret_sealed is not None and box is None:
                     raise ChannelError(503, "channel KEK is not configured")
                 secret = box.open(channel) if box is not None else None

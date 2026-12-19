@@ -559,3 +559,40 @@ async def test_channel_alias_and_protocol_guardrails(
     url = endpoint + "/" + r.json()["id"]
     for patch in ({"dimensions": None}, {"max_documents": 12}):
         assert (await client.patch(url, json=patch, headers=ops)).status_code == 422
+
+
+async def test_expired_channel_removed_and_rotated(
+    client: httpx.AsyncClient,
+    litellm: FakeLiteLLM,
+    staff: dict[str, dict[str, str]],
+    sessionmaker: async_sessionmaker[AsyncSession],
+    settings: Settings,
+) -> None:
+    import uuid
+    from datetime import UTC, datetime
+
+    config = (await client.post("/api/v1/channels", json=_official(), headers=staff["ops"])).json()
+    assert config["secret_version"] == 1
+    target = f"/api/v1/channels/{config['id']}/secret"
+    denied = await client.put(
+        target,
+        json={"secret": "fixture", "expires_at": "2000-01-01T00:00:00Z"},
+        headers=staff["ops"],
+    )
+    assert denied.status_code == 422
+    async with sessionmaker.begin() as s:
+        record = await s.get(Channel, uuid.UUID(config["id"]))
+        assert record
+        record.secret_expires_at = datetime(2000, 1, 1, tzinfo=UTC)
+    err = await channels.project_all(
+        sessionmaker, litellm.admin(), channels.SecretBox.from_settings(settings)
+    )
+    assert "到期" in err["ds-official"] and "ds-official" not in litellm.deployments
+    resp = await client.put(
+        target,
+        json={"secret": "fixture-renewed", "expires_at": "2098-01-01T00:00:00Z"},
+        headers=staff["ops"],
+    )
+    assert resp.status_code < 300 and "fixture-renewed" not in resp.text
+    detail = await client.get(target.removesuffix("/secret"), headers=staff["ops"])
+    assert detail.json()["secret_version"] == 2 and "ds-official" in litellm.deployments

@@ -729,6 +729,7 @@ class UsageRecordOut(_Out):
 
 
 class ChecklistItemOut(BaseModel):
+    expires_at: AwareDatetime | None = None
     key: str
     title: str
     reference_hint: str
@@ -752,6 +753,7 @@ class ChecklistOut(BaseModel):
 
 
 class SignoffIn(NoteIn):
+    expires_at: AwareDatetime | None = None
     reference: str = Field(min_length=1, max_length=200)
     value: int | None = Field(default=None, ge=1, le=120)
 
@@ -844,10 +846,13 @@ class ChannelPatch(ChannelLimits):
 
 
 class ChannelSecretIn(BaseModel):
+    expires_at: AwareDatetime | None = None
     secret: str = Field(min_length=1, max_length=4096)
 
 
 class ChannelOut(_Out):
+    secret_expires_at: datetime | None = None
+    secret_version: int = 0
     model_kind: ModelKind
     rpm: int | None
     tpm: int | None

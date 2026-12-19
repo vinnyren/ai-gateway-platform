@@ -24,9 +24,11 @@ const refresh = () =>
     queryClient.invalidateQueries({ queryKey: ['onboarding'] })
   ])
 
+const expires = ref('')
 const reference = ref('')
 const value = ref<number | null>(null)
 function prepare(item: Item) {
+  expires.value = item.expires_at ? new Date(new Date(item.expires_at).getTime() + 28800000).toISOString().slice(0, 19) : ''
   reference.value = item.reference ?? ''
   value.value = item.value ?? null
 }
@@ -34,7 +36,7 @@ async function sign(item: Item, note: string) {
   await unwrap(
     api.PUT('/api/v1/compliance/checklist/{item}', {
       params: { path: { item: item.key } },
-      body: { note, reference: reference.value.trim(), value: item.numeric ? value.value : null }
+      body: { note, expires_at: expires.value ? expires.value + '+08:00' : null, reference: reference.value.trim(), value: item.numeric ? value.value : null }
     })
   )
   await refresh()
@@ -95,6 +97,7 @@ async function setOnboarding(enabled: boolean, note: string) {
             <div><span class="text-muted-foreground">凭据：</span>{{ item.reference }}</div>
             <div v-if="item.numeric"><span class="text-muted-foreground">数值：</span>{{ item.value }}</div>
             <div><span class="text-muted-foreground">签核：</span><code class="text-xs">{{ item.signed_by }}</code> · {{ formatTime(item.signed_at) }}</div>
+            <div v-if="item.expires_at" :class="Date.parse(item.expires_at) <= Date.now() + 2592000000 ? 'text-warning' : ''">{{ Date.parse(item.expires_at) <= Date.now() ? '已过期，暂停开户' : '有效至' }} · {{ formatTime(item.expires_at) }}</div>
             <div v-if="item.note"><span class="text-muted-foreground">备注：</span>{{ item.note }}</div>
           </template>
           <div v-else class="text-muted-foreground">{{ item.reference_hint }}</div>
@@ -108,6 +111,7 @@ async function setOnboarding(enabled: boolean, note: string) {
               @open="prepare(item)"
             >
               <label class="flex flex-col gap-1 text-sm">凭据（编号、文件名或链接）<SInput v-model="reference" :maxlength="500" /></label>
+              <label class="flex flex-col gap-1 text-sm">有效至（北京时间，留空长期有效）<input type="datetime-local" step="1" v-model="expires" /></label>
               <label v-if="item.numeric" class="flex flex-col gap-1 text-sm">数值<SInputNumber v-model="value" :min="0" /></label>
             </ActionDialog>
             <ActionDialog

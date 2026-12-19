@@ -2239,6 +2239,23 @@
             ],
             "title": "Rpm"
           },
+          "secret_expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Secret Expires At"
+          },
+          "secret_version": {
+            "default": 0,
+            "title": "Secret Version",
+            "type": "integer"
+          },
           "status": {
             "title": "Status",
             "type": "string"
@@ -2493,6 +2510,18 @@
       },
       "ChannelSecretIn": {
         "properties": {
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
           "secret": {
             "maxLength": 4096,
             "minLength": 1,
@@ -2536,6 +2565,18 @@
       },
       "ChecklistItemOut": {
         "properties": {
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
           "key": {
             "title": "Key",
             "type": "string"
@@ -5732,6 +5773,169 @@
           "until"
         ],
         "title": "HoldIn",
+        "type": "object"
+      },
+      "Incident": {
+        "properties": {
+          "acknowledged_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Acknowledged At"
+          },
+          "action_hint": {
+            "title": "Action Hint",
+            "type": "string"
+          },
+          "escalate": {
+            "title": "Escalate",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "last_at": {
+            "format": "date-time",
+            "title": "Last At",
+            "type": "string"
+          },
+          "muted_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Muted Until"
+          },
+          "occurrences": {
+            "title": "Occurrences",
+            "type": "integer"
+          },
+          "opened_at": {
+            "format": "date-time",
+            "title": "Opened At",
+            "type": "string"
+          },
+          "owner": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner"
+          },
+          "recovered_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recovered At"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "integer"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "task",
+          "opened_at",
+          "last_at",
+          "recovered_at",
+          "occurrences",
+          "run_id",
+          "owner",
+          "acknowledged_at",
+          "muted_until",
+          "version",
+          "escalate",
+          "state",
+          "action_hint"
+        ],
+        "title": "Incident",
+        "type": "object"
+      },
+      "IncidentAction": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "ack",
+              "mute",
+              "resume",
+              "threshold"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "note": {
+            "maxLength": 240,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Note",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "maximum": 1440.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          },
+          "version": {
+            "exclusiveMinimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "action",
+          "note"
+        ],
+        "title": "IncidentAction",
         "type": "object"
       },
       "IncidentIn": {
@@ -15219,6 +15423,18 @@
       },
       "SignoffIn": {
         "properties": {
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
           "note": {
             "maxLength": 2000,
             "minLength": 1,
@@ -25412,6 +25628,81 @@
           }
         },
         "summary": "Set Onboarding"
+      }
+    },
+    "/api/v1/operations/incidents": {
+      "get": {
+        "operationId": "incidents_api_v1_operations_incidents_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Incident"
+                  },
+                  "title": "Response Incidents Api V1 Operations Incidents Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Incidents"
+      }
+    },
+    "/api/v1/operations/incidents/{incident_id}": {
+      "post": {
+        "operationId": "handle_incident_api_v1_operations_incidents__incident_id__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "incident_id",
+            "required": true,
+            "schema": {
+              "title": "Incident Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IncidentAction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "integer"
+                  },
+                  "title": "Response Handle Incident Api V1 Operations Incidents  Incident Id  Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Handle Incident"
       }
     },
     "/api/v1/operations/services": {

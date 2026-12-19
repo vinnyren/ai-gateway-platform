@@ -2820,6 +2820,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/operations/incidents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Incidents */
+        get: operations["incidents_api_v1_operations_incidents_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/incidents/{incident_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Handle Incident */
+        post: operations["handle_incident_api_v1_operations_incidents__incident_id__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/operations/services": {
         parameters: {
             query?: never;
@@ -4585,6 +4619,13 @@ export interface components {
             provider: string;
             /** Rpm */
             rpm: number | null;
+            /** Secret Expires At */
+            secret_expires_at?: string | null;
+            /**
+             * Secret Version
+             * @default 0
+             */
+            secret_version: number;
             /** Status */
             status: string;
             /** Timeout Seconds */
@@ -4640,6 +4681,8 @@ export interface components {
         };
         /** ChannelSecretIn */
         ChannelSecretIn: {
+            /** Expires At */
+            expires_at?: string | null;
             /** Secret */
             secret: string;
         };
@@ -4657,6 +4700,8 @@ export interface components {
         };
         /** ChecklistItemOut */
         ChecklistItemOut: {
+            /** Expires At */
+            expires_at?: string | null;
             /** Key */
             key: string;
             /** Note */
@@ -5724,6 +5769,59 @@ export interface components {
              * Format: date
              */
             until: string;
+        };
+        /** Incident */
+        Incident: {
+            /** Acknowledged At */
+            acknowledged_at: string | null;
+            /** Action Hint */
+            action_hint: string;
+            /** Escalate */
+            escalate: number;
+            /** Id */
+            id: number;
+            /** Label */
+            label: string;
+            /**
+             * Last At
+             * Format: date-time
+             */
+            last_at: string;
+            /** Muted Until */
+            muted_until: string | null;
+            /** Occurrences */
+            occurrences: number;
+            /**
+             * Opened At
+             * Format: date-time
+             */
+            opened_at: string;
+            /** Owner */
+            owner: string | null;
+            /** Recovered At */
+            recovered_at: string | null;
+            /** Run Id */
+            run_id: number;
+            /** State */
+            state: string;
+            /** Task */
+            task: string;
+            /** Version */
+            version: number;
+        };
+        /** IncidentAction */
+        IncidentAction: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "ack" | "mute" | "resume" | "threshold";
+            /** Note */
+            note: string;
+            /** Value */
+            value?: number | null;
+            /** Version */
+            version: number;
         };
         /** IncidentIn */
         IncidentIn: {
@@ -9156,6 +9254,8 @@ export interface components {
         };
         /** SignoffIn */
         SignoffIn: {
+            /** Expires At */
+            expires_at?: string | null;
             /** Note */
             note: string;
             /** Reference */
@@ -15543,6 +15643,63 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OnboardingOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    incidents_api_v1_operations_incidents_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Incident"][];
+                };
+            };
+        };
+    };
+    handle_incident_api_v1_operations_incidents__incident_id__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                incident_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IncidentAction"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: number;
+                    };
                 };
             };
             /** @description Validation Error */

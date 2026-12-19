@@ -8,6 +8,7 @@ import type { Schemas } from '../../api/client'
 import { formatMicros, formatTime } from '../../format'
 import ActionDialog from '../../staff/ActionDialog.vue'
 import { useStaff } from '../../staff/perms'
+import IncidentDesk from './IncidentDesk.vue'
 import ProbeResults from './ProbeResults.vue'
 
 type Job = Schemas['TaskStatus']
@@ -114,6 +115,7 @@ const retryLabel = (j: Job) => {
         <Icon icon="lucide:refresh-cw" />刷新
       </SButton>
     </div>
+    <IncidentDesk />
     <SAlert v-if="services.isError.value" color="destructive" :description="errorText(services.error.value)" />
     <div v-else class="services">
       <span v-if="!portal.isPending.value">

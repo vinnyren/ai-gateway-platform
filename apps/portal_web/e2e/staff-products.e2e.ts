@@ -177,10 +177,13 @@ test('渠道创建、筛选、编辑、写入凭证、健康、停启与归档',
   await expect(channel).not.toContainText('example.invalid')
   const secret = await open(channel, '设置密钥')
   await expect(button(secret, '保存')).toBeDisabled()
+  await secret.getByLabel('到期时间').fill('2098-01-01T00:00')
   await secret.getByLabel('API 密钥').fill('synthetic-e2e-placeholder')
   const response = await submit(secret, undefined, '保存')
   expect(await response.text()).not.toContain('synthetic-e2e-placeholder')
   await expect(channel).not.toContainText('未设置密钥')
+  await expect(channel).toContainText('凭据 v1')
+  await expect(channel).toContainText('轮换期限')
   const [latest] = await Promise.all([
     page.waitForResponse(r => /\/api\/v1\/channels\/[^/]+$/.test(r.url()) && r.request().method() === 'GET'),
     button(channel, '健康').click()

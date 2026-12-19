@@ -307,6 +307,7 @@ class ComplianceSignoff(Base):
     """
 
     __tablename__ = "compliance_signoff"
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     item: Mapped[str] = mapped_column(String(50), primary_key=True)
     # 证照编号、备案号、协议版本或合同编号
@@ -1070,6 +1071,8 @@ class Channel(Base):
     """
 
     __tablename__ = "channel"
+    secret_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    secret_version: Mapped[int] = mapped_column(Integer, server_default="0", default=0)
     __table_args__ = (
         CheckConstraint(
             "model_kind IN ('large_chat', 'small_chat', 'embedding', 'rerank')",

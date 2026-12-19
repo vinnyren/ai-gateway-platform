@@ -127,3 +127,29 @@ async def test_payment_day(
     monkeypatch.setattr(maintenance, "reconcile_payments", run)
     assert await maintenance.retry_checks(Settings(database_url=database_url)) == 1
     assert days == [date(2026, 1, 1)]
+
+
+async def test_incident_idempotence_and_auto_recovery(
+    client: httpx.AsyncClient, sessionmaker: Sessions, idp: FakeIdP
+) -> None:
+    path = "/api/v1/operations/incidents"
+    admin = idp.headers("duty", ["platform_admin"])
+    viewer = idp.headers("readonly", ["auditor"])
+    await seed(sessionmaker)
+    await seed(sessionmaker)
+    (row,) = (await client.get(path, headers=viewer)).json()
+    assert row["occurrences"] == 2 and row["state"] == "警告"
+    endpoint = f"{path}/{row['id']}"
+    command = {"version": row["version"], "action": "ack", "note": "跟进"}
+    assert (await client.post(endpoint, headers=viewer, json=command)).status_code == 403
+    assert (await client.post(endpoint, headers=admin, json=command)).status_code == 200
+    assert (await client.post(endpoint, headers=admin, json=command)).status_code == 409
+    await seed(sessionmaker)
+    (current,) = (await client.get(path, headers=admin)).json()
+    assert current["owner"] == "duty" and current["state"] == "严重"
+    await seed(sessionmaker, code=0)
+    (done,) = (await client.get(path, headers=admin)).json()
+    assert done["state"] == "已恢复"
+    await seed(sessionmaker)
+    newer, prior = (await client.get(path, headers=viewer)).json()
+    assert newer["owner"] is None and prior["id"] == row["id"]

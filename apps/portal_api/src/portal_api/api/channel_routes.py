@@ -135,6 +135,7 @@ async def create_channel(
     except ChannelRuleError as exc:
         raise _http(exc) from exc
     if body.secret is not None:
+        channel.secret_version = 1
         channel.secret_kek, channel.secret_sealed = _box(request).seal(channel.id, body.secret)
     session.add(channel)
     try:
@@ -235,7 +236,11 @@ async def rotate_secret(
         raise HTTPException(status.HTTP_409_CONFLICT, "archived channels cannot be changed")
     if await session.get(ReleaseBinding, channel_id):
         raise HTTPException(409, "请通过共享连接轮换密钥")
+    if body.expires_at is not None and body.expires_at <= datetime.now(UTC):
+        raise HTTPException(422, "渠道凭据到期时间必须在将来")
     had_secret = channel.secret_sealed is not None
+    channel.secret_expires_at = body.expires_at
+    channel.secret_version += 1
     channel.secret_kek, channel.secret_sealed = _box(request).seal(channel.id, body.secret)
     channel.updated_at = datetime.now(UTC)
     await audit.append(

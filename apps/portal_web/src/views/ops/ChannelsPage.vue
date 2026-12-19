@@ -141,9 +141,10 @@ const saveEdit = (c: Channel, note: string) =>
     ...(edit.base_url.trim() ? { base_url: edit.base_url.trim() } : { clear_base_url: c.base_url !== null }),
     note: note || null
   })
+const secretEnd = ref('')
 const secret = ref('')
 async function setSecret(c: Channel) {
-  await unwrap(api.PUT('/api/v1/channels/{channel_id}/secret', { params: { path: { channel_id: c.id } }, body: { secret: secret.value } }))
+  await unwrap(api.PUT('/api/v1/channels/{channel_id}/secret', { params: { path: { channel_id: c.id } }, body: { secret: secret.value, expires_at: secretEnd.value ? secretEnd.value + '+08:00' : null } }))
   secret.value = ''
   await refresh()
 }
@@ -233,6 +234,8 @@ const columns = [
           <span>{{ row.provider }} · {{ row.upstream_model }}</span>
           <span v-if="row.base_url" class="text-xs text-muted-foreground">{{ row.base_url }}</span>
           <span v-if="!row.has_secret" class="text-xs text-warning">未设置密钥</span>
+          <span v-else-if="row.secret_version" class="block text-xs">凭据 v{{ row.secret_version }}</span>
+          <div v-if="row.secret_expires_at" class="text-xs" :class="Date.parse(row.secret_expires_at) < Date.now() + 604800000 ? 'text-warning' : ''">{{ Date.parse(row.secret_expires_at) <= Date.now() ? '凭据已到期' : '轮换期限' }} · {{ new Date(row.secret_expires_at).toLocaleString() }}</div>
         </div>
       </template>
       <template #weight="{ row }">
@@ -289,8 +292,9 @@ const columns = [
               description="新密钥会覆盖旧密钥，且之后无法查看。"
               :ready="secret.length > 0"
               :action="() => setSecret(row)"
-              @open="secret = ''"
+              @open="secret = ''; secretEnd = ''"
             >
+              <label class="flex flex-col text-sm">到期时间（北京时间，选填）<input type="datetime-local" v-model="secretEnd"/></label>
               <SInput v-model="secret" type="password" autocomplete="off" aria-label="API 密钥" />
             </ActionDialog>
             <ActionDialog
