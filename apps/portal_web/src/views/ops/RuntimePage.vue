@@ -1,0 +1,350 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { Icon } from '@iconify/vue'
+import { useQuery } from '@tanstack/vue-query'
+
+import { api, errorText, unwrap } from '../../api/client'
+import type { Schemas } from '../../api/client'
+import { formatMicros, formatTime } from '../../format'
+import ActionDialog from '../../staff/ActionDialog.vue'
+import { useStaff } from '../../staff/perms'
+import ProbeResults from './ProbeResults.vue'
+
+type Job = Schemas['TaskStatus']
+const { can } = useStaff()
+const jobs = useQuery({
+  queryKey: ['operations-tasks'],
+  queryFn: () => unwrap(api.GET('/api/v1/operations/tasks')),
+  refetchInterval: 30000
+})
+const portal = useQuery({
+  queryKey: ['operations-portal'],
+  queryFn: () => unwrap(api.GET('/healthz')),
+  retry: false,
+  refetchInterval: 60000
+})
+const services = useQuery({
+  queryKey: ['operations-services'],
+  queryFn: () => unwrap(api.GET('/api/v1/operations/services')),
+  refetchInterval: 60000,
+  retry: false
+})
+function refresh() {
+  void Promise.all([jobs.refetch(), services.refetch(), portal.refetch()])
+}
+const selected = ref('')
+const detail = computed(() => jobs.data.value?.find((r) => r.task === selected.value))
+const history = useQuery({
+  queryKey: ['operations-history', selected],
+  queryFn: () =>
+    unwrap(
+      api.GET('/api/v1/operations/tasks/{task}/history', {
+        params: { path: { task: selected.value }, query: { limit: 200 } }
+      })
+    ),
+  enabled: computed(() => !!selected.value),
+  refetchInterval: 30000
+})
+const labels: Record<string, string> = {
+  ok: '正常',
+  failed: '失败或有差异',
+  stale: '已超时',
+  queued: '排队中',
+  unknown: '未上报'
+}
+const filters = [
+  { key: 'all', title: '全部任务', icon: 'lucide:layers-3' },
+  { key: 'issue', title: '待处理', icon: 'lucide:circle-alert' },
+  { key: 'ok', title: '正常', icon: 'lucide:circle-check' },
+  { key: 'queued', title: '排队中', icon: 'lucide:clock-3' },
+  { key: 'unknown', title: '未上报', icon: 'lucide:circle-dashed' }
+]
+const byState = (s: string) =>
+  (jobs.data.value ?? []).filter(
+    (j) => s === 'all' || (s === 'issue' ? ['failed', 'stale'].includes(j.state) : j.state === s)
+  )
+const mode = ref('all')
+const search = ref('')
+const priority = ['failed', 'stale', 'queued', 'ok', 'unknown']
+const rows = computed(() =>
+  byState(mode.value)
+    .filter((j) => [j.task, j.label, j.group].some((v) => v.includes(search.value.trim().toLowerCase())))
+    .sort((a, b) => priority.indexOf(a.state) - priority.indexOf(b.state))
+)
+const message = ref('')
+async function retry(j: Job, note: string) {
+  if (!j.latest) return
+  const result = await unwrap(
+    api.POST('/api/v1/operations/tasks/{task}/retry', {
+      params: { path: { task: j.task } },
+      body: { run_id: j.latest.id, note }
+    })
+  )
+  message.value = `${j.label}已加入队列，重试编号 ${result.id}。可在运行历史查看结果。`
+  await jobs.refetch()
+}
+
+const columns = [
+  { accessorKey: 'label', header: '任务名称' },
+  { accessorKey: 'group', header: '业务范围' },
+  { accessorKey: 'state', header: '任务状态' },
+  { accessorKey: 'latest', header: '最近结束时间' },
+  { accessorKey: 'retry', header: '最近重试' },
+  { accessorKey: 'task', header: '操作' }
+]
+const retryLabel = (j: Job) => {
+  if (!j.retry) return '—'
+  if (!j.retry.finished_at) return '已提交'
+  return j.retry.exit_code === 0 ? '复核通过' : j.retry.exit_code === 2 ? '新记录已覆盖' : '复核失败'
+}
+</script>
+
+<template>
+  <section class="flex flex-col gap-4">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h1>运行中心</h1>
+        <p class="text-sm text-muted-foreground">任务每 30 秒刷新。服务检查不调用模型。</p>
+      </div>
+      <SButton
+        variant="outline"
+        :loading="jobs.isFetching.value || services.isFetching.value"
+        @click="refresh"
+      >
+        <Icon icon="lucide:refresh-cw" />刷新
+      </SButton>
+    </div>
+    <SAlert v-if="services.isError.value" color="destructive" :description="errorText(services.error.value)" />
+    <div v-else class="services">
+      <span v-if="!portal.isPending.value">
+        <i :class="{ down: portal.isError.value || portal.data.value?.status !== 'ok' }" />门户 API
+        <small>{{ !portal.isError.value && portal.data.value?.status === 'ok' ? '在线' : '未响应' }}</small>
+      </span>
+      <span v-for="s in services.data.value" :key="s.name">
+        <i :class="{ down: !s.available }" />{{ s.name }}
+        <small>{{ s.available ? s.elapsed_ms + ' ms' : '连接失败' }}</small>
+      </span>
+      <span v-if="services.isPending.value">正在检查服务连接…</span>
+    </div>
+    <SAlert v-if="jobs.isError.value" color="destructive" :description="errorText(jobs.error.value)" />
+    <SSpinner v-if="jobs.isPending.value" />
+    <template v-else-if="jobs.data.value">
+      <div class="signals" role="group" aria-label="任务状态筛选">
+        <button v-for="s in filters" :key="s.key" :aria-pressed="mode === s.key" :class="s.key" @click="mode = s.key">
+          <span><Icon :icon="s.icon" />{{ s.title }}</span
+          ><strong>{{ byState(s.key).length }}</strong>
+        </button>
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <SInput v-model="search" placeholder="搜索任务名称或业务范围" aria-label="搜索任务" class="w-64" clearable />
+        <span class="text-xs text-muted-foreground">未上报可能表示尚未启用或首次运行未完成</span>
+      </div>
+      <SAlert v-if="message" color="success" :description="message" />
+      <STable
+        class="runtime-list"
+        :columns="columns"
+        :data="rows"
+        :row-key="(row: Job) => row.task"
+        :multiple="false"
+      >
+        <template #label="{ row }">
+          <strong>{{ row.label }}</strong
+          ><code class="block text-xs text-muted-foreground">{{ row.task }}</code>
+        </template>
+        <template #state="{ row }">
+          <STag
+            size="sm"
+            variant="soft"
+            :color="
+              row.state === 'ok'
+                ? 'success'
+                : row.state === 'failed'
+                  ? 'destructive'
+                  : row.state === 'stale'
+                    ? 'warning'
+                    : 'secondary'
+            "
+            :content="labels[row.state]"
+          />
+        </template>
+        <template #latest="{ row }">{{ formatTime(row.latest?.finished_at) }}</template>
+        <template #retry="{ row }">{{ retryLabel(row) }}</template>
+        <template #task="{ row }">
+          <SButton size="sm" variant="ghost" @click="selected = row.task">运行历史</SButton>
+          <ActionDialog
+            v-if="row.retryable && can('maintenance:retry')"
+            label="重试"
+            :title="'重试' + row.label"
+            description="只读复核，结果单独记录。不会修改余额、执行退款或覆盖定时任务告警。"
+            confirm-text="提交重试"
+            :action="(note) => retry(row, note)"
+          />
+        </template>
+      </STable>
+    </template>
+    <ProbeResults v-if="can('channel:manage_experiment')" />
+    <SDrawer
+      :open="!!detail"
+      :title="detail?.label + ' · 运行历史'"
+      side="right"
+      :show-confirm="false"
+      :show-fullscreen="false"
+      class="w-full sm:max-w-xl"
+      @update:open="
+        (v: boolean) => {
+          if (!v) selected = ''
+        }
+      "
+    >
+      <div v-if="detail" class="grid gap-3 text-sm">
+        <p>{{ detail.minutes ? '超时阈值 ' + detail.minutes + ' 分钟' : '人工任务' }} · 最多保留最近 200 条</p>
+        <p>最近成功时间 {{ formatTime(detail.latest?.last_success_at) }}</p>
+        <p v-if="detail.retry">
+          重试 #{{ detail.retry.id }} · {{ retryLabel(detail) }} ·
+          {{ formatTime(detail.retry.finished_at ?? detail.retry.requested_at) }}
+        </p>
+        <SAlert v-if="history.isError.value" color="destructive" :description="errorText(history.error.value)" />
+        <SSpinner v-else-if="history.isPending.value" />
+        <SEmpty v-else-if="!history.data.value?.length" title="暂无运行记录" />
+        <article v-for="r in history.data.value" :key="r.id" class="border-t py-3">
+          <strong>#{{ r.id }} · 退出码 {{ r.exit_code }}</strong>
+          <p>{{ formatTime(r.started_at) }} 至 {{ formatTime(r.finished_at) }}</p>
+          <p v-if="r.differences != null">
+            差异 {{ r.differences }} 条
+            <span v-if="r.difference_micros != null">· {{ formatMicros(r.difference_micros) }}</span>
+          </p>
+        </article>
+      </div>
+    </SDrawer>
+  </section>
+</template>
+
+<style scoped>
+.services,
+.services span,
+.signals span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.services {
+  flex-wrap: wrap;
+  gap: 10px 24px;
+  font-size: 13px;
+}
+.services i {
+  width: 7px;
+  height: 7px;
+  background: #0c956c;
+  border-radius: 50%;
+}
+.services .down {
+  background: #cf3847;
+}
+.services small {
+  font:
+    12px ui-monospace,
+    monospace;
+  color: hsl(var(--muted-foreground));
+}
+.signals {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 12px;
+}
+.signals button {
+  padding: 16px 19px;
+  border: 1px solid hsl(var(--border));
+  background: white;
+  border-radius: 12px;
+  text-align: left;
+  transition: 0.15s;
+}
+.signals button:hover,
+.signals button[aria-pressed='true'] {
+  border-color: hsl(var(--primary));
+  background: var(--tint);
+}
+.signals span {
+  font-size: 14px;
+  color: hsl(var(--muted-foreground));
+}
+.signals strong {
+  display: block;
+  margin-top: 6px;
+  font-size: 26px;
+  line-height: 1.25;
+  font-weight: 600;
+}
+.signals .issue svg,
+.signals .issue strong {
+  color: #be4340;
+}
+.signals .ok svg {
+  color: #00835d;
+}
+@media (max-width: 760px) {
+  .signals {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+  }
+  .signals button {
+    padding: 10px;
+  }
+  .signals span {
+    font-size: 13px;
+    gap: 3px;
+  }
+  .signals strong {
+    font-size: 20px;
+  }
+}
+@media (max-width: 760px) {
+  .runtime-list :deep(table),
+  .runtime-list :deep(tbody) {
+    display: block;
+    width: 100%;
+  }
+  .runtime-list :deep(thead) {
+    display: none;
+  }
+  .runtime-list :deep(tr) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px 6px;
+    padding: 14px;
+    border-bottom: 1px solid hsl(var(--border));
+  }
+  .runtime-list :deep(tr td) {
+    border: 0;
+    padding: 0;
+    min-width: 0;
+    width: auto !important;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .runtime-list :deep(tr td:nth-child(3)) {
+    grid-area: 1/2;
+    text-align: right;
+  }
+  .runtime-list :deep(tr td:nth-child(2)) {
+    grid-area: 2/1;
+    color: hsl(var(--muted-foreground));
+    font-size: 13px;
+  }
+  .runtime-list :deep(tr td:nth-child(4)) {
+    grid-area: 3/1/4/3;
+    font-size: 13px;
+  }
+  .runtime-list :deep(tr td:nth-child(5)) {
+    display: none;
+  }
+  .runtime-list :deep(tr td:nth-child(6)) {
+    grid-area: 3/2;
+    justify-self: end;
+  }
+  .runtime-list :deep(tr td button) {
+    min-height: 32px;
+  }
+}
+</style>

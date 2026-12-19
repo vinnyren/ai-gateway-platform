@@ -15,7 +15,7 @@ type Approval = Schemas['ApprovalItemOut']
 type Status = Schemas['ApprovalStatus']
 
 const queryClient = useQueryClient()
-const { me } = useStaff()
+const { me, can } = useStaff()
 
 const status = ref<Status | 'all'>('pending')
 const approvals = useQuery({
@@ -46,6 +46,19 @@ async function cancel(a: Approval) {
 const mine = (a: Approval) => a.maker === me.data.value?.subject
 const detail = ref<Approval | null>(null)
 
+const loadError = ref('')
+async function showDetail(row: Approval) {
+  loadError.value = ''
+  try {
+    // 部门申请人可能仅有本人列表读取权，只有显式审批读取权才额外请求快照。
+    detail.value = can('approval:read')
+      ? { ...row, ...await unwrap(api.GET('/api/v1/approvals/{approval_id}', path(row))) }
+      : row
+  } catch (error) {
+    loadError.value = errorText(error)
+  }
+}
+
 const columns = [
   { accessorKey: 'type', header: '类型' },
   { accessorKey: 'reason', header: '申请理由' },
@@ -72,6 +85,7 @@ const tabs = [
     </div>
     <SSelect v-model="status" :items="tabs" class="w-36" aria-label="状态" />
     <SAlert v-if="approvals.isError.value" color="destructive" :description="errorText(approvals.error.value)" />
+    <SAlert v-if="loadError" color="destructive" :description="loadError" />
     <STable :columns="columns" :data="approvals.data.value ?? []" :row-key="(row: Approval) => row.id" :multiple="false">
       <template #type="{ row }">
         <div class="flex flex-col">
@@ -90,7 +104,7 @@ const tabs = [
       </template>
       <template #id="{ row }">
         <div class="flex gap-1">
-          <SButton size="sm" variant="ghost" @click="detail = row">详情</SButton>
+          <SButton size="sm" variant="ghost" @click="showDetail(row)">详情</SButton>
           <template v-if="row.status === 'pending'">
             <template v-if="row.can_decide">
               <ActionDialog label="批准" variant="ghost" color="success" field="审批意见" optional :action="(t: string) => approve(row, t)" />

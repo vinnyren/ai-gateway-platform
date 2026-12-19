@@ -8,6 +8,7 @@ import type { Schemas } from '../../api/client'
 import { formatTime } from '../../format'
 import ActionDialog from '../../staff/ActionDialog.vue'
 import { staffStatus, statusColor } from '../../staff/labels'
+import { plans } from './probe'
 import { useStaff } from '../../staff/perms'
 
 type Channel = Schemas['ChannelOut']
@@ -51,6 +52,15 @@ const create = reactive({
   weight: 1 as number | null,
   priority: 0 as number | null
 })
+function preset(plan: typeof plans[number]) {
+  Object.assign(create, {
+    name: plan.name, model: 'exp/' + plan.name, provider: 'openai_compatible', secret: '',
+    compliance_level: 'internal_experiment', upstream_model: plan.model,
+    base_url: plan.platform === 'ARK'
+      ? 'https://ark.cn-beijing.volces.com/api/coding/v3'
+      : 'https://qianfan.baidubce.com/v2/tokenplan/personal'
+  })
+}
 async function createChannel() {
   await unwrap(
     api.POST('/api/v1/channels', {
@@ -120,8 +130,13 @@ const columns = [
         confirm-text="创建"
         description="名称、对外模型名、供应商、合规等级创建后不可修改。"
         :ready="create.name.trim().length >= 2 && create.model.trim() !== '' && create.upstream_model.trim() !== ''"
+        @open="create.secret = ''"
         :action="createChannel"
       >
+        <div v-if="can('channel:manage_experiment')" class="flex flex-wrap gap-1">
+          <p class="w-full text-xs text-muted-foreground">填入内部实验参数。实际版本以接入测试的上游响应为准。</p>
+          <SButton v-for="p in plans" :key="p.name" type="button" size="xs" variant="outline" @click="preset(p)">{{ p.title }}</SButton>
+        </div>
         <div class="grid grid-cols-2 gap-3">
           <label class="flex flex-col gap-1 text-sm">名称<SInput v-model="create.name" :maxlength="63" /></label>
           <label class="flex flex-col gap-1 text-sm">对外模型名<SInput v-model="create.model" :maxlength="128" /></label>

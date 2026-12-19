@@ -9,7 +9,7 @@ const baseURL = `http://localhost:${port}`
 
 export default defineConfig({
   testDir: 'e2e',
-  testMatch: '*.e2e.ts',
+  testMatch: process.env.E2E_WHITE_LABEL === '1' ? '*.white.ts' : '*.e2e.ts',
   fullyParallel: false,
   workers: 1,
   forbidOnly: !!process.env.CI,
@@ -24,7 +24,12 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure'
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'], ...(process.env.PW_SYSTEM_CHROME ? { channel: 'chrome' } : {}) } }],
+  projects: [
+    {
+      name: 'chromium',
+      use: { ...devices['Desktop Chrome'], ...(process.env.PW_SYSTEM_CHROME ? { channel: 'chrome' } : {}) }
+    }
+  ],
   webServer: {
     command: `uv run python ../../tools/e2e/harness.py --port ${port}`,
     url: `${baseURL}/healthz`,

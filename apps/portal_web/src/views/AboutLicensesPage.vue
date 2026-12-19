@@ -25,7 +25,7 @@ const components = computed(() =>
 </script>
 
 <template>
-  <div class="mx-auto max-w-4xl flex flex-col gap-4">
+  <div class="license-page mx-auto max-w-4xl flex flex-col gap-4">
     <div>
       <h1 class="text-xl font-semibold">第三方许可声明</h1>
       <p class="mt-1 text-sm text-muted-foreground">
@@ -52,13 +52,14 @@ const components = computed(() =>
       <ul class="divide-y rounded-md border">
         <li v-for="c in components" :key="`${c.ecosystem}/${c.name}@${c.version}`">
           <details class="group">
-            <summary class="flex cursor-pointer items-center gap-2 px-4 py-2 hover:bg-muted/50">
+            <summary class="flex flex-wrap cursor-pointer items-center gap-2 px-4 py-2 hover:bg-muted/50">
               <span class="font-medium">{{ c.name }}</span>
               <span class="text-sm text-muted-foreground">{{ c.version }}</span>
               <span class="flex-1" />
-              <STag size="sm" variant="soft" :content="c.license || '未声明'" />
+              <STag size="sm" variant="soft" :content="c.license.length > 80 ? '查看许可原文' : c.license || '未声明'" />
             </summary>
             <div class="px-4 pb-4">
+              <p v-if="c.license.length > 80 && c.texts.length" class="text-xs whitespace-pre-wrap">{{ c.license }}</p>
               <pre
                 v-for="id in c.texts"
                 :key="id"

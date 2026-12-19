@@ -38,6 +38,9 @@ test('概览复制账号、联系手机验证码失败重试与更换、组织�
   expect(subject).toMatch(/^[a-f0-9-]{36}$/)
   await expect.poll(() => clipboard(page)).toBe(subject)
   await expect(page.getByText(/尚无调用记录/)).toBeVisible()
+  await button(page, '查看接入示例').click()
+  await expect(page.locator('pre code')).toBeInViewport()
+  await expect(page.locator('pre code')).toContainText('e2e-chat')
   await button(page, '复制示例').click()
   const snippet = await page.locator('pre code').textContent()
   expect(snippet).toContain(new URL('/v1/chat/completions', page.url()).href)
@@ -151,7 +154,10 @@ test('未读通知与余额提醒开关、自定义非法金额和默认值恢�
 })
 
 test('调用列表空态、缓存及思考 token、套餐、截断、失败与第 51 条翻页', async ({ page, request }) => {
-  const { org } = await customer(page, request, '/console/usage')
+  const { org, tag } = await customer(page, request, '/console/usage')
+  await button(page, '查看违规记录').click()
+  await expect(row(page, tag)).toContainText('输出')
+  await button(page, '收起违规记录').click()
   await expect(page.getByText('暂无调用记录')).toBeVisible()
   await expect(await request.post(`/e2e/customer/usage/${org}`)).toBeOK()
   await page.reload()

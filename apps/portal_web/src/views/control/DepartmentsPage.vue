@@ -47,7 +47,7 @@ const movable = computed(() => (current.value ? subtreeIds(departments.data.valu
     <div class="flex items-start justify-between gap-4">
       <div>
         <h1 class="text-xl font-semibold">部门</h1>
-        <p class="text-sm text-muted-foreground">你能看到的是有权限的部门；部门管理员可管理本部门员工、项目与令牌。</p>
+        <p class="text-sm text-muted-foreground">部门管理员可管理本部门员工、项目与令牌。</p>
       </div>
       <ActionDialog
         v-if="can('department:create')"
@@ -65,7 +65,7 @@ const movable = computed(() => (current.value ? subtreeIds(departments.data.valu
     </div>
     <SAlert v-if="departments.isError.value" color="destructive" :description="errorText(departments.error.value)" />
     <SEmpty v-if="departments.data.value && tree.length === 0" title="没有可见的部门" />
-    <div v-else class="flex gap-4">
+    <div v-else class="department-layout flex gap-4">
       <nav class="flex w-60 shrink-0 flex-col gap-0.5 rounded border p-2" aria-label="部门树">
         <SButton
           v-for="n in tree"

@@ -14,6 +14,7 @@ const approvals = () => import('./views/ops/ApprovalsPage.vue')
 
 const opsPages: RouteRecordRaw[] = [
   page('approvals', approvals),
+  page('runtime', () => import('./views/ops/RuntimePage.vue')),
   page('customer-orgs', () => import('./views/ops/CustomerOrgsPage.vue')),
   page('kyc', () => import('./views/ops/KycPage.vue')),
   page('compliance', () => import('./views/ops/CompliancePage.vue')),

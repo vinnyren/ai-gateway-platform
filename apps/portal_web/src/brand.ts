@@ -48,7 +48,7 @@ function str(value: unknown, max = 200): string {
 /** 只接受同源路径（/ 开头、不是 //），Logo 与图标不从外部加载（CSP img-src 'self'） */
 function samePath(value: unknown): string {
   const s = str(value, 500)
-  return s.startsWith('/') && !s.startsWith('//') ? s : ''
+  return s.startsWith('/') && !s.startsWith('//') && !/[\\\s]/.test(s) ? s : ''
 }
 
 function httpUrl(value: unknown): string {
@@ -73,9 +73,9 @@ export function parseBrand(raw: unknown): Brand {
     footerText: str(o.footerText),
     icp: str(o.icp, 60),
     links: links
-      .map(l => (l && typeof l === 'object' ? (l as Record<string, unknown>) : {}))
-      .map(l => ({ label: str(l.label, 40), url: httpUrl(l.url) }))
-      .filter(l => l.label && l.url)
+      .map((l) => (l && typeof l === 'object' ? (l as Record<string, unknown>) : {}))
+      .map((l) => ({ label: str(l.label, 40), url: httpUrl(l.url) }))
+      .filter((l) => l.label && l.url)
       .slice(0, 10),
     supportEmail: str(o.supportEmail, 100),
     supportPhone: str(o.supportPhone, 40)
@@ -94,5 +94,39 @@ export function applyBrand(brand: Brand, doc: Document = document): void {
     }
     link.href = brand.favicon
   }
-  if (brand.primaryColor) doc.documentElement.style.setProperty('--primary', brand.primaryColor)
+  const style = doc.documentElement.style
+  if (brand.primaryColor) {
+    const color = brandChannels(brand.primaryColor)
+    style.setProperty('--primary', color.hsl)
+    style.setProperty('--primary-foreground', color.light ? '220 55% 9%' : '0 0% 100%')
+    style.setProperty('--ink', color.light ? 'hsl(220 55% 12%)' : 'hsl(var(--primary))')
+  } else {
+    for (const key of ['--primary', '--primary-foreground', '--ink']) style.removeProperty(key)
+  }
+}
+
+// Vean 将颜色变量插入 hsl(var(--primary) / 透明度)，因此变量不能直接用十六进制。
+export function brandChannels(hex: string) {
+  if (!HEX.test(hex)) throw new Error('品牌颜色格式无效')
+  const digits =
+    hex.length === 4
+      ? hex
+          .slice(1)
+          .split('')
+          .map((d) => d + d)
+          .join('')
+      : hex.slice(1)
+  const rgb = [0, 2, 4].map((i) => parseInt(digits.slice(i, i + 2), 16) / 255)
+  const [r, g, b] = rgb
+  const max = Math.max(...rgb)
+  const min = Math.min(...rgb)
+  const delta = max - min
+  const l = (min + max) / 2
+  const s = delta === 0 ? 0 : delta / (1 - Math.abs(2 * l - 1))
+  const h = delta === 0 ? 0 : max === r ? (g - b) / delta : max === g ? (b - r) / delta + 2 : (r - g) / delta + 4
+  const [red, green, blue] = rgb.map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+  return {
+    hsl: [(60 * h + 360) % 360, s * 100 + '%', l * 100 + '%'].join(' '),
+    light: 0.2126 * red + 0.7152 * green + 0.0722 * blue > 0.18
+  }
 }

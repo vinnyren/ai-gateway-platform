@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { RouterLink, RouterView, useRoute } from 'vue-router'
+import WorkspaceNav from '../../WorkspaceNav.vue'
+import NavLink from '../../NavLink.vue'
+import { RouterView, useRoute } from 'vue-router'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
 
 import { api, errorText, unwrap } from '../../api/client'
@@ -64,7 +66,7 @@ const signup = useMutation({
 
   <SCard
     v-else-if="!session.user"
-    class="mx-auto mt-16 max-w-md"
+    class="login-panel mx-auto mt-16 max-w-md"
     title="客户控制台"
     description="登录后管理令牌、查看用量与账单。还没有账号可在登录页注册。"
   >
@@ -83,7 +85,7 @@ const signup = useMutation({
 
   <SCard
     v-else-if="!me.data.value?.member"
-    class="mx-auto mt-16 max-w-md"
+    class="login-panel mx-auto mt-16 max-w-md"
     title="注册客户组织"
     description="你将成为该组织的管理员。注册后需完成实名认证，由平台开户后即可使用。"
   >
@@ -110,19 +112,10 @@ const signup = useMutation({
     </form>
   </SCard>
 
-  <div v-else class="flex gap-6">
-    <nav class="flex w-40 shrink-0 flex-col gap-1" aria-label="客户控制台">
-      <div class="px-3 pb-2 text-sm font-medium">{{ org.data.value?.name ?? '…' }}</div>
-      <SButton
-        v-for="item in nav"
-        :key="item.to"
-        :as="RouterLink"
-        :to="item.to"
-        variant="ghost"
-        class="justify-start"
-        exact-active-class="bg-primary/10"
-      >
-        {{ item.label }}
+  <div v-else class="workspace">
+    <WorkspaceNav title="客户控制台">
+      <div class="org-name">{{ org.data.value?.name ?? '…' }}</div>
+      <NavLink v-for="item in nav" :key="item.to" :to="item.to" :label="item.label">
         <STag
           v-if="item.badge && unread"
           size="sm"
@@ -132,16 +125,17 @@ const signup = useMutation({
           :content="unread > 99 ? '99+' : String(unread)"
           :aria-label="`${unread} 条未读`"
         />
-      </SButton>
-    </nav>
-    <div class="flex min-w-0 flex-1 flex-col gap-4">
+      </NavLink>
+    </WorkspaceNav>
+    <div class="workspace-body">
       <SAlert
         v-if="org.data.value && NOTICES[org.data.value.status]"
         :color="org.data.value.status === 'pending' ? 'info' : 'warning'"
         :title="statusLabel(org.data.value.status)"
         :description="NOTICES[org.data.value.status]"
       />
-      <RouterView />
+      <RouterView v-if="nav.some(item => item.to === route.path)" />
+      <SEmpty v-else title="没有访问此页面的权限" description="请联系组织管理员。" />
     </div>
   </div>
 </template>

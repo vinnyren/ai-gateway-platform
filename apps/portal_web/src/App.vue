@@ -2,46 +2,40 @@
 import { RouterLink, RouterView } from 'vue-router'
 
 import { computed } from 'vue'
+import { Icon } from '@iconify/vue'
 
 import { logout, session } from './auth'
 import { enabledConsoles } from './consoles'
 import { site } from './site'
 
-const staffConsoles = computed(() =>
-  enabledConsoles(site.internalControl).filter(c => c.key !== 'customer')
-)
+const staffConsoles = computed(() => enabledConsoles(site.internalControl).filter((c) => c.key !== 'customer'))
 const year = new Date().getFullYear()
 </script>
 
 <template>
   <SConfigProvider locale="zh-CN">
     <div class="min-h-screen flex flex-col">
-      <header class="flex items-center gap-1 border-b px-6 h-14">
-        <RouterLink to="/models" class="flex items-center gap-2 mr-4 font-semibold">
-          <img v-if="site.brand.logo" :src="site.brand.logo" alt="" class="h-7 w-auto" />
+      <header class="app-header">
+        <RouterLink to="/models" class="wordmark">
+          <img v-if="site.brand.logo" :src="site.brand.logo" alt="" />
           <span>{{ site.brand.name }}</span>
         </RouterLink>
-        <SButton :as="RouterLink" to="/models" variant="ghost" active-class="bg-primary/10">模型广场</SButton>
-        <SButton :as="RouterLink" to="/console" variant="ghost" active-class="bg-primary/10">控制台</SButton>
-        <template v-if="session.realm === 'staff'">
-          <SButton
-            v-for="c in staffConsoles"
-            :key="c.key"
-            :as="RouterLink"
-            :to="c.path"
-            variant="ghost"
-            active-class="bg-primary/10"
-          >
-            {{ c.title }}
-          </SButton>
-        </template>
-        <div class="flex-1" />
-        <template v-if="session.user">
-          <span class="text-sm text-muted-foreground">{{ session.user.profile.email ?? session.user.profile.preferred_username }}</span>
-          <SButton variant="ghost" @click="logout()">退出</SButton>
-        </template>
+        <div class="site-links">
+          <RouterLink to="/models">模型广场</RouterLink>
+          <RouterLink v-if="session.realm !== 'staff'" to="/console">控制台</RouterLink>
+          <template v-else>
+            <RouterLink v-for="c in staffConsoles" :key="c.key" :to="c.path">{{ c.title }}</RouterLink>
+          </template>
+        </div>
+        <div class="account">
+          <template v-if="session.user">
+            <span class="user-id">{{ session.user.profile.email ?? session.user.profile.preferred_username }}</span>
+            <button @click="logout()"><Icon icon="lucide:log-out" />退出</button>
+          </template>
+          <RouterLink v-else to="/ops"><Icon icon="lucide:briefcase-business" />员工入口</RouterLink>
+        </div>
       </header>
-      <main class="flex-1 p-6">
+      <main class="app-main">
         <RouterView />
       </main>
       <footer class="border-t px-6 py-4 text-xs text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -53,7 +47,8 @@ const year = new Date().getFullYear()
           target="_blank"
           rel="noopener noreferrer"
           class="hover:underline"
-        >{{ l.label }}</a>
+          >{{ l.label }}</a
+        >
         <RouterLink to="/about/licenses" class="hover:underline">开源许可</RouterLink>
         <span v-if="site.brand.supportEmail">客服邮箱 {{ site.brand.supportEmail }}</span>
         <span v-if="site.brand.supportPhone">客服电话 {{ site.brand.supportPhone }}</span>
@@ -63,7 +58,8 @@ const year = new Date().getFullYear()
           target="_blank"
           rel="noopener noreferrer"
           class="hover:underline"
-        >{{ site.brand.icp }}</a>
+          >{{ site.brand.icp }}</a
+        >
       </footer>
     </div>
   </SConfigProvider>

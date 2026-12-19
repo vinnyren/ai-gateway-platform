@@ -1,7 +1,9 @@
 <script setup lang="ts">
 /** 运营后台与内控后台共用的外壳：员工登录、按功能点下发的侧边菜单（ADR-0022）。 */
 import { computed, watchEffect } from 'vue'
-import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
+import WorkspaceNav from '../WorkspaceNav.vue'
+import NavLink from '../NavLink.vue'
+import { RouterView, useRoute, useRouter } from 'vue-router'
 
 import { errorText } from '../api/client'
 import type { Schemas } from '../api/client'
@@ -38,7 +40,7 @@ watchEffect(() => {
 
   <SCard
     v-else-if="!session.user"
-    class="mx-auto mt-16 max-w-md"
+    class="login-panel mx-auto mt-16 max-w-md"
     :title="title"
     description="员工账号登录（需两步验证）。"
   >
@@ -70,26 +72,14 @@ watchEffect(() => {
     description="请联系系统管理员为你分配角色。"
   />
 
-  <div v-else class="flex gap-6">
-    <nav class="flex w-44 shrink-0 flex-col gap-1" :aria-label="title">
+  <div v-else class="workspace">
+    <WorkspaceNav :title="title">
       <template v-for="g in groups" :key="g.key">
-        <div v-if="g.items.length > 1 || g.items[0]?.key !== g.key" class="px-3 pt-3 pb-1 text-xs font-medium text-muted-foreground">
-          {{ g.label }}
-        </div>
-        <SButton
-          v-for="item in g.items"
-          :key="item.key"
-          :as="RouterLink"
-          :to="item.path ?? '/'"
-          variant="ghost"
-          class="justify-start"
-          active-class="bg-primary/10"
-        >
-          {{ item.label }}
-        </SButton>
+        <div v-if="g.items.length > 1 || g.items[0]?.key !== g.key" class="nav-section">{{ g.label }}</div>
+        <NavLink v-for="item in g.items" :key="item.key" :to="item.path ?? '/'" :label="item.label" />
       </template>
-    </nav>
-    <div class="flex min-w-0 flex-1 flex-col gap-4">
+    </WorkspaceNav>
+    <div class="workspace-body">
       <RouterView v-if="groups.some(g => g.items.some(item => item.path === route.path))" />
       <SEmpty v-else-if="route.path !== '/' + props.console" title="没有访问此页面的权限" description="请选择左侧菜单中的其他功能，或联系管理员。" />
     </div>
