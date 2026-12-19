@@ -1,9 +1,12 @@
 name: CI
 
+# 省 Actions 分钟数（方案 10.3）：PR 只跑改动波及的重任务、Python 只测最低支持版本；
+# 主干推送与手动触发（workflow_dispatch）一律全跑、两个 Python 版本都测
 on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -13,13 +16,41 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: 改动范围
+    runs-on: ubuntu-latest
+    outputs:
+      python: ${{ steps.areas.outputs.python }}
+      web: ${{ steps.areas.outputs.web }}
+      web_e2e: ${{ steps.areas.outputs.web_e2e }}
+      helm: ${{ steps.areas.outputs.helm }}
+      k8s: ${{ steps.areas.outputs.k8s }}
+      litellm: ${{ steps.areas.outputs.litellm }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - id: areas
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            git diff --name-only "origin/$BASE_REF...HEAD" | tee changed.txt
+            python3 tools/ci/changed_areas.py < changed.txt | tee -a "$GITHUB_OUTPUT"
+          else
+            for a in python web web_e2e helm k8s litellm; do echo "$a=true"; done | tee -a "$GITHUB_OUTPUT"
+          fi
+
   python:
     name: Python (${{ matrix.python }})
+    needs: [changes]
+    if: needs.changes.outputs.python == 'true'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.12", "3.13"]
+        python: ${{ fromJSON(github.event_name == 'pull_request' && '["3.12"]' || '["3.12", "3.13"]') }}
     services:
       postgres:
         image: postgres:16
@@ -71,7 +102,7 @@ jobs:
           uv run ruff check .
           uv run ruff format --check .
       - name: mypy
-        run: uv run mypy packages apps tools/e2e tools/supply_chain
+        run: uv run mypy packages apps tools/e2e tools/supply_chain tools/ci
       - name: 分层与依赖约束
         run: uv run lint-imports
       - name: 等待 SeaweedFS
@@ -87,6 +118,8 @@ jobs:
 
   web:
     name: Web
+    needs: [changes]
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -108,6 +141,8 @@ jobs:
 
   web-e2e:
     name: Web E2E
+    needs: [changes]
+    if: needs.changes.outputs.web_e2e == 'true'
     runs-on: ubuntu-latest
     # 真实后端（portal_api＋portal_worker）＋构建产物＋浏览器；OIDC 与 LiteLLM 是测试台里的替身
     services:
@@ -207,6 +242,8 @@ jobs:
 
   helm-chart:
     name: Helm chart
+    needs: [changes]
+    if: needs.changes.outputs.helm == 'true'
     runs-on: ubuntu-latest
     env:
       CHART: deploy/helm/gateway-platform
@@ -347,7 +384,11 @@ jobs:
   k8s-e2e:
     name: K8s 端到端（kind）
     runs-on: ubuntu-latest
-    needs: [python, helm-chart]
+    needs: [changes, python, helm-chart]
+    # 上游任务因改动范围被跳过时照跑；任一上游失败或取消则不跑
+    if: >-
+      always() && needs.changes.outputs.k8s == 'true'
+      && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -368,7 +409,10 @@ jobs:
   litellm-image:
     name: LiteLLM 派生镜像
     runs-on: ubuntu-latest
-    needs: [python]
+    needs: [changes, python]
+    if: >-
+      always() && needs.changes.outputs.litellm == 'true'
+      && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
