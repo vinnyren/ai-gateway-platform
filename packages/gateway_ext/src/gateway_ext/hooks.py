@@ -23,7 +23,15 @@ from typing import Any
 from fastapi import APIRouter
 from litellm.integrations.custom_logger import CustomLogger
 
-from gateway_ext import downstream, experiment, release_routing, routing, source_ip
+from gateway_ext import (
+    downstream,
+    experiment,
+    release_routing,
+    routing,
+    routing_capacity,
+    routing_policy,
+    source_ip,
+)
 from gateway_ext.billing import BILLING_FIELD, Reserver
 from gateway_ext.content import MAX_BYTES, build_content_record, mark_retention
 from gateway_ext.moderation import CONTENT_FILTER, ModerationGate
@@ -59,16 +67,24 @@ class GatewayHooks(CustomLogger):
         self.trace: ContextVar[Trace | None] = ContextVar("gateway_trace", default=None)
         self.proxy: Any = None
         self.customer_signer: asyncio.Task[None] | None = None
+        self.policy_task: asyncio.Task[None] | None = None
 
     async def async_setup_proxy(self) -> APIRouter:
         # 仅完整代理镜像安装了原生端点的依赖。这里复用其鉴权、分发、回调和异常处理。
         from litellm.proxy import proxy_server
+        from litellm.proxy.hooks.model_capacity_native import NativeDynamicRateLimiter
         from litellm.proxy.rerank_endpoints.endpoints import rerank
 
         self.proxy = proxy_server
         if downstream.webhook_config():
             self.customer_signer = asyncio.create_task(downstream.announce_signer())
-        return routing.rank_aliases(rerank)
+        if self.policy_task is None:
+            self.policy_task = asyncio.create_task(routing_policy.watch(proxy_server))
+        routes = routing.rank_aliases(rerank)
+        routes.include_router(
+            routing_policy.endpoints(proxy_server, dynamic_type=NativeDynamicRateLimiter)
+        )
+        return routes
 
     async def async_on_customer_budget_event(self, event: Any) -> None:
         await downstream.budget_event(event)
@@ -77,6 +93,10 @@ class GatewayHooks(CustomLogger):
         if self.customer_signer:
             self.customer_signer.cancel()
             await asyncio.gather(self.customer_signer, return_exceptions=True)
+        if self.policy_task is not None:
+            self.policy_task.cancel()
+            await asyncio.gather(self.policy_task, return_exceptions=True)
+            self.policy_task = None
         if isinstance(self.trace_publisher, TracePublisher):
             await self.trace_publisher.drain()
 
@@ -113,13 +133,16 @@ class GatewayHooks(CustomLogger):
             experiment.check(user_api_key_dict, data)
             stage = "routing"
             router = self.proxy.llm_router if self.proxy else None
+            routing_policy.enforce(user_api_key_dict, data, call_type)
             input_only = routing.check_request(router, data, call_type)
+            await routing_capacity.acquire(self.proxy)
             mark_retention(user_api_key_dict, data)
             stage = "input"
             await self.moderation.check_input(user_api_key_dict, data)
             stage = "billing"
             await self.reserver.reserve(user_api_key_dict, data, input_only=input_only)
         except (Exception, asyncio.CancelledError) as exc:
+            await routing_capacity.release()
             if trace:
                 trace.finish(stage, failure_code(exc))
             raise
@@ -157,6 +180,7 @@ class GatewayHooks(CustomLogger):
         user_api_key_dict: Any,
         traceback_str: str | None = None,
     ) -> None:
+        await routing_capacity.release()
         if trace := self.trace.get():
             trace.finish("upstream" if trace.last else "routing", failure_code(original_exception))
         elif self.trace_publisher and request_data.get("model"):
@@ -194,12 +218,15 @@ class GatewayHooks(CustomLogger):
             if trace:
                 trace.finish("stream", failure_code(exc))
             raise
+        finally:
+            await routing_capacity.release()
         if trace:
             trace.finish("complete")
 
     async def async_post_call_success_hook(
         self, data: dict[str, Any], user_api_key_dict: Any, response: Any
     ) -> Any:
+        await routing_capacity.release()
         trace = self.trace.get()
         if trace:
             trace.check_cache(data, response)

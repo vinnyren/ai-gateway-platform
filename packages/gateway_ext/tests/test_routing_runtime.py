@@ -1,0 +1,168 @@
+"""离线验证固定版本的路由回调、缓存隔离与运行回读。"""
+
+from types import SimpleNamespace
+from typing import Any
+
+import httpx
+import litellm
+import pytest
+from fastapi import FastAPI
+from litellm.caching.caching import Cache, CacheMode
+from litellm.proxy._types import ProxyException
+from litellm.proxy.config_resolvers import SettingsStore
+from litellm.router import Router
+from litellm.router_api import ChangeSet
+from litellm.types.caching import LiteLLMCacheType
+
+from gateway_ext.routing_policy import endpoints, enforce, runtime, sync_checks
+from gw_contracts.routing import fingerprint
+
+MESSAGE = {"role": "user", "content": "same request"}
+
+
+def test_cache_scope_from_verified_identity_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    cache = Cache(
+        type=LiteLLMCacheType.LOCAL,
+        namespace="gw-exact-v1-15",
+        mode=CacheMode.default_off,
+        ttl=60,
+        supported_call_types=["acompletion"],
+        max_messages=1,
+    )
+    monkeypatch.setattr(litellm, "cache", cache)
+
+    def key(team: str, token: str, **params: Any) -> str | None:
+        data: dict[str, Any] = {
+            "model": "test",
+            "messages": [MESSAGE],
+            "cache": {"namespace": "shared", "use-cache": True},
+            "metadata": {"redis_namespace": "shared"},
+            "cache_key": "shared",
+            "litellm_params": {"preset_cache_key": "shared"},
+            **params,
+        }
+        auth = SimpleNamespace(
+            metadata={"kind": "internal", "department_id": team, "token_id": token}
+        )
+        enforce(auth, data, "completion")
+        assert "cache_key" not in data and "preset_cache_key" not in data["litellm_params"]
+        if not cache.should_use_cache(**data):
+            return None
+        return cache.get_cache_key(**data)
+
+    a = key("team-a", "key-a")
+    assert a and a.startswith("gw-exact-v1-15:") and a == key("team-a", "key-a")
+    assert a != key("team-a", "key-b") and a != key("team-b", "key-a")
+    assert a != key("team-a", "key-a", model="model-b")
+    assert not key("team-a", "") and not key("team-a", "key-a", cache={})
+    for extra in (
+        {"stream": True},
+        {"tools": ["tool"]},
+        {"messages": [MESSAGE, MESSAGE]},
+        {"cache": {"use-cache": True, "no-store": True}},
+    ):
+        assert key("team-a", "key-a", **extra) is None
+    for field in (
+        "context_window_fallbacks",
+        "model_group_alias",
+        "content_policy_fallbacks",
+        "fallbacks",
+    ):
+        with pytest.raises(ProxyException):
+            enforce(None, {field: ["exp/private"]}, "completion")
+
+
+async def test_budget_update_toggle_and_master_runtime(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(litellm, "callbacks", [])
+    store = SettingsStore("router_settings")
+    router: Any = Router(model_list=[], enable_pre_call_checks=True)
+    proxy = SimpleNamespace(llm_router=router, proxy_config=SimpleNamespace(router_settings=store))
+    app = FastAPI()
+    app.include_router(endpoints(proxy))
+    monkeypatch.setenv("LITELLM_MASTER_KEY", "lab-test")
+    for sticky, daily in ((True, 100), (False, 12), (False, 0)):
+        config: dict[str, Any] = {
+            "optional_pre_call_checks": ["session_affinity"] if sticky else [],
+            "provider_budget_config": {"openai": {"time_period": "1d", "budget_limit": daily}}
+            if daily
+            else {},
+            "routing_strategy": "latency-based-routing",
+            "routing_strategy_args": {"lowest_latency_buffer": 0.25},
+        }
+        store.apply_db_row("router_settings", config)
+        router.apply(ChangeSet(settings=config))
+        sync_checks(proxy)
+        sync_checks(proxy)
+        limiter = router.registry().plugins("budget_limiter")
+        if daily:
+            assert router.settings().provider_budget_config["openai"].max_budget == daily
+            assert limiter.provider_budget_config["openai"].max_budget == daily
+        else:
+            assert not limiter.provider_budget_config
+        actual = await runtime(router)
+        assert actual["session_affinity"] is sticky
+        assert actual["fields"]["routing_strategy_args"] == fingerprint(
+            config["routing_strategy_args"]
+        )
+        assert actual["budget_active"] is bool(daily)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://proxy"
+    ) as c:
+        path = "/gw/routing/runtime"
+        assert (await c.get(path, headers={"Authorization": "Bearer ordinary"})).status_code == 403
+        result = await c.get(path, headers={"Authorization": "Bearer lab-test"})
+        assert result.status_code == 200 and result.json()["preflight"]
+        assert "lab-test" not in result.text
+    limiter.retire()
+
+
+async def test_capacity_lease_shared_and_released(monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+    import os
+    import uuid
+
+    import redis.asyncio as redis
+
+    from gateway_ext import routing_capacity as capacity
+
+    client = redis.from_url(os.environ.get("WORKER_TEST_VALKEY_URL", "redis://localhost:6379/15"))
+    try:
+        await client.ping()
+    except (OSError, redis.ConnectionError) as exc:
+        await client.aclose()
+        if os.environ.get("WORKER_REQUIRE_SERVICES") == "1":
+            raise
+        pytest.skip(f"Valkey 不可用：{exc}")
+    monkeypatch.setattr(capacity, "KEY", f"test:inflight:{uuid.uuid4()}")
+    monkeypatch.setattr(capacity, "_shared_client", lambda: client)
+    proxy = SimpleNamespace(general_settings={"global_max_parallel_requests": 1})
+    try:
+        await client.zadd(capacity.KEY, {"expired": 1})
+        await capacity.acquire(proxy)
+        assert await capacity.in_flight() == 1
+        with pytest.raises(ProxyException) as rejected:
+            await asyncio.create_task(capacity.acquire(proxy))
+        assert rejected.value.code == "429"
+        await capacity.release()
+        await capacity.release()
+        assert await capacity.in_flight() == 0
+    finally:
+        await client.delete(capacity.KEY)
+        await client.aclose()
+
+
+async def test_disabled_capacity_bypasses_backend_and_enabled_fails_closed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from gateway_ext import routing_capacity as capacity
+
+    def offline() -> None:
+        raise ConnectionError
+
+    monkeypatch.setattr(capacity, "_shared_client", offline)
+    proxy = SimpleNamespace(general_settings={})
+    await capacity.acquire(proxy)
+    proxy.general_settings["global_max_parallel_requests"] = 1
+    with pytest.raises(ProxyException) as rejected:
+        await capacity.acquire(proxy)
+    assert rejected.value.code == "503"

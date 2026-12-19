@@ -30,6 +30,7 @@ const adminPages: RouteRecordRaw[] = [
   page('redeem', () => import('./views/ops/RedeemPage.vue')),
   page('statements', () => import('./views/ops/StatementsPage.vue')),
   page('moderation', () => import('./views/ops/ModerationPage.vue')),
+  page('routing', () => import('./views/ops/RoutingPage.vue')),
   page('channels', () => import('./views/ops/ChannelsPage.vue')),
   page('sms', () => import('./views/ops/SmsPage.vue')),
   page('system/accounts', () => import('./views/system/AccountsPage.vue')),

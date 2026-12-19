@@ -316,6 +316,7 @@ ADMIN = Menu(
                 _p("moderation:unfreeze_approve", "审批解冻"),
             ),
         ),
+        Menu("ops.routing", "路由与容错", "/admin/routing", requires=("integration:read",)),
         Menu(
             "ops.channels",
             "渠道",

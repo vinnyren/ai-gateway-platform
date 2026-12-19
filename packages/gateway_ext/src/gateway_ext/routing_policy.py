@@ -1,0 +1,268 @@
+"""路由运行态的只读探针与缓存隔离。依赖代理已验证的身份，不从请求正文取租户。"""
+
+import asyncio
+import hmac
+import logging
+import os
+from typing import Any
+
+import litellm
+from fastapi import APIRouter, HTTPException, Request
+from litellm.router_api import ChangeSet
+from litellm.router_utils.pre_call_checks.deployment_affinity_check import DeploymentAffinityCheck
+from litellm.types.utils import BudgetConfig, PriorityReservationSettings
+
+from gateway_ext import routing_capacity
+from gateway_ext.billing import _reject
+from gateway_ext.usage import token_principal
+from gw_contracts.routing import CACHE_PREFIX, RUNTIME_FIELDS, fingerprint
+
+
+def enforce(auth: Any, data: dict[str, Any], call_type: str) -> None:
+    # 这些字段会在模型授权后改变候选集合，不能由客户端注入。
+    if any(
+        data.get(k)
+        for k in (
+            "context_window_fallbacks",
+            "content_policy_fallbacks",
+            "default_fallbacks",
+            "routing_groups",
+            "model_group_alias",
+            "router_settings",
+            "model_list",
+            "specific_deployment",
+            "fallbacks",
+            "_router_weights",
+        )
+    ):
+        raise _reject(400, "invalid_request_error", "不可覆盖网关路由")
+    for key in (
+        "preset_cache_key",
+        "cache_key",
+        "cache_control",
+        "caching",
+        "cache_groups",
+        "caching_groups",
+        "redis_namespace",
+        "routing_strategy",
+        "max_fallbacks",
+    ):
+        data.pop(key, None)
+    for key in ("litellm_params", "metadata", "litellm_metadata"):
+        details = data.get(key)
+        if isinstance(details, dict):
+            for field in ("preset_cache_key", "cache_key", "redis_namespace", "caching_groups"):
+                details.pop(field, None)
+
+    options = data.pop("cache", None)
+    if litellm.cache is None:
+        return
+    data["cache"] = {"no-store": True, "no-cache": True, "use-cache": False}
+    # 仅精确缓存、显式选择的单轮文本对话。禁止多轮、工具、流式、非门户身份和匿名共享。
+    meta = getattr(auth, "metadata", None)
+    owner = token_principal(meta) if isinstance(meta, dict) else None
+    messages = data.get("messages")
+    namespace = getattr(litellm.cache, "namespace", None)
+    if (
+        not owner
+        or not isinstance(meta, dict)
+        or not isinstance(namespace, str)
+        or not namespace.startswith(CACHE_PREFIX)
+        or getattr(litellm.cache, "type", None) not in ("local", "redis")
+        or "acompletion" not in (getattr(litellm.cache, "supported_call_types", None) or ())
+        or call_type not in ("completion", "acompletion")
+        or not isinstance(options, dict)
+        or options.get("use-cache") is not True
+        or options.get("no-cache")
+        or options.get("no-store")
+        or not isinstance(messages, list)
+        or len(messages) != 1
+        or not isinstance(messages[0], dict)
+        or messages[0].get("role") != "user"
+        or not isinstance(messages[0].get("content"), str)
+        or any(
+            data.get(k)
+            for k in ("tools", "functions", "stream", "extra_body", "previous_response_id")
+        )
+    ):
+        return
+    scope = fingerprint([owner[0].value, owner[1], meta["token_id"], data.get("model")])
+    data["cache"] = {"namespace": f"{namespace}:{scope}", "use-cache": True}
+
+
+def sync_checks(proxy: Any) -> None:
+    """1.113.3 的 settings 热更新忽略供应商预算，关闭亲和也不会移除既有回调。
+
+    只读代理已同步到本进程的配置。沿用原生限额回调和计数器，绝不重建整台 Router。
+    """
+    ls = getattr(proxy.proxy_config, "litellm_settings", None)
+    if ls is not None and ls.source("priority_reservation_settings") == "db":
+        settings = PriorityReservationSettings.model_validate(
+            ls.get("priority_reservation_settings")
+        )
+        if litellm.priority_reservation_settings != settings:
+            litellm.priority_reservation_settings = settings
+    store = proxy.proxy_config.router_settings
+    router = proxy.llm_router
+    if router is None or store.source("optional_pre_call_checks") != "db":
+        return
+    checks = store.get("optional_pre_call_checks")
+    if not isinstance(checks, list) or not set(checks) <= {
+        "session_affinity",
+        "enforce_model_rate_limits",
+    }:
+        return
+    if "session_affinity" not in checks:
+        for cb in litellm.callbacks or []:
+            if isinstance(cb, DeploymentAffinityCheck):
+                cb.enable_session_id_affinity = False
+    if store.source("provider_budget_config") != "db":
+        return
+    requested = store.get("provider_budget_config")
+    if not isinstance(requested, dict) or any(
+        not isinstance(value, dict)
+        or value.get("time_period") != "1d"
+        or not isinstance(value.get("budget_limit"), (float, int))
+        or value["budget_limit"] <= 0
+        for value in requested.values()
+    ):
+        return
+    active = router.settings().provider_budget_config or {}
+    limiter = router.registry().plugins("budget_limiter")
+    if (
+        set(requested) == set(active)
+        and all(
+            getattr(active[k], "max_budget", None) == v["budget_limit"]
+            for k, v in requested.items()
+        )
+        and (
+            (not requested and limiter is None)
+            or (limiter is not None and (limiter.provider_budget_config or {}) == active)
+        )
+    ):
+        return
+    budgets = {
+        k: BudgetConfig(max_budget=v["budget_limit"], budget_duration="1d")
+        for k, v in requested.items()
+    }
+    router.apply(
+        ChangeSet(
+            assign={"provider_budget_config": budgets},
+            settings={"optional_pre_call_checks": [*checks, "router_budget_limiting"]},
+        )
+    )
+    if limiter is not None:
+        # 已存在时 Router 保留旧实例，需要把新上限同步到执行过滤的对象。
+        limiter.provider_budget_config = budgets
+        limiter._init_provider_budgets()
+
+
+async def watch(proxy: Any) -> None:
+    while True:
+        try:
+            sync_checks(proxy)
+        except Exception:
+            logging.getLogger(__name__).warning("router policy not applied; check runtime status")
+        await asyncio.sleep(1)
+
+
+async def runtime(router: Any) -> dict[str, Any]:
+    settings = router.settings()
+    values = dict(settings.as_dict())
+    values["content_policy_fallbacks"] = settings.content_policy_fallbacks or []
+    if values.get("routing_strategy") == "latency-based-routing":
+        args = values.get("routing_strategy_args") or {}
+        values["routing_strategy_args"] = {
+            "lowest_latency_buffer": args.get("lowest_latency_buffer")
+        }
+    callbacks = litellm.callbacks or []
+    cache = litellm.cache
+    ids = router.registry().names(kind="ids")
+    cooldowns = await router.health().cooldowns.async_get_active_cooldowns(ids, None)
+    return {
+        "fields": {k: fingerprint(values[k]) for k in RUNTIME_FIELDS if k in values},
+        "preflight": settings.enable_pre_call_checks is True,
+        "session_affinity": any(
+            getattr(c, "enable_session_id_affinity", False) is True for c in callbacks
+        ),
+        "enforce_limits": any(type(c).__name__ == "ModelRateLimitingCheck" for c in callbacks),
+        "budget_active": bool(settings.provider_budget_config),
+        "cooldowns": [item[0] for item in cooldowns],
+        "cache_enabled": bool(settings.cache_responses and cache and cache.supported_call_types),
+        "cache": fingerprint(
+            {
+                k: getattr(cache, k, None)
+                for k in (
+                    "type",
+                    "mode",
+                    "ttl",
+                    "supported_call_types",
+                    "namespace",
+                    "max_messages",
+                )
+            }
+        )
+        if cache
+        else None,
+        "redis_ready": bool(os.environ.get("REDIS_HOST") or os.environ.get("REDIS_URL")),
+    }
+
+
+def endpoints(proxy: Any, *, dynamic_type: type[Any] | None = None) -> APIRouter:
+    routes = APIRouter()
+
+    @routes.get("/gw/routing/runtime", include_in_schema=False)
+    async def status(request: Request) -> dict[str, Any]:
+        # 管理平面与 LiteLLMAdmin 使用同一服务凭据；普通代理令牌不能读运行状态。
+        master = os.environ.get("LITELLM_MASTER_KEY")
+        auth = request.headers.get("authorization", "")
+        if not master or not hmac.compare_digest(auth.encode(), f"Bearer {master}".encode()):
+            raise HTTPException(403, "forbidden")
+        if proxy.llm_router is None:
+            raise HTTPException(503, "router unavailable")
+        result = await runtime(proxy.llm_router)
+        current = litellm.priority_reservation_settings or PriorityReservationSettings()
+        settings = proxy.proxy_config
+        cap = getattr(proxy, "general_settings", {}).get("global_max_parallel_requests")
+        cache = litellm.cache
+        backend = getattr(cache, "type", None)
+        result.update(
+            {
+                "global_limit": cap,
+                "in_flight": await routing_capacity.in_flight() if cap else None,
+                "limit_source": settings.settings.source("global_max_parallel_requests")
+                if hasattr(settings, "settings")
+                else "unset",
+                "dynamic_source": settings.litellm_settings.source("priority_reservation_settings")
+                if hasattr(settings, "litellm_settings")
+                else "unset",
+                "dynamic_loaded": any(
+                    (dynamic_type is not None and isinstance(c, dynamic_type))
+                    or c == "dynamic_rate_limiter_v3"
+                    for c in litellm.callbacks or []
+                ),
+                "dynamic_settings": fingerprint(current),
+                "cache_type": backend
+                if backend
+                in (
+                    "local",
+                    "redis",
+                    "s3",
+                    "gcs",
+                    "redis-semantic",
+                    "valkey-semantic",
+                    "qdrant-semantic",
+                )
+                else None,
+                "cache_ttl": getattr(cache, "ttl", None),
+                "cache_isolated": bool(
+                    cache
+                    and str(cache.namespace).startswith(CACHE_PREFIX)
+                    and cache.mode == "default_off"
+                    and cache.max_messages == 1
+                ),
+            }
+        )
+        return result
+
+    return routes

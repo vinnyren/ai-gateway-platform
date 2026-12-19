@@ -38,6 +38,7 @@ from portal_api.api import (
     plan_routes,
     price_routes,
     report_routes,
+    routing_routes,
     run_routes,
     sms_routes,
     staff_routes,
@@ -227,6 +228,7 @@ def create_app(
     app.include_router(catalog_routes.router)
     app.include_router(compliance_routes.router)
     app.include_router(channel_routes.router)
+    app.include_router(routing_routes.router)
     app.include_router(sms_routes.router)
     app.include_router(notification_routes.router)
     app.include_router(staff_routes.router)

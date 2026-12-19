@@ -14,6 +14,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from downstream_fake import DownstreamFake
 
 from gw_contracts.litellm_admin import LiteLLMAdmin, hash_key
+from gw_contracts.routing import RUNTIME_FIELDS, fingerprint
 from portal_api.auth import (
     CUSTOMER_REALM,
     STAFF_REALM,
@@ -38,6 +39,10 @@ class FakeLiteLLM:
         from resource_fake import ResourceFake
 
         self.resources = ResourceFake()
+        self.router_settings: dict[str, Any] = {"enable_pre_call_checks": True}
+        self.cache_settings: dict[str, Any] = {}
+        self.limit: int | None = None
+        self.priority: dict[str, Any] = {}
         self.deployment_calls: list[str] = []
         self.fail_next: dict[str, int] = {}  # path -> 返回的错误码（一次性）
         # 在 /key/generate 返回前执行一次，用于模拟签发期间发生的并发操作
@@ -66,6 +71,69 @@ class FakeLiteLLM:
         if path.startswith(("/management/v1/customer_", "/customer/")):
             return self.downstream.dispatch(request, body)
         match path:
+            case "/router/settings":
+                return httpx.Response(
+                    200,
+                    json={
+                        "current_values": self.router_settings,
+                        "source": {"enable_pre_call_checks": "config"},
+                    },
+                )
+            case "/config/update":
+                self.router_settings.update(body["router_settings"])
+                self.limit = body.get("general_settings", {}).get(
+                    "global_max_parallel_requests", self.limit
+                )
+                self.priority = body.get("litellm_settings", {}).get(
+                    "priority_reservation_settings", self.priority
+                )
+                return httpx.Response(200, json={"message": "ok"})
+            case "/config/field/delete":
+                self.limit = None
+                return httpx.Response(200, json={"ok": True})
+            case "/cache/settings":
+                if request.method == "POST":
+                    self.cache_settings = body["cache_settings"]
+                return httpx.Response(200, json={"current_values": self.cache_settings})
+            case "/cache/settings/test":
+                return httpx.Response(200, json={"status": "success"})
+            case "/provider/budgets":
+                return httpx.Response(
+                    200,
+                    json={
+                        "providers": {
+                            k: {**v, "spend": 0.5}
+                            for k, v in self.router_settings.get(
+                                "provider_budget_config", {}
+                            ).items()
+                        }
+                    },
+                )
+            case "/gw/routing/runtime":
+                router = self.router_settings
+                checks = router.get("optional_pre_call_checks", [])
+                return httpx.Response(
+                    200,
+                    json={
+                        "fields": {k: fingerprint(router.get(k)) for k in RUNTIME_FIELDS},
+                        "preflight": router["enable_pre_call_checks"],
+                        "session_affinity": "session_affinity" in checks,
+                        "enforce_limits": "enforce_model_rate_limits" in checks,
+                        "budget_active": bool(router.get("provider_budget_config")),
+                        "cache_enabled": bool(self.cache_settings.get("supported_call_types")),
+                        "cache": fingerprint(self.cache_settings),
+                        "cooldowns": [],
+                        "redis_ready": True,
+                        "global_limit": self.limit,
+                        "in_flight": 0 if self.limit else None,
+                        "dynamic_source": "db" if self.priority else "unset",
+                        "dynamic_settings": fingerprint(self.priority),
+                        "dynamic_loaded": True,
+                        "cache_type": self.cache_settings.get("type"),
+                        "cache_ttl": self.cache_settings.get("ttl"),
+                        "cache_isolated": bool(self.cache_settings),
+                    },
+                )
             case "/health/liveliness":
                 return httpx.Response(200, json={"status": "ok"})
             case "/team/info":

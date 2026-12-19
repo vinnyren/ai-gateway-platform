@@ -116,6 +116,9 @@ def check_request(router: Any, data: dict[str, Any], call_type: str) -> bool:
     else:
         mode = "chat"
     entries = router.registry().deployments(model_name=model) if router and model else ()
+    if router and model and not entries:
+        # 原生虚拟组的成员也要经过门户的类型、维度、上下文及请求覆盖检查。
+        entries = router.registry().deployments(model_name=model, source="routing_groups")
     infos = [e.get("model_info") or {} for e in entries or ()]
     managed = [info for info in infos if info.get("gw_model_kind")]
     if managed:

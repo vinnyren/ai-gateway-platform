@@ -1,0 +1,88 @@
+import { expect } from '@playwright/test'
+import { button, login, open, row, runId, submit, test } from './staff-helpers'
+
+test('路由分组、降级、缓存和预算发布，移动端恢复，审计员只读', async ({ page, colleague }) => {
+  const id = runId()
+  const names = ['a-' + id, 'b-' + id]
+  await login(page, 'admin', '/admin/channels')
+  for (const name of names) {
+    const dialog = await open(page, '新建渠道')
+    await dialog.getByLabel('名称', { exact: true }).fill(name)
+    await dialog.getByLabel('对外模型名').fill(name)
+    await dialog.getByLabel('上游模型名').fill('static-model')
+    await dialog.locator('label').filter({ hasText: '每分钟请求数' }).locator('input:visible').fill('100')
+    await submit(dialog, undefined, '创建')
+    await expect(row(page, name)).toBeVisible()
+  }
+  await page.goto('/admin/routing')
+  const click = (label: string) => button(page, label).click()
+  const save = async (note: string, label = '发布策略') => {
+    await page.getByLabel('变更原因').fill(note)
+    const [r] = await Promise.all([
+      page.waitForResponse(res => res.url().endsWith('/api/v1/routing') && res.request().method() === 'PUT'),
+      click(label)
+    ])
+    expect(r.ok(), await r.text()).toBeTruthy()
+    await expect(page.getByText('回读一致', { exact: true })).toBeVisible()
+    return r.json()
+  }
+  await click('重新核对')
+  await click('编辑策略')
+  await click('取消')
+  await click('编辑策略')
+  await page.getByLabel('加权切换', { exact: true }).check()
+  const start = await save('初始策略')
+  await click('编辑策略')
+  await page.getByLabel('默认策略').selectOption('latency-based-routing')
+  await page.getByLabel('延迟容差').fill('15')
+  await page.getByLabel('会话亲和').check()
+  await click('添加分组')
+  await page.getByLabel('组名', { exact: true }).fill('priority-' + id)
+  for (const name of names) await page.getByLabel('组成员 ' + name).check()
+  await click('添加降级')
+  await page.getByLabel('触发条件').selectOption('context_window_fallbacks')
+  await page.getByLabel('来源模型').selectOption(names[0]!)
+  await page.getByLabel('降级目标 ' + names[1]).check()
+  await click('添加重试')
+  await page.getByLabel('适用模型').selectOption(names[0]!)
+  await page.getByLabel('异常类型').selectOption('RateLimitErrorRetries')
+  await page.getByLabel('全局并发上限').fill('18')
+  await page.getByLabel('自定义动态分配').check()
+  await page.getByLabel('饱和阈值').fill('78')
+  await page.getByLabel('团队超借').check()
+  await page.getByLabel('令牌均分').check()
+  await click('添加预算')
+  await page.getByRole('combobox', { name: '供应商' }).selectOption('openai')
+  await page.getByLabel('日预算（元）').fill('25')
+  await page.getByLabel('缓存后端').selectOption('redis')
+  await page.getByLabel('有效期（秒）').fill('120')
+  await page.getByLabel('目标后端').selectOption('valkey-semantic')
+  await page.getByLabel('相似度阈值').fill('93')
+  await page.setViewportSize({ width: 390, height: 844 })
+  const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  await fits()
+  const next = await save('发布容错策略')
+  expect(next.policy).toMatchObject({
+    global_limit: 18, dynamic: true, borrow: ['team'], split: ['key'], saturation: 78,
+    cache_plan: 'valkey-semantic', similarity: 93,
+    strategy: 'latency-based-routing', weighted: false, sticky: true, cache: 'redis',
+    groups: [{ members: names }], fallback: [{ source: names[0], targets: [names[1]] }]
+  })
+  await expect(page.getByText(/实际用量 0.5/)).toBeVisible()
+  await click('编辑策略')
+  for (const label of ['移除分组', '移除重试', '移除降级', '移除预算']) await click(label)
+  await click('取消')
+  await click('重新同步')
+  await save('重新投影', '确认同步')
+  await page.locator('.rule').filter({ hasText: '初始策略' }).getByRole('button', { name: '恢复此版' }).click()
+  const restored = await save('恢复初始版本', '确认同步')
+  expect(restored.policy).toEqual(start.policy)
+  await fits()
+  const reader = await colleague('auditor', '/admin/routing')
+  await expect(reader.getByText('回读一致', { exact: true })).toBeVisible()
+  await expect(button(reader, '编辑策略')).toHaveCount(0)
+  await expect(button(reader, '重新同步')).toHaveCount(0)
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.getByText('管理渠道 →').click()
+  for (const name of names) await submit(await open(row(page, name), '归档'), '清理测试渠道')
+})
