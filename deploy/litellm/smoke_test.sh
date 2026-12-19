@@ -11,6 +11,7 @@
 #   9. 网关指标端口（GW_METRICS_PORT）暴露 gw_* 指标，且不在业务端口上
 #  10. 令牌来源 IP 白名单（方案 5.17）：metadata.allowed_cidrs 之外的来源被插件拒绝，伪造的
 #      X-Forwarded-For 不算数；/key/update 按哈希整体替换 metadata 后立即生效
+#  11. 令牌有效期：门户以 duration="<秒>s" 签发，到期后 LiteLLM 鉴权 401
 set -euo pipefail
 IMAGE="${1:?usage: smoke_test.sh <image>}"
 
@@ -196,4 +197,20 @@ code=$(call_cidr)
 curl -sf localhost:4000/key/update "${admin[@]}" -d "{\"key\":\"$cidr_hash\",\"metadata\":{\"kind\":\"internal\",\"token_id\":\"tok-cidr\",\"department_id\":\"dep-cidr\",\"allowed_cidrs\":[\"0.0.0.0/0\",\"::/0\"]}}" >/dev/null
 code=$(call_cidr)
 [ "$code" = 200 ] || { cat /tmp/cidr.json; echo; echo "放开白名单后调用失败（$code）"; docker logs gw-litellm | tail -30; exit 1; }
+echo "ok"
+
+echo "== 11. 令牌有效期"
+exp_key=$(curl -sf localhost:4000/key/generate "${admin[@]}" \
+  -d '{"duration":"3s","metadata":{"kind":"internal","token_id":"tok-exp","department_id":"dep-exp"}}' \
+  | python3 -c 'import sys, json; print(json.load(sys.stdin)["key"])')
+call_exp() {
+  curl -s -o /tmp/exp.json -w "%{http_code}" localhost:4000/v1/chat/completions \
+    -H "Authorization: Bearer $exp_key" -H "Content-Type: application/json" \
+    -d '{"model":"mock-chat","messages":[{"role":"user","content":"hello expiry"}]}'
+}
+code=$(call_exp)
+[ "$code" = 200 ] || { cat /tmp/exp.json; echo; echo "有效期内调用失败（$code）"; exit 1; }
+sleep 5
+code=$(call_exp)
+[ "$code" = 401 ] || { cat /tmp/exp.json; echo; echo "到期的令牌未被拒绝（$code）"; exit 1; }
 echo "ok"

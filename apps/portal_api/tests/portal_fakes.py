@@ -5,6 +5,7 @@ import secrets
 import time
 import uuid
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -120,6 +121,10 @@ class FakeLiteLLM:
                 plaintext = "sk-" + secrets.token_urlsafe(16)
                 key_hash = hash_key(plaintext)
                 self.keys[key_hash] = body | {"token": key_hash}
+                if body.get("duration"):  # 与 LiteLLM 一致：expires = 现在 + duration（秒）
+                    seconds = int(str(body["duration"]).removesuffix("s"))
+                    expires = datetime.now(UTC) + timedelta(seconds=seconds)
+                    self.keys[key_hash]["expires"] = expires.isoformat()
                 return httpx.Response(200, json={"key": plaintext, "token_id": key_hash})
             case "/key/update":
                 if body["key"] not in self.keys:

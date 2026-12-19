@@ -2708,6 +2708,8 @@ export interface components {
             alias: string;
             /** Allowed Cidrs */
             allowed_cidrs?: string[];
+            /** Expires At */
+            expires_at?: string | null;
             /** Member Id */
             member_id?: string | null;
             /** Models */
@@ -2729,6 +2731,8 @@ export interface components {
              * Format: uuid
              */
             customer_org_id: string;
+            /** Expires At */
+            expires_at?: string | null;
             /**
              * Id
              * Format: uuid
@@ -2947,6 +2951,8 @@ export interface components {
              * Format: uuid
              */
             customer_org_id: string;
+            /** Expires At */
+            expires_at?: string | null;
             /**
              * Id
              * Format: uuid
@@ -2989,6 +2995,8 @@ export interface components {
             department_id: string | null;
             /** Employee Id */
             employee_id: string | null;
+            /** Expires At */
+            expires_at?: string | null;
             /**
              * Id
              * Format: uuid
@@ -4153,6 +4161,8 @@ export interface components {
             allowed_cidrs?: string[];
             /** Employee Id */
             employee_id?: string | null;
+            /** Expires At */
+            expires_at?: string | null;
             /** Models */
             models?: string[];
             /** Project Id */
@@ -4192,6 +4202,8 @@ export interface components {
             department_id: string | null;
             /** Employee Id */
             employee_id: string | null;
+            /** Expires At */
+            expires_at?: string | null;
             /**
              * Id
              * Format: uuid

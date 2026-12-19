@@ -8,6 +8,7 @@ import { api, errorText, unwrap } from '../../api/client'
 import type { Schemas } from '../../api/client'
 import { useOrg } from '../../composables/org'
 import { formatMicros, formatTime, parseYuan, statusLabel } from '../../format'
+import RefundCard from './RefundCard.vue'
 
 type Order = Schemas['PaymentOrderOut']
 type Statement = Schemas['StatementOut']
@@ -253,6 +254,8 @@ const firstError = computed(() =>
         <template #empty><SEmpty title="暂无充值记录" /></template>
       </STable>
     </SCard>
+
+    <RefundCard :orders="orders.data.value ?? []" @done="refresh" />
 
     <SCard v-if="org.data.value?.billing_mode === 'postpaid'" title="月结账单" description="不足一分的零头计入下一期。">
       <SAlert v-if="exportError" color="destructive" :description="exportError" class="mb-3" />

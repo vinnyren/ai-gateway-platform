@@ -7,12 +7,15 @@ import type { Schemas } from '../../api/client'
 import { useOrg } from '../../composables/org'
 import { formatCidrs, parseCidrs } from '../../cidrs'
 import { formatMicros, formatTime, statusLabel } from '../../format'
+import ActionDialog from '../../staff/ActionDialog.vue'
+import { parseAmount, toYuanInput } from '../../staff/money'
+import { EXPIRY_OPTIONS, expiresAt, formatExpiry } from '../../tokens'
 import TokenCidrsAction from '../TokenCidrsAction.vue'
 
 type Token = Schemas['CustomerTokenOut']
 
 const queryClient = useQueryClient()
-const { org, orgId } = useOrg()
+const { org, orgId, isAdmin } = useOrg()
 
 const tokens = useQuery({
   queryKey: ['tokens', orgId],
@@ -32,24 +35,27 @@ const columns = [
   { accessorKey: 'limit_daily_micros', header: '限额' },
   { accessorKey: 'allowed_cidrs', header: 'IP 白名单' },
   { accessorKey: 'created_at', header: '签发时间' },
+  { accessorKey: 'expires_at', header: '有效期至' },
   { accessorKey: 'id', header: '操作' }
 ]
 
 const alias = ref('')
 const cidrs = ref('')
+const expiry = ref('0')
 const issuedKey = ref<string | null>(null)
 const issue = useMutation({
   mutationFn: () =>
     unwrap(
       api.POST('/api/v1/customer-orgs/{org_id}/tokens', {
         params: { path: { org_id: orgId.value as string } },
-        body: { alias: alias.value.trim(), allowed_cidrs: parseCidrs(cidrs.value) }
+        body: { alias: alias.value.trim(), allowed_cidrs: parseCidrs(cidrs.value), expires_at: expiresAt(expiry.value) }
       })
     ),
   onSuccess: issued => {
     issuedKey.value = issued.key
     alias.value = ''
     cidrs.value = ''
+    expiry.value = '0'
     void queryClient.invalidateQueries({ queryKey: ['tokens'] })
   }
 })
@@ -67,6 +73,28 @@ function limits(t: Token): string {
     t.limit_total_micros != null ? `总 ${formatMicros(t.limit_total_micros)}` : null
   ].filter(Boolean)
   return parts.length ? parts.join('，') : '不限'
+}
+
+// ---- 令牌限额（组织管理员自设；空表示不限） ----
+const limitForm = ref({ daily: '', monthly: '', total: '' })
+function editLimits(t: Token) {
+  limitForm.value = { daily: toYuanInput(t.limit_daily_micros), monthly: toYuanInput(t.limit_monthly_micros), total: toYuanInput(t.limit_total_micros) }
+}
+const parsedLimits = computed(() => ({
+  daily: parseAmount(limitForm.value.daily),
+  monthly: parseAmount(limitForm.value.monthly),
+  total: parseAmount(limitForm.value.total)
+}))
+const limitsValid = computed(() => Object.values(parsedLimits.value).every(v => v !== null))
+async function saveLimits(t: Token, note: string) {
+  const l = parsedLimits.value
+  await unwrap(
+    api.PUT('/api/v1/customer-orgs/{org_id}/tokens/{token_id}/limits', {
+      params: { path: { org_id: orgId.value as string, token_id: t.id } },
+      body: { daily_micros: l.daily ?? null, monthly_micros: l.monthly ?? null, total_micros: l.total ?? null, note }
+    })
+  )
+  await queryClient.invalidateQueries({ queryKey: ['tokens'] })
 }
 
 async function copyKey() {
@@ -88,6 +116,10 @@ async function copyKey() {
           IP 白名单（选填，逗号分隔，留空不限）
           <SInput v-model="cidrs" placeholder="例如：203.0.113.0/24, 2001:db8::/32" class="w-96" />
         </label>
+        <label class="flex flex-col gap-1 text-sm">
+          有效期
+          <SSelect v-model="expiry" :items="EXPIRY_OPTIONS" class="w-32" />
+        </label>
         <SButton
           type="submit"
           :loading="issue.isPending.value"
@@ -107,7 +139,24 @@ async function copyKey() {
       <template #limit_daily_micros="{ row }">{{ limits(row) }}</template>
       <template #allowed_cidrs="{ row }">{{ formatCidrs(row.allowed_cidrs) }}</template>
       <template #created_at="{ value }">{{ formatTime(String(value)) }}</template>
+      <template #expires_at="{ row }">{{ formatExpiry(row.expires_at) }}</template>
       <template #id="{ row }">
+        <ActionDialog
+          v-if="isAdmin && row.status === 'active'"
+          label="限额"
+          :title="`令牌限额：${row.alias}`"
+          description="只计从余额实际扣的金额，套餐内的调用不计；留空表示不限。"
+          field="说明"
+          confirm-text="保存"
+          variant="ghost"
+          :ready="limitsValid"
+          :action="(note: string) => saveLimits(row, note)"
+          @open="editLimits(row)"
+        >
+          <label class="flex flex-col gap-1 text-sm">日限额（元）<SInput v-model="limitForm.daily" inputmode="decimal" /></label>
+          <label class="flex flex-col gap-1 text-sm">月限额（元）<SInput v-model="limitForm.monthly" inputmode="decimal" /></label>
+          <label class="flex flex-col gap-1 text-sm">累计限额（元）<SInput v-model="limitForm.total" inputmode="decimal" /></label>
+        </ActionDialog>
         <TokenCidrsAction
           v-if="row.status === 'active'"
           :token-id="row.id"

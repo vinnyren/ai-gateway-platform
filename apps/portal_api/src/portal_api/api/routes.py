@@ -355,6 +355,7 @@ async def issue_token(
         alias=body.alias,
         models=body.models,
         allowed_cidrs=body.allowed_cidrs,
+        expires_at=body.expires_at,
     )
     issued = await token_issue.issue(session, litellm, actor, token)
     return IssuedTokenOut(
@@ -475,6 +476,8 @@ async def set_token_cidrs(
     # 签发中（pending）的 key 还没确定，已吊销的没有意义；只改生效中的令牌
     if token.status != TokenStatus.ACTIVE or not token.litellm_key_hash:
         raise HTTPException(status.HTTP_409_CONFLICT, f"token is {token.status}")
+    if token.expires_at is not None and token.expires_at <= datetime.now(UTC):
+        raise HTTPException(status.HTTP_409_CONFLICT, "token is expired")
     if list(token.allowed_cidrs) == body.allowed_cidrs:
         return token
     before = token_snapshot(token)

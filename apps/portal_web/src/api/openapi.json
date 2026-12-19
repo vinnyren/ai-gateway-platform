@@ -1573,6 +1573,18 @@
             "title": "Allowed Cidrs",
             "type": "array"
           },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
           "member_id": {
             "anyOf": [
               {
@@ -1622,6 +1634,18 @@
             "format": "uuid",
             "title": "Customer Org Id",
             "type": "string"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
           },
           "id": {
             "format": "uuid",
@@ -1691,12 +1715,12 @@
           }
         },
         "required": [
+          "status",
           "id",
           "customer_org_id",
           "member_id",
           "alias",
           "models",
-          "status",
           "created_at",
           "revoked_at"
         ],
@@ -2194,6 +2218,18 @@
             "title": "Customer Org Id",
             "type": "string"
           },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -2266,12 +2302,12 @@
           }
         },
         "required": [
+          "status",
           "id",
           "customer_org_id",
           "member_id",
           "alias",
           "models",
-          "status",
           "created_at",
           "revoked_at",
           "key"
@@ -2333,6 +2369,18 @@
             ],
             "title": "Employee Id"
           },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -2392,13 +2440,13 @@
           }
         },
         "required": [
+          "status",
           "id",
           "department_id",
           "employee_id",
           "project_id",
           "alias",
           "models",
-          "status",
           "created_at",
           "revoked_at",
           "key"
@@ -5392,6 +5440,18 @@
             ],
             "title": "Employee Id"
           },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
           "models": {
             "items": {
               "type": "string"
@@ -5526,6 +5586,18 @@
             ],
             "title": "Employee Id"
           },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -5580,13 +5652,13 @@
           }
         },
         "required": [
+          "status",
           "id",
           "department_id",
           "employee_id",
           "project_id",
           "alias",
           "models",
-          "status",
           "created_at",
           "revoked_at"
         ],

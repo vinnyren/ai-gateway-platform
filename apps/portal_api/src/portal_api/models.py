@@ -383,6 +383,8 @@ class ApiToken(Timestamped, Base):
     )
     litellm_key_hash: Mapped[str | None] = mapped_column(String(128), unique=True)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # 有效期（方案 6）：随 key 下发到 LiteLLM，到期由网关拒绝；为空表示长期有效
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # 令牌限额（方案 5.7，仅客户令牌）：日、月、累计消费上限，微元，空为不限
     limit_daily_micros: Mapped[int | None] = mapped_column(BigInteger)
     limit_monthly_micros: Mapped[int | None] = mapped_column(BigInteger)
