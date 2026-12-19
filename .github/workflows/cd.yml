@@ -141,7 +141,7 @@ jobs:
       - &cosign
         uses: sigstore/cosign-installer@7e8b541eb2e61bf99390e1afd4be13a184e9ebc5 # v3.10.1
       - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
-      - uses: azure/setup-kubectl@776406bce94f63e41d621b960d78ee25c8b76ede # v4.0.1
+      - uses: azure/setup-kubectl@bda439f5f36b99b262ebdcd3613869bddb064c8e # v5.2.0
       - &verify
         name: 校验镜像签名（只接受本仓库 main 上的本工作流签出的镜像）
         env:
@@ -222,7 +222,7 @@ jobs:
       - run: uv sync --locked
       - name: 计费回归（人工核算金标准，docs/drills/P2-billing-regression.md）
         run: uv run pytest -q apps/portal_worker/tests/test_billing_regression.py
-      - uses: azure/setup-kubectl@776406bce94f63e41d621b960d78ee25c8b76ede # v4.0.1
+      - uses: azure/setup-kubectl@bda439f5f36b99b262ebdcd3613869bddb064c8e # v5.2.0
       - *kubeconfig
       - name: LiteLLM Admin API 契约（预发上的锁定版本）
         env:
@@ -253,7 +253,7 @@ jobs:
       - *digests
       - *cosign
       - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
-      - uses: azure/setup-kubectl@776406bce94f63e41d621b960d78ee25c8b76ede # v4.0.1
+      - uses: azure/setup-kubectl@bda439f5f36b99b262ebdcd3613869bddb064c8e # v5.2.0
       - *verify
       - *kubeconfig
       - *release-env
