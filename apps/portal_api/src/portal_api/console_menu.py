@@ -204,7 +204,7 @@ ADMIN = Menu(
                 ),
                 Menu(
                     "ops.downstream",
-                    "下游客户",
+                    "下游客户实验",
                     "/admin/downstream",
                     requires=("integration:read",),
                 ),

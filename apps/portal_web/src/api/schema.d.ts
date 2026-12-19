@@ -6995,6 +6995,8 @@ export interface components {
             kyc_status: string;
             /** Litellm Team Id */
             litellm_team_id: string | null;
+            /** Local Traces Only */
+            local_traces_only: boolean;
             /** Name */
             name: string;
             /** Require Attribution */
@@ -7469,6 +7471,8 @@ export interface components {
             admin_subject: string;
             /** Attribution Alias */
             attribution_alias: string;
+            /** Local Traces Only */
+            local_traces_only?: boolean | null;
             /** Name */
             name: string;
             /** Note */
@@ -7480,6 +7484,8 @@ export interface components {
         OrganizationEdit: {
             /** Attribution Alias */
             attribution_alias: string;
+            /** Local Traces Only */
+            local_traces_only?: boolean | null;
             /** Name */
             name: string;
             /** Note */

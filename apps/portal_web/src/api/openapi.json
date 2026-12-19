@@ -9131,6 +9131,10 @@
             ],
             "title": "Litellm Team Id"
           },
+          "local_traces_only": {
+            "title": "Local Traces Only",
+            "type": "boolean"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -9145,6 +9149,7 @@
           }
         },
         "required": [
+          "local_traces_only",
           "id",
           "name",
           "status",
@@ -10514,6 +10519,17 @@
             "title": "Attribution Alias",
             "type": "string"
           },
+          "local_traces_only": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Local Traces Only"
+          },
           "name": {
             "maxLength": 100,
             "minLength": 1,
@@ -10551,6 +10567,17 @@
             "pattern": "^[A-Za-z0-9_@+-][A-Za-z0-9._@:+-]{0,255}$",
             "title": "Attribution Alias",
             "type": "string"
+          },
+          "local_traces_only": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Local Traces Only"
           },
           "name": {
             "maxLength": 100,

@@ -130,7 +130,7 @@ async function disable(member_id: string, note: string) {
       <div class="ds-panel">
         <div class="ds-toolbar">
           <div><h2>{{ org.name }} <span class="ds-tag">{{ statusLabel(org.status) }}</span></h2>
-            <small>{{ org.attribution_alias || '未配置别名' }} · {{ org.require_attribution ? '强制归因' : '按令牌归因' }}</small>
+            <small>{{ org.attribution_alias || '未配置别名' }} · {{ org.require_attribution ? '强制归因' : '按令牌归因' }} · {{ org.local_traces_only ? '仅站内观测' : '允许脱敏追踪' }}</small>
           </div>
           <div class="ds-filters">
             <SButton size="sm" variant="outline" :loading="detail.isFetching.value" @click="detail.refetch()">刷新</SButton>

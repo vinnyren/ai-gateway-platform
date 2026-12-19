@@ -232,6 +232,7 @@ async def create_organization(
         name=body.name,
         attribution_alias=body.attribution_alias,
         require_attribution=body.require_attribution,
+        local_traces_only=bool(body.local_traces_only),
     )
     session.add(org)
     await _save(session)
@@ -262,8 +263,12 @@ async def edit_organization(
     before = _view(org).model_dump()
     org.name, org.attribution_alias = body.name, body.attribution_alias
     org.require_attribution = body.require_attribution
+    if body.local_traces_only is not None:
+        org.local_traces_only = body.local_traces_only
     await _save(session)
-    if org.litellm_team_id and before["name"] != org.name:
+    if org.litellm_team_id and (
+        before["name"] != org.name or before["local_traces_only"] != org.local_traces_only
+    ):
         try:
             await project_customer_org(litellm, org)
         except LiteLLMAdminError as exc:

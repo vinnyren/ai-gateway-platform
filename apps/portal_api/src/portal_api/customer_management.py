@@ -27,6 +27,7 @@ class ManagementNote(BaseModel):
 
 
 class OrganizationEdit(ManagementNote):
+    local_traces_only: bool | None = None
     name: Name
     attribution_alias: Alias
     require_attribution: bool
@@ -67,6 +68,7 @@ class BudgetEdit(ManagementNote):
 
 
 class ManagedOrganization(BaseModel):
+    local_traces_only: bool
     id: UUID
     name: str
     status: str

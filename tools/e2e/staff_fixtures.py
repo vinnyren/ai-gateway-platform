@@ -25,6 +25,7 @@ from portal_api.models import BudgetPeriod, CustomerOrg, Department
 Headers = Callable[[str, str], dict[str, str]]
 Kind = Literal[
     "customer",
+    "directory",
     "kyc",
     "payments",
     "statement",
@@ -247,6 +248,10 @@ async def _seed(
             "id_number": data["identity"],
         },
     )
+    if kind == "directory":
+        async with app.state.sessionmaker.begin() as db:
+            db.add_all(CustomerOrg(name=f"翻页-{tag}-{n:02}") for n in range(51))
+        return data
     if kind == "kyc":
         return data
     await post(f"{base}/open", "ops")

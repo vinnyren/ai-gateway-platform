@@ -75,6 +75,7 @@ async def project_customer_org(admin: LiteLLMAdmin, org: CustomerOrg) -> None:
             CUSTOMER_ORG_FIELD: str(org.id),
             "kind": "customer",
             "price_tier": org.price_tier,
+            "gw_local_traces_only": org.local_traces_only,
         },
     )
 

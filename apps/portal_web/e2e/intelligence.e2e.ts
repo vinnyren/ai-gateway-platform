@@ -31,6 +31,8 @@ test('智能观测从追踪生成建议，双人审批并回滚，运营只读',
   await button(page, '导入追踪').click()
   await expect(page.getByText(/追踪文件已接收/)).toBeVisible()
   await page.goto('/admin/intelligence')
+  await page.getByRole('button', {name: /^失败模式/}).click()
+  await button(page,'清除筛选').click()
   const search = page.getByLabel('筛选模型 ID')
   await search.fill(model)
   const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)

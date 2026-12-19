@@ -167,7 +167,7 @@ async function increase(id: string, action: Schemas['IncreaseChange']['action'],
     <header class="ds-toolbar">
       <div>
         <h1>下游客户</h1>
-        <p>管理应用服务的客户，按组织、团队和成员分别控制模型成本。</p>
+        <p>这里管理引擎原生客户实验。正式客户的团队、成员、预算和报表由「客户管理」维护。</p>
       </div>
       <SButton variant="outline" :loading="directory.isFetching.value" @click="refresh"
         ><Icon icon="lucide:refresh-cw" />刷新</SButton

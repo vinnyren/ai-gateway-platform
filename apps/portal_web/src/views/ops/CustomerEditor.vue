@@ -14,6 +14,7 @@ const action = () => (props.member || props.team || (props.kind === '组织' && 
 const name = ref('')
 const alias = ref('')
 const strict = ref(false)
+const localOnly = ref(false)
 const subject = ref('')
 const owner = ref('')
 const ownerAlias = ref('')
@@ -24,6 +25,7 @@ function prepare() {
   name.value = props.member?.display_name ?? props.team?.name ?? org?.name ?? ''
   alias.value = props.member?.attribution_alias ?? props.team?.code ?? org?.attribution_alias ?? ''
   strict.value = org?.require_attribution ?? false
+  localOnly.value = org?.local_traces_only ?? false
   role.value = props.member?.role ?? 'org_member'
   group.value = props.member?.customer_team_id ?? ''
   owner.value = ownerAlias.value = subject.value = ''
@@ -32,7 +34,7 @@ async function save(note: string) {
   const org_id = props.detail?.org.id ?? ''
   const path = { org_id }
   if (props.kind === '组织') {
-    const body = { note, name: name.value, attribution_alias: alias.value, require_attribution: strict.value }
+    const body = { note, name: name.value, attribution_alias: alias.value, require_attribution: strict.value, local_traces_only: localOnly.value }
     const result = org_id
       ? await unwrap(api.PUT('/api/v1/customer-management/{org_id}', { body, params: { path } }))
       : await unwrap(api.POST('/api/v1/customer-management', { body: {
@@ -74,6 +76,8 @@ async function save(note: string) {
       </label>
       <small>用于请求头归因。更改后请同步更新调用方。</small>
       <template v-if="kind === '组织'">
+        <label class="ds-check"><input v-model="localOnly" type="checkbox"/>仅站内观测</label>
+        <small>开启后，组织 Team 策略同步生效的新请求停止向 Langfuse 发送追踪。站内用量、费用和审计保留。</small>
         <label class="ds-check"><input v-model="strict" type="checkbox"/>强制校验归因头</label>
         <small>开启后，缺少组织别名或成员标识的请求将被拦截。关闭时可直接按令牌持有人归因。</small>
         <template v-if="!detail">
