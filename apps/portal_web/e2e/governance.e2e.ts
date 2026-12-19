@@ -1,0 +1,50 @@
+import { expect } from '@playwright/test'
+import { button, download, login, open, row, seed, submit, test } from './staff-helpers'
+
+const path = '/admin/governance'
+
+test('治理 · 供应商对账、异人复核、导出和异议暂停', async ({ page, request, colleague }) => {
+  const fixture = await request.post('/e2e/staff/fixtures/governance')
+  await expect(fixture).toBeOK()
+  const { dept, month, tag } = await fixture.json()
+  await login(page, 'finance', path)
+  await page.getByLabel('账期', { exact: true }).fill(month)
+  await expect(row(page, dept)).toContainText('已归属')
+  const dialog = await open(page, '录入供应商总额')
+  await dialog.locator('input:visible').nth(0).fill('1.501')
+  await dialog.locator('input:visible').nth(1).fill(tag)
+  await submit(dialog, '仅测试汇总核对')
+  await expect(page.getByText('请另一位治理人员复核。')).toBeVisible()
+  await expect(button(page, '复核分摊')).toHaveCount(0)
+
+  const admin = await colleague('admin', path)
+  await admin.getByLabel('账期', { exact: true }).fill(month)
+  await expect(row(admin, dept)).toContainText('1.501000')
+  await submit(await open(admin, '复核分摊'), '核对供应商账单')
+  const file = await download(admin, () => button(admin, '导出分摊 CSV').click(), /^allocation-.*\.csv$/)
+  expect(file.toString()).toContain(dept)
+  expect(file.toString()).toContain('1.501000')
+  await submit(await open(admin, '登记异议'), '核查项目归属')
+  await expect(admin.getByText('全公司 · 存在异议')).toBeVisible()
+  await expect(button(admin, '导出分摊 CSV')).toHaveCount(0)
+  await button(admin, '留存复核').click()
+  await submit(await open(admin, '复核留存配置'), '核对测试签核和配置')
+  await expect(admin.getByText('门户留存配置 · 已复核')).toBeVisible()
+  await admin.getByRole('link', { name: '查看治理审计' }).click()
+  await expect(row(admin, 'governance.retention_review').first()).toBeVisible()
+})
+
+test('治理 · 历史日汇总缺报阻止分摊，审计员只读', async ({ page, request }) => {
+  const { dept, day } = await seed(request, 'report')
+  await login(page, 'auditor', path)
+  await page.getByLabel('账期', { exact: true }).fill(day.slice(0, 7))
+  await expect(row(page, dept)).toContainText('未标记项目')
+  await expect(row(page, dept)).toContainText('未知 3')
+  await expect(button(page, '录入供应商总额')).toHaveCount(0)
+  await expect(button(page, '导出分摊 CSV')).toHaveCount(0)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await button(page, '留存复核').click()
+  await expect(page.getByText('审计与留存任务', { exact: true })).toBeVisible()
+  await expect(button(page, '复核留存配置')).toHaveCount(0)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy()
+})

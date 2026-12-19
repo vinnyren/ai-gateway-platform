@@ -23,7 +23,15 @@ from portal_api.models import CustomerOrg
 
 Headers = Callable[[str, str], dict[str, str]]
 Kind = Literal[
-    "customer", "kyc", "payments", "statement", "report", "audit", "accounts", "employees"
+    "customer",
+    "kyc",
+    "payments",
+    "statement",
+    "report",
+    "governance",
+    "audit",
+    "accounts",
+    "employees",
 ]
 
 
@@ -143,6 +151,42 @@ async def _seed(
                 {"display_name": name, "idp_subject": name},
             )
         return data
+    if kind == "governance":
+        name = f"分摊部-{tag}"
+        dept = await post("/departments", "admin", {"name": name})
+        project = await post(
+            f"/departments/{dept['id']}/projects", "admin", {"name": f"示例项目-{tag}"}
+        )
+        # 隔离已复核或已有异议的月份，重复运行也无需覆盖历史数据。
+        used = await app.state.clickhouse.query(
+            "SELECT DISTINCT toYYYYMM(day) AS month FROM usage_daily FINAL"
+        )
+        occupied = {int(r["month"]) for r in used}
+        month = next(
+            f"{year}-{m:02}"
+            for year in range(2001, 2025)
+            for m in range(1, 13)
+            if year * 100 + m not in occupied
+        )
+        await app.state.clickhouse.insert(
+            "usage_daily",
+            [
+                {
+                    "day": month + "-01",
+                    "principal_kind": "department",
+                    "principal_id": dept["id"],
+                    "project_id": project["id"],
+                    "token_id": "test-token",
+                    "model": "e2e-chat",
+                    "channel_id": "test-channel",
+                    "calls": 2,
+                    "cost_micros": 1_500_000,
+                    "cost_missing_calls": 0,
+                    "computed_at": datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S.000"),
+                }
+            ],
+        )
+        return data | {"dept": name, "month": month}
     if kind == "report":
         name = f"报表部-{tag}"
         dept = await post("/departments", "admin", {"name": name})
