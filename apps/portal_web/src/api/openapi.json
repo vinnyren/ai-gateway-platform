@@ -1,6 +1,70 @@
 {
   "components": {
     "schemas": {
+      "AccessPolicy": {
+        "additionalProperties": false,
+        "properties": {
+          "denied_cidrs": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 16,
+            "title": "Denied Cidrs",
+            "type": "array"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End"
+          },
+          "endpoints": {
+            "items": {
+              "enum": [
+                "chat",
+                "messages",
+                "responses",
+                "embedding",
+                "rerank",
+                "text"
+              ],
+              "type": "string"
+            },
+            "maxItems": 6,
+            "title": "Endpoints",
+            "type": "array"
+          },
+          "regions": {
+            "items": {
+              "pattern": "^[A-Z][A-Z0-9_-]{1,23}$",
+              "type": "string"
+            },
+            "maxItems": 32,
+            "title": "Regions",
+            "type": "array"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start"
+          }
+        },
+        "title": "AccessPolicy",
+        "type": "object"
+      },
       "AccessPurpose": {
         "description": "方案 5.13：仅三类场景可调阅。",
         "enum": [
@@ -103,6 +167,51 @@
           "account_ids"
         ],
         "title": "AccountIdsIn",
+        "type": "object"
+      },
+      "AdmissionLimits": {
+        "additionalProperties": false,
+        "properties": {
+          "endpoints": {
+            "items": {
+              "$ref": "#/components/schemas/EndpointVersion"
+            },
+            "maxItems": 6,
+            "title": "Endpoints",
+            "type": "array"
+          },
+          "idempotency_seconds": {
+            "default": 3600,
+            "maximum": 86400.0,
+            "minimum": 60.0,
+            "title": "Idempotency Seconds",
+            "type": "integer"
+          },
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectLimit"
+            },
+            "maxItems": 256,
+            "title": "Projects",
+            "type": "array"
+          },
+          "scopes": {
+            "items": {
+              "$ref": "#/components/schemas/ScopeLimit"
+            },
+            "maxItems": 4,
+            "title": "Scopes",
+            "type": "array"
+          },
+          "wait_ms": {
+            "default": 0,
+            "maximum": 30000.0,
+            "minimum": 0.0,
+            "title": "Wait Ms",
+            "type": "integer"
+          }
+        },
+        "title": "AdmissionLimits",
         "type": "object"
       },
       "Allocation": {
@@ -938,6 +1047,81 @@
         "title": "BankTransferIn",
         "type": "object"
       },
+      "Batch": {
+        "properties": {
+          "expires": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "price_micros": {
+            "title": "Price Micros",
+            "type": "integer"
+          },
+          "quantity": {
+            "title": "Quantity",
+            "type": "integer"
+          },
+          "rate": {
+            "title": "Rate",
+            "type": "integer"
+          },
+          "rate_id": {
+            "title": "Rate Id",
+            "type": "integer"
+          },
+          "remaining": {
+            "title": "Remaining",
+            "type": "integer"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "starts": {
+            "format": "date-time",
+            "title": "Starts",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "source",
+          "unit",
+          "quantity",
+          "remaining",
+          "price_micros",
+          "starts",
+          "expires",
+          "models",
+          "rate",
+          "rate_id"
+        ],
+        "title": "Batch",
+        "type": "object"
+      },
       "BindIn": {
         "additionalProperties": false,
         "properties": {
@@ -1748,6 +1932,16 @@
             "title": "At Ms",
             "type": "integer"
           },
+          "cost_decision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CostDecision"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "cost_micros": {
             "anyOf": [
               {
@@ -1762,6 +1956,17 @@
           "error": {
             "title": "Error",
             "type": "string"
+          },
+          "first_byte_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Byte Ms"
           },
           "incident": {
             "anyOf": [
@@ -1796,6 +2001,17 @@
           "ref": {
             "title": "Ref",
             "type": "string"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
           },
           "revision": {
             "default": 0,
@@ -3071,6 +3287,143 @@
         "title": "ContractOut",
         "type": "object"
       },
+      "CostCandidate": {
+        "properties": {
+          "channel": {
+            "title": "Channel",
+            "type": "string"
+          },
+          "excluded": {
+            "enum": [
+              "quality",
+              "unpriced",
+              "failed",
+              ""
+            ],
+            "title": "Excluded",
+            "type": "string"
+          },
+          "input_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Rate"
+          },
+          "live_samples": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Live Samples",
+            "type": "integer"
+          },
+          "output_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Rate"
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quality"
+          },
+          "retry_percent": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Retry Percent",
+            "type": "integer"
+          },
+          "score_micros": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score Micros"
+          }
+        },
+        "required": [
+          "channel",
+          "quality",
+          "retry_percent",
+          "input_rate",
+          "output_rate",
+          "score_micros",
+          "excluded"
+        ],
+        "title": "CostCandidate",
+        "type": "object"
+      },
+      "CostDecision": {
+        "properties": {
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/CostCandidate"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
+          "chosen": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chosen"
+          },
+          "floor": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Floor",
+            "type": "integer"
+          },
+          "input_tokens": {
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "output_tokens": {
+            "title": "Output Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "model",
+          "chosen",
+          "input_tokens",
+          "output_tokens",
+          "floor",
+          "candidates"
+        ],
+        "title": "CostDecision",
+        "type": "object"
+      },
       "CostDecisionIn": {
         "additionalProperties": false,
         "properties": {
@@ -3119,6 +3472,62 @@
           "name"
         ],
         "title": "CostDepartmentOut",
+        "type": "object"
+      },
+      "CostInput": {
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "pattern": "^[a-z0-9][a-z0-9-]{1,62}$",
+            "title": "Channel",
+            "type": "string"
+          },
+          "quality": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Quality",
+            "type": "integer"
+          },
+          "retry_percent": {
+            "default": 0,
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Retry Percent",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "channel",
+          "quality"
+        ],
+        "title": "CostInput",
+        "type": "object"
+      },
+      "CostPlan": {
+        "additionalProperties": false,
+        "properties": {
+          "channels": {
+            "items": {
+              "$ref": "#/components/schemas/CostInput"
+            },
+            "maxItems": 256,
+            "title": "Channels",
+            "type": "array"
+          },
+          "floor": {
+            "default": 0,
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Floor",
+            "type": "integer"
+          },
+          "live_retry": {
+            "default": false,
+            "title": "Live Retry",
+            "type": "boolean"
+          }
+        },
+        "title": "CostPlan",
         "type": "object"
       },
       "CostReportOut": {
@@ -4527,6 +4936,21 @@
             "title": "Allowed Cidrs",
             "type": "array"
           },
+          "environment": {
+            "anyOf": [
+              {
+                "enum": [
+                  "test",
+                  "prod"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Environment"
+          },
           "expires_at": {
             "anyOf": [
               {
@@ -4538,6 +4962,18 @@
               }
             ],
             "title": "Expires At"
+          },
+          "group_name": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_.-]{1,40}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Name"
           },
           "member_id": {
             "anyOf": [
@@ -4558,6 +4994,19 @@
             "maxItems": 50,
             "title": "Models",
             "type": "array"
+          },
+          "ttl_minutes": {
+            "anyOf": [
+              {
+                "maximum": 60.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ttl Minutes"
           }
         },
         "required": [
@@ -4589,6 +5038,17 @@
             "title": "Customer Org Id",
             "type": "string"
           },
+          "environment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Environment"
+          },
           "expires_at": {
             "anyOf": [
               {
@@ -4600,6 +5060,17 @@
               }
             ],
             "title": "Expires At"
+          },
+          "group_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Name"
           },
           "id": {
             "format": "uuid",
@@ -4666,6 +5137,17 @@
           "status": {
             "title": "Status",
             "type": "string"
+          },
+          "temporary": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temporary"
           }
         },
         "required": [
@@ -5026,6 +5508,61 @@
         "title": "DepartmentPatch",
         "type": "object"
       },
+      "Device": {
+        "properties": {
+          "changed": {
+            "title": "Changed",
+            "type": "boolean"
+          },
+          "current": {
+            "title": "Current",
+            "type": "boolean"
+          },
+          "device": {
+            "title": "Device",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "last_seen": {
+            "format": "date-time",
+            "title": "Last Seen",
+            "type": "string"
+          },
+          "peer": {
+            "title": "Peer",
+            "type": "string"
+          },
+          "stable": {
+            "title": "Stable",
+            "type": "boolean"
+          },
+          "trusted": {
+            "title": "Trusted",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "current",
+          "stable",
+          "device",
+          "peer",
+          "last_seen",
+          "expires_at",
+          "trusted",
+          "changed"
+        ],
+        "title": "Device",
+        "type": "object"
+      },
       "Difference": {
         "properties": {
           "changed": {
@@ -5315,6 +5852,82 @@
         ],
         "title": "EmployeeStatus",
         "type": "string"
+      },
+      "EndpointVersion": {
+        "additionalProperties": false,
+        "properties": {
+          "endpoint": {
+            "enum": [
+              "chat/completions",
+              "completions",
+              "messages",
+              "responses",
+              "embeddings",
+              "rerank"
+            ],
+            "title": "Endpoint",
+            "type": "string"
+          },
+          "sunset": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sunset"
+          },
+          "tenants": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 256,
+            "title": "Tenants",
+            "type": "array"
+          },
+          "v2": {
+            "default": "off",
+            "enum": [
+              "off",
+              "pilot",
+              "all"
+            ],
+            "title": "V2",
+            "type": "string"
+          }
+        },
+        "required": [
+          "endpoint"
+        ],
+        "title": "EndpointVersion",
+        "type": "object"
+      },
+      "Entry": {
+        "properties": {
+          "batch": {
+            "title": "Batch",
+            "type": "string"
+          },
+          "covered": {
+            "default": 0,
+            "title": "Covered",
+            "type": "integer"
+          },
+          "units": {
+            "title": "Units",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "batch",
+          "units"
+        ],
+        "title": "Entry",
+        "type": "object"
       },
       "Evidence": {
         "properties": {
@@ -5673,6 +6286,149 @@
           "days"
         ],
         "title": "GraceDaysOut",
+        "type": "object"
+      },
+      "GrantReview": {
+        "properties": {
+          "alias": {
+            "title": "Alias",
+            "type": "string"
+          },
+          "daily_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily Micros"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "monthly_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Monthly Micros"
+          },
+          "payer": {
+            "title": "Payer",
+            "type": "string"
+          },
+          "payer_id": {
+            "format": "uuid",
+            "title": "Payer Id",
+            "type": "string"
+          },
+          "payer_status": {
+            "title": "Payer Status",
+            "type": "string"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "subject_id": {
+            "format": "uuid",
+            "title": "Subject Id",
+            "type": "string"
+          },
+          "subject_status": {
+            "title": "Subject Status",
+            "type": "string"
+          },
+          "token_id": {
+            "format": "uuid",
+            "title": "Token Id",
+            "type": "string"
+          },
+          "total_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Micros"
+          }
+        },
+        "required": [
+          "token_id",
+          "alias",
+          "subject",
+          "subject_id",
+          "subject_status",
+          "payer",
+          "payer_id",
+          "payer_status",
+          "scope",
+          "project",
+          "models",
+          "status",
+          "expires_at",
+          "revoked_at",
+          "daily_micros",
+          "monthly_micros",
+          "total_micros"
+        ],
+        "title": "GrantReview",
         "type": "object"
       },
       "GroupCheck": {
@@ -7015,6 +7771,70 @@
         "title": "Isolation",
         "type": "object"
       },
+      "IssuePolicy": {
+        "additionalProperties": false,
+        "properties": {
+          "groups": {
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^\\S+$",
+              "type": "string"
+            },
+            "maxItems": 30,
+            "title": "Groups",
+            "type": "array"
+          },
+          "hours_from": {
+            "default": 0,
+            "maximum": 23.0,
+            "minimum": 0.0,
+            "title": "Hours From",
+            "type": "integer"
+          },
+          "hours_until": {
+            "default": 24,
+            "maximum": 24.0,
+            "minimum": 1.0,
+            "title": "Hours Until",
+            "type": "integer"
+          },
+          "mfa": {
+            "default": false,
+            "title": "Mfa",
+            "type": "boolean"
+          },
+          "models": {
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "pattern": "^\\S+$",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Models",
+            "type": "array"
+          },
+          "operators": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 16,
+            "title": "Operators",
+            "type": "array"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 16,
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "title": "IssuePolicy",
+        "type": "object"
+      },
       "IssuedCustomerTokenOut": {
         "properties": {
           "alias": {
@@ -7038,6 +7858,17 @@
             "title": "Customer Org Id",
             "type": "string"
           },
+          "environment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Environment"
+          },
           "expires_at": {
             "anyOf": [
               {
@@ -7049,6 +7880,17 @@
               }
             ],
             "title": "Expires At"
+          },
+          "group_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Name"
           },
           "id": {
             "format": "uuid",
@@ -7119,6 +7961,17 @@
           "status": {
             "title": "Status",
             "type": "string"
+          },
+          "temporary": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temporary"
           }
         },
         "required": [
@@ -7189,6 +8042,17 @@
             ],
             "title": "Employee Id"
           },
+          "environment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Environment"
+          },
           "expires_at": {
             "anyOf": [
               {
@@ -7200,6 +8064,17 @@
               }
             ],
             "title": "Expires At"
+          },
+          "group_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Name"
           },
           "id": {
             "format": "uuid",
@@ -7257,6 +8132,17 @@
           "status": {
             "title": "Status",
             "type": "string"
+          },
+          "temporary": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temporary"
           }
         },
         "required": [
@@ -7319,6 +8205,47 @@
         "title": "KeyChoice",
         "type": "object"
       },
+      "KeyDay": {
+        "properties": {
+          "amount_micros": {
+            "default": 0,
+            "title": "Amount Micros",
+            "type": "integer"
+          },
+          "calls": {
+            "default": 0,
+            "title": "Calls",
+            "type": "integer"
+          },
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "failed": {
+            "default": 0,
+            "title": "Failed",
+            "type": "integer"
+          },
+          "last_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last At"
+          }
+        },
+        "required": [
+          "day"
+        ],
+        "title": "KeyDay",
+        "type": "object"
+      },
       "KeyDirectory": {
         "properties": {
           "models": {
@@ -7354,6 +8281,80 @@
           "more"
         ],
         "title": "KeyDirectory",
+        "type": "object"
+      },
+      "KeyImpact": {
+        "properties": {
+          "alerts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Alerts",
+            "type": "array"
+          },
+          "can_manage": {
+            "title": "Can Manage",
+            "type": "boolean"
+          },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/KeyDay"
+            },
+            "title": "Days",
+            "type": "array"
+          },
+          "gateway": {
+            "title": "Gateway",
+            "type": "string"
+          },
+          "in_flight": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "In Flight"
+          },
+          "previous_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Id"
+          },
+          "replacement_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replacement Id"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "days",
+          "alerts",
+          "source",
+          "gateway",
+          "can_manage"
+        ],
+        "title": "KeyImpact",
         "type": "object"
       },
       "KeyRules": {
@@ -10124,6 +11125,34 @@
         "title": "MemberIn",
         "type": "object"
       },
+      "MemberMetrics": {
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "integer"
+          },
+          "billed_micros": {
+            "title": "Billed Micros",
+            "type": "integer"
+          },
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "limited": {
+            "title": "Limited",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "calls",
+          "billed_micros",
+          "active",
+          "limited"
+        ],
+        "title": "MemberMetrics",
+        "type": "object"
+      },
       "MemberOut": {
         "properties": {
           "customer_org_id": {
@@ -11676,6 +12705,162 @@
         "title": "PlanSubscriptionOut",
         "type": "object"
       },
+      "PointCheck": {
+        "properties": {
+          "discrepancies": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Discrepancies",
+            "type": "array"
+          },
+          "funds_micros": {
+            "title": "Funds Micros",
+            "type": "integer"
+          },
+          "measured": {
+            "title": "Measured",
+            "type": "integer"
+          },
+          "residue": {
+            "title": "Residue",
+            "type": "string"
+          },
+          "transactions": {
+            "title": "Transactions",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "transactions",
+          "measured",
+          "funds_micros",
+          "residue",
+          "discrepancies"
+        ],
+        "title": "PointCheck",
+        "type": "object"
+      },
+      "PointCommand": {
+        "additionalProperties": false,
+        "properties": {
+          "batch": {
+            "default": "",
+            "maxLength": 100,
+            "title": "Batch",
+            "type": "string"
+          },
+          "channel": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Channel",
+            "type": "string"
+          },
+          "days": {
+            "default": 30,
+            "maximum": 3650.0,
+            "minimum": 1.0,
+            "title": "Days",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "paid",
+              "gift",
+              "plan",
+              "addon",
+              "renew",
+              "upgrade",
+              "downgrade",
+              "refund",
+              "cancel",
+              "trial"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "model": {
+            "default": "*",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Model",
+            "type": "string"
+          },
+          "months": {
+            "default": 1,
+            "enum": [
+              1,
+              3,
+              12
+            ],
+            "title": "Months",
+            "type": "integer"
+          },
+          "name": {
+            "default": "",
+            "maxLength": 64,
+            "title": "Name",
+            "type": "string"
+          },
+          "price_micros": {
+            "default": 0,
+            "maximum": 1000000000000.0,
+            "minimum": 0.0,
+            "title": "Price Micros",
+            "type": "integer"
+          },
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "succeeded": {
+            "default": true,
+            "title": "Succeeded",
+            "type": "boolean"
+          },
+          "unit": {
+            "default": "points",
+            "enum": [
+              "points",
+              "requests",
+              "tokens"
+            ],
+            "title": "Unit",
+            "type": "string"
+          },
+          "units": {
+            "default": 0,
+            "maximum": 10000000000.0,
+            "minimum": 0.0,
+            "title": "Units",
+            "type": "integer"
+          },
+          "usage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UsageIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 2147483647.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "request_id",
+          "version",
+          "kind"
+        ],
+        "title": "PointCommand",
+        "type": "object"
+      },
       "PointOut": {
         "properties": {
           "domain": {
@@ -11734,6 +12919,14 @@
             ],
             "title": "Rounding",
             "type": "string"
+          },
+          "rules": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/PointRule"
+            },
+            "title": "Rules",
+            "type": "array"
           }
         },
         "title": "PointPolicy",
@@ -11741,6 +12934,10 @@
       },
       "PointQuote": {
         "properties": {
+          "bounded": {
+            "title": "Bounded",
+            "type": "boolean"
+          },
           "charged": {
             "title": "Charged",
             "type": "string"
@@ -11749,46 +12946,250 @@
             "title": "Exact",
             "type": "string"
           },
+          "factors_ppm": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Factors Ppm",
+            "type": "array"
+          },
+          "matched_rules": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Matched Rules",
+            "type": "array"
+          },
           "micros": {
             "title": "Micros",
+            "type": "integer"
+          },
+          "points_per_yuan": {
+            "title": "Points Per Yuan",
             "type": "integer"
           },
           "residue": {
             "title": "Residue",
             "type": "string"
+          },
+          "sale_micros": {
+            "title": "Sale Micros",
+            "type": "integer"
           }
         },
         "required": [
           "exact",
           "charged",
           "residue",
-          "micros"
+          "micros",
+          "sale_micros",
+          "points_per_yuan",
+          "factors_ppm",
+          "matched_rules",
+          "bounded"
         ],
         "title": "PointQuote",
         "type": "object"
       },
-      "PolicyChange": {
+      "PointRule": {
+        "description": "等级等同于合同客户组。时段按北京小时，区间左闭右开，可跨夜。",
         "properties": {
-          "note": {
-            "maxLength": 300,
-            "minLength": 1,
-            "pattern": "\\S",
-            "title": "Note",
+          "channel": {
+            "default": "*",
+            "title": "Channel",
             "type": "string"
           },
-          "policy": {
-            "$ref": "#/components/schemas/HealthPolicy"
+          "end": {
+            "default": 24,
+            "title": "End",
+            "type": "integer"
           },
-          "previous": {
-            "$ref": "#/components/schemas/HealthPolicy"
+          "group": {
+            "default": "*",
+            "title": "Group",
+            "type": "string"
+          },
+          "maximum": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maximum"
+          },
+          "minimum": {
+            "default": 0,
+            "title": "Minimum",
+            "type": "integer"
+          },
+          "model": {
+            "default": "*",
+            "title": "Model",
+            "type": "string"
+          },
+          "ppm": {
+            "title": "Ppm",
+            "type": "integer"
+          },
+          "priority": {
+            "default": 0,
+            "title": "Priority",
+            "type": "integer"
+          },
+          "stage": {
+            "enum": [
+              "channel",
+              "period",
+              "group",
+              "volume",
+              "plan"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
+          "start": {
+            "default": 0,
+            "title": "Start",
+            "type": "integer"
+          },
+          "stop": {
+            "default": false,
+            "title": "Stop",
+            "type": "boolean"
           }
         },
         "required": [
-          "previous",
-          "policy",
-          "note"
+          "stage",
+          "ppm"
         ],
-        "title": "PolicyChange",
+        "title": "PointRule",
+        "type": "object"
+      },
+      "PointTransaction": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/Entry"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Micros"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PointQuote"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rate": {
+            "title": "Rate",
+            "type": "integer"
+          },
+          "rate_id": {
+            "title": "Rate Id",
+            "type": "integer"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "kind",
+          "at",
+          "version",
+          "rate_id",
+          "rate",
+          "micros",
+          "quote",
+          "entries"
+        ],
+        "title": "PointTransaction",
+        "type": "object"
+      },
+      "PointWallet": {
+        "properties": {
+          "batches": {
+            "items": {
+              "$ref": "#/components/schemas/Batch"
+            },
+            "title": "Batches",
+            "type": "array"
+          },
+          "current_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Version"
+          },
+          "frozen": {
+            "title": "Frozen",
+            "type": "boolean"
+          },
+          "monthly_residue": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Monthly Residue",
+            "type": "object"
+          },
+          "transactions": {
+            "items": {
+              "$ref": "#/components/schemas/PointTransaction"
+            },
+            "title": "Transactions",
+            "type": "array"
+          },
+          "trial_enabled": {
+            "title": "Trial Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "trial_enabled",
+          "current_version",
+          "batches",
+          "transactions",
+          "frozen",
+          "monthly_residue"
+        ],
+        "title": "PointWallet",
         "type": "object"
       },
       "PolicyReview": {
@@ -11864,9 +13265,40 @@
         "title": "PolicyReview",
         "type": "object"
       },
+      "PolicyTrial": {
+        "properties": {
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 50,
+            "title": "Models",
+            "type": "array"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/IssuePolicy"
+          },
+          "sources": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 16,
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "policy"
+        ],
+        "title": "PolicyTrial",
+        "type": "object"
+      },
       "PolicyValues": {
         "additionalProperties": false,
         "properties": {
+          "access": {
+            "$ref": "#/components/schemas/AccessPolicy"
+          },
           "aliases": {
             "additionalProperties": {
               "type": "string"
@@ -12973,6 +14405,9 @@
             "type": "string"
           },
           "fallback": {
+            "default": [
+              "block"
+            ],
             "items": {
               "enum": [
                 "pack",
@@ -13131,6 +14566,28 @@
         "title": "ProjectIn",
         "type": "object"
       },
+      "ProjectLimit": {
+        "additionalProperties": false,
+        "properties": {
+          "daily_micros": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 1000000000000000.0,
+            "title": "Daily Micros",
+            "type": "integer"
+          },
+          "project": {
+            "format": "uuid",
+            "title": "Project",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project",
+          "daily_micros"
+        ],
+        "title": "ProjectLimit",
+        "type": "object"
+      },
       "ProjectOut": {
         "properties": {
           "department_id": {
@@ -13271,6 +14728,23 @@
             ],
             "title": "Model"
           },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "succeeded": {
+            "default": true,
+            "title": "Succeeded",
+            "type": "boolean"
+          },
           "tier": {
             "default": "standard",
             "title": "Tier",
@@ -13388,6 +14862,90 @@
           "receipt_id"
         ],
         "title": "ReceiptIn",
+        "type": "object"
+      },
+      "RecoveryItem": {
+        "properties": {
+          "checker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checker"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "mine": {
+            "title": "Mine",
+            "type": "boolean"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "requester": {
+            "title": "Requester",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "requester",
+          "checker",
+          "mine",
+          "reason",
+          "expires_at"
+        ],
+        "title": "RecoveryItem",
+        "type": "object"
+      },
+      "RecoveryRequest": {
+        "properties": {
+          "reason": {
+            "maxLength": 300,
+            "minLength": 3,
+            "pattern": "\\S",
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "RecoveryRequest",
+        "type": "object"
+      },
+      "RecoveryState": {
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "grants": {
+            "items": {
+              "$ref": "#/components/schemas/RecoveryItem"
+            },
+            "title": "Grants",
+            "type": "array"
+          }
+        },
+        "required": [
+          "active",
+          "grants"
+        ],
+        "title": "RecoveryState",
         "type": "object"
       },
       "RedeemBatchOut": {
@@ -14689,6 +16247,37 @@
         "title": "ReviewIn",
         "type": "object"
       },
+      "ReviewReport": {
+        "properties": {
+          "captured_at": {
+            "format": "date-time",
+            "title": "Captured At",
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/GrantReview"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "snapshots": {
+            "items": {
+              "format": "date",
+              "type": "string"
+            },
+            "title": "Snapshots",
+            "type": "array"
+          }
+        },
+        "required": [
+          "captured_at",
+          "snapshots",
+          "rows"
+        ],
+        "title": "ReviewReport",
+        "type": "object"
+      },
       "RevokeOut": {
         "properties": {
           "onboarding_closed": {
@@ -14775,6 +16364,29 @@
           "name"
         ],
         "title": "RoleRef",
+        "type": "object"
+      },
+      "RotateKey": {
+        "properties": {
+          "alias": {
+            "maxLength": 100,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Alias",
+            "type": "string"
+          },
+          "hours": {
+            "maximum": 168.0,
+            "minimum": 1.0,
+            "title": "Hours",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "hours",
+          "alias"
+        ],
+        "title": "RotateKey",
         "type": "object"
       },
       "RotationIn": {
@@ -15498,6 +17110,9 @@
       "RoutingPolicy": {
         "additionalProperties": false,
         "properties": {
+          "admission": {
+            "$ref": "#/components/schemas/AdmissionLimits"
+          },
           "allowed_fails": {
             "default": 3,
             "maximum": 100.0,
@@ -15567,6 +17182,9 @@
             "minimum": 1.0,
             "title": "Cooldown",
             "type": "integer"
+          },
+          "cost_plan": {
+            "$ref": "#/components/schemas/CostPlan"
           },
           "dynamic": {
             "default": false,
@@ -16058,6 +17676,47 @@
           }
         },
         "title": "SandboxPayIn",
+        "type": "object"
+      },
+      "ScopeLimit": {
+        "additionalProperties": false,
+        "properties": {
+          "parallel": {
+            "default": 0,
+            "maximum": 100000.0,
+            "minimum": 0.0,
+            "title": "Parallel",
+            "type": "integer"
+          },
+          "rpm": {
+            "default": 0,
+            "maximum": 10000000.0,
+            "minimum": 0.0,
+            "title": "Rpm",
+            "type": "integer"
+          },
+          "scope": {
+            "enum": [
+              "tenant",
+              "key",
+              "ip",
+              "model"
+            ],
+            "title": "Scope",
+            "type": "string"
+          },
+          "tpm": {
+            "default": 0,
+            "maximum": 2000000000.0,
+            "minimum": 0.0,
+            "title": "Tpm",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "scope"
+        ],
+        "title": "ScopeLimit",
         "type": "object"
       },
       "SellPriceOut": {
@@ -17081,6 +18740,21 @@
             ],
             "title": "Employee Id"
           },
+          "environment": {
+            "anyOf": [
+              {
+                "enum": [
+                  "test",
+                  "prod"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Environment"
+          },
           "expires_at": {
             "anyOf": [
               {
@@ -17092,6 +18766,18 @@
               }
             ],
             "title": "Expires At"
+          },
+          "group_name": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_.-]{1,40}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Name"
           },
           "models": {
             "items": {
@@ -17112,6 +18798,19 @@
               }
             ],
             "title": "Project Id"
+          },
+          "ttl_minutes": {
+            "anyOf": [
+              {
+                "maximum": 60.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ttl Minutes"
           }
         },
         "required": [
@@ -17227,6 +18926,17 @@
             ],
             "title": "Employee Id"
           },
+          "environment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Environment"
+          },
           "expires_at": {
             "anyOf": [
               {
@@ -17238,6 +18948,17 @@
               }
             ],
             "title": "Expires At"
+          },
+          "group_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Name"
           },
           "id": {
             "format": "uuid",
@@ -17290,6 +19011,17 @@
           "status": {
             "title": "Status",
             "type": "string"
+          },
+          "temporary": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temporary"
           }
         },
         "required": [
@@ -17769,6 +19501,17 @@
             "title": "Payment Channels",
             "type": "array"
           },
+          "recovery_issuer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recovery Issuer"
+          },
           "staff_issuer": {
             "title": "Staff Issuer",
             "type": "string"
@@ -17784,6 +19527,53 @@
         ],
         "title": "WebConfigOut",
         "type": "object"
+      },
+      "portal_api__api__identity_routes__PolicyChange": {
+        "properties": {
+          "policy": {
+            "$ref": "#/components/schemas/IssuePolicy"
+          },
+          "previous": {
+            "$ref": "#/components/schemas/IssuePolicy"
+          },
+          "reason": {
+            "maxLength": 500,
+            "pattern": "\\S",
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "policy",
+          "previous",
+          "reason"
+        ],
+        "title": "PolicyChange",
+        "type": "object"
+      },
+      "portal_api__api__integration_routes__PolicyChange": {
+        "properties": {
+          "note": {
+            "maxLength": 300,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Note",
+            "type": "string"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/HealthPolicy"
+          },
+          "previous": {
+            "$ref": "#/components/schemas/HealthPolicy"
+          }
+        },
+        "required": [
+          "previous",
+          "policy",
+          "note"
+        ],
+        "title": "PolicyChange",
+        "type": "object"
       }
     }
   },
@@ -17793,6 +19583,70 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/api/v1/access-review": {
+      "get": {
+        "operationId": "access_review_api_v1_access_review_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Month"
+            }
+          },
+          {
+            "in": "query",
+            "name": "org_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Org Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Access Review"
+      }
+    },
     "/api/v1/approvals": {
       "get": {
         "operationId": "list_approvals_api_v1_approvals_get",
@@ -20251,6 +22105,50 @@
         "summary": "Org Marketplace"
       }
     },
+    "/api/v1/customer-orgs/{org_id}/member-metrics": {
+      "get": {
+        "operationId": "member_metrics_api_v1_customer_orgs__org_id__member_metrics_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "$ref": "#/components/schemas/MemberMetrics"
+                  },
+                  "title": "Response Member Metrics Api V1 Customer Orgs  Org Id  Member Metrics Get",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Member Metrics"
+      }
+    },
     "/api/v1/customer-orgs/{org_id}/members": {
       "get": {
         "operationId": "list_members_api_v1_customer_orgs__org_id__members_get",
@@ -20947,6 +22845,136 @@
           }
         },
         "summary": "Purchase Plan"
+      }
+    },
+    "/api/v1/customer-orgs/{org_id}/point-wallet": {
+      "get": {
+        "operationId": "read_wallet_api_v1_customer_orgs__org_id__point_wallet_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PointWallet"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Wallet"
+      }
+    },
+    "/api/v1/customer-orgs/{org_id}/point-wallet/orders": {
+      "post": {
+        "operationId": "point_order_api_v1_customer_orgs__org_id__point_wallet_orders_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PointCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PointWallet"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Point Order"
+      }
+    },
+    "/api/v1/customer-orgs/{org_id}/point-wallet/reconcile": {
+      "post": {
+        "operationId": "check_points_api_v1_customer_orgs__org_id__point_wallet_reconcile_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PointCheck"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Check Points"
       }
     },
     "/api/v1/customer-orgs/{org_id}/price-tier": {
@@ -22292,6 +24320,148 @@
           }
         },
         "summary": "Issue Token"
+      }
+    },
+    "/api/v1/departments/{uid}/issue-policy": {
+      "get": {
+        "operationId": "current_policy_api_v1_departments__uid__issue_policy_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "uid",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Uid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssuePolicy"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Current Policy"
+      },
+      "put": {
+        "operationId": "update_policy_api_v1_departments__uid__issue_policy_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "uid",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Uid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/portal_api__api__identity_routes__PolicyChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssuePolicy"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Policy"
+      }
+    },
+    "/api/v1/departments/{uid}/issue-policy/simulate": {
+      "post": {
+        "operationId": "simulate_policy_api_v1_departments__uid__issue_policy_simulate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "uid",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Uid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PolicyTrial"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Response Simulate Policy Api V1 Departments  Uid  Issue Policy Simulate Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Simulate Policy"
       }
     },
     "/api/v1/downstream": {
@@ -24067,6 +26237,23 @@
           },
           {
             "in": "query",
+            "name": "request_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^([a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Request Id"
+            }
+          },
+          {
+            "in": "query",
             "name": "error_code",
             "required": false,
             "schema": {
@@ -24222,6 +26409,23 @@
                 }
               ],
               "title": "Channel Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "request_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^([a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Request Id"
             }
           },
           {
@@ -24394,7 +26598,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PolicyChange"
+                "$ref": "#/components/schemas/portal_api__api__integration_routes__PolicyChange"
               }
             }
           },
@@ -25912,6 +28116,74 @@
         "summary": "Me"
       }
     },
+    "/api/v1/me/sessions": {
+      "get": {
+        "operationId": "devices_api_v1_me_sessions_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Device"
+                  },
+                  "title": "Response Devices Api V1 Me Sessions Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Devices"
+      }
+    },
+    "/api/v1/me/sessions/{uid}/{action}": {
+      "post": {
+        "operationId": "change_device_api_v1_me_sessions__uid___action__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "uid",
+            "required": true,
+            "schema": {
+              "title": "Uid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "action",
+            "required": true,
+            "schema": {
+              "enum": [
+                "trust",
+                "untrust",
+                "revoke"
+              ],
+              "title": "Action",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Device"
+      }
+    },
     "/api/v1/model-listings": {
       "get": {
         "operationId": "list_listings_api_v1_model_listings_get",
@@ -27407,6 +29679,99 @@
           }
         },
         "summary": "Quote"
+      }
+    },
+    "/api/v1/recovery": {
+      "get": {
+        "operationId": "pending_api_v1_recovery_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Pending"
+      },
+      "post": {
+        "operationId": "apply_recovery_api_v1_recovery_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoveryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Apply Recovery"
+      }
+    },
+    "/api/v1/recovery/{uid}/{action}": {
+      "post": {
+        "operationId": "decide_recovery_api_v1_recovery__uid___action__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "uid",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Uid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "action",
+            "required": true,
+            "schema": {
+              "enum": [
+                "approve",
+                "revoke"
+              ],
+              "title": "Action",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Decide Recovery"
       }
     },
     "/api/v1/redeem-batches": {
@@ -29078,6 +31443,46 @@
         "summary": "Set Token Cidrs"
       }
     },
+    "/api/v1/tokens/{token_id}/impact": {
+      "get": {
+        "operationId": "impact_api_v1_tokens__token_id__impact_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Token Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeyImpact"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Impact"
+      }
+    },
     "/api/v1/tokens/{token_id}/revoke": {
       "post": {
         "operationId": "revoke_token_api_v1_tokens__token_id__revoke_post",
@@ -29090,6 +31495,22 @@
               "format": "uuid",
               "title": "Token Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "emergency_suffix",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Emergency Suffix"
             }
           }
         ],
@@ -29116,6 +31537,56 @@
           }
         },
         "summary": "Revoke Token"
+      }
+    },
+    "/api/v1/tokens/{token_id}/rotate": {
+      "post": {
+        "operationId": "rotate_token_api_v1_tokens__token_id__rotate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Token Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RotateKey"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssuedTokenOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Rotate Token"
       }
     },
     "/api/v1/web-config": {

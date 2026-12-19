@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+    "/api/v1/access-review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Access Review */
+        get: operations["access_review_api_v1_access_review_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/approvals": {
         parameters: {
             query?: never;
@@ -819,6 +836,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/customer-orgs/{org_id}/member-metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Member Metrics */
+        get: operations["member_metrics_api_v1_customer_orgs__org_id__member_metrics_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/customer-orgs/{org_id}/members": {
         parameters: {
             query?: never;
@@ -999,6 +1033,57 @@ export interface paths {
          * @description 同组织同操作号重放返回原订阅，改用其他套餐返回 409；旧客户端省略时每次独立购买。
          */
         post: operations["purchase_plan_api_v1_customer_orgs__org_id__plan_subscriptions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/customer-orgs/{org_id}/point-wallet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read Wallet */
+        get: operations["read_wallet_api_v1_customer_orgs__org_id__point_wallet_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/customer-orgs/{org_id}/point-wallet/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Point Order */
+        post: operations["point_order_api_v1_customer_orgs__org_id__point_wallet_orders_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/customer-orgs/{org_id}/point-wallet/reconcile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check Points */
+        post: operations["check_points_api_v1_customer_orgs__org_id__point_wallet_reconcile_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1388,6 +1473,41 @@ export interface paths {
         put?: never;
         /** Issue Token */
         post: operations["issue_token_api_v1_departments__department_id__tokens_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/departments/{uid}/issue-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Current Policy */
+        get: operations["current_policy_api_v1_departments__uid__issue_policy_get"];
+        /** Update Policy */
+        put: operations["update_policy_api_v1_departments__uid__issue_policy_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/departments/{uid}/issue-policy/simulate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Simulate Policy */
+        post: operations["simulate_policy_api_v1_departments__uid__issue_policy_simulate_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2631,6 +2751,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Devices */
+        get: operations["devices_api_v1_me_sessions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/sessions/{uid}/{action}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Change Device */
+        post: operations["change_device_api_v1_me_sessions__uid___action__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/model-listings": {
         parameters: {
             query?: never;
@@ -3228,6 +3382,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/recovery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Pending */
+        get: operations["pending_api_v1_recovery_get"];
+        put?: never;
+        /** Apply Recovery */
+        post: operations["apply_recovery_api_v1_recovery_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/recovery/{uid}/{action}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decide Recovery */
+        post: operations["decide_recovery_api_v1_recovery__uid___action__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/redeem-batches": {
         parameters: {
             query?: never;
@@ -3819,6 +4008,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tokens/{token_id}/impact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Impact */
+        get: operations["impact_api_v1_tokens__token_id__impact_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tokens/{token_id}/revoke": {
         parameters: {
             query?: never;
@@ -3830,6 +4036,23 @@ export interface paths {
         put?: never;
         /** Revoke Token */
         post: operations["revoke_token_api_v1_tokens__token_id__revoke_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tokens/{token_id}/rotate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Rotate Token */
+        post: operations["rotate_token_api_v1_tokens__token_id__rotate_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3877,6 +4100,19 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AccessPolicy */
+        AccessPolicy: {
+            /** Denied Cidrs */
+            denied_cidrs?: string[];
+            /** End */
+            end?: string | null;
+            /** Endpoints */
+            endpoints?: ("chat" | "messages" | "responses" | "embedding" | "rerank" | "text")[];
+            /** Regions */
+            regions?: string[];
+            /** Start */
+            start?: string | null;
+        };
         /**
          * AccessPurpose
          * @description 方案 5.13：仅三类场景可调阅。
@@ -3925,6 +4161,25 @@ export interface components {
         AccountIdsIn: {
             /** Account Ids */
             account_ids: string[];
+        };
+        /** AdmissionLimits */
+        AdmissionLimits: {
+            /** Endpoints */
+            endpoints?: components["schemas"]["EndpointVersion"][];
+            /**
+             * Idempotency Seconds
+             * @default 3600
+             */
+            idempotency_seconds: number;
+            /** Projects */
+            projects?: components["schemas"]["ProjectLimit"][];
+            /** Scopes */
+            scopes?: components["schemas"]["ScopeLimit"][];
+            /**
+             * Wait Ms
+             * @default 0
+             */
+            wait_ms: number;
         };
         /** Allocation */
         Allocation: {
@@ -4232,6 +4487,34 @@ export interface components {
             payer_note: string;
             voucher: components["schemas"]["VoucherIn"];
         };
+        /** Batch */
+        Batch: {
+            /** Expires */
+            expires: string | null;
+            /** Id */
+            id: string;
+            /** Models */
+            models: string[];
+            /** Price Micros */
+            price_micros: number;
+            /** Quantity */
+            quantity: number;
+            /** Rate */
+            rate: number;
+            /** Rate Id */
+            rate_id: number;
+            /** Remaining */
+            remaining: number;
+            /** Source */
+            source: string;
+            /**
+             * Starts
+             * Format: date-time
+             */
+            starts: string;
+            /** Unit */
+            unit: string;
+        };
         /** BindIn */
         BindIn: {
             /**
@@ -4526,10 +4809,13 @@ export interface components {
         Chain: {
             /** At Ms */
             at_ms: number;
+            cost_decision?: components["schemas"]["CostDecision"] | null;
             /** Cost Micros */
             cost_micros: number | null;
             /** Error */
             error: string;
+            /** First Byte Ms */
+            first_byte_ms?: number | null;
             /** Incident */
             incident?: ("open" | "resolved") | null;
             /** Model */
@@ -4538,6 +4824,8 @@ export interface components {
             ok: boolean | null;
             /** Ref */
             ref: string;
+            /** Request Id */
+            request_id?: string | null;
             /**
              * Revision
              * @default 0
@@ -4926,6 +5214,46 @@ export interface components {
             /** Unit */
             unit: string;
         };
+        /** CostCandidate */
+        CostCandidate: {
+            /** Channel */
+            channel: string;
+            /**
+             * Excluded
+             * @enum {string}
+             */
+            excluded: "quality" | "unpriced" | "failed" | "";
+            /** Input Rate */
+            input_rate: number | null;
+            /**
+             * Live Samples
+             * @default 0
+             */
+            live_samples: number;
+            /** Output Rate */
+            output_rate: number | null;
+            /** Quality */
+            quality: number | null;
+            /** Retry Percent */
+            retry_percent: number;
+            /** Score Micros */
+            score_micros: number | null;
+        };
+        /** CostDecision */
+        CostDecision: {
+            /** Candidates */
+            candidates: components["schemas"]["CostCandidate"][];
+            /** Chosen */
+            chosen: string | null;
+            /** Floor */
+            floor: number;
+            /** Input Tokens */
+            input_tokens: number;
+            /** Model */
+            model: string;
+            /** Output Tokens */
+            output_tokens: number;
+        };
         /** CostDecisionIn */
         CostDecisionIn: {
             /**
@@ -4947,6 +5275,33 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+        };
+        /** CostInput */
+        CostInput: {
+            /** Channel */
+            channel: string;
+            /** Quality */
+            quality: number;
+            /**
+             * Retry Percent
+             * @default 0
+             */
+            retry_percent: number;
+        };
+        /** CostPlan */
+        CostPlan: {
+            /** Channels */
+            channels?: components["schemas"]["CostInput"][];
+            /**
+             * Floor
+             * @default 0
+             */
+            floor: number;
+            /**
+             * Live Retry
+             * @default false
+             */
+            live_retry: boolean;
         };
         /** CostReportOut */
         CostReportOut: {
@@ -5372,12 +5727,18 @@ export interface components {
             alias: string;
             /** Allowed Cidrs */
             allowed_cidrs?: string[];
+            /** Environment */
+            environment?: ("test" | "prod") | null;
             /** Expires At */
             expires_at?: string | null;
+            /** Group Name */
+            group_name?: string | null;
             /** Member Id */
             member_id?: string | null;
             /** Models */
             models?: string[];
+            /** Ttl Minutes */
+            ttl_minutes?: number | null;
         };
         /** CustomerTokenOut */
         CustomerTokenOut: {
@@ -5395,8 +5756,12 @@ export interface components {
              * Format: uuid
              */
             customer_org_id: string;
+            /** Environment */
+            environment?: string | null;
             /** Expires At */
             expires_at?: string | null;
+            /** Group Name */
+            group_name?: string | null;
             /**
              * Id
              * Format: uuid
@@ -5419,6 +5784,8 @@ export interface components {
             revoked_at: string | null;
             /** Status */
             status: string;
+            /** Temporary */
+            temporary?: boolean | null;
         };
         /** CustomerUsageLine */
         CustomerUsageLine: {
@@ -5527,6 +5894,33 @@ export interface components {
             name?: string | null;
             /** Parent Id */
             parent_id?: string | null;
+        };
+        /** Device */
+        Device: {
+            /** Changed */
+            changed: boolean;
+            /** Current */
+            current: boolean;
+            /** Device */
+            device: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /** Id */
+            id: string;
+            /**
+             * Last Seen
+             * Format: date-time
+             */
+            last_seen: string;
+            /** Peer */
+            peer: string;
+            /** Stable */
+            stable: boolean;
+            /** Trusted */
+            trusted: boolean;
         };
         /** Difference */
         Difference: {
@@ -5649,6 +6043,36 @@ export interface components {
          * @enum {string}
          */
         EmployeeStatus: "active" | "disabled";
+        /** EndpointVersion */
+        EndpointVersion: {
+            /**
+             * Endpoint
+             * @enum {string}
+             */
+            endpoint: "chat/completions" | "completions" | "messages" | "responses" | "embeddings" | "rerank";
+            /** Sunset */
+            sunset?: string | null;
+            /** Tenants */
+            tenants?: string[];
+            /**
+             * V2
+             * @default off
+             * @enum {string}
+             */
+            v2: "off" | "pilot" | "all";
+        };
+        /** Entry */
+        Entry: {
+            /** Batch */
+            batch: string;
+            /**
+             * Covered
+             * @default 0
+             */
+            covered: number;
+            /** Units */
+            units: number;
+        };
         /** Evidence */
         Evidence: {
             /** Actor */
@@ -5768,6 +6192,52 @@ export interface components {
         GraceDaysOut: {
             /** Days */
             days: number;
+        };
+        /** GrantReview */
+        GrantReview: {
+            /** Alias */
+            alias: string;
+            /** Daily Micros */
+            daily_micros: number | null;
+            /** Expires At */
+            expires_at: string | null;
+            /** Models */
+            models: string[];
+            /** Monthly Micros */
+            monthly_micros: number | null;
+            /** Payer */
+            payer: string;
+            /**
+             * Payer Id
+             * Format: uuid
+             */
+            payer_id: string;
+            /** Payer Status */
+            payer_status: string;
+            /** Project */
+            project: string | null;
+            /** Revoked At */
+            revoked_at: string | null;
+            /** Scope */
+            scope: string;
+            /** Status */
+            status: string;
+            /** Subject */
+            subject: string;
+            /**
+             * Subject Id
+             * Format: uuid
+             */
+            subject_id: string;
+            /** Subject Status */
+            subject_status: string;
+            /**
+             * Token Id
+             * Format: uuid
+             */
+            token_id: string;
+            /** Total Micros */
+            total_micros: number | null;
         };
         /** GroupCheck */
         GroupCheck: {
@@ -6363,6 +6833,32 @@ export interface components {
              */
             reason: "missing_headers" | "identity_mismatch" | "unknown_key" | "invalid_headers";
         };
+        /** IssuePolicy */
+        IssuePolicy: {
+            /** Groups */
+            groups?: string[];
+            /**
+             * Hours From
+             * @default 0
+             */
+            hours_from: number;
+            /**
+             * Hours Until
+             * @default 24
+             */
+            hours_until: number;
+            /**
+             * Mfa
+             * @default false
+             */
+            mfa: boolean;
+            /** Models */
+            models?: string[];
+            /** Operators */
+            operators?: string[];
+            /** Sources */
+            sources?: string[];
+        };
         /** IssuedCustomerTokenOut */
         IssuedCustomerTokenOut: {
             /** Alias */
@@ -6379,8 +6875,12 @@ export interface components {
              * Format: uuid
              */
             customer_org_id: string;
+            /** Environment */
+            environment?: string | null;
             /** Expires At */
             expires_at?: string | null;
+            /** Group Name */
+            group_name?: string | null;
             /**
              * Id
              * Format: uuid
@@ -6405,6 +6905,8 @@ export interface components {
             revoked_at: string | null;
             /** Status */
             status: string;
+            /** Temporary */
+            temporary?: boolean | null;
         };
         /** IssuedTokenOut */
         IssuedTokenOut: {
@@ -6423,8 +6925,12 @@ export interface components {
             department_id: string | null;
             /** Employee Id */
             employee_id: string | null;
+            /** Environment */
+            environment?: string | null;
             /** Expires At */
             expires_at?: string | null;
+            /** Group Name */
+            group_name?: string | null;
             /**
              * Id
              * Format: uuid
@@ -6445,6 +6951,8 @@ export interface components {
             revoked_at: string | null;
             /** Status */
             status: string;
+            /** Temporary */
+            temporary?: boolean | null;
         };
         /** KeyChoice */
         KeyChoice: {
@@ -6462,6 +6970,31 @@ export interface components {
             /** Title */
             title: string;
         };
+        /** KeyDay */
+        KeyDay: {
+            /**
+             * Amount Micros
+             * @default 0
+             */
+            amount_micros: number;
+            /**
+             * Calls
+             * @default 0
+             */
+            calls: number;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /**
+             * Failed
+             * @default 0
+             */
+            failed: number;
+            /** Last At */
+            last_at?: string | null;
+        };
         /** KeyDirectory */
         KeyDirectory: {
             /** Models */
@@ -6474,6 +7007,25 @@ export interface components {
             };
             /** Tokens */
             tokens: components["schemas"]["KeyChoice"][];
+        };
+        /** KeyImpact */
+        KeyImpact: {
+            /** Alerts */
+            alerts: string[];
+            /** Can Manage */
+            can_manage: boolean;
+            /** Days */
+            days: components["schemas"]["KeyDay"][];
+            /** Gateway */
+            gateway: string;
+            /** In Flight */
+            in_flight?: number | null;
+            /** Previous Id */
+            previous_id?: string | null;
+            /** Replacement Id */
+            replacement_id?: string | null;
+            /** Source */
+            source: string;
         };
         /** KeyRules */
         KeyRules: {
@@ -7402,6 +7954,17 @@ export interface components {
              */
             role: "org_admin" | "org_member";
         };
+        /** MemberMetrics */
+        MemberMetrics: {
+            /** Active */
+            active: number;
+            /** Billed Micros */
+            billed_micros: number;
+            /** Calls */
+            calls: number;
+            /** Limited */
+            limited: number;
+        };
         /** MemberOut */
         MemberOut: {
             /**
@@ -7958,6 +8521,87 @@ export interface components {
              */
             starts_at: string;
         };
+        /** PointCheck */
+        PointCheck: {
+            /** Discrepancies */
+            discrepancies: string[];
+            /** Funds Micros */
+            funds_micros: number;
+            /** Measured */
+            measured: number;
+            /** Residue */
+            residue: string;
+            /** Transactions */
+            transactions: number;
+        };
+        /** PointCommand */
+        PointCommand: {
+            /**
+             * Batch
+             * @default
+             */
+            batch: string;
+            /**
+             * Channel
+             * @default
+             */
+            channel: string;
+            /**
+             * Days
+             * @default 30
+             */
+            days: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "paid" | "gift" | "plan" | "addon" | "renew" | "upgrade" | "downgrade" | "refund" | "cancel" | "trial";
+            /**
+             * Model
+             * @default *
+             */
+            model: string;
+            /**
+             * Months
+             * @default 1
+             * @enum {integer}
+             */
+            months: 1 | 3 | 12;
+            /**
+             * Name
+             * @default
+             */
+            name: string;
+            /**
+             * Price Micros
+             * @default 0
+             */
+            price_micros: number;
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /**
+             * Succeeded
+             * @default true
+             */
+            succeeded: boolean;
+            /**
+             * Unit
+             * @default points
+             * @enum {string}
+             */
+            unit: "points" | "requests" | "tokens";
+            /**
+             * Units
+             * @default 0
+             */
+            units: number;
+            usage?: components["schemas"]["UsageIn"] | null;
+            /** Version */
+            version: number;
+        };
         /** PointOut */
         PointOut: {
             /** Domain */
@@ -7997,24 +8641,127 @@ export interface components {
              * @enum {string}
              */
             rounding: "nearest" | "up";
+            /**
+             * Rules
+             * @default []
+             */
+            rules: components["schemas"]["PointRule"][];
         };
         /** PointQuote */
         PointQuote: {
+            /** Bounded */
+            bounded: boolean;
             /** Charged */
             charged: string;
             /** Exact */
             exact: string;
+            /** Factors Ppm */
+            factors_ppm: number[];
+            /** Matched Rules */
+            matched_rules: number[];
             /** Micros */
             micros: number;
+            /** Points Per Yuan */
+            points_per_yuan: number;
             /** Residue */
             residue: string;
+            /** Sale Micros */
+            sale_micros: number;
         };
-        /** PolicyChange */
-        PolicyChange: {
-            /** Note */
-            note: string;
-            policy: components["schemas"]["HealthPolicy"];
-            previous: components["schemas"]["HealthPolicy"];
+        /**
+         * PointRule
+         * @description 等级等同于合同客户组。时段按北京小时，区间左闭右开，可跨夜。
+         */
+        PointRule: {
+            /**
+             * Channel
+             * @default *
+             */
+            channel: string;
+            /**
+             * End
+             * @default 24
+             */
+            end: number;
+            /**
+             * Group
+             * @default *
+             */
+            group: string;
+            /** Maximum */
+            maximum?: number | null;
+            /**
+             * Minimum
+             * @default 0
+             */
+            minimum: number;
+            /**
+             * Model
+             * @default *
+             */
+            model: string;
+            /** Ppm */
+            ppm: number;
+            /**
+             * Priority
+             * @default 0
+             */
+            priority: number;
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "channel" | "period" | "group" | "volume" | "plan";
+            /**
+             * Start
+             * @default 0
+             */
+            start: number;
+            /**
+             * Stop
+             * @default false
+             */
+            stop: boolean;
+        };
+        /** PointTransaction */
+        PointTransaction: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Entries */
+            entries: components["schemas"]["Entry"][];
+            /** Key */
+            key: string;
+            /** Kind */
+            kind: string;
+            /** Micros */
+            micros: number | null;
+            quote: components["schemas"]["PointQuote"] | null;
+            /** Rate */
+            rate: number;
+            /** Rate Id */
+            rate_id: number;
+            /** Version */
+            version: number;
+        };
+        /** PointWallet */
+        PointWallet: {
+            /** Batches */
+            batches: components["schemas"]["Batch"][];
+            /** Current Version */
+            current_version: number | null;
+            /** Frozen */
+            frozen: boolean;
+            /** Monthly Residue */
+            monthly_residue: {
+                [key: string]: string;
+            };
+            /** Transactions */
+            transactions: components["schemas"]["PointTransaction"][];
+            /** Trial Enabled */
+            trial_enabled: boolean;
         };
         /** PolicyReview */
         PolicyReview: {
@@ -8036,8 +8783,17 @@ export interface components {
             /** Signed Months */
             signed_months: number | null;
         };
+        /** PolicyTrial */
+        PolicyTrial: {
+            /** Models */
+            models?: string[];
+            policy: components["schemas"]["IssuePolicy"];
+            /** Sources */
+            sources?: string[];
+        };
         /** PolicyValues */
         PolicyValues: {
+            access?: components["schemas"]["AccessPolicy"];
             /** Aliases */
             aliases?: {
                 [key: string]: string;
@@ -8413,8 +9169,13 @@ export interface components {
              * @default
              */
             documentation: string;
-            /** Fallback */
-            fallback?: ("pack" | "points" | "block")[];
+            /**
+             * Fallback
+             * @default [
+             *       "block"
+             *     ]
+             */
+            fallback: ("pack" | "points" | "block")[];
             /**
              * Kind
              * @default single
@@ -8474,6 +9235,16 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** ProjectLimit */
+        ProjectLimit: {
+            /** Daily Micros */
+            daily_micros: number;
+            /**
+             * Project
+             * Format: uuid
+             */
+            project: string;
+        };
         /** ProjectOut */
         ProjectOut: {
             /**
@@ -8526,6 +9297,13 @@ export interface components {
             customer_org_id?: string | null;
             /** Model */
             model?: string | null;
+            /** Started At */
+            started_at?: string | null;
+            /**
+             * Succeeded
+             * @default true
+             */
+            succeeded: boolean;
             /**
              * Tier
              * @default standard
@@ -8558,6 +9336,39 @@ export interface components {
             reverses?: string | null;
             /** Revision */
             revision: string;
+        };
+        /** RecoveryItem */
+        RecoveryItem: {
+            /** Checker */
+            checker: string | null;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Mine */
+            mine: boolean;
+            /** Reason */
+            reason: string;
+            /** Requester */
+            requester: string;
+        };
+        /** RecoveryRequest */
+        RecoveryRequest: {
+            /** Reason */
+            reason: string;
+        };
+        /** RecoveryState */
+        RecoveryState: {
+            /** Active */
+            active: boolean;
+            /** Grants */
+            grants: components["schemas"]["RecoveryItem"][];
         };
         /** RedeemBatchOut */
         RedeemBatchOut: {
@@ -9070,6 +9881,18 @@ export interface components {
             /** Revision */
             revision: string;
         };
+        /** ReviewReport */
+        ReviewReport: {
+            /**
+             * Captured At
+             * Format: date-time
+             */
+            captured_at: string;
+            /** Rows */
+            rows: components["schemas"]["GrantReview"][];
+            /** Snapshots */
+            snapshots: string[];
+        };
         /** RevokeOut */
         RevokeOut: {
             /** Onboarding Closed */
@@ -9116,6 +9939,13 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+        };
+        /** RotateKey */
+        RotateKey: {
+            /** Alias */
+            alias: string;
+            /** Hours */
+            hours: number;
         };
         /** RotationIn */
         RotationIn: {
@@ -9316,6 +10146,7 @@ export interface components {
         };
         /** RoutingPolicy */
         RoutingPolicy: {
+            admission?: components["schemas"]["AdmissionLimits"];
             /**
              * Allowed Fails
              * @default 3
@@ -9347,6 +10178,7 @@ export interface components {
              * @default 5
              */
             cooldown: number;
+            cost_plan?: components["schemas"]["CostPlan"];
             /**
              * Dynamic
              * @default false
@@ -9528,6 +10360,29 @@ export interface components {
         SandboxPayIn: {
             /** Amount Micros */
             amount_micros?: number | null;
+        };
+        /** ScopeLimit */
+        ScopeLimit: {
+            /**
+             * Parallel
+             * @default 0
+             */
+            parallel: number;
+            /**
+             * Rpm
+             * @default 0
+             */
+            rpm: number;
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "tenant" | "key" | "ip" | "model";
+            /**
+             * Tpm
+             * @default 0
+             */
+            tpm: number;
         };
         /**
          * SellPriceOut
@@ -9879,12 +10734,18 @@ export interface components {
             allowed_cidrs?: string[];
             /** Employee Id */
             employee_id?: string | null;
+            /** Environment */
+            environment?: ("test" | "prod") | null;
             /** Expires At */
             expires_at?: string | null;
+            /** Group Name */
+            group_name?: string | null;
             /** Models */
             models?: string[];
             /** Project Id */
             project_id?: string | null;
+            /** Ttl Minutes */
+            ttl_minutes?: number | null;
         };
         /**
          * TokenLimitsIn
@@ -9920,8 +10781,12 @@ export interface components {
             department_id: string | null;
             /** Employee Id */
             employee_id: string | null;
+            /** Environment */
+            environment?: string | null;
             /** Expires At */
             expires_at?: string | null;
+            /** Group Name */
+            group_name?: string | null;
             /**
              * Id
              * Format: uuid
@@ -9937,6 +10802,8 @@ export interface components {
             revoked_at: string | null;
             /** Status */
             status: string;
+            /** Temporary */
+            temporary?: boolean | null;
         };
         /** Tolerance */
         Tolerance: {
@@ -10116,8 +10983,24 @@ export interface components {
             internal_control_enabled: boolean;
             /** Payment Channels */
             payment_channels: string[];
+            /** Recovery Issuer */
+            recovery_issuer?: string | null;
             /** Staff Issuer */
             staff_issuer: string;
+        };
+        /** PolicyChange */
+        portal_api__api__identity_routes__PolicyChange: {
+            policy: components["schemas"]["IssuePolicy"];
+            previous: components["schemas"]["IssuePolicy"];
+            /** Reason */
+            reason: string;
+        };
+        /** PolicyChange */
+        portal_api__api__integration_routes__PolicyChange: {
+            /** Note */
+            note: string;
+            policy: components["schemas"]["HealthPolicy"];
+            previous: components["schemas"]["HealthPolicy"];
         };
     };
     responses: never;
@@ -10128,6 +11011,38 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    access_review_api_v1_access_review_get: {
+        parameters: {
+            query?: {
+                month?: string | null;
+                org_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewReport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_approvals_api_v1_approvals_get: {
         parameters: {
             query?: {
@@ -11835,6 +12750,39 @@ export interface operations {
             };
         };
     };
+    member_metrics_api_v1_customer_orgs__org_id__member_metrics_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: components["schemas"]["MemberMetrics"];
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_members_api_v1_customer_orgs__org_id__members_get: {
         parameters: {
             query?: never;
@@ -12283,6 +13231,103 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PlanSubscriptionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_wallet_api_v1_customer_orgs__org_id__point_wallet_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PointWallet"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    point_order_api_v1_customer_orgs__org_id__point_wallet_orders_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PointCommand"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PointWallet"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_points_api_v1_customer_orgs__org_id__point_wallet_reconcile_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PointCheck"];
                 };
             };
             /** @description Validation Error */
@@ -13202,6 +14247,107 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IssuedTokenOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    current_policy_api_v1_departments__uid__issue_policy_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssuePolicy"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_policy_api_v1_departments__uid__issue_policy_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["portal_api__api__identity_routes__PolicyChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssuePolicy"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    simulate_policy_api_v1_departments__uid__issue_policy_simulate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PolicyTrial"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
                 };
             };
             /** @description Validation Error */
@@ -14406,6 +15552,7 @@ export interface operations {
                 end: string;
                 model?: string | null;
                 channel_id?: string | null;
+                request_id?: string | null;
                 error_code?: string | null;
                 upstream_version?: string | null;
                 tenant_ref?: string | null;
@@ -14446,6 +15593,7 @@ export interface operations {
                 end: string;
                 model?: string | null;
                 channel_id?: string | null;
+                request_id?: string | null;
                 error_code?: string | null;
                 upstream_version?: string | null;
                 tenant_ref?: string | null;
@@ -14541,7 +15689,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["PolicyChange"];
+                "application/json": components["schemas"]["portal_api__api__integration_routes__PolicyChange"];
             };
         };
         responses: {
@@ -15594,6 +16742,56 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MeOut"];
+                };
+            };
+        };
+    };
+    devices_api_v1_me_sessions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Device"][];
+                };
+            };
+        };
+    };
+    change_device_api_v1_me_sessions__uid___action__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uid: string;
+                action: "trust" | "untrust" | "revoke";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -16735,6 +17933,87 @@ export interface operations {
             };
         };
     };
+    pending_api_v1_recovery_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryState"];
+                };
+            };
+        };
+    };
+    apply_recovery_api_v1_recovery_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecoveryRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decide_recovery_api_v1_recovery__uid___action__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uid: string;
+                action: "approve" | "revoke";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_redeem_batches_api_v1_redeem_batches_get: {
         parameters: {
             query?: never;
@@ -17839,7 +19118,7 @@ export interface operations {
             };
         };
     };
-    revoke_token_api_v1_tokens__token_id__revoke_post: {
+    impact_api_v1_tokens__token_id__impact_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -17856,7 +19135,75 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    "application/json": components["schemas"]["KeyImpact"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revoke_token_api_v1_tokens__token_id__revoke_post: {
+        parameters: {
+            query?: {
+                emergency_suffix?: string | null;
+            };
+            header?: never;
+            path: {
+                token_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
                     "application/json": components["schemas"]["TokenOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rotate_token_api_v1_tokens__token_id__rotate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RotateKey"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssuedTokenOut"];
                 };
             };
             /** @description Validation Error */
