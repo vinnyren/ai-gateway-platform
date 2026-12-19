@@ -1,0 +1,129 @@
+"""运行中心的五库抽检。实验管理权限保护基准与证据，普通渠道操作员无权访问。"""
+
+import uuid
+from datetime import datetime
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+
+from gw_domain.plans import BILLING_TZ
+from portal_api import audit
+from portal_api.api.deps import ActorDep, PrincipalDep, SessionDep, require
+from portal_api.auth import STAFF_REALM
+from portal_api.models import AuditLog
+from portal_api.probes import service
+from portal_api.probes.banks import SCORER, questions
+from portal_api.probes.service import ProbeBoard, ProbeReviewIn, ProbeRunIn, ProfileIn
+
+
+async def _access(request: Request, session: SessionDep, principal: PrincipalDep) -> None:
+    if principal.realm != STAFF_REALM:
+        raise HTTPException(403, "仅限员工访问")
+    await require(request, session, principal, None, "channel", "manage_experiment")
+    await require(request, session, principal, None, "channel", "read")
+
+
+router = APIRouter(prefix="/probes", dependencies=[Depends(_access)])
+
+
+@router.get("/evidence/{event_id}")
+async def probe_evidence(session: SessionDep, actor: ActorDep, event_id: int) -> dict[str, Any]:
+    row = await session.get(AuditLog, event_id)
+    if not row or row.resource_type != service.RESOURCE:
+        raise HTTPException(404, "验真证据不存在")
+    result = {
+        "id": row.id,
+        "at": row.occurred_at,
+        "actor": row.actor,
+        "realm": row.realm,
+        "action": row.action,
+        "resource_type": row.resource_type,
+        "resource_id": row.resource_id,
+        "before": row.before,
+        "request_id": row.request_id,
+        "note": row.note,
+        "data": row.after,
+        "hash": row.hash,
+        "previous_hash": row.prev_hash,
+    }
+    await audit.append(session, actor, "probe.export", "probe_access", str(row.id))
+    await session.commit()
+    return result
+
+
+@router.get("/{channel_id}/dataset")
+async def probe_dataset(
+    session: SessionDep, actor: ActorDep, channel_id: uuid.UUID
+) -> dict[str, Any]:
+    channel = await service.target(session, channel_id)
+    month = datetime.now(BILLING_TZ).strftime("%Y-%m")
+    dataset = f"banks-1/{month}"
+    await audit.append(
+        session, actor, "probe.dataset", "probe_access", str(channel.id), after={"dataset": dataset}
+    )
+    await session.commit()
+    return {
+        "dataset": dataset,
+        "scorer": SCORER,
+        "channel_id": channel.id,
+        "model": channel.model,
+        "version": channel.upstream_model,
+        "temperature": 0,
+        "seed": 7,
+        "tag": "probe",
+        "items": [
+            {"key": q.key, "prompt": q.prompt, "difficulty": q.difficulty} for q in questions(month)
+        ],
+    }
+
+
+@router.get("/{channel_id}")
+async def probe_board(session: SessionDep, actor: ActorDep, channel_id: uuid.UUID) -> ProbeBoard:
+    channel = await service.target(session, channel_id)
+    state = await service.board(session, channel, datetime.now(BILLING_TZ))
+    await audit.append(session, actor, "probe.read", "probe_access", str(channel_id))
+    await session.commit()
+    return state
+
+
+async def _change(
+    session: SessionDep,
+    actor: ActorDep,
+    channel_id: uuid.UUID,
+    body: ProfileIn | ProbeRunIn | ProbeReviewIn,
+) -> int:
+    channel = await service.target(session, channel_id, lock=True)
+    at = datetime.now(BILLING_TZ)
+    state = await service.board(session, channel, at, body.revision)
+    try:
+        if isinstance(body, ProfileIn):
+            event = await service.profile(session, actor, channel, state, body, at)
+        elif isinstance(body, ProbeRunIn):
+            event = await service.run(session, actor, channel, state, body, at)
+        else:
+            event = await service.review(session, actor, state, body)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    await session.commit()
+    return event
+
+
+@router.post("/{channel_id}/profiles", status_code=201)
+async def probe_profile(
+    session: SessionDep, actor: ActorDep, channel_id: uuid.UUID, body: ProfileIn
+) -> int:
+    return await _change(session, actor, channel_id, body)
+
+
+@router.post("/{channel_id}/runs", status_code=201)
+async def probe_run(
+    session: SessionDep, actor: ActorDep, channel_id: uuid.UUID, body: ProbeRunIn
+) -> int:
+    return await _change(session, actor, channel_id, body)
+
+
+@router.post("/{channel_id}/reviews", status_code=201)
+async def probe_review(
+    session: SessionDep, actor: ActorDep, channel_id: uuid.UUID, body: ProbeReviewIn
+) -> int:
+    return await _change(session, actor, channel_id, body)

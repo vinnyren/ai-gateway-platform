@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 
 from portal_api import audit, channels, platform_settings
+from portal_api.api import probe_routes
 from portal_api.api.deps import ActorDep, PrincipalDep, SessionDep, require
 from portal_api.auth import STAFF_REALM
 from portal_api.settings import Settings
@@ -85,3 +86,6 @@ async def update_policy(
             )
     await session.commit()
     return body.policy
+
+
+router.include_router(probe_routes.router)

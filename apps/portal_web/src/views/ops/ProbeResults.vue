@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { ref } from 'vue'
+import ProbeVerification from './ProbeVerification.vue'
+import { useStaff } from '../../staff/perms'
 import { parseReport } from './probe'
 
+const { me } = useStaff()
 const records = ref<ReturnType<typeof parseReport>>([])
 const error = ref(false)
 async function read(event: Event) {
@@ -31,6 +34,7 @@ const columns = [
 </script>
 
 <template>
+  <ProbeVerification v-if="me.data.value?.global_permissions?.includes('channel:read') && me.data.value?.global_permissions?.includes('channel:manage_experiment')" />
   <SCard title="内部实验 · 模型对比" description="选择 model_probe 生成的 JSONL 报告。仅在本机读取，不上传文件。">
     <div class="flex flex-wrap gap-3 items-center text-sm">
       <label class="inline-flex flex-wrap items-center gap-2"

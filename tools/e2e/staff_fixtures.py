@@ -11,6 +11,7 @@ from typing import Any, Literal
 
 import httpx
 from fastapi import FastAPI
+from probe_fixtures import mount_probe_fixtures
 from sqlalchemy import text
 
 from gw_contracts.content_archive import ContentKeyStore, KeyRing, ObjectStore, record_key, seal
@@ -316,6 +317,8 @@ async def _seed(
 
 
 def mount_staff_fixtures(app: FastAPI, headers: Headers) -> None:
+    mount_probe_fixtures(app, headers)
+
     @app.post("/e2e/staff/insight-pages", include_in_schema=False)
     async def insight_pages() -> None:
         await app.state.clickhouse.insert(
