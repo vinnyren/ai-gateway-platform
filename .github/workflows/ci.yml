@@ -298,6 +298,16 @@ jobs:
           if helm template gw "$CHART" -f "$CHART/ci/external-values.yaml" --set portal.idpSync.adminUrl= \
               > /dev/null 2>&1; then echo "外部 IdP 缺少 adminUrl 却渲染成功"; exit 1; fi
           grep -A1 PORTAL_IDP_ADMIN_URL rendered-external.yaml | grep -q 'https://sso.example.com'
+          # 门户多副本组件有 PDB 且按可用区打散；单副本的 worker 不生成 PDB（只会卡住节点排空）
+          pdb='select(.kind == "PodDisruptionBudget") | .metadata.name'
+          for c in portal-api portal-web; do
+            yq "$pdb" rendered-external.yaml | grep -qx "gw-gateway-platform-$c"
+            yq -e "select(.kind == \"Deployment\" and .metadata.name == \"gw-gateway-platform-$c\") | .spec.template.spec.topologySpreadConstraints[0].topologyKey == \"topology.kubernetes.io/zone\"" \
+              rendered-external.yaml
+          done
+          if yq "$pdb" rendered-external.yaml | grep -q portal-worker; then echo "单副本 worker 不应有 PDB"; exit 1; fi
+          helm template gw "$CHART" -f "$CHART/ci/external-values.yaml" --set portal.worker.replicas=2 \
+            | yq "$pdb" | grep -qx gw-gateway-platform-portal-worker
           # 外部 IdP 须给出 customer realm 的签发者；内置 Keycloak 时导入 customer realm 并给门户 JWKS 地址
           if helm template gw "$CHART" -f "$CHART/ci/external-values.yaml" --set portal.oidc.customer.issuer= \
               > /dev/null 2>&1; then echo "外部 IdP 缺少 customer issuer 却渲染成功"; exit 1; fi

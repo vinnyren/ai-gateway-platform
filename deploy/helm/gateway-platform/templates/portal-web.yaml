@@ -27,6 +27,7 @@ spec:
       imagePullSecrets: {{- toYaml . | nindent 8 }}
       {{- end }}
       securityContext: {{- include "gw.podSecurity" . | nindent 8 }}
+      {{- include "gw.portalSpread" (list . "portal-web") | nindent 6 }}
       containers:
         - name: web
           image: {{ include "gw.image" (list .Values.images.portalWeb .) }}
@@ -96,4 +97,5 @@ spec:
   selector: {{- include "gw.selector" (list . "portal-web") | nindent 4 }}
   ports:
     - { name: http, port: 8080, targetPort: http }
+{{- include "gw.portalPdb" (list . "portal-web" $web.replicas) }}
 {{- end }}
