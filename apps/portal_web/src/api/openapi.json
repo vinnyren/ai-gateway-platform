@@ -9617,6 +9617,69 @@
         "title": "PointOut",
         "type": "object"
       },
+      "PointPolicy": {
+        "properties": {
+          "contract_ppm": {
+            "default": 1000000,
+            "title": "Contract Ppm",
+            "type": "integer"
+          },
+          "group_ppm": {
+            "default": 1000000,
+            "title": "Group Ppm",
+            "type": "integer"
+          },
+          "period_ppm": {
+            "default": 1000000,
+            "title": "Period Ppm",
+            "type": "integer"
+          },
+          "points_per_yuan": {
+            "default": 100,
+            "title": "Points Per Yuan",
+            "type": "integer"
+          },
+          "rounding": {
+            "default": "nearest",
+            "enum": [
+              "nearest",
+              "up"
+            ],
+            "title": "Rounding",
+            "type": "string"
+          }
+        },
+        "title": "PointPolicy",
+        "type": "object"
+      },
+      "PointQuote": {
+        "properties": {
+          "charged": {
+            "title": "Charged",
+            "type": "string"
+          },
+          "exact": {
+            "title": "Exact",
+            "type": "string"
+          },
+          "micros": {
+            "title": "Micros",
+            "type": "integer"
+          },
+          "residue": {
+            "title": "Residue",
+            "type": "string"
+          }
+        },
+        "required": [
+          "exact",
+          "charged",
+          "residue",
+          "micros"
+        ],
+        "title": "PointQuote",
+        "type": "object"
+      },
       "PolicyChange": {
         "properties": {
           "note": {
@@ -10735,6 +10798,16 @@
             ],
             "title": "Cost Micros"
           },
+          "points": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PointQuote"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "sell_micros": {
             "anyOf": [
               {
@@ -11223,6 +11296,85 @@
           "bindings"
         ],
         "title": "ReleaseCatalog",
+        "type": "object"
+      },
+      "Replay": {
+        "properties": {
+          "charged": {
+            "title": "Charged",
+            "type": "string"
+          },
+          "end": {
+            "format": "date-time",
+            "title": "End",
+            "type": "string"
+          },
+          "examined": {
+            "title": "Examined",
+            "type": "integer"
+          },
+          "excluded_plan": {
+            "title": "Excluded Plan",
+            "type": "integer"
+          },
+          "ledger_mismatch": {
+            "title": "Ledger Mismatch",
+            "type": "integer"
+          },
+          "limited": {
+            "title": "Limited",
+            "type": "boolean"
+          },
+          "matched": {
+            "title": "Matched",
+            "type": "integer"
+          },
+          "missing_price": {
+            "title": "Missing Price",
+            "type": "integer"
+          },
+          "original_micros": {
+            "title": "Original Micros",
+            "type": "integer"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/PointPolicy"
+          },
+          "replay_micros": {
+            "title": "Replay Micros",
+            "type": "integer"
+          },
+          "residue": {
+            "title": "Residue",
+            "type": "string"
+          },
+          "start": {
+            "format": "date-time",
+            "title": "Start",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "policy",
+          "start",
+          "end",
+          "limited",
+          "examined",
+          "matched",
+          "excluded_plan",
+          "missing_price",
+          "ledger_mismatch",
+          "original_micros",
+          "replay_micros",
+          "charged",
+          "residue"
+        ],
+        "title": "Replay",
         "type": "object"
       },
       "Report": {
@@ -23255,6 +23407,45 @@
         "summary": "Calibrate"
       }
     },
+    "/api/v1/price-books/{version}/points-replay": {
+      "get": {
+        "operationId": "points_replay_api_v1_price_books__version__points_replay_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "title": "Version",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Replay"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Points Replay"
+      }
+    },
     "/api/v1/price-books/{version}/quote": {
       "post": {
         "description": "试算：财务核对金标准账单、双周校准时对比新旧版本，用的就是结算同一套计算。",
@@ -23267,6 +23458,16 @@
             "schema": {
               "title": "Version",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_points",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Points",
+              "type": "boolean"
             }
           }
         ],

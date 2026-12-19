@@ -2848,6 +2848,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/price-books/{version}/points-replay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Points Replay */
+        get: operations["points_replay_api_v1_price_books__version__points_replay_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/price-books/{version}/quote": {
         parameters: {
             query?: never;
@@ -6854,6 +6871,46 @@ export interface components {
             /** Permission */
             permission: string;
         };
+        /** PointPolicy */
+        PointPolicy: {
+            /**
+             * Contract Ppm
+             * @default 1000000
+             */
+            contract_ppm: number;
+            /**
+             * Group Ppm
+             * @default 1000000
+             */
+            group_ppm: number;
+            /**
+             * Period Ppm
+             * @default 1000000
+             */
+            period_ppm: number;
+            /**
+             * Points Per Yuan
+             * @default 100
+             */
+            points_per_yuan: number;
+            /**
+             * Rounding
+             * @default nearest
+             * @enum {string}
+             */
+            rounding: "nearest" | "up";
+        };
+        /** PointQuote */
+        PointQuote: {
+            /** Charged */
+            charged: string;
+            /** Exact */
+            exact: string;
+            /** Micros */
+            micros: number;
+            /** Residue */
+            residue: string;
+        };
         /** PolicyChange */
         PolicyChange: {
             /** Note */
@@ -7233,6 +7290,7 @@ export interface components {
         QuoteOut: {
             /** Cost Micros */
             cost_micros: number | null;
+            points?: components["schemas"]["PointQuote"] | null;
             /** Sell Micros */
             sell_micros: number | null;
             /** Version */
@@ -7400,6 +7458,42 @@ export interface components {
             contracts: components["schemas"]["ContractOut"][];
             /** Pools */
             pools: components["schemas"]["PoolOut"][];
+        };
+        /** Replay */
+        Replay: {
+            /** Charged */
+            charged: string;
+            /**
+             * End
+             * Format: date-time
+             */
+            end: string;
+            /** Examined */
+            examined: number;
+            /** Excluded Plan */
+            excluded_plan: number;
+            /** Ledger Mismatch */
+            ledger_mismatch: number;
+            /** Limited */
+            limited: boolean;
+            /** Matched */
+            matched: number;
+            /** Missing Price */
+            missing_price: number;
+            /** Original Micros */
+            original_micros: number;
+            policy: components["schemas"]["PointPolicy"];
+            /** Replay Micros */
+            replay_micros: number;
+            /** Residue */
+            residue: string;
+            /**
+             * Start
+             * Format: date-time
+             */
+            start: string;
+            /** Version */
+            version: number;
         };
         /** Report */
         Report: {
@@ -14499,9 +14593,42 @@ export interface operations {
             };
         };
     };
-    quote_api_v1_price_books__version__quote_post: {
+    points_replay_api_v1_price_books__version__points_replay_get: {
         parameters: {
             query?: never;
+            header?: never;
+            path: {
+                version: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Replay"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    quote_api_v1_price_books__version__quote_post: {
+        parameters: {
+            query?: {
+                include_points?: boolean;
+            };
             header?: never;
             path: {
                 version: string;

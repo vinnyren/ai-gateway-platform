@@ -11,7 +11,7 @@ from sqlalchemy import select
 from gw_domain.plans import BILLING_TZ
 from gw_domain.price_book import PriceBook, PriceBookError
 from gw_domain.pricing import Usage, compute_amount
-from portal_api import approvals, audit, calibration
+from portal_api import approvals, audit, calibration, point_replay
 from portal_api.api.deps import ActorDep, PrincipalDep, SessionDep, require
 from portal_api.api.schemas import (
     ApprovalOut,
@@ -86,9 +86,16 @@ async def get_version(
     return await _version(request, session, principal, version)
 
 
-@router.post("/price-books/{version}/quote", response_model=QuoteOut)
+@router.post(
+    "/price-books/{version}/quote", response_model=QuoteOut, response_model_exclude_unset=True
+)
 async def quote(
-    version: str, body: QuoteIn, request: Request, session: SessionDep, principal: PrincipalDep
+    version: str,
+    body: QuoteIn,
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    include_points: bool = False,
 ) -> QuoteOut:
     """试算：财务核对金标准账单、双周校准时对比新旧版本，用的就是结算同一套计算。"""
     book_row = await _version(request, session, principal, version)
@@ -105,7 +112,29 @@ async def quote(
         if cost_rule is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "channel is not priced")
         cost = compute_amount(cost_rule, usage)
-    return QuoteOut(version=book_row.version, sell_micros=sell, cost_micros=cost)
+    result = QuoteOut(version=book_row.version, sell_micros=sell, cost_micros=cost)
+    if include_points and sell is not None:
+        result.points = book.points.convert(sell)
+    return result
+
+
+@router.get("/price-books/{version}/points-replay")
+async def points_replay(
+    version: str, request: Request, session: SessionDep, principal: PrincipalDep, actor: ActorDep
+) -> point_replay.Replay:
+    row = await _version(request, session, principal, version)
+    await require(request, session, principal, None, "ledger", "read")
+    result = await point_replay.replay(session, row)
+    await audit.append(
+        session,
+        actor,
+        "price_book.points_replay",
+        "price_book",
+        str(row.version),
+        after=result.model_dump(mode="json"),
+    )
+    await session.commit()
+    return result
 
 
 @router.get("/price-books/{version}/calibration")

@@ -230,3 +230,33 @@ async def test_calibration_snapshot(
     assert (await client.get("/api/v1/price-books/current", headers=fin)).json()[
         "content"
     ] == _content()
+
+
+async def test_shadow_points_are_versioned_and_never_replace_the_cash_quote(
+    client: httpx.AsyncClient, ops: dict[str, str], fin: dict[str, str], idp: FakeIdP
+) -> None:
+    price = _content(1_000_000)
+    price["models"]["chat"]["base_cost"] = _rule(2_000_000, 6_000_000)
+    await _publish(client, ops, fin, price)
+    price["points"] = {"contract_ppm": 900000, "period_ppm": 800000, "group_ppm": 950000}
+    await _publish(client, ops, fin, price)
+    # The same cash quote is replayable against either published point policy.
+    payload = {"model": "chat", "usage": {"input_tokens": 1000, "output_tokens": 500}}
+    for version, expected in [(1, "0.50"), (2, "0.34")]:
+        path = f"/api/v1/price-books/{version}/quote?include_points=true"
+        reply = await client.post(path, headers=fin, json=payload)
+        assert reply.status_code == 200
+        assert reply.json()["sell_micros"] == 5000
+        assert reply.json()["points"]["charged"] == expected
+    endpoint = "/api/v1/price-books/2/points-replay"
+    assert (await client.get(endpoint, headers=idp.headers("nobody", []))).status_code == 403
+    response = await client.get(endpoint, headers=fin)
+    assert response.status_code == 200
+    assert response.json()["examined"] == 0 and response.json()["version"] == 2
+    price["points"] = {"points_per_yuan": 0}
+    r = await client.post(
+        "/api/v1/price-books/publish-requests",
+        headers=ops,
+        json={"content": price, "reason": "invalid"},
+    )
+    assert r.status_code == 422

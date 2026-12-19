@@ -7,6 +7,7 @@ from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field
 from gw_domain.catalog import ComplianceLevel, ModelKind, Provider
 from gw_domain.identity import SubjectType
 from gw_domain.network import MAX_CIDRS, CidrError, normalize_cidrs
+from gw_domain.points import PointQuote
 from portal_api.models import DataScope
 
 
@@ -241,6 +242,7 @@ class QuoteIn(BaseModel):
 
 
 class QuoteOut(BaseModel):
+    points: PointQuote | None = None
     version: int
     sell_micros: int | None
     cost_micros: int | None

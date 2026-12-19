@@ -1,5 +1,7 @@
 <script setup lang="ts">
 /** 价目表：版本只增不改；新版本经审批后发布，并下发快照到网关（方案 P2-1）。 */
+import PointPolicyEditor from './PointPolicyEditor.vue'
+import PointReplay from './PointReplay.vue'
 import { computed, ref, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 
@@ -48,7 +50,7 @@ async function runQuote() {
   try {
     quoteResult.value = await unwrap(
       api.POST('/api/v1/price-books/{version}/quote', {
-        params: { path: { version: String(latest.value) } },
+        params: { path: { version: String(latest.value) }, query: { include_points: true } },
         body: {
           model: quote.value.model || null,
           channel: quote.value.channel === 'none' ? null : quote.value.channel.slice(8),
@@ -92,6 +94,7 @@ const columns = [
         :action="requestPublish"
         @open="draft = JSON.stringify(content ?? { tiers: { standard: 1000000 }, models: {} }, null, 2)"
       >
+        <PointPolicyEditor v-model="draft" />
         <STextarea v-model="draft" class="font-mono" :autosize="{ minRows: 12, maxRows: 24 }" aria-label="价目表 JSON" />
         <span v-if="parsed === null" class="text-xs text-destructive">不是合法的 JSON 对象</span>
       </ActionDialog>
@@ -119,9 +122,11 @@ const columns = [
       <div v-if="quoteResult" class="mt-3 text-sm">
         售价 {{ quoteResult.sell_micros == null ? '—' : formatMicros(quoteResult.sell_micros) }}，成本
         {{ quoteResult.cost_micros == null ? '—' : formatMicros(quoteResult.cost_micros) }}（v{{ quoteResult.version }}）
+        <p v-if="quoteResult.points" class="text-muted-foreground mt-2">影子计价 {{ quoteResult.points.exact }} 点，舍入后 {{ quoteResult.points.charged }} 点，尾差 {{ quoteResult.points.residue }} 点。</p>
       </div>
     </SCard>
 
+    <PointReplay v-if="latest !== null && can('ledger:read')" :versions="(versions.data.value ?? []).map(row => row.version)" :latest="latest" />
     <CalibrationCard v-if="latest !== null" :key="latest" :version="latest" />
     <SDrawer
       :open="viewing !== null"
