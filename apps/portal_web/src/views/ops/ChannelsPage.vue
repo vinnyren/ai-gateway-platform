@@ -30,7 +30,14 @@ const rows = computed(() =>
 const health = ref<Record<string, Schemas['ChannelHealthOut'] | string>>({})
 async function checkHealth(c: Channel) {
   try {
-    health.value = { ...health.value, [c.id]: await unwrap(api.GET('/api/v1/channels/{channel_id}/health', { params: { path: { channel_id: c.id } } })) }
+    const params = { path: { channel_id: c.id } }
+    const [current, stats] = await Promise.all([
+      unwrap(api.GET('/api/v1/channels/{channel_id}', { params })),
+      unwrap(api.GET('/api/v1/channels/{channel_id}/health', { params }))
+    ])
+    // 同步此刻的投影状态和上游版本，避免把新健康数据配在旧配置上。
+    queryClient.setQueryData<Channel[]>(['channels'], list => list?.map(item => item.id === c.id ? current : item))
+    health.value = { ...health.value, [c.id]: stats }
   } catch (e) {
     health.value = { ...health.value, [c.id]: errorText(e) }
   }

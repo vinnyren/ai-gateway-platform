@@ -3,7 +3,7 @@ import { defineConfig } from 'vitest/config'
 import Vue from '@vitejs/plugin-vue'
 import UnoCSS from 'unocss/vite'
 import Components from 'unplugin-vue-components/vite'
-import UiResolver from './src/ui/resolver'
+import UiResolver from './src/ui/resolver/index.ts'
 
 export default defineConfig({
   resolve: {

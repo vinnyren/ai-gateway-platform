@@ -513,3 +513,14 @@ a.text-2xs {
   white-space: normal;
   overflow-wrap: anywhere;
 }
+
+@media (max-width: 760px) {
+  /* 窄屏切换时立即重排标签高亮，避免沿用桌面宽度的动效撑开整页。 */
+  .workspace-body [data-vean-tabs-list] {
+    max-width: 100%;
+    overflow-x: auto;
+  }
+  .workspace-body [data-vean-tabs-indicator] {
+    transition: none;
+  }
+}

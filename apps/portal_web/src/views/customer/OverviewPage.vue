@@ -124,7 +124,7 @@ const byModel = computed(() => {
         <dt class="text-muted-foreground">我的账号 ID</dt>
         <dd class="flex items-center gap-2">
           <code class="text-xs break-all">{{ me.data.value?.subject }}</code>
-          <SButton size="xs" variant="ghost" @click="copy(me.data.value?.subject ?? '')">复制</SButton>
+          <SButton class="shrink-0 whitespace-nowrap" size="xs" variant="ghost" @click="copy(me.data.value?.subject ?? '')">复制</SButton>
         </dd>
       </dl>
       <p class="mt-2 text-xs text-muted-foreground">管理员添加你为成员时需要你的账号 ID。</p>
