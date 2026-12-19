@@ -1,0 +1,123 @@
+.gate {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+.gate .spread,
+.gate .line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.gate .line {
+  border-top: 1px solid hsl(var(--border));
+  padding: 13px 0;
+  margin-top: 8px;
+}
+.gate .line > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.gate .stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(148px, 100%), 1fr));
+  gap: 12px;
+}
+.gate .stats article {
+  background: white;
+  border: 1px solid hsl(var(--border));
+  border-radius: 12px;
+  padding: 16px 18px;
+}
+.gate .stats strong {
+  font-size: 22px;
+  letter-spacing: -0.03em;
+  line-height: 1.8;
+}
+.gate .fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(248px, 100%), 1fr));
+  gap: 15px;
+}
+.gate a,
+.gate summary {
+  color: var(--ink);
+  font-weight: 550;
+  cursor: pointer;
+}
+.gate a:hover {
+  text-decoration: underline;
+}
+.gate label:not(.tick) {
+  font-weight: 550;
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+.gate p {
+  font-size: 13px;
+  color: hsl(var(--muted-foreground));
+}
+.gate .tick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.gate .edit {
+  margin-top: 14px;
+  border: 1px solid hsl(var(--border));
+  border-radius: 12px;
+  padding: 18px;
+  background: hsl(var(--background));
+  display: grid;
+  gap: 14px;
+}
+.gate :is(input:not([type='checkbox']), select, textarea) {
+  font-weight: 400;
+  background: white;
+  border: 1px solid hsl(var(--input));
+  border-radius: 7px;
+  min-height: 37px;
+  min-width: 0;
+  width: 100%;
+  padding: 7px 10px;
+  color: hsl(var(--foreground));
+}
+.gate :is(input, select, textarea):focus-visible {
+  outline: 2px solid hsl(var(--primary));
+  outline-offset: 1px;
+}
+.gate :disabled {
+  cursor: not-allowed;
+}
+.gate input:disabled {
+  background: hsl(var(--muted));
+}
+.gate .meter {
+  display: block;
+  height: 5px;
+  margin-top: 8px;
+  border-radius: 4px;
+  background: hsl(var(--primary));
+  max-width: 100%;
+}
+@media (max-width: 540px) {
+  .gate .edit {
+    padding: 12px;
+  }
+  .gate .line > div {
+    flex-basis: 100%;
+  }
+  .gate .stats {
+    gap: 8px;
+    grid-template-columns: 1fr 1fr;
+  }
+  .gate .stats article {
+    padding: 11px 14px;
+  }
+  .gate .stats strong {
+    font-size: 19px;
+  }
+}

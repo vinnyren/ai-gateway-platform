@@ -25,6 +25,9 @@ data:
       budget_exceeded_status_code: 429
       callbacks:
         - gateway_ext.hooks.proxy_handler_instance
+        {{- if .Values.litellm.dynamicRateLimiter }}
+        - dynamic_rate_limiter_v3
+        {{- end }}
         {{- if .Values.langfuse.host }}
         - gateway_ext.observability.langfuse_logger
         {{- end }}

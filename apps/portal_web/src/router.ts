@@ -14,6 +14,8 @@ const adminPages: RouteRecordRaw[] = [
   page('approvals', () => import('./views/ops/ApprovalsPage.vue')),
   page('insights', () => import('./views/ops/InsightsPage.vue')),
   page('integrations', () => import('./views/ops/IntegrationsPage.vue')),
+  page('gateway', () => import('./views/ops/GatewayPage.vue')),
+  page('key-policies', () => import('./views/ops/KeyPoliciesPage.vue')),
   page('runtime', () => import('./views/ops/RuntimePage.vue')),
   page('customer-orgs', () => import('./views/ops/CustomerOrgsPage.vue')),
   page('kyc', () => import('./views/ops/KycPage.vue')),
@@ -38,6 +40,7 @@ const controlPages: RouteRecordRaw[] = [
   page('departments', () => import('./views/control/DepartmentsPage.vue')),
   page('employees', () => import('./views/control/EmployeesPage.vue')),
   page('cost-report', () => import('./views/control/CostReportPage.vue')),
+  page('lens-insights', () => import('./views/ops/LensInsightsPage.vue')),
   page('content-access', () => import('./views/control/ContentAccessPage.vue'))
 ]
 

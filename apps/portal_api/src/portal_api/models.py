@@ -345,13 +345,13 @@ class TokenStatus(enum.StrEnum):
 class ApiToken(Timestamped, Base):
     """令牌。只保存 LiteLLM 的 key 哈希，从不保存明文。
 
-    归属二选一：部门＋员工（可挂项目），或客户组织＋成员（不挂项目），由数据库约束保证。
+    归属二选一：部门＋员工或项目服务账号，或客户组织＋成员（不挂项目），由数据库约束保证。
     """
 
     __tablename__ = "api_token"
     __table_args__ = (
         CheckConstraint(
-            "(department_id IS NOT NULL AND employee_id IS NOT NULL"
+            "(department_id IS NOT NULL AND (employee_id IS NOT NULL OR project_id IS NOT NULL)"
             " AND customer_org_id IS NULL AND member_id IS NULL)"
             " OR (department_id IS NULL AND employee_id IS NULL AND project_id IS NULL"
             " AND customer_org_id IS NOT NULL AND member_id IS NOT NULL)",

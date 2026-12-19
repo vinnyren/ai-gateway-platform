@@ -124,6 +124,15 @@ ADMIN = Menu(
                 "content:approve_access",
             ),
         ),
+        Menu("ops.gateway", "Gateway 管理", "/admin/gateway", requires=("integration:read",)),
+        Menu("ops.keys", "虚拟密钥策略", "/admin/key-policies", requires=("integration:read",)),
+        Menu(
+            "ops.lensInsights",
+            "Lens 组织洞察",
+            "/admin/lens-insights",
+            requires=("observability:read",),
+            internal_control=True,
+        ),
         Menu(
             "ops.runtime",
             "运行中心",
@@ -145,7 +154,12 @@ ADMIN = Menu(
             "/admin/integrations",
             points=(
                 Point("integration:read", "查看接入配置与能力", "global"),
-                Point("integration:manage", "设置渠道观测阈值", "global", grantable=False),
+                Point(
+                    "integration:manage",
+                    "管理网关配置、客户归属和 Lens 策略",
+                    "global",
+                    grantable=False,
+                ),
             ),
         ),
         Menu(

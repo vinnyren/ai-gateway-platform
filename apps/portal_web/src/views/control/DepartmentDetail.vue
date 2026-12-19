@@ -339,7 +339,7 @@ const activeEmployees = computed(() => (employees.data.value ?? []).filter(e => 
         :row-key="(r: Schemas['TokenOut']) => r.id"
         :multiple="false"
       >
-        <template #employee_id="{ value }">{{ value ? employeeName.get(String(value)) ?? value : '—' }}</template>
+        <template #employee_id="{ value }">{{ value ? employeeName.get(String(value)) ?? value : '项目服务账号' }}</template>
         <template #project_id="{ value }">{{ value ? projectName.get(String(value)) ?? value : '—' }}</template>
         <template #status="{ value }">{{ statusLabel(String(value)) }}</template>
         <template #allowed_cidrs="{ row }">{{ formatCidrs(row.allowed_cidrs) }}</template>

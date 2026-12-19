@@ -33,6 +33,9 @@ class FakeLiteLLM:
         # model_info.id -> 部署（model_name、litellm_params、model_info）；语义同 1.113 实测：
         # /model/update 合并 litellm_params，/model/new 遇到已有 id 报 500，不存在的 id 报 400
         self.deployments: dict[str, dict[str, Any]] = {}
+        from resource_fake import ResourceFake
+
+        self.resources = ResourceFake()
         self.deployment_calls: list[str] = []
         self.fail_next: dict[str, int] = {}  # path -> 返回的错误码（一次性）
         # 在 /key/generate 返回前执行一次，用于模拟签发期间发生的并发操作
@@ -117,7 +120,7 @@ class FakeLiteLLM:
                     return httpx.Response(404, json={"detail": "team not found"})
                 self.teams[body["team_id"]]["blocked"] = path == "/team/block"
                 return httpx.Response(200, json=self.teams[body["team_id"]])
-            case "/key/generate":
+            case "/key/generate" | "/key/service-account/generate":
                 if body["team_id"] not in self.teams:
                     return httpx.Response(400, json={"detail": "team not found"})
                 plaintext = "sk-" + secrets.token_urlsafe(16)
@@ -131,7 +134,7 @@ class FakeLiteLLM:
             case "/key/update":
                 if body["key"] not in self.keys:
                     return httpx.Response(404, json={"detail": "key not found"})
-                self.keys[body["key"]]["metadata"] = body["metadata"]  # 1.113：整体替换
+                self.keys[body["key"]].update({k: v for k, v in body.items() if k != "key"})
                 return httpx.Response(200, json=self.keys[body["key"]])
             case "/key/list":
                 alias = request.url.params.get("key_alias")
@@ -144,7 +147,9 @@ class FakeLiteLLM:
                 for h in body["keys"]:
                     del self.keys[h]
                 return httpx.Response(200, json={"deleted_keys": body["keys"]})
-        return httpx.Response(404, json={"detail": f"unhandled {path}"})
+        return self.resources.handle(request, body) or httpx.Response(
+            404, json={"detail": f"unhandled {path}"}
+        )
 
     def admin(self) -> LiteLLMAdmin:
         return LiteLLMAdmin(

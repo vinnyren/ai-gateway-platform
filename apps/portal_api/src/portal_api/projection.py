@@ -127,10 +127,12 @@ def key_metadata(token: ApiToken) -> dict[str, Any]:
         meta = {
             "token_id": str(token.id),
             "department_id": str(token.department_id),
-            "employee_id": str(token.employee_id),
+            "employee_id": str(token.employee_id) if token.employee_id else "",
             "project_id": str(token.project_id) if token.project_id else None,
             "kind": "internal",
         }
+    if token.department_id and not token.employee_id and token.project_id:
+        meta["service_account_id"] = str(token.id)
     meta[ALLOWED_CIDRS_FIELD] = list(token.allowed_cidrs)
     return meta
 

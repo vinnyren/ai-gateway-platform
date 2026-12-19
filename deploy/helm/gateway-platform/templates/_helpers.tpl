@@ -341,6 +341,10 @@ app.kubernetes.io/component: {{ index . 1 }}
   value: {{ include "gw.portalDatabaseUrl" . | quote }}
 - name: PORTAL_VALKEY_URL
   value: {{ include "gw.valkeyUrl" (list . 1) | quote }}
+- name: PORTAL_GATEWAY_VALKEY_URL
+  value: {{ include "gw.valkeyUrl" (list . 0) | quote }}
+- name: PORTAL_GATEWAY_TARGETS
+  value: {{ .Values.gatewayTargets | toJson | quote }}
 - name: PORTAL_LITELLM_BASE_URL
   value: {{ printf "http://%s-litellm:%v" (include "gw.fullname" .) .Values.litellm.port | quote }}
 - name: PORTAL_LITELLM_MASTER_KEY

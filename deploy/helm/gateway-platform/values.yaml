@@ -100,6 +100,7 @@ secrets:
 # 数据面：LiteLLM
 # ---------------------------------------------------------------------------
 litellm:
+  dynamicRateLimiter: false
   replicas: 3                     # 可用性目标 99.9%：≥3 副本跨可用区（方案 11.1）；开启 HPA 时为最小副本数
   port: 4000
   # 每个 pod 单进程（单 uvicorn worker），一个 worker 吃满一个核即饱和（docs/perf/P1-loadtest-report.md），
@@ -588,3 +589,6 @@ experiment:
       - 127.0.0.0/8
     # 额外放行的出站（NetworkPolicy egress 规则，原样写入），例如企业出口代理
     extraEgress: []
+
+# 预批准的网关 HTTPS 端点，名称按 mcp.、agent.、pass. 或 guard. 分组。
+gatewayTargets: {}

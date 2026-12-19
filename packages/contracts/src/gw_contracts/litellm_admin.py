@@ -191,7 +191,11 @@ class LiteLLMAdmin:
             payload["budget_duration"] = budget.budget_duration
         if expires_in_s is not None:
             payload["duration"] = f"{expires_in_s}s"
-        data = await self._call("POST", "/key/generate", json=payload)
+        endpoint = "/key/generate"
+        if metadata.get("service_account_id"):
+            payload["key_type"] = "llm_api"
+            endpoint = "/key/service-account/generate"
+        data = await self._call("POST", endpoint, json=payload)
         plaintext = str(data["key"])
         key_hash = data.get("token_id") or hash_key(plaintext)
         return IssuedKey(plaintext=plaintext, key_hash=str(key_hash))

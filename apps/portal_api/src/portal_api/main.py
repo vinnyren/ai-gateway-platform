@@ -22,10 +22,13 @@ from portal_api.api import (
     content_routes,
     credit_routes,
     customer_routes,
+    gateway_routes,
     governance_routes,
     insight_routes,
     integration_routes,
+    key_policy_routes,
     ledger_routes,
+    lens_insight_routes,
     moderation_routes,
     notification_routes,
     org_routes,
@@ -202,6 +205,9 @@ def create_app(
     app.include_router(traffic_routes.router)
     app.include_router(integration_routes.router)
     app.include_router(component_routes.router)
+    app.include_router(gateway_routes.router)
+    app.include_router(key_policy_routes.router)
+    app.include_router(lens_insight_routes.router)
     app.include_router(governance_routes.router)
     app.include_router(approval_routes.router)
     app.include_router(content_routes.router)

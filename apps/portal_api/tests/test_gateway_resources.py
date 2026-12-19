@@ -1,0 +1,140 @@
+"""门户授权、网关回读及租户隔离。真实代理的契约另测。"""
+
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import httpx
+import pytest
+from fastapi import HTTPException
+from portal_fakes import FakeIdP, FakeLiteLLM
+from pydantic import SecretStr
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from test_channels import _book, _kek, _official, _publish
+
+from portal_api.api.lens_insight_routes import patterns
+from portal_api.gateway_resources import ResourceSpec, payload
+from portal_api.main import create_app
+from portal_api.settings import Settings
+
+ROOT = "/api/v1/gateway"
+
+
+def test_no_arbitrary_targets_and_only_explicit_tools() -> None:
+    allowed = {
+        "mcp.search": "https://upstream.invalid/mcp",
+        "pass.direct": "https://upstream.invalid",
+    }
+    for target, tools in [
+        ("https://upstream.invalid", ["search"]),
+        ("mcp.search", ["*"]),
+        ("pass.direct", ["search"]),
+    ]:
+        with pytest.raises(HTTPException):
+            payload(ResourceSpec(name="test", family="mcp", target=target, tools=tools), allowed)
+    m = payload(
+        ResourceSpec(name="test", family="mcp", target="mcp.search", tools=["search"]), allowed
+    )
+    assert m["allow_all_keys"] is False and m["allowed_tools"] == ["search"]
+    p = payload(ResourceSpec(name="test", family="pass", target="pass.direct"), allowed)
+    assert p["auth"] is True and p["include_subpath"] is False and p["methods"] == ["POST"]
+
+
+def test_workflow_requires_repetition_and_safe_tool_names() -> None:
+    r = {"trace": "a", "steps": ["run", "verify"], "amount": 5, "missing": 0}
+    assert not patterns([r])
+    assert not patterns([r | {"steps": ["\n", "verify"]}] * 2)
+    found = patterns([r, r | {"trace": "b", "missing": 1}])
+    assert (found[0].cost, found[0].incomplete, found[0].evidence) == (10, 1, ["a", "b"])
+
+
+async def test_guard_permissions_drift_and_no_leaks(
+    client: httpx.AsyncClient, idp: FakeIdP, litellm: FakeLiteLLM
+) -> None:
+    admin = idp.headers("admin", ["platform_admin"])
+    path = ROOT + "/resources"
+    data = {"spec": {"family": "guard", "name": "budget", "terms": ["blocked"]}, "note": "创建"}
+    for h in [idp.customer_headers("admin"), idp.headers("emp")]:
+        assert (await client.get(path, headers=h)).status_code == 403
+    assert (
+        await client.put(path, json=data, headers=idp.headers("a", ["auditor"]))
+    ).status_code == 403
+
+    async def write(body: dict[str, Any], code: int = 200) -> None:
+        response = await client.put(path, json=body, headers=admin)
+        assert response.status_code == code
+        if code == 200:
+            assert response.json()["state"] == "published"
+
+    await write(data)
+    await write(data, 409)
+    docs = litellm.resources.docs["/guardrails"]
+    docs[-1]["litellm_params"]["api_key"] = "do-not-output"
+    res = await client.get(path, headers=admin)
+    assert "do-not-output" not in res.text
+    item = next(i for i in res.json()["objects"] if i["managed"])
+    assert item["drift"] and item["name"] == "gw_budget"
+    trial = {"name": "gw_budget", "sample": "blocked"}
+    assert (await client.post(ROOT + "/guard-test", json=trial, headers=admin)).status_code == 409
+    await write(data | {"revision": item["revision"]})
+    assert (await client.post(ROOT + "/guard-test", json=trial, headers=admin)).json() == {
+        "verdict": "已拦截"
+    }
+
+
+async def test_service_account_project_only_and_policy(
+    sessionmaker: async_sessionmaker[AsyncSession], idp: FakeIdP, litellm: FakeLiteLLM
+) -> None:
+    app = create_app(
+        Settings(channel_kek=SecretStr(_kek())),
+        sessionmaker=sessionmaker,
+        token_verifier=idp.verifier(),
+        litellm=litellm.admin(),
+    )
+    staff = {
+        k: idp.headers(k, [v])
+        for k, v in {"admin": "platform_admin", "ops": "operations", "fin": "finance"}.items()
+    }
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://portal", headers=staff["admin"]
+    ) as c:
+        await _publish(c, staff, _book(None))
+        dept = (await c.post("/api/v1/departments", json={"name": "项目组"})).json()
+        p = (
+            await c.post(f"/api/v1/departments/{dept['id']}/projects", json={"name": "开发"})
+        ).json()
+        ch = await c.post("/api/v1/channels", json=_official())
+        assert ch.status_code == 201, ch.text
+        request = {
+            "project_id": p["id"],
+            "alias": "web-service",
+            "models": ["deepseek-chat"],
+            "expires_at": (datetime.now(UTC) + timedelta(days=1)).isoformat(),
+        }
+        path = ROOT + "/keys/service"
+        assert (await c.post(path, json=request | {"models": ["hidden"]})).status_code == 422
+        result = await c.post(path, json=request)
+        assert result.status_code == 201, result.text
+        assert not result.json()["employee_id"] and result.headers["cache-control"] == "no-store"
+        assert (await c.post(path, json=request)).status_code == 409
+        key = ROOT + "/keys/" + result.json()["id"]
+        first = await c.get(key)
+        assert result.json()["key"] not in first.text
+        update = {
+            "revision": first.json()["revision"],
+            "values": {"aliases": {"chat": "hidden"}},
+            "note": "审批",
+        }
+        assert (await c.put(key, json=update)).status_code == 422
+        update["values"] = {
+            "aliases": {"chat": "deepseek-chat"},
+            "blocked": True,
+            "daily": 2,
+            "rpm": 5,
+            "temp": 1,
+            "hours": 4,
+        }
+        actual = await c.put(key, json=update)
+        assert actual.status_code == 200, actual.text
+        assert actual.json()["values"]["blocked"] and actual.json()["temp_amount"] == 1
+        assert (await c.put(key, json=update)).status_code == 409
+        assert (await c.get(key, headers=idp.customer_headers("admin"))).status_code == 403

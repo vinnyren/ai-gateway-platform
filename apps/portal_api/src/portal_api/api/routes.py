@@ -387,7 +387,9 @@ async def list_tokens(
         or allowed(request.app.state.enforcer, roles, "token", "manage")
     ):
         me = await employee_of(session, principal)
-        query = query.where(ApiToken.employee_id == (me.id if me else None))
+        if me is None:
+            return []
+        query = query.where(ApiToken.employee_id == me.id)
     return list((await session.scalars(query.order_by(ApiToken.created_at))).all())
 
 

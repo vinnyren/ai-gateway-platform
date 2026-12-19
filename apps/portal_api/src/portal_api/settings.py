@@ -14,6 +14,10 @@ class Settings(BaseSettings):
     job_metrics_interval_s: float = 30.0
     valkey_url: str = "redis://localhost:6379/1"
 
+    gateway_valkey_url: str = ""
+    # 管理面只接受部署者预置的 HTTPS 服务引用，禁止将任意地址交给代理。
+    gateway_targets: dict[str, str] = {}
+
     litellm_base_url: str = "http://localhost:4000"
     litellm_master_key: SecretStr = SecretStr("")
 
