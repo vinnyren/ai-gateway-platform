@@ -66,6 +66,13 @@ helm test gw -n gateway
 迁移任务按 release 修订号命名，每次 `helm upgrade` 都会重跑（alembic 与 ClickHouse 迁移都幂等）；
 portal-api 与 portal-worker 的 init 容器等门户库迁移到最新版本后才启动。
 
+### 门户的中断预算与打散
+
+portal-api、portal-web 与多副本的 portal-worker 各有一个 PodDisruptionBudget（`portal.pdb.maxUnavailable`，默认 1），
+节点排空、集群升级时一次只驱逐一个副本；单副本组件（默认的 worker）不生成 PDB，否则排空会一直卡住。
+三者按可用区、再按节点打散（`portal.topologySpread`，默认 `ScheduleAnyway`，单可用区集群照常调度）；
+要求严格跨区时改为 `DoNotSchedule`，但可用区数须不少于副本数，否则多出的副本会 Pending。
+
 ### 可信代理跳数（令牌来源 IP 白名单）
 
 令牌设了来源 IP 白名单时，网关从 `X-Forwarded-For` 链右侧跳过 `litellm.trustedProxyHops` 个可信代理取客户端 IP

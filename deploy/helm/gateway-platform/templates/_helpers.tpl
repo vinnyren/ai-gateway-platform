@@ -540,3 +540,49 @@ capabilities: { drop: ["ALL"] }
 {{- $favicon := ternary (printf "/brand/%s" $b.favicon) $logo (ne $b.favicon "") -}}
 {{- dict "name" $b.name "logo" $logo "favicon" $favicon "primaryColor" $b.primaryColor "footerText" $b.footerText "icp" $b.icp "links" $b.links "supportEmail" $b.supportEmail "supportPhone" $b.supportPhone | toJson -}}
 {{- end }}
+
+{{/*
+门户各组件（portal-api、portal-web、portal-worker）的打散规则：先按可用区、再按节点，
+都用 ScheduleAnyway 时单可用区集群（如 kind）照常调度。参数：(list . 组件名)
+*/}}
+{{- define "gw.portalSpread" -}}
+{{- $ctx := index . 0 -}}
+{{- $component := index . 1 -}}
+{{- with $ctx.Values.portal.topologySpread }}
+{{- if .enabled }}
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: {{ .topologyKey }}
+    whenUnsatisfiable: {{ .whenUnsatisfiable }}
+    labelSelector:
+      matchLabels: {{- include "gw.selector" (list $ctx $component) | nindent 8 }}
+  - maxSkew: 1
+    topologyKey: kubernetes.io/hostname
+    whenUnsatisfiable: ScheduleAnyway
+    labelSelector:
+      matchLabels: {{- include "gw.selector" (list $ctx $component) | nindent 8 }}
+{{- end }}
+{{- end }}
+{{- end -}}
+
+{{/*
+门户组件的 PodDisruptionBudget：节点排空、集群升级时一次最多驱逐 portal.pdb.maxUnavailable 个；
+单副本时不渲染（PDB 只会让排空卡住，挡不住停机）。参数：(list . 组件名 副本数)
+*/}}
+{{- define "gw.portalPdb" -}}
+{{- $ctx := index . 0 -}}
+{{- $component := index . 1 -}}
+{{- $replicas := int (index . 2) -}}
+{{- if and $ctx.Values.portal.pdb.enabled (gt $replicas 1) }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "gw.fullname" $ctx }}-{{ $component }}
+  labels: {{- include "gw.labels" $ctx | nindent 4 }}
+spec:
+  maxUnavailable: {{ $ctx.Values.portal.pdb.maxUnavailable }}
+  selector:
+    matchLabels: {{- include "gw.selector" (list $ctx $component) | nindent 6 }}
+{{- end }}
+{{- end -}}

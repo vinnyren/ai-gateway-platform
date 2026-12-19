@@ -204,6 +204,15 @@ portal:
       requests: { cpu: 100m, memory: 256Mi }
       limits: { memory: 512Mi }
     contentArchive: true
+  # 节点排空、集群升级时门户各组件一次最多驱逐几个副本；单副本组件不生成 PDB
+  pdb:
+    enabled: true
+    maxUnavailable: 1
+  # portal-api、portal-web、portal-worker 按可用区（再按节点）打散；单可用区集群用 ScheduleAnyway 即可
+  topologySpread:
+    enabled: true
+    topologyKey: topology.kubernetes.io/zone
+    whenUnsatisfiable: ScheduleAnyway
   # 报表切日时区：worker 与 api 必须一致（方案 5.15）
   reportTimezone: Asia/Shanghai
   contentRetentionMonths: 6
