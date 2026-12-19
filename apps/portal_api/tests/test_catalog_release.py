@@ -56,7 +56,7 @@ def _fixtures() -> tuple[release.ProductDesk, release.ProductSpec]:
     return desk, spec
 
 
-def test_member_and_coverage():
+def test_member_and_coverage() -> None:
     board, spec = _fixtures()
     assert not release.checks(board, "doc", spec)
     spec.kind = "bundle"

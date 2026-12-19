@@ -34,7 +34,7 @@ from gw_domain.statements import (
     due_date,
     is_overdue,
 )
-from portal_api import audit, bank_reference, notifications, platform_settings, sms
+from portal_api import audit, bank_reference, closing, notifications, platform_settings, sms
 from portal_api.approvals import ApprovalError, ApprovalKind, register
 from portal_api.ledger import post
 from portal_api.models import (
@@ -312,6 +312,8 @@ async def _issue_one(session: AsyncSession, org_id: uuid.UUID, period: Period) -
         return "exists"
     if existing is not None:
         return f"a later statement ({existing}) already exists"
+    if await closing.blocked(session, org_id, period.last_day):
+        return "日对账差异未解除，暂停出账"
     cumulative = await cumulative_receivable(session, org_id, period.end)
     charges = cumulative - await cumulative_receivable(session, org_id, period.start)
     billed = await session.scalar(

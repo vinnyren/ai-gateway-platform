@@ -9,7 +9,7 @@ from pydantic import BaseModel
 from sqlalchemy import text
 
 from gw_domain.plans import BILLING_TZ
-from portal_api import audit
+from portal_api import audit, closing
 from portal_api.api.deps import ActorDep, PrincipalDep, SessionDep, require
 
 router = APIRouter()
@@ -34,42 +34,10 @@ class ClosingSummary(BaseModel):
     posted: int
     known_cost: int
     missing_cost: int
+    held_customers: list[str]
     exceptions: int
     absolute_delta: int
     rows: list[ClosingRow]
-
-
-# 以结算幂等键关联。反向检查孤立分录，不能只查已有调用的外键。
-_BASE = """
-WITH scoped AS (
-  SELECT u.settle_key AS reference, u.customer_org_id AS org, u.model, u.call_id,
-         u.bill_micros AS billed,
-         u.cost_micros AS cost,u.price_version AS version,u.unpriced,u.ledger_txn_id AS linked,
-         t.id AS txn,t.customer_org_id AS posted_org, t.kind,
-         CASE WHEN u.plan_bucket_id IS NOT NULL THEN '套餐'
-         WHEN u.point_quote->>'wallet'='true' THEN '点数' ELSE '正常' END AS mode
-  FROM usage_record u LEFT JOIN ledger_txn t ON t.idempotency_key=u.settle_key
-  WHERE u.created_at>=:start AND u.created_at<:stop
-  UNION ALL
-  SELECT t.idempotency_key,t.customer_org_id,'','',0,NULL,NULL,false,NULL,
-    t.id,t.customer_org_id,t.kind,'缺计量'
-  FROM ledger_txn t WHERE t.kind='consumption' AND t.created_at>=:start AND t.created_at<:stop
-    AND NOT EXISTS (SELECT 1 FROM usage_record u WHERE u.settle_key=t.idempotency_key)
-), checked AS (
-  SELECT s.*,coalesce(o.name,'未关联') AS customer, coalesce(a.posted,0) AS posted,
-    CASE WHEN mode='缺计量' THEN mode WHEN unpriced THEN '缺价'
-      WHEN txn IS NULL AND billed>0 THEN '缺入账'
-      WHEN txn IS DISTINCT FROM linked OR (txn IS NOT NULL AND
-        (org IS DISTINCT FROM posted_org OR kind<>'consumption')) THEN '关联不符'
-      WHEN billed<>coalesce(a.posted,0) OR coalesce(a.balance,0)<>0 THEN '金额不符'
-      ELSE mode END AS result
-  FROM scoped s LEFT JOIN customer_org o ON s.org=o.id
-  LEFT JOIN LATERAL (SELECT sum(amount_micros) FILTER(WHERE amount_micros>0) AS posted,
-    sum(amount_micros) AS balance FROM ledger_entry WHERE txn_id=s.txn) a ON true
-), lines AS (
-  SELECT *,result NOT IN ('正常','套餐','点数') AS mismatch FROM checked
-)
-"""
 
 
 def _bounds(day: date) -> dict[str, datetime]:
@@ -94,7 +62,7 @@ async def daily_closing(
         (
             await session.execute(
                 text(
-                    _BASE
+                    closing.BASE
                     + """
         SELECT *,count(*) OVER() AS checked,sum(billed) OVER() AS bills,
            sum(posted) OVER() AS entries,coalesce(sum(cost) OVER(),0) AS known_cost,
@@ -112,6 +80,7 @@ async def daily_closing(
     counts = rows[0] if rows else {}
     return ClosingSummary(
         day=day,
+        held_customers=await closing.held_customers(session, day),
         checked=counts.get("checked", 0),
         billed=counts.get("bills", 0),
         posted=counts.get("entries", 0),
@@ -139,7 +108,7 @@ async def daily_export(
     rows = (
         await session.execute(
             text(
-                _BASE
+                closing.BASE
                 + """
         SELECT reference,customer,model,billed,posted,cost,result,version,call_id
         FROM lines ORDER BY mismatch DESC,reference LIMIT 50001"""

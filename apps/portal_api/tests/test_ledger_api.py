@@ -351,3 +351,63 @@ async def test_daily_reconciliation_no_netting_and_scoping(
     assert {x["result"] for x in data["rows"]} == {"金额不符", "缺入账", "缺计量"}
     csv = await client.get(endpoint + ".csv", headers=read, params=params)
     assert csv.status_code == 200 and "'=SUM(1)" in csv.text
+
+    from datetime import timedelta
+
+    from gw_domain.statements import Period
+    from portal_api import closing, credit
+
+    day = now.date()
+    async with sessionmaker.begin() as session:
+        assert await closing.recheck(session, day) == (0, 0)
+        assert await closing.recheck(session, day + timedelta(days=1)) == (4, 120)
+        assert await closing.recheck(session, day + timedelta(days=8)) == (4, 120)
+        assert not await closing.blocked(session, org.id, day - timedelta(days=1))
+        assert not await closing.blocked(session, uuid.uuid4(), day)
+        assert (
+            await credit._issue_one(session, org.id, Period.of(day).next)
+            == "日对账差异未解除，暂停出账"
+        )
+    res = await client.get(endpoint, headers=read, params=params)
+    assert res.json()["held_customers"] == [org.name]
+
+
+async def test_closing_clears_only_after_match(
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    from datetime import datetime, timedelta
+
+    from gw_contracts import ledger_store
+    from gw_domain.plans import BILLING_TZ
+    from portal_api import closing
+    from portal_api.models import UsageRecord
+
+    now = datetime.now(BILLING_TZ)
+    day = now.date() + timedelta(days=1)
+    org = await _org(sessionmaker, credit=100000)
+    async with sessionmaker.begin() as session:
+        txn = await ledger_store.consume(
+            session, org.id, 100000, 57, idempotency_key="late", actor="test"
+        )
+        assert await closing.recheck(session, day) == (1, 57)
+        assert await closing.blocked(session, org.id, day)
+        session.add(
+            UsageRecord(
+                settle_key="late",
+                call_id="a",
+                customer_org_id=org.id,
+                token_id="id",
+                model="chat",
+                channel_id="demo",
+                usage={},
+                usage_source="reported",
+                succeeded=True,
+                price_tier="standard",
+                bill_micros=57,
+                occurred_at=now,
+                ledger_txn_id=txn.txn_id,
+            )
+        )
+        await session.flush()
+        assert await closing.recheck(session, day) == (0, 0)
+        assert not await closing.blocked(session, org.id, day)

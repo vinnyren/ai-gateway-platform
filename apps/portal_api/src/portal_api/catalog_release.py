@@ -27,9 +27,7 @@ class ProductSpec(BaseModel):
     members: list[str] = Field(default_factory=list, max_length=32)
     plan_code: str = Field(default="", max_length=64)
     combination: Literal["router", "pipeline", "ensemble"] = "router"
-    fallback: list[Literal["pack", "points", "block"]] = Field(
-        default=["block"], max_length=3
-    )
+    fallback: list[Literal["pack", "points", "block"]] = Field(default=["block"], max_length=3)
     rollout: int = Field(default=100, ge=1, le=100)
     audience: Literal["public", "customers", "preview"] = "public"
     announcement: str = Field(default="", max_length=600)
@@ -103,7 +101,9 @@ class ProductChange(BaseModel, extra="forbid"):
     note: str = Field(min_length=1, max_length=500, pattern=r"\S")
 
 
-async def feed(session: AsyncSession, c: Channel, b: ReleaseBinding | None) -> Feed:
+async def feed(
+    session: AsyncSession, c: Channel, b: ReleaseBinding | None, price_version: int
+) -> Feed:
     now = datetime.now(UTC)
     mode = c.model_kind.mode
     evidence = ""
@@ -117,6 +117,8 @@ async def feed(session: AsyncSession, c: Channel, b: ReleaseBinding | None) -> F
         reason = "尚未绑定共享连接或未完成回读"
     elif not b.trial or not b.trial.get("ok") or b.candidate != c.upstream_model:
         reason = "当前上游版本缺少通过的试跑"
+    elif b.price_version != price_version:
+        reason = "试跑使用了旧价目，请在当前价格下重新试跑"
     elif not b.trial.get("checked_at") or datetime.fromisoformat(
         b.trial["checked_at"]
     ) < now - timedelta(days=7):
@@ -237,7 +239,9 @@ async def desk(session: AsyncSession) -> ProductDesk:
         .order_by(Channel.name)
     ):
         if c.status == ChannelStatus.ACTIVE:
-            groups.setdefault(c.model, []).append(await feed(session, c, b))
+            groups.setdefault(c.model, []).append(
+                await feed(session, c, b, latest.version if latest else 0)
+            )
     lines = []
     for model in sorted(set(entries) | listings | set(groups) | set(book.models if book else {})):
         if model.startswith("exp/"):
