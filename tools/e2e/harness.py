@@ -124,6 +124,18 @@ class IdP:
                     audience=AUDIENCE,
                     realm=STAFF_REALM,
                 ),
+                *(
+                    [
+                        TokenVerifier(
+                            JwksCache(fetch, min_refresh=0),
+                            issuer=self.issuer("recovery"),
+                            audience=AUDIENCE,
+                            realm="recovery",
+                        )
+                    ]
+                    if os.getenv("E2E_RECOVERY") == "1"
+                    else []
+                ),
                 TokenVerifier(
                     JwksCache(fetch, min_refresh=0),
                     issuer=self.issuer("customer"),
@@ -151,7 +163,9 @@ class IdP:
             # 模拟 customer realm 已验证邮箱（门户同步到成员，管理员收通知邮件）
             "email_verified": True,
         }
-        if realm == "staff":
+        if realm == "recovery" and os.getenv("E2E_RECOVERY") == "1":
+            claims.update(amr=["mfa"], sid=uuid.uuid4().hex)
+        if realm in {"staff", "recovery"}:
             claims["realm_access"] = {"roles": STAFF_ROLES.get(username, [])}
         return self._sign(claims)
 
@@ -270,6 +284,8 @@ class IdP:
 
 
 def _realm(realm: str) -> str:
+    if realm == "recovery" and os.getenv("E2E_RECOVERY") == "1":
+        return realm
     if realm not in ("staff", "customer"):
         raise HTTPException(404, "unknown realm")
     return realm
@@ -606,6 +622,13 @@ async def main() -> int:
             }
             settings = Settings(
                 env="e2e",
+                recovery_issuer=idp.issuer("recovery") if os.getenv("E2E_RECOVERY") == "1" else "",
+                recovery_accounts={
+                    _subject("recovery", name): _subject("staff", name)
+                    for name in ("admin", "admin2")
+                }
+                if os.getenv("E2E_RECOVERY") == "1"
+                else {},
                 internal_control_enabled=os.getenv("E2E_WHITE_LABEL") != "1",
                 database_url=database_url,
                 valkey_url=valkey_url,

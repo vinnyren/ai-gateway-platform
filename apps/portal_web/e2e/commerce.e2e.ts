@@ -53,6 +53,10 @@ test('月结客户申请开票、登记原票与红票，工单分派及双人�
   await button(panel,'刷新办理进度').click()
   const userTicket=panel.getByRole('article',{name:subject})
   await expect(userTicket).toContainText('待客户确认')
+  await submit(await open(userTicket,'重新打开'),'请补充财务凭据')
+  await button(staff,'刷新办理进度').click()
+  await submit(await open(ticket,'提交解决方案'),'已提供结算凭据')
+  await button(panel,'刷新办理进度').click()
   await submit(await open(userTicket,'确认结案'),'收到')
   await expect(userTicket).toContainText('已结案')
   const userInvoice=panel.getByRole('article',{name:company})
@@ -150,4 +154,50 @@ test('合作应用限额复核、结束分成和跨组织试用赠点',async({pa
     await button(page,'刷新合作报表').click()
     await expect(page.locator('.partners')).toContainText('已受邀领取')
   } finally {await other.close()}
+})
+
+test('财务驳回发票，客户收到驳回状态',async({page,request,colleague})=>{
+  const {tag}=await seed(request,'statement')
+  const name='驳回-'+tag
+  await customer(page,tag)
+  const form=await open(page,'申请发票')
+  await form.getByLabel('发票抬头').fill(name)
+  await submit(form)
+  const finance=await colleague('finance','/admin/payments')
+  const target=finance.getByRole('article',{name})
+  await submit(await open(target,'驳回申请'),'抬头需补正')
+  await button(page,'刷新办理进度').click()
+  await expect(page.getByRole('article',{name})).toContainText('驳回')
+})
+
+test('试运行套餐直接购买、按剩余价值升级、预订降级与同档续订',async({page,request,colleague,browser})=>{
+  const first=await seed(request,'customer')
+  const second=await seed(request,'customer')
+  const ops=await colleague('ops','/admin/payments')
+  const key='阶梯'+runId()
+  const names=[key+'标准',key+'专业']
+  for(const [i,name] of names.entries()){
+    const d=await open(ops,'上架试运行套餐')
+    await d.getByLabel('套餐名称').fill(name)
+    await d.getByLabel('模型范围').selectOption('e2e-chat')
+    await d.getByLabel('售价（元）').fill(i?'60':'20')
+    await submit(d)
+  }
+  await customer(page,first.tag)
+  const sku=page.getByRole('article',{name:names[0]})
+  const high=page.getByRole('article',{name:names[1]})
+  await submit(await open(sku,'模拟订阅'))
+  await expect(sku).toContainText('生效中')
+  await submit(await open(high,'立即升级'))
+  await expect(high).toContainText('生效中')
+  await submit(await open(sku,'下周期降级'))
+  await expect(button(high,'续订一期')).toHaveCount(0)
+  const next=await browser.newPage({baseURL:new URL(page.url()).origin})
+  try{
+    await customer(next,second.tag)
+    const standard=next.getByRole('article',{name:names[0]})
+    await submit(await open(standard,'模拟订阅'))
+    await submit(await open(standard,'续订一期'))
+    await expect(button(standard,'续订一期')).toHaveCount(0)
+  }finally{await next.close()}
 })

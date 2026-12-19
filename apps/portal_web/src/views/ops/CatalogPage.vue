@@ -111,7 +111,7 @@ const columns=[{accessorKey:'model',header:'模型 / 商品'},{accessorKey:'list
     <div class="catalog-stats ds-panel">
       <button v-for="s in stats" :key="s.id" :aria-pressed="stage===s.id" @click="stage=s.id">{{s.title}} <strong>{{s.count}}</strong></button>
     </div>
-    <div class="ds-panel">
+    <div class="ds-panel catalog-list">
       <div class="ds-toolbar catalog-toolbar">
         <SInput v-model="filter" class="w-64 max-w-full" aria-label="筛选模型" placeholder="模型 ID、名称或厂商" clearable />
         <span class="text-sm">当前价目 v{{desk.data.value?.version??'—'}}</span>
@@ -187,5 +187,18 @@ const columns=[{accessorKey:'model',header:'模型 / 商品'},{accessorKey:'list
 .catalog-stats button[aria-pressed=true]{color:hsl(var(--primary));background:#f2faf9;border-color:currentColor}
 strong{font-size:21px;font-variant-numeric:tabular-nums}
 small{font-size:12px;margin-top:5px;max-width:210px;overflow-wrap:anywhere;white-space:normal}
-@media(max-width:740px){.catalog-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.catalog-stats button{padding:9px 12px}}
+.catalog-toolbar :deep(input[data-vean-input-control]){border:0;padding:0;box-shadow:none}
+@media(max-width:740px){
+.catalog-list :deep(table),.catalog-list :deep(tbody){display:block;width:100%!important;min-width:0!important}
+.catalog-list :deep(thead),.catalog-list :deep(colgroup){display:none}
+.catalog-list :deep(tbody tr){display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding:14px 16px;border-top:1px solid hsl(var(--border))}
+.catalog-list :deep(tbody td){width:auto!important;padding:0;white-space:normal;overflow-wrap:anywhere}
+.catalog-list :deep(tbody td:first-child){display:flex;justify-content:space-between;gap:12px;font-weight:600}
+.catalog-list :deep(tbody td:first-child small){margin-top:0;font-weight:400}
+.catalog-list small{max-width:none}
+.catalog-toolbar{display:grid;grid-template-columns:auto auto 1fr;gap:10px}
+.catalog-toolbar :deep([data-vean-input-root]){grid-column:1/-1;width:100%}
+.catalog-toolbar :deep([data-vean-button]:last-child){justify-self:end}
+.catalog-toolbar span{grid-column:1/-1}
+.catalog-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.catalog-stats button{padding:9px 12px}}
 </style>

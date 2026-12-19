@@ -12,8 +12,20 @@ test('上架资料、成员、真实准入检查、撤回、驳回、双人发�
     await button(row(p,model),label).click()
   }
   await login(page,'ops','/admin/catalog')
+  for(const name of ['待复核','待补配置','目录在架','全部商品']){
+    const filter=page.locator('.catalog-stats button').filter({hasText:name})
+    await filter.click()
+    await expect(filter).toHaveAttribute('aria-pressed','true')
+  }
+  await page.setViewportSize({width:390,height:844})
   await button(page,'刷新目录').click()
+  await page.getByLabel('筛选模型').fill(model)
+  const control=button(row(page,model),'配置上架')
+  await expect(control).toBeVisible()
+  const box=await control.boundingBox()
+  expect(box!.x+box!.width).toBeLessThanOrEqual(390)
   await select(page,'配置上架')
+  await page.setViewportSize({width:1440,height:900})
   await page.getByLabel('厂商',{exact:true}).fill('模拟向量厂商')
   await page.getByLabel('展示名称').fill('验证检索')
   await expect(page.getByLabel('输入文本',{exact:true})).toBeChecked()

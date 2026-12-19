@@ -106,6 +106,8 @@ test('网关配置仿真、双人审批、路由分组、降级、缓存和预�
   await page.getByLabel('接口路径').selectOption('messages')
   await page.getByLabel('v2 开放范围').selectOption('pilot')
   await click('添加试用主体')
+  await click('移除试用主体')
+  await click('添加试用主体')
   await page.getByLabel('部门或客户组织 ID').fill('22222222-2222-4222-8222-222222222222')
   await page.getByLabel('v1 预计弃用日期').fill('2028-01-01')
   await page.getByLabel('幂等窗口（秒）').fill('7200')

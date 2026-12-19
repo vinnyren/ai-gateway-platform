@@ -9,7 +9,7 @@ const baseURL = `http://localhost:${port}`
 
 export default defineConfig({
   testDir: 'e2e',
-  testMatch: process.env.E2E_WHITE_LABEL === '1' ? '*.white.ts' : '*.e2e.ts',
+  testMatch: process.env.E2E_RECOVERY === '1' ? '*.recovery.ts' : process.env.E2E_WHITE_LABEL === '1' ? '*.white.ts' : '*.e2e.ts',
   fullyParallel: false,
   workers: 1,
   forbidOnly: !!process.env.CI,

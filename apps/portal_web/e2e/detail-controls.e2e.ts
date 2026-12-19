@@ -1,0 +1,47 @@
+import {expect} from '@playwright/test'
+import {test,button,open,login,seed,submit,cancel} from './staff-helpers'
+
+test('价格表单能增删等级、外币、阶梯、模型、采购、专属价与校准行',async({page})=>{
+  await login(page,'ops','/admin/price-books')
+  await button(page,'导入厂商报价').click()
+  await button(page,'增加报价').click()
+  await expect(button(page,'移除报价')).toHaveCount(2)
+  await button(page,'移除报价').last().click()
+  await expect(button(page,'移除报价')).toHaveCount(1)
+  const draft=await open(page,'提交新版本','提交价目表新版本')
+  const toggle=async (title:string)=>draft.locator('summary').filter({hasText:title}).first().click()
+  const roundtrip=async (add:string,del:string)=>{
+    const remove=button(draft,del)
+    const before=await remove.count()
+    await button(draft,add).last().click()
+    await expect(remove).toHaveCount(before+1)
+    await remove.last().click()
+    await expect(remove).toHaveCount(before)
+  }
+  await toggle('价格等级')
+  await roundtrip('添加价格等级','移除等级')
+  await roundtrip('添加外币汇率','移除汇率')
+  await toggle('模型基准成本')
+  await roundtrip('添加模型定价','移除模型')
+  await toggle('e2e-chat · CNY')
+  await roundtrip('增加输入阶梯','移除阶梯')
+  await toggle('渠道采购成本')
+  await roundtrip('添加采购成本','移除渠道')
+  await toggle('客户专属价')
+  await roundtrip('添加专属价','移除专属价')
+  await cancel(draft)
+})
+
+test('组织管理员选择实际普通成员批量停用并检查结果',async({page,request})=>{
+  const {tag}=await seed(request,'customer')
+  await page.goto('/admin/my/members')
+  await button(page,'登录 / 注册').click()
+  await page.getByLabel('用户名').fill('customer-'+tag)
+  await button(page,'登录').click()
+  const choice=page.getByRole('checkbox',{name:/选择 成员/})
+  await choice.check()
+  const confirm=await open(page,'批量停用')
+  await expect(confirm).toContainText('成员-'+tag)
+  await submit(confirm,'离岗回收')
+  await expect(choice).toHaveCount(0)
+})

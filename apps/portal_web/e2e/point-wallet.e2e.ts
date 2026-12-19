@@ -7,6 +7,7 @@ test('点点试运行按套餐、加量、赠送扣减，按付费批次退款�
   const panel = page.getByRole('region', {name:'点点账户'})
   await panel.getByLabel('点点客户组织').selectOption(org)
   await expect(panel).toContainText('尚无点点流水')
+  await button(panel,'刷新点账').click()
   const action = panel.getByLabel('点账操作')
   async function submit(kind: string) {
     await button(panel, '核对操作').click()
