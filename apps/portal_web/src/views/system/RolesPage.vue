@@ -177,7 +177,7 @@ const columns = [
     </STable>
     <SEmpty v-if="roles.data.value && roles.data.value.length === 0" title="还没有自定义角色" />
 
-    <SCard title="内置角色" description="来自统一身份认证（Keycloak 员工域）的角色，在身份系统中分配，这里只读。">
+    <SCard title="内置角色" description="平台角色由统一身份认证分配。部门和组织角色仅在对应范围内生效，开发者权限随成员身份获得。">
       <div class="flex flex-col gap-2">
         <details v-for="b in builtin.data.value ?? []" :key="b.code" class="rounded border px-3 py-2">
           <summary class="cursor-pointer text-sm">

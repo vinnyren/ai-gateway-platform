@@ -63,8 +63,10 @@ const ROLES: Record<string, string> = {
   operations: '运营',
   auditor: '审计员',
   compliance: '合规',
-  dept_admin: '部门管理员',
-  dept_member: '部门成员'
+  dept_admin: '团队管理员（部门）',
+  dept_member: '开发者（部门成员）',
+  org_admin: '组织管理员',
+  org_member: '开发者（组织成员）'
 }
 
 export const approvalType = (t: string) => APPROVAL_TYPES[t] ?? t

@@ -10,6 +10,8 @@ import ActionDialog from '../../staff/ActionDialog.vue'
 import { parseAmount, toYuanInput } from '../../staff/money'
 import { useStaff } from '../../staff/perms'
 import { EXPIRY_OPTIONS, expiresAt, formatExpiry } from '../../tokens'
+import IssuePolicy from './IssuePolicy.vue'
+import KeyImpact from '../KeyImpact.vue'
 import TokenCidrsAction from '../TokenCidrsAction.vue'
 
 type Department = Schemas['DepartmentOut']
@@ -312,7 +314,8 @@ const activeEmployees = computed(() => (employees.data.value ?? []).filter(e => 
     </template>
 
     <template v-else-if="tab === 'tokens'">
-      <div v-if="can('token:manage', 'token:issue_own')" class="flex justify-end">
+      <div v-if="can('token:manage', 'token:issue_own')" class="flex justify-end gap-2">
+        <IssuePolicy v-if="can('staff_role:manage')" :key="id" :id="id" />
         <ActionDialog
           label="签发令牌"
           :field="null"
@@ -358,7 +361,8 @@ const activeEmployees = computed(() => (employees.data.value ?? []).filter(e => 
         <template #created_at="{ value }">{{ formatTime(value as string) }}</template>
         <template #expires_at="{ row }">{{ formatExpiry(row.expires_at) }}</template>
         <template #id="{ row }">
-          <TokenCidrsAction
+          <KeyImpact :token="row" @done="refresh('dept-tokens')" />
+        <TokenCidrsAction
             v-if="row.status === 'active' && (can('token:manage') || (can('token:issue_own') && ownToken(row)))"
             :token-id="row.id"
             :alias="row.alias"

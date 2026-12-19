@@ -4,9 +4,13 @@ import { computed, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useMutation, useQuery } from '@tanstack/vue-query'
 
+import AccessReview from '../AccessReview.vue'
 import { api, errorText, unwrap } from '../../api/client'
 import type { Schemas } from '../../api/client'
+import { useStaff } from '../../staff/perms'
 import { formatTime } from '../../format'
+
+const { can } = useStaff()
 
 type Event = Schemas['AuditEventOut']
 
@@ -74,6 +78,7 @@ const columns = [
         <h1 class="text-xl font-semibold">审计日志</h1>
         <p class="text-sm text-muted-foreground">所有写操作都记入哈希链审计日志，任何一条被改动都能被校验发现。</p>
       </div>
+      <AccessReview v-if="can('staff_account:read')" />
       <SButton variant="outline" :loading="verify.isPending.value" @click="verify.mutate()">校验哈希链</SButton>
     </div>
     <SAlert v-if="verify.isError.value" color="destructive" :description="errorText(verify.error.value)" />

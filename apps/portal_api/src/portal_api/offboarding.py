@@ -20,11 +20,12 @@ from typing import Any, Protocol
 
 import httpx
 from sqlalchemy import ColumnElement, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from gw_contracts.litellm_admin import LiteLLMAdmin, LiteLLMAdminError
 from portal_api import audit
-from portal_api.models import ApiToken, Employee, EmployeeStatus, TokenStatus
+from portal_api.models import ApiToken, Employee, EmployeeStatus, StaffAccount, TokenStatus
 from portal_api.projection import token_snapshot
 
 logger = logging.getLogger("portal_api.offboarding")
@@ -197,6 +198,13 @@ async def offboard_employee(
     )
     if employee is None or employee.status != EmployeeStatus.ACTIVE:
         return None
+    # 离职人可能从未打开 /me，仍须挡住尚在有效期内的 IdP 角色和自定义角色。
+    # 与 register_login 共享唯一键；失败时随撤销事务整体回滚。
+    await session.execute(
+        insert(StaffAccount)
+        .values(idp_subject=employee.idp_subject, disabled=True)
+        .on_conflict_do_update(index_elements=[StaffAccount.idp_subject], set_={"disabled": True})
+    )
     tokens = await revoke_all_tokens(
         session,
         litellm,
@@ -213,7 +221,7 @@ async def offboard_employee(
         "employee",
         str(employee.id),
         before=before,
-        after=_employee_state(employee),
+        after={**_employee_state(employee), "account_disabled": True},
         note=f"idp user {reason}; tokens revoked: {len(tokens)}",
     )
     return len(tokens)
@@ -244,6 +252,15 @@ async def sync_staff(
                 revoked = await offboard_employee(session, litellm, employee_id, reason)
         except LiteLLMAdminError as exc:
             logger.error("offboarding employee %s failed: %s", employee_id, exc)
+            async with sessionmaker() as session, session.begin():
+                await audit.append(
+                    session,
+                    SYSTEM_ACTOR,
+                    "employee.offboard_failed",
+                    "employee",
+                    str(employee_id),
+                    after={"reason": reason, "gateway_status": exc.status},
+                )
             report.failed.append(employee_id)
             continue
         if revoked is None:

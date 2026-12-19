@@ -116,7 +116,7 @@ async def builtin_roles(
     enforcer = _enforcer(request)
     return [
         BuiltinRoleOut(code=r, permissions=sorted(role_permissions(enforcer, r)))
-        for r in sorted(PLATFORM_ROLES)
+        for r in sorted(PLATFORM_ROLES | {"dept_member", "dept_admin", "org_admin", "org_member"})
     ]
 
 
@@ -184,7 +184,13 @@ async def list_accounts(
     if q:
         like = f"%{q}%"
         query = query.where(
-            or_(StaffAccount.username.ilike(like), StaffAccount.idp_subject.ilike(like))
+            or_(
+                StaffAccount.username.ilike(like),
+                StaffAccount.idp_subject.ilike(like),
+                StaffAccount.idp_subject.in_(
+                    select(Employee.idp_subject).where(Employee.display_name.ilike(like))
+                ),
+            )
         )
     if disabled is not None:
         query = query.where(StaffAccount.disabled == disabled)

@@ -2,7 +2,7 @@
 
 import uuid
 
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, HTTPException, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
@@ -299,6 +299,7 @@ async def disable_member(
 async def issue_token(
     org_id: uuid.UUID,
     body: CustomerTokenIn,
+    response: Response,
     request: Request,
     session: SessionDep,
     principal: PrincipalDep,
@@ -349,6 +350,7 @@ async def issue_token(
         token,
         daily_fuse_micros=request.app.state.settings.customer_key_daily_fuse_micros,
     )
+    response.headers["Cache-Control"] = "no-store"
     return IssuedCustomerTokenOut(
         **CustomerTokenOut.model_validate(issued.token).model_dump(), key=issued.plaintext
     )

@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     litellm_master_key: SecretStr = SecretStr("")
 
     # Keycloak staff realm（ADR-0011）
+    oidc_require_staff_mfa: bool = False
     oidc_issuer: str = "http://localhost:8080/realms/staff"
     oidc_audience: str = "portal"
     oidc_jwks_url: str = "http://localhost:8080/realms/staff/protocol/openid-connect/certs"

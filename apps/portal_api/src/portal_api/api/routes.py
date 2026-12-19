@@ -3,13 +3,14 @@
 import uuid
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, HTTPException, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from gw_contracts.litellm_admin import LiteLLMAdminError
 from gw_domain.catalog import ChannelRuleError, check_token_models
 from portal_api import audit, notifications, staff, token_issue
+from portal_api.api import identity_routes
 from portal_api.api.deps import (
     INTERNAL_CONTROL,
     ActorDep,
@@ -43,6 +44,7 @@ from portal_api.authz import (
     member_of,
 )
 from portal_api.console_menu import INTERNAL_POINTS
+from portal_api.issue_policy import check_issue_policy
 from portal_api.models import (
     ApiToken,
     Department,
@@ -55,6 +57,7 @@ from portal_api.models import (
 from portal_api.projection import key_metadata, project_department, team_id_for, token_snapshot
 
 router = APIRouter(prefix="/api/v1")
+router.include_router(identity_routes.router)
 
 
 _upstream_error = token_issue.upstream_error
@@ -306,13 +309,18 @@ async def create_role_binding(
 async def issue_token(
     department_id: uuid.UUID,
     body: TokenIn,
+    response: Response,
     request: Request,
     session: SessionDep,
     principal: PrincipalDep,
     actor: ActorDep,
     litellm: LiteLLMDep,
 ) -> IssuedTokenOut:
-    department = await _department(session, department_id)
+    department = await session.get(Department, department_id, with_for_update={"read": True})
+    if department is None:
+        raise HTTPException(404, "department not found")
+    if department.status.value != "active":
+        raise HTTPException(409, "department not active")
     try:
         # 部门须已开通内部实验权限才能把 exp/ 模型写进白名单（ADR-0018）
         check_token_models(
@@ -366,6 +374,7 @@ async def issue_token(
         expires_at=body.expires_at,
     )
     issued = await token_issue.issue(session, litellm, actor, token)
+    response.headers["Cache-Control"] = "no-store"
     return IssuedTokenOut(
         **TokenOut.model_validate(issued.token).model_dump(), key=issued.plaintext
     )
@@ -401,6 +410,7 @@ async def revoke_token(
     principal: PrincipalDep,
     actor: ActorDep,
     litellm: LiteLLMDep,
+    emergency_suffix: str | None = None,
 ) -> ApiToken:
     token = await _lock_token(session, token_id)
     if token.customer_org_id is not None:
@@ -425,6 +435,8 @@ async def revoke_token(
             "token",
             "revoke_own" if own else "manage",
         )
+    if emergency_suffix is not None and emergency_suffix != str(token.id)[-4:]:
+        raise HTTPException(422, "令牌 ID 后四位不符")
     if token.status == TokenStatus.REVOKED:
         return token
     before = token_snapshot(token)
@@ -439,7 +451,7 @@ async def revoke_token(
     await audit.append(
         session,
         actor,
-        "token.revoke",
+        "token.emergency_revoke" if emergency_suffix else "token.revoke",
         "api_token",
         str(token.id),
         before=before,
@@ -494,6 +506,7 @@ async def set_token_cidrs(
         raise HTTPException(409, "上次策略修改正在核对，请稍后再试")
     before = token_snapshot(token)
     token.allowed_cidrs = body.allowed_cidrs
+    await check_issue_policy(session, token, actor)
     # 先改网关侧再提交：LiteLLM 失败时门户不显示新白名单（与吊销同序）
     try:
         await litellm.update_key_metadata(token.litellm_key_hash, key_metadata(token))

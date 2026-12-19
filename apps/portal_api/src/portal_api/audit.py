@@ -24,6 +24,10 @@ class Actor:
     subject: str
     realm: str
     request_id: str | None = None
+    # 已验签属性，仅供附加策略评估，审计链不存身份标签、地址。
+    groups: tuple[str, ...] = ()
+    mfa: bool = False
+    peer: str = ""
 
 
 def _canonical(fields: dict[str, Any]) -> str:

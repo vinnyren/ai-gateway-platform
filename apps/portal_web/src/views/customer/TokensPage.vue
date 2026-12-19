@@ -10,6 +10,7 @@ import { formatMicros, formatTime, statusLabel } from '../../format'
 import ActionDialog from '../../staff/ActionDialog.vue'
 import { parseAmount, toYuanInput } from '../../staff/money'
 import { EXPIRY_OPTIONS, expiresAt, formatExpiry } from '../../tokens'
+import KeyImpact from '../KeyImpact.vue'
 import TokenCidrsAction from '../TokenCidrsAction.vue'
 
 type Token = Schemas['CustomerTokenOut']
@@ -41,6 +42,7 @@ const columns = [
 
 const alias = ref('')
 const cidrs = ref('')
+const models = ref('')
 const expiry = ref('0')
 const issuedKey = ref<string | null>(null)
 const issue = useMutation({
@@ -48,13 +50,14 @@ const issue = useMutation({
     unwrap(
       api.POST('/api/v1/customer-orgs/{org_id}/tokens', {
         params: { path: { org_id: orgId.value as string } },
-        body: { alias: alias.value.trim(), allowed_cidrs: parseCidrs(cidrs.value), expires_at: expiresAt(expiry.value) }
+        body: { alias: alias.value.trim(), models: models.value.split(/[，,\s]+/).filter(Boolean), allowed_cidrs: parseCidrs(cidrs.value), expires_at: expiresAt(expiry.value) }
       })
     ),
   onSuccess: issued => {
     issuedKey.value = issued.key
     alias.value = ''
     cidrs.value = ''
+    models.value = ''
     expiry.value = '0'
     void queryClient.invalidateQueries({ queryKey: ['tokens'] })
   }
@@ -113,6 +116,10 @@ async function copyKey() {
           <SInput v-model="alias" required :maxlength="100" placeholder="例如：生产环境" class="w-64" />
         </label>
         <label class="flex flex-col gap-1 text-sm">
+          模型白名单（留空继承组织权限）
+          <SInput v-model="models" placeholder="多个模型用逗号分隔" class="w-64" />
+        </label>
+        <label class="flex flex-col gap-1 text-sm">
           IP 白名单（选填，逗号分隔，留空不限）
           <SInput v-model="cidrs" placeholder="例如：203.0.113.0/24, 2001:db8::/32" class="w-96" />
         </label>
@@ -157,6 +164,7 @@ async function copyKey() {
           <label class="flex flex-col gap-1 text-sm">月限额（元）<SInput v-model="limitForm.monthly" inputmode="decimal" /></label>
           <label class="flex flex-col gap-1 text-sm">累计限额（元）<SInput v-model="limitForm.total" inputmode="decimal" /></label>
         </ActionDialog>
+        <KeyImpact :token="row" @done="queryClient.invalidateQueries({ queryKey: ['tokens'] })" />
         <TokenCidrsAction
           v-if="row.status === 'active'"
           :token-id="row.id"

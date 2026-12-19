@@ -132,6 +132,10 @@ async def reconcile(settings: Settings) -> int:
             gateway_valkey_url=settings.gateway_valkey_url or settings.valkey_url,
         )
         still_failing += await reconcile_grants(sessionmaker, litellm)
+        from portal_api.identity import monthly_review
+
+        async with sessionmaker() as session, session.begin():
+            await monthly_review(session, settings.internal_control_enabled)
     finally:
         await litellm.aclose()
         await engine.dispose()

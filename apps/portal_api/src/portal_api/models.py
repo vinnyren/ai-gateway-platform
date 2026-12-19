@@ -78,6 +78,7 @@ class Department(Timestamped, Base):
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
     name: Mapped[str] = mapped_column(String(100), unique=True)
+    issue_policy: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
     # 上级部门（树形，ADR-0022 数据范围「本部门及下属」）；不允许成环，由接口校验
     parent_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("department.id"), index=True, default=None
@@ -1403,3 +1404,13 @@ class GovernanceReceipt(Base):
     reverses: Mapped[str | None] = mapped_column(ForeignKey("governance_receipt.receipt_id"))
     amount_micros: Mapped[int] = mapped_column(BigInteger)
     request_hash: Mapped[str] = mapped_column(String(64))
+
+
+class AccessReview(Base):
+    __tablename__ = "access_review"
+    month: Mapped[date] = mapped_column(primary_key=True)
+    internal: Mapped[bool] = mapped_column(primary_key=True)
+    captured_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    rows: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)

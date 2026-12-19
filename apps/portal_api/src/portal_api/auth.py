@@ -32,6 +32,8 @@ class Principal:
     name: str | None = None
     # 只取 IdP 已验证过的邮箱（email_verified 为真），否则为空
     email: str | None = None
+    groups: tuple[str, ...] = ()
+    mfa: bool = False
 
 
 class AuthError(Exception):
@@ -141,12 +143,19 @@ class TokenVerifier:
             if self._trust_roles
             else frozenset()
         )
+        groups = claims.get("groups")
+        methods = claims.get("amr")
         return Principal(
             subject=str(claims["sub"]),
             realm=self._realm,
             platform_roles=roles,
             name=claims.get("preferred_username"),
             email=_verified_email(claims),
+            groups=tuple(x for x in groups if isinstance(x, str))
+            if isinstance(groups, list)
+            else (),
+            mfa=isinstance(methods, list)
+            and ("mfa" in methods or ("pwd" in methods and ("otp" in methods or "hwk" in methods))),
         )
 
 
@@ -178,6 +187,13 @@ async def current_principal(request: Request) -> Principal:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "missing bearer token")
     verifier: TokenVerifier | MultiRealmVerifier = request.app.state.token_verifier
     try:
-        return await verifier.verify(token)
+        principal = await verifier.verify(token)
+        if (
+            principal.realm == STAFF_REALM
+            and request.app.state.settings.oidc_require_staff_mfa
+            and not principal.mfa
+        ):
+            raise HTTPException(403, "员工登录需要多因素认证")
+        return principal
     except AuthError as exc:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid token") from exc

@@ -29,6 +29,9 @@ def get_actor(
         subject=principal.subject,
         realm=principal.realm,
         request_id=request.headers.get("x-request-id"),
+        groups=principal.groups,
+        mfa=principal.mfa,
+        peer=request.client.host if request.client else "",
     )
 
 
