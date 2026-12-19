@@ -7,7 +7,7 @@ import { api, errorText, unwrap } from '../../api/client'
 import type { Schemas } from '../../api/client'
 import { formatTime } from '../../format'
 import ActionDialog from '../../staff/ActionDialog.vue'
-import { roleLabel } from '../../staff/labels'
+import { roleLabel, scopeLabel } from '../../staff/labels'
 import { useStaff } from '../../staff/perms'
 
 type Account = Schemas['StaffAccountOut']
@@ -103,7 +103,7 @@ const columns = [
   <section class="flex flex-col gap-4">
     <div>
       <h1 class="text-xl font-semibold">后台账号</h1>
-      <p class="text-sm text-muted-foreground">员工首次登录后台时自动建档。内置角色来自统一身份认证，自定义角色在「角色管理」维护。</p>
+      <p class="text-sm text-muted-foreground">员工首次登录后台时自动建档。内置角色显示上次登录时的身份系统记录，实际授权以当前登录凭证为准。角色筛选只匹配自定义角色。</p>
     </div>
     <div class="flex flex-wrap items-center gap-2">
       <SInput v-model="q" placeholder="搜索账号、姓名或账号 ID" class="w-72" aria-label="搜索" clearable />
@@ -151,18 +151,19 @@ const columns = [
             variant="ghost"
             :field="null"
             confirm-text="保存"
-            :description="`为 ${row.username ?? row.idp_subject} 选择自定义角色。只能授予你自己持有全部功能点的角色。`"
+            :description="`为 ${row.username ?? row.idp_subject} 选择自定义角色。取消勾选会撤销该角色，其他角色仍生效。只能分配自己在全局持有全部权限的角色。`"
             :action="() => saveRoles(row)"
             @open="pickRoles(row)"
           >
             <div class="flex max-h-80 flex-col gap-2 overflow-auto">
+              <div v-for="r in roles.data.value ?? []" :key="r.id">
               <SCheckbox
-                v-for="r in roles.data.value ?? []"
-                :key="r.id"
                 :model-value="picked.includes(r.id)"
                 :label="`${r.name}（${r.code}）`"
                 @update:model-value="(v: boolean | 'indeterminate') => toggle(r.id, v)"
               />
+                <p class="ml-6 text-xs text-muted-foreground">{{ scopeLabel(r.data_scope) }} · {{ r.permissions.length }} 项功能 · {{ r.remark || '未填写备注' }}</p>
+              </div>
               <span v-if="(roles.data.value ?? []).length === 0" class="text-sm text-muted-foreground">还没有自定义角色。</span>
             </div>
           </ActionDialog>
@@ -172,12 +173,13 @@ const columns = [
               label="停用"
               variant="ghost"
               color="destructive"
-              description="停用后该账号的全部后台权限（含内置角色）立即失效，直到重新启用。"
+              description="立即收回全部后台权限。已签发的网关令牌仍可使用，离职时还须在员工页停用员工并吊销令牌。"
               :action="(reason: string) => setDisabled(row, true, reason)"
             />
             <ActionDialog
               v-else
               label="启用"
+              description="恢复后台访问前请核对身份系统账号和已分配角色。启用后将重新计算该账号的权限。"
               variant="ghost"
               :action="(reason: string) => setDisabled(row, false, reason)"
             />

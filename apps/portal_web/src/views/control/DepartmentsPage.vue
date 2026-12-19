@@ -53,6 +53,7 @@ const movable = computed(() => (current.value ? subtreeIds(departments.data.valu
       <ActionDialog
         v-if="can('department:create')"
         label="新建部门"
+        description="部门是预算和员工令牌的归属单位。名称须唯一。选择上级后，该部门将纳入上级的下属部门权限范围。"
         variant="solid"
         :field="null"
         confirm-text="创建"

@@ -110,6 +110,7 @@ async function copyKey() {
     <h1 class="text-xl font-semibold">令牌</h1>
 
     <SCard title="签发新令牌" description="令牌只在签发时显示一次，请立即妥善保存；泄露后请立即吊销。">
+      <p class="mb-3 text-sm text-muted-foreground">名称用于识别应用，请勿填写密钥。填写模型名后，仅允许调用列表内已授权的模型。IP 白名单校验应用访问网关时的出口地址。有效期从签发时开始，到期后须更新应用凭据。</p>
       <form class="flex flex-wrap items-end gap-2" @submit.prevent="issue.mutate()">
         <label class="flex flex-col gap-1 text-sm">
           名称
@@ -152,7 +153,7 @@ async function copyKey() {
           v-if="isAdmin && row.status === 'active'"
           label="限额"
           :title="`令牌限额：${row.alias}`"
-          description="只计从余额实际扣的金额，套餐内的调用不计；留空表示不限。"
+          description="单令牌按实际扣费累计，套餐内调用不计。每日和每月额度按北京时间重置，累计额度不重置。任一上限触发都会限制调用。留空表示不设置该项上限。"
           field="说明"
           confirm-text="保存"
           variant="ghost"

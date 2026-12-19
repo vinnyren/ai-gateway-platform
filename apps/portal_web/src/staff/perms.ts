@@ -11,7 +11,7 @@ export function useStaff() {
   const me = useQuery({
     queryKey: ['me'],
     queryFn: () => unwrap(api.GET('/api/v1/me')),
-    enabled: computed(() => session.user !== null && session.realm === 'staff' || session.user !== null && session.realm === 'recovery')
+    enabled: computed(() => session.user !== null && (session.realm === 'staff' || session.realm === 'recovery'))
   })
   const granted = computed(() => new Set(me.data.value?.permissions ?? []))
   /** 持有任一功能点（obj:act）。 */

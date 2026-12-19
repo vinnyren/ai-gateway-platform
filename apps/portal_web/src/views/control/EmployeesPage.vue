@@ -108,7 +108,7 @@ const columns = [
             variant="ghost"
             :field="null"
             confirm-text="保存"
-            :description="row.active_tokens > 0 ? `该员工有 ${row.active_tokens} 个有效令牌，调岗前须先吊销。` : undefined"
+            :description="row.active_tokens > 0 ? `该员工有 ${row.active_tokens} 个有效令牌，调岗前须先吊销。` : '姓名用于展示。调岗会更改员工的部门权限和新令牌的费用归属。'"
             :ready="name.trim() !== '' && (name.trim() !== row.display_name || target !== row.department_id)"
             :action="() => edit(row)"
             @open="name = row.display_name; target = row.department_id"
@@ -124,7 +124,7 @@ const columns = [
             description="停用会同时吊销该员工的全部令牌。"
             :action="(r: string) => setDisabled(row, true, r)"
           />
-          <ActionDialog v-else label="启用" variant="ghost" :action="(r: string) => setDisabled(row, false, r)" />
+          <ActionDialog v-else label="启用" description="恢复员工的部门成员身份，已吊销令牌不会恢复。若后台账号也被停用，还需单独复核并启用账号。" variant="ghost" :action="(r: string) => setDisabled(row, false, r)" />
         </div>
       </template>
     </STable>

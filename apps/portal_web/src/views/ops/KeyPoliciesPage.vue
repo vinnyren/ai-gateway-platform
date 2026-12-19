@@ -21,7 +21,7 @@ const choice = ref<Schemas['KeyChoice']>()
 const info = ref<Schemas['GatewayKeyInfo']>()
 const values = ref<Schemas['PolicyValues']>()
 const tags = ref(''),
-  aliases = ref(''),
+  aliases = ref<{ alias: string; model: string }[]>([]),
   error = ref(''),
   notice = ref(''),
   busy = ref(false)
@@ -46,9 +46,8 @@ function fill(data: Schemas['GatewayKeyInfo']) {
   info.value = data
   values.value = { ...data.values }
   tags.value = (data.values.tags ?? []).join(', ')
-  aliases.value = Object.entries(data.values.aliases ?? {})
-    .map(([k, v]) => k + '=' + v)
-    .join('\n')
+  aliases.value = Object.entries(data.values.aliases ?? {}).map(([alias, model]) => ({ alias, model }))
+
 }
 async function inspect(row: Schemas['KeyChoice']) {
   reset()
@@ -66,12 +65,12 @@ async function inspect(row: Schemas['KeyChoice']) {
 async function save(note: string) {
   if (!choice.value || !values.value || !info.value) return
   const selected = choice.value.id
-  const pairs = aliases.value
-    .split('\n')
-    .map((t) => t.trim())
-    .filter(Boolean)
-    .map((t) => t.split('=').map((x) => x.trim()))
-  if (pairs.some((t) => t.length !== 2 || !t[0] || !t[1])) throw new Error('请逐行填写 别名=模型')
+  const pairs = aliases.value.map(v => [v.alias.trim(), v.model])
+  const names = pairs.map(([alias]) => alias)
+  if (new Set(names).size !== names.length) throw new Error('同一令牌的模型别名不能重复')
+  if (pairs.some(([alias, model]) => !/^[a-zA-Z0-9_.-]{1,64}$/.test(alias) || !choice.value?.models.includes(model))) {
+    throw new Error('每行都须填写有效别名并选择已授权模型')
+  }
   const body = {
     revision: info.value.revision,
     note,
@@ -148,10 +147,13 @@ async function revoke() {
               <option v-for="(p, id) in directory?.projects" :key="id" :value="id">{{ p }}</option>
             </select></label
           >
+          <p>项目决定费用归属。服务令牌没有个人持有人，人员离职时不会自动回收，请指定维护人。</p>
           <label>服务名<input v-model.trim="name" placeholder="例如 search-api" /></label>
+          <p>服务名用于检索和审计，须在项目内唯一。用英文字母开头，可含数字、点、短横线和下划线，共 3 至 64 个字符。</p>
           <label>有效天数<input type="number" v-model.number="duration" min="1" max="366" /></label>
           <label>来源网段<input v-model="cidrs" placeholder="多个网段用逗号分隔，留空不限" /></label>
-          <p>可用模型，至少选择一个。新凭据仅显示一次。</p>
+          <p>自签发起 1 至 366 天有效。填写部署出口地址或网段可限制调用来源，例如 192.0.2.0/24。留空允许任意来源，部门策略仍会校验。</p>
+          <p>只勾选服务需要的模型，至少一个。新凭据仅显示一次。</p>
           <div class="max-h-44 overflow-y-auto">
             <label v-for="m in directory?.models" :key="m" class="tick"
               ><input type="checkbox" v-model="models" :value="m" />{{ m }}</label
@@ -213,6 +215,7 @@ async function revoke() {
           <div class="line">
             <div>
               <strong>{{ info.values.blocked ? '网关已停用' : '网关未封禁' }}</strong>
+              <p>生效截止与策略版本</p>
               <p>
                 {{ choice.expires_at ? formatTime(choice.expires_at) : '长期' }} ·
                 {{ info.revision.slice(0, 8) }}
@@ -226,6 +229,16 @@ async function revoke() {
             <SButton size="sm" variant="outline" @click="inspect(choice)">重新核对</SButton>
           </div>
           <p>模型范围 · {{ choice.models.join('、') || '继承团队授权' }}</p>
+          <details class="mt-3 rounded border p-3 text-sm" open>
+            <summary class="cursor-pointer font-medium">限额与标签说明</summary>
+            <ul class="mt-2 flex list-disc flex-col gap-2 pl-5">
+              <li>每分钟请求数限制调用频率，每分钟 Token 数限制处理量，最大并发限制同时执行的请求数。任一上限触发都可能拒绝新请求。已有上限不能靠清空字段解除。</li>
+              <li v-if="choice.scope !== '客户'">日预算按网关成本累计。临时增额会提高日预算，须同时填写增额和 1 至 168 小时的有效期。到期后由对账任务恢复原上限，恢复前不接受新调用。</li>
+              <li v-else>客户令牌的消费限额在客户组织中设置。这里的累计值和周期按网关统计，不能用于核对钱包余额。</li>
+              <li>用量标签随令牌策略下发，便于筛选令牌和归集后续用量。最多 20 个，每个限 1 至 64 个英文字母、数字、点、短横线或下划线。请勿填写密钥或个人资料。</li>
+              <li>暂停后保留令牌记录，取消勾选并保存可恢复。发生泄露时应吊销，吊销后无法恢复。</li>
+            </ul>
+          </details>
           <fieldset :disabled="!manage" class="fields mt-4">
             <label
               >每分钟请求数<input type="number" min="0" v-model.number="values.rpm" placeholder="未设置"
@@ -262,9 +275,22 @@ async function revoke() {
               /></label>
             </template>
             <label>用量标签<input v-model="tags" placeholder="用逗号分隔" /></label>
-            <label v-if="choice.scope !== '客户' && choice.models.length"
-              >模型别名<textarea v-model="aliases" placeholder="每行填写 别名=授权模型" />
-            </label>
+            <div v-if="choice.scope !== '客户' && choice.models.length" class="col-span-full flex flex-col gap-2">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <strong>模型别名</strong>
+                <SButton v-if="manage" size="sm" variant="outline" :disabled="aliases.length >= 50"
+                  @click="aliases.push({ alias: '', model: '' })">添加别名</SButton>
+              </div>
+              <p>应用用别名请求时，网关转发到选中的授权模型。最多 50 条，每个别名限 1 至 64 个英文字母、数字、点、短横线或下划线。移除后，依赖该别名的应用须更新模型名。</p>
+              <div v-for="(a, i) in aliases" :key="i" class="flex flex-wrap items-end gap-2">
+                <label class="min-w-32 flex-1">模型别名<input v-model.trim="a.alias" :maxlength="64" placeholder="例如 lookup" /></label>
+                <label class="min-w-32 flex-1">授权模型<select v-model="a.model">
+                  <option disabled value="">请选择</option>
+                  <option v-for="m in choice.models" :key="m" :value="m">{{ m }}</option>
+                </select></label>
+                <SButton v-if="manage" size="sm" variant="ghost" color="destructive" @click="aliases.splice(i, 1)">移除别名</SButton>
+              </div>
+            </div>
             <label class="tick"><input type="checkbox" v-model="values.blocked" />暂停令牌</label>
           </fieldset>
           <div class="flex flex-wrap gap-3 mt-5">

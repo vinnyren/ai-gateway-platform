@@ -95,7 +95,7 @@ const columns = [
       <AccessReview v-if="orgId && me.data.value?.member?.role === 'org_admin'" :org-id="orgId" />
     </div>
     <p class="text-sm text-muted-foreground">账单、授信暂停、冻结等通知会发到管理员已验证的登录邮箱（成员登录后自动同步）。</p>
-    <SCard title="添加成员" description="对方先在本站注册并登录，在「概览」页复制账号 ID 发给你。">
+    <SCard title="添加成员" description="对方先在本站登录并复制账号 ID。称呼用于组织内识别。成员可管理自己的令牌，管理员还可管理组织成员、账单和其他成员的令牌。">
       <form class="flex flex-wrap items-end gap-2" @submit.prevent="add.mutate()">
         <SInput v-model="subject" placeholder="账号 ID" class="w-80" aria-label="账号 ID" />
         <SInput v-model="name" placeholder="称呼" :maxlength="100" class="w-40" aria-label="称呼" />
@@ -110,6 +110,7 @@ const columns = [
       <SAlert v-if="add.isError.value" class="mt-3" color="destructive" :description="errorText(add.error.value)" />
     </SCard>
     <SAlert v-if="disable.isError.value" color="destructive" :description="errorText(disable.error.value)" />
+    <p class="text-sm text-muted-foreground">本月用量按北京时间统计已结算调用。有限额指至少配置一项日、月或累计消费上限。具体额度和费用归属可在权限复核中查看。</p>
     <div class="flex flex-wrap gap-2">
       <SInput v-model="filter" placeholder="搜索成员、角色或状态" class="w-72" />
       <ActionDialog label="批量停用" color="destructive" :action="batch" :disabled="!selected.length"

@@ -182,6 +182,7 @@ const activeEmployees = computed(() => (employees.data.value ?? []).filter(e => 
           <ActionDialog
             v-if="can('department:update')"
             label="改名 / 调整上级"
+            description="名称用于报表和账单归属。更换上级会改变部门树及按下级部门授权的可见范围，请同步复核管理员权限。"
             :field="null"
             confirm-text="保存"
             :ready="newName.trim() !== '' && (newName.trim() !== department.name || newParent !== (department.parent_id ?? NONE))"
@@ -194,7 +195,7 @@ const activeEmployees = computed(() => (employees.data.value ?? []).filter(e => 
           <ActionDialog
             v-if="can('budget:request')"
             label="申请调整预算"
-            description="周期内成本超出预算时，部门全部令牌自动停用，新周期恢复。需审批。"
+            description="部门令牌共用本周期预算，超过上限会暂停调用，新周期恢复。取消预算会解除该部门的成本上限。提交后须审批。"
             :ready="cancelBudget || budgetMicros != null"
             :action="requestBudget"
             @open="budget = toYuanInput(department.budget_micros); period = (department.budget_period as '1d' | '1w' | '1mo' | null) ?? '1mo'; cancelBudget = false"
@@ -247,7 +248,7 @@ const activeEmployees = computed(() => (employees.data.value ?? []).filter(e => 
           label="添加员工"
           :field="null"
           confirm-text="添加"
-          description="员工先用工作账号登录一次本站，再把「账号 ID」发给你。"
+          description="员工先用工作账号登录本站，再提供账号 ID。姓名用于检索和报表，账号 ID 决定身份绑定。添加后该员工获得本部门成员权限。"
           :ready="subject.trim() !== '' && displayName.trim() !== ''"
           :action="addEmployee"
           @open="subject = ''; displayName = ''"
@@ -275,7 +276,7 @@ const activeEmployees = computed(() => (employees.data.value ?? []).filter(e => 
 
     <template v-else-if="tab === 'projects'">
       <div v-if="can('project:manage')" class="flex justify-end">
-        <ActionDialog label="新建项目" :field="null" confirm-text="创建" :ready="projectNameInput.trim() !== ''" :action="addProject" @open="projectNameInput = ''">
+        <ActionDialog label="新建项目" description="项目用于区分应用的用量归属。项目令牌仍使用所在部门的预算。" :field="null" confirm-text="创建" :ready="projectNameInput.trim() !== ''" :action="addProject" @open="projectNameInput = ''">
           <label class="flex flex-col gap-1 text-sm">项目名称<SInput v-model="projectNameInput" :maxlength="100" /></label>
         </ActionDialog>
       </div>
@@ -286,7 +287,7 @@ const activeEmployees = computed(() => (employees.data.value ?? []).filter(e => 
 
     <template v-else-if="tab === 'admins'">
       <div v-if="can('role_binding:manage')" class="flex justify-end">
-        <ActionDialog label="设为部门管理员" :field="null" confirm-text="添加" :ready="adminEmployee !== ''" :action="addAdmin" @open="adminEmployee = ''">
+        <ActionDialog label="设为部门管理员" description="授予所选员工管理本部门员工、项目和令牌的权限，并允许提出预算和内容留存申请。" :field="null" confirm-text="添加" :ready="adminEmployee !== ''" :action="addAdmin" @open="adminEmployee = ''">
           <SSelect v-model="adminEmployee" :items="activeEmployees.map(e => ({ label: e.display_name, value: e.id }))" placeholder="选择员工" aria-label="员工" />
         </ActionDialog>
       </div>
@@ -318,6 +319,7 @@ const activeEmployees = computed(() => (employees.data.value ?? []).filter(e => 
         <IssuePolicy v-if="can('staff_role:manage')" :key="id" :id="id" />
         <ActionDialog
           label="签发令牌"
+          description="费用计入当前部门。令牌绑定持有人，停用员工时一并吊销。指定项目便于核算应用成本。凭据只显示一次。"
           :field="null"
           confirm-text="签发"
           :ready="alias.trim() !== ''"
@@ -333,7 +335,8 @@ const activeEmployees = computed(() => (employees.data.value ?? []).filter(e => 
             项目（选填）
             <SSelect v-model="tokenProject" :items="[{ label: '不归属项目', value: NONE }, ...(projects.data.value ?? []).map(p => ({ label: p.name, value: p.id }))]" />
           </label>
-          <label class="flex flex-col gap-1 text-sm">限定模型（逗号分隔，留空不限）<SInput v-model="tokenModels" /></label>
+          <p class="text-xs text-muted-foreground">名称用于检索和审计，请勿填写密钥。只填写应用需要的模型及实际出口地址。有效期自签发时起算，到期后网关拒绝调用。</p>
+          <label class="flex flex-col gap-1 text-sm">限定模型（逗号分隔，留空继承部门授权）<SInput v-model="tokenModels" /></label>
           <label class="flex flex-col gap-1 text-sm">IP 白名单（IP 或网段，逗号分隔，留空不限）<SInput v-model="tokenCidrs" /></label>
           <label class="flex flex-col gap-1 text-sm">有效期<SSelect v-model="tokenExpiry" :items="EXPIRY_OPTIONS" /></label>
         </ActionDialog>

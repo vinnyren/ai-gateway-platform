@@ -94,6 +94,7 @@ const columns = [
       "
     />
 
+    <p class="text-xs text-muted-foreground">筛选条件同时生效。动作可填完整名称，或以点结尾匹配一类操作。对象类型及 ID 用于定位同一资源。时间包含起点，不包含终点。校验会检查审计记录是否连续且内容完整。</p>
     <form class="flex flex-wrap items-end gap-2" @submit.prevent="search">
       <SInput v-model="filters.actor" placeholder="操作人（账号 ID）" class="w-56" aria-label="操作人" />
       <SInput v-model="filters.action" placeholder="动作，如 staff_role.grant" class="w-56" aria-label="动作" />

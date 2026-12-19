@@ -17,7 +17,13 @@ type Role = Schemas['StaffRoleOut']
 type DataScope = Schemas['DataScope']
 
 const queryClient = useQueryClient()
-const { can, granted } = useStaff()
+const { can, me } = useStaff()
+const granted = computed(() => new Set(me.data.value?.global_permissions ?? []))
+const scopes: Record<DataScope, string> = {
+  all: '全部范围包含所有部门。只有这个范围可以选择标有「仅全局」的功能。',
+  department: '仅本部门。成员调岗后，部门功能随新的员工归属调整。未关联在职员工时，这些功能不生效。',
+  department_tree: '包含成员所在部门及所有下级部门。调整部门树可能扩大或缩小可访问范围。'
+}
 const manage = computed(() => can('staff_role:manage'))
 
 const roles = useQuery({ queryKey: ['staff-roles'], queryFn: () => unwrap(api.GET('/api/v1/staff/roles')) })
@@ -65,6 +71,10 @@ function groupState(points: Schemas['PointOut'][]): boolean | 'indeterminate' {
   return n === 0 ? false : n === points.length ? true : 'indeterminate'
 }
 
+const scopeConflict = computed(() => form.data_scope !== 'all' && groups.value.some(g =>
+  g.points.some(p => p.domain === 'global' && form.permissions.has(p.permission))))
+const missingRead = computed(() => form.permissions.has('governance:manage') && !form.permissions.has('governance:read'))
+const badCode = computed(() => !!form.code && !/^[a-z][a-z0-9_]{1,49}$/.test(form.code.trim()))
 const save = useMutation({
   mutationFn: async () => {
     const permissions = [...form.permissions].sort()
@@ -202,13 +212,14 @@ const columns = [
       @update:open="(v: boolean) => { if (!v) editing = null }"
     >
       <form class="flex flex-col gap-4 overflow-auto p-1" @submit.prevent="save.mutate()">
+        <p class="text-xs text-muted-foreground">名称用于成员分配，须全局唯一。编码用于审计和识别角色，创建后不可修改。备注可记录授权目的及复核责任人，其他管理员可见。</p>
         <div class="grid grid-cols-2 gap-3">
           <label class="flex flex-col gap-1 text-sm">
             名称
             <SInput v-model="form.name" required :maxlength="100" :disabled="!manage" />
           </label>
           <label class="flex flex-col gap-1 text-sm">
-            编码（小写字母、数字、下划线）
+            编码（小写字母开头，共 2 至 50 位）
             <SInput v-model="form.code" required :maxlength="50" :disabled="editing !== 'new'" />
           </label>
           <label class="flex flex-col gap-1 text-sm">
@@ -221,8 +232,12 @@ const columns = [
           </label>
         </div>
         <div class="flex flex-col gap-3">
+          <p class="text-sm">{{ scopes[form.data_scope] }}</p>
+          <SAlert v-if="badCode" color="warning" description="编码以小写英文字母开头，只允许小写英文字母、数字和下划线。" />
+          <SAlert v-if="scopeConflict" color="warning" description="请取消所有标有「仅全局」的勾选项，或将数据范围切换为全部。" />
+          <SAlert v-if="missingRead" color="warning" description="提交及复核治理凭证须同时勾选查看跨部门对账与留存。" />
           <div class="text-sm font-medium">功能点（已选 {{ form.permissions.size }} 项）</div>
-          <p class="text-xs text-muted-foreground">灰色项是你自己没有或不可授予的功能点。标「部门」的功能点受数据范围约束。标「仅全局」的功能点必须选择全部范围。其余平台权限始终全局生效。</p>
+          <p class="text-xs text-muted-foreground">勾选分组只会选中有权授予的功能。灰色项表示你未在全局持有或系统禁止转授。保存会立即影响已分配该角色的账号。标「部门」的功能点受数据范围约束。标「仅全局」的功能点必须选择全部范围。其余平台权限始终全局生效。</p>
           <div v-for="g in groups" :key="g.key" class="rounded border p-3">
             <SCheckbox
               :model-value="groupState(g.points)"
@@ -248,7 +263,7 @@ const columns = [
         <SAlert v-if="save.isError.value" color="destructive" :description="errorText(save.error.value)" />
         <div v-if="manage" class="flex justify-end gap-2">
           <SButton type="button" variant="ghost" @click="editing = null">取消</SButton>
-          <SButton type="submit" :loading="save.isPending.value" :disabled="!form.name.trim() || !form.code.trim()">保存</SButton>
+          <SButton type="submit" :loading="save.isPending.value" :disabled="!form.name.trim() || !form.code.trim() || badCode || missingRead || scopeConflict">保存</SButton>
         </div>
       </form>
     </SDrawer>
@@ -265,6 +280,7 @@ const columns = [
       @update:open="(v: boolean) => { if (!v) membersOf = null }"
     >
       <div class="flex flex-col gap-4 p-1">
+        <p class="text-sm text-muted-foreground">从成员列表移除账号仅撤销此角色。账号仍保留内置角色及其他角色授予的权限。</p>
         <div v-if="manage" class="flex flex-col gap-2">
           <SInput v-model="memberQuery" placeholder="搜索账号或姓名添加成员" aria-label="搜索账号" />
           <div v-for="a in candidates.data.value?.items ?? []" :key="a.id" class="flex items-center justify-between rounded border px-3 py-2 text-sm">

@@ -327,7 +327,7 @@ const money = (v: unknown) => (v == null ? '不限' : formatMicros(Number(v)))
               label="设置限额"
               variant="ghost"
               field="备注"
-              description="单位为元，留空表示不限。"
+              description="按令牌实际扣费统计，套餐内调用不计。日、月额度按北京时间重置，总限额不重置。任一上限触发都会限制调用。单位为元，留空表示不限制该项。"
               :ready="limitsValid"
               :action="(n: string) => saveLimits(row, n)"
               @open="editLimits(row)"
