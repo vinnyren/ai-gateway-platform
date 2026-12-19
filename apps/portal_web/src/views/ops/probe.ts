@@ -6,9 +6,9 @@ export const plans = [
     platform: 'QF'
   },
   {
-    name: 'ark-1017',
-    title: '火山 · DeepSeek V4.1 Flash 1017',
-    model: 'deepseek-v4-1-flash-261017',
+    name: 'ark-1214',
+    title: '火山 · DeepSeek V4.1 Flash 1214',
+    model: 'deepseek-v4-1-flash-1214',
     platform: 'ARK'
   },
   { name: 'ernie-light', title: '千帆 · ERNIE Light DT 1.0', model: 'ernie-light-dt-1.0', platform: 'QF' },
@@ -30,21 +30,19 @@ const messages: Record<string, string> = {
 }
 
 const integer = (n: unknown) => (typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 ? n : null)
-const variants = ['deepseek-v4.1-flash-1017', 'DeepSeek-V4.1-Flash-1017']
+// 历史报告保留原始请求和判定。旧型号不进入可选渠道。
+const retired = ['deepseek-v4-1-flash-261017', 'deepseek-v4.1-flash-1017', 'DeepSeek-V4.1-Flash-1017']
 
 export function parseReport(text: string) {
   const lines = text.trim().split(/\r?\n/)
   if (lines.length > 100) throw new Error()
   return lines.map((line, index) => {
     const r = JSON.parse(line)
-    const plan = plans.find(
-      (p) =>
-        p.platform === r.provider &&
-        (p.model === r.requested || (p.name === 'ark-1017' && variants.includes(r.requested)))
-    )
+    const plan = plans.find(p => p.platform === r.provider && p.model === r.requested)
+    const historic = r.provider === 'ARK' && retired.includes(r.requested)
     if (
       r.schema_version !== 1 ||
-      !plan ||
+      (!plan && !historic) ||
       !['live', 'dry_run'].includes(r.mode) ||
       !['json', 'stream', 'logic'].includes(r.case) ||
       !Object.hasOwn(messages, r.reason) ||
@@ -67,7 +65,7 @@ export function parseReport(text: string) {
                 : r.reason
     return {
       index,
-      title: plan.title,
+      title: plan?.title ?? '火山 · DeepSeek V4.1 Flash 1017（历史）',
       requested: String(r.requested),
       scenario: String(r.case),
       observed: String(r.upstream ?? '—'),

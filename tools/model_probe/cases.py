@@ -25,15 +25,11 @@ class Model:
 
 DEFAULT_MODELS = (
     Model("ernie-preview", "ernie-5.5-flash-preview", "QF"),
-    Model("ark-1017", "deepseek-v4-1-flash-261017", "ARK"),
+    Model("ark-1214", "deepseek-v4-1-flash-1214", "ARK"),
     Model("ernie-light", "ernie-light-dt-1.0", "QF"),
     Model("ark-glm", "glm-5.3", "ARK"),
 )
-MODELS = (
-    *DEFAULT_MODELS,
-    Model("ark-1017-dot", "deepseek-v4.1-flash-1017", "ARK"),
-    Model("ark-1017-case", "DeepSeek-V4.1-Flash-1017", "ARK"),
-)
+MODELS = DEFAULT_MODELS
 
 
 @dataclass(frozen=True)

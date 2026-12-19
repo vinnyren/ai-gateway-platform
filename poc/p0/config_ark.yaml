@@ -3,7 +3,7 @@
 model_list:
   - model_name: ark-deepseek-flash
     litellm_params:
-      model: openai/deepseek-v4-1-flash-261017
+      model: openai/deepseek-v4-1-flash-1214
       api_base: https://ark.cn-beijing.volces.com/api/coding/v3
       api_key: os.environ/ARK_API_KEY
   - model_name: ark-doubao-lite

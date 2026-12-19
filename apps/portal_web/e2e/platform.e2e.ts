@@ -106,13 +106,21 @@ test('实验渠道仅导入本机报告，实际型号不同不得显示通过�
     buffer: Buffer.from(JSON.stringify(example))
   })
   await expect(row(page, 'deepseek-v4-1-flash-1214')).toContainText('版本不符')
+  await expect(page.getByText(/Flash 1017（历史）/)).toBeVisible()
+  await input.setInputFiles({
+    name: 'new.jsonl',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ ...example, requested: example.upstream }))
+  })
+  await expect(row(page, 'Flash 1214')).toContainText('通过')
   await button(page, '清除报告').click()
   await expect(page.getByText('版本不符')).toHaveCount(0)
   await nav(page, '/admin/channels')
   const form = await open(page, '新建渠道')
+  await expect(form.getByRole('button', { name: /1017/ })).toHaveCount(0)
   for (const [title, model] of [
     ['ERNIE 5.5', 'ernie-5.5-flash-preview'],
-    ['DeepSeek', 'deepseek-v4-1-flash-261017'],
+    ['DeepSeek', 'deepseek-v4-1-flash-1214'],
     ['ERNIE Light', 'ernie-light-dt-1.0'],
     ['GLM', 'glm-5.3']
   ]) {

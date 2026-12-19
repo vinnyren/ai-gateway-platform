@@ -1,6 +1,6 @@
 """PoC #2 补测：直连真实上游，记录原始 usage 字段（不经 LiteLLM）。
 
-用法：UPSTREAM_API_KEY=... python upstream_usage.py ark deepseek-v4-1-flash-261017
+用法：UPSTREAM_API_KEY=... python upstream_usage.py ark deepseek-v4-1-flash-1214
 云端会话里密钥由代理注入，UPSTREAM_API_KEY 可不设。
 """
 

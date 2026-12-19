@@ -51,8 +51,16 @@ def test_default_never_reads_environment_or_contacts_gateway(
     plan = [json.loads(s) for s in capsys.readouterr().out.splitlines()]
     assert len(plan) == 12
     assert all(r["mode"] == "dry_run" and not r["pass"] and r["reason"] == "not_run" for r in plan)
-    assert cli.main(["--model", "ark-1017-case", "--case", "logic"]) == 0
-    assert json.loads(capsys.readouterr().out)["requested"] == "DeepSeek-V4.1-Flash-1017"
+    assert cli.main(["--model", "ark-1214", "--case", "logic"]) == 0
+    assert json.loads(capsys.readouterr().out)["requested"] == "deepseek-v4-1-flash-1214"
+    assert not any("1017" in row["requested"] for row in plan)
+
+
+@pytest.mark.parametrize("alias", ["ark-1017", "ark-1017-case", "ark-1017-dot"])
+def test_retired_models_are_not_routable(alias: str) -> None:
+    with pytest.raises(SystemExit) as error:
+        cli.main(["--model", alias, "--live"])
+    assert error.value.code == 2
 
 
 @pytest.mark.parametrize("env", [{}, {"CI": "true"}, {"ARK_KEY": KEYS["ARK"]}])
