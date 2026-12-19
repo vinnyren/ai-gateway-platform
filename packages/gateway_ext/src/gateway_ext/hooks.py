@@ -8,7 +8,7 @@
 - 内部实验模型硬过滤（gateway_ext.experiment，ADR-0018）：客户组织令牌请求 exp/ 模型一律拒绝
 - 内容安全（gateway_ext.moderation）：客户组织输入同步审核；流式输出按句送审，截断时
   LiteLLM 不产生回调（PoC #9），由本钩子自报按已下发内容估算的结算事件与留存内容
-待实现：CIDR 校验。
+- 来源 IP 白名单（gateway_ext.source_ip，方案 5.17）：令牌绑定的网段之外的调用方最先拒绝
 """
 
 import json
@@ -19,7 +19,7 @@ from typing import Any
 
 from litellm.integrations.custom_logger import CustomLogger
 
-from gateway_ext import experiment
+from gateway_ext import experiment, source_ip
 from gateway_ext.billing import BILLING_FIELD, Reserver
 from gateway_ext.content import MAX_BYTES, build_content_record, mark_retention
 from gateway_ext.moderation import CONTENT_FILTER, ModerationGate
@@ -79,8 +79,8 @@ class GatewayHooks(CustomLogger):
         data: dict[str, Any],
         call_type: str,
     ) -> dict[str, Any]:
-        # TODO：CIDR 校验
-        experiment.check(user_api_key_dict, data)  # 最先：被拒的请求不审核、不预扣
+        source_ip.check(user_api_key_dict, data)  # 最先：来源 IP 不在令牌白名单内直接拒绝
+        experiment.check(user_api_key_dict, data)  # 被拒的请求不审核、不预扣
         mark_retention(user_api_key_dict, data)
         await self.moderation.check_input(user_api_key_dict, data)  # 先审核：被拒的请求不预扣
         await self.reserver.reserve(user_api_key_dict, data)

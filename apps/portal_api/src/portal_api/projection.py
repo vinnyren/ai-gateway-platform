@@ -17,11 +17,12 @@
 
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from gw_contracts.events import CUSTOMER_ORG_FIELD
+from gw_contracts.events import ALLOWED_CIDRS_FIELD, CUSTOMER_ORG_FIELD
 from gw_contracts.litellm_admin import IssuedKey, LiteLLMAdmin, TeamBudget
 from gw_domain.catalog import team_groups
 from gw_domain.money import MICRO_PER_YUAN
@@ -85,6 +86,7 @@ def token_snapshot(token: ApiToken) -> dict[str, object]:
             "member_id": token.member_id,
             "alias": token.alias,
             "models": list(token.models),
+            "allowed_cidrs": list(token.allowed_cidrs),
             "status": token.status,
         }
     return {
@@ -93,8 +95,30 @@ def token_snapshot(token: ApiToken) -> dict[str, object]:
         "project_id": token.project_id,
         "alias": token.alias,
         "models": list(token.models),
+        "allowed_cidrs": list(token.allowed_cidrs),
         "status": token.status,
     }
+
+
+def key_metadata(token: ApiToken) -> dict[str, Any]:
+    """LiteLLM key 的 metadata。签发与修改都整份写入（/key/update 整体替换 metadata）。"""
+    if token.customer_org_id is not None:
+        meta: dict[str, Any] = {
+            "token_id": str(token.id),
+            CUSTOMER_ORG_FIELD: str(token.customer_org_id),
+            "member_id": str(token.member_id),
+            "kind": "customer",
+        }
+    else:
+        meta = {
+            "token_id": str(token.id),
+            "department_id": str(token.department_id),
+            "employee_id": str(token.employee_id),
+            "project_id": str(token.project_id) if token.project_id else None,
+            "kind": "internal",
+        }
+    meta[ALLOWED_CIDRS_FIELD] = list(token.allowed_cidrs)
+    return meta
 
 
 async def issue_key(
@@ -106,12 +130,7 @@ async def issue_key(
             str(token.id),
             team_id_for_org(token.customer_org_id),
             models=list(token.models),
-            metadata={
-                "token_id": str(token.id),
-                CUSTOMER_ORG_FIELD: str(token.customer_org_id),
-                "member_id": str(token.member_id),
-                "kind": "customer",
-            },
+            metadata=key_metadata(token),
             budget=(
                 TeamBudget(max_budget=daily_fuse_micros / MICRO_PER_YUAN, budget_duration="1d")
                 if daily_fuse_micros
@@ -123,13 +142,7 @@ async def issue_key(
         str(token.id),
         team_id_for(token.department_id),
         models=list(token.models),
-        metadata={
-            "token_id": str(token.id),
-            "department_id": str(token.department_id),
-            "employee_id": str(token.employee_id),
-            "project_id": str(token.project_id) if token.project_id else None,
-            "kind": "internal",
-        },
+        metadata=key_metadata(token),
     )
 
 

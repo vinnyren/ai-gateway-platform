@@ -210,6 +210,8 @@ spec:
               value: {{ ternary "true" "false" .Values.litellm.moderation.failOpen | quote }}
             - name: GATEWAY_MODERATION_MAX_CHARS
               value: {{ .Values.litellm.moderation.maxSentenceChars | quote }}
+            - name: GATEWAY_TRUSTED_PROXY_HOPS
+              value: {{ .Values.litellm.trustedProxyHops | int | quote }}
             - name: GW_METRICS_PORT
               value: {{ .Values.monitoring.port | quote }}
             - name: REDIS_CIRCUIT_BREAKER_RECOVERY_TIMEOUT

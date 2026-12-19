@@ -195,6 +195,7 @@ async def test_tokens_members_and_revocation(
         "gw_customer_org_id": org["id"],
         "member_id": alice_token["member_id"],
         "kind": "customer",
+        "allowed_cidrs": [],  # 未设来源 IP 白名单：不限来源
     }
     assert (key["max_budget"], key["budget_duration"]) == (5000.0, "1d")  # 日熔断上限
 

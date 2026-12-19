@@ -5,7 +5,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { api, errorText, unwrap } from '../../api/client'
 import type { Schemas } from '../../api/client'
 import { useOrg } from '../../composables/org'
+import { formatCidrs, parseCidrs } from '../../cidrs'
 import { formatMicros, formatTime, statusLabel } from '../../format'
+import TokenCidrsAction from '../TokenCidrsAction.vue'
 
 type Token = Schemas['CustomerTokenOut']
 
@@ -28,23 +30,26 @@ const columns = [
   { accessorKey: 'status', header: '状态' },
   { accessorKey: 'models', header: '可用模型' },
   { accessorKey: 'limit_daily_micros', header: '限额' },
+  { accessorKey: 'allowed_cidrs', header: 'IP 白名单' },
   { accessorKey: 'created_at', header: '签发时间' },
   { accessorKey: 'id', header: '操作' }
 ]
 
 const alias = ref('')
+const cidrs = ref('')
 const issuedKey = ref<string | null>(null)
 const issue = useMutation({
   mutationFn: () =>
     unwrap(
       api.POST('/api/v1/customer-orgs/{org_id}/tokens', {
         params: { path: { org_id: orgId.value as string } },
-        body: { alias: alias.value.trim() }
+        body: { alias: alias.value.trim(), allowed_cidrs: parseCidrs(cidrs.value) }
       })
     ),
   onSuccess: issued => {
     issuedKey.value = issued.key
     alias.value = ''
+    cidrs.value = ''
     void queryClient.invalidateQueries({ queryKey: ['tokens'] })
   }
 })
@@ -79,6 +84,10 @@ async function copyKey() {
           名称
           <SInput v-model="alias" required :maxlength="100" placeholder="例如：生产环境" class="w-64" />
         </label>
+        <label class="flex flex-col gap-1 text-sm">
+          IP 白名单（选填，逗号分隔，留空不限）
+          <SInput v-model="cidrs" placeholder="例如：203.0.113.0/24, 2001:db8::/32" class="w-96" />
+        </label>
         <SButton
           type="submit"
           :loading="issue.isPending.value"
@@ -96,8 +105,16 @@ async function copyKey() {
       <template #status="{ value }">{{ statusLabel(String(value)) }}</template>
       <template #models="{ row }">{{ row.models.length ? row.models.join('、') : '全部' }}</template>
       <template #limit_daily_micros="{ row }">{{ limits(row) }}</template>
+      <template #allowed_cidrs="{ row }">{{ formatCidrs(row.allowed_cidrs) }}</template>
       <template #created_at="{ value }">{{ formatTime(String(value)) }}</template>
       <template #id="{ row }">
+        <TokenCidrsAction
+          v-if="row.status === 'active'"
+          :token-id="row.id"
+          :alias="row.alias"
+          :cidrs="row.allowed_cidrs"
+          @done="queryClient.invalidateQueries({ queryKey: ['tokens'] })"
+        />
         <SPopconfirm
           v-if="row.status !== 'revoked'"
           title="吊销后使用该令牌的请求会立即失败，且不可恢复。"

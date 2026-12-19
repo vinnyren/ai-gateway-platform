@@ -66,6 +66,14 @@ helm test gw -n gateway
 迁移任务按 release 修订号命名，每次 `helm upgrade` 都会重跑（alembic 与 ClickHouse 迁移都幂等）；
 portal-api 与 portal-worker 的 init 容器等门户库迁移到最新版本后才启动。
 
+### 可信代理跳数（令牌来源 IP 白名单）
+
+令牌设了来源 IP 白名单时，网关从 `X-Forwarded-For` 链右侧跳过 `litellm.trustedProxyHops` 个可信代理取客户端 IP
+（方案 5.17）。默认 1，对应 LiteLLM 前只有本 chart 的 Ingress；Ingress 前再有云负载均衡（且它追加
+`X-Forwarded-For`）设 2。设小了调用方能伪造来源，设大了会取到代理地址、白名单失效。绕过代理直连 LiteLLM 的
+请求链长不够，有白名单的令牌一律 403。未设白名单的令牌不受影响。前面有负载均衡、设 2 时，Ingress 控制器须在收到的
+`X-Forwarded-For` 后追加而不是整段改写（ingress-nginx 需开 `use-forwarded-headers`），否则取到的是负载均衡地址。
+
 ### PostgreSQL 连接加密
 
 - CNPG 模式下服务端拒绝一切未加密的 TCP 连接（`pg_hba` 首条用户规则 `hostnossl all all all reject`）。

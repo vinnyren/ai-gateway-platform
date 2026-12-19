@@ -2090,6 +2090,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tokens/{token_id}/allowed-cidrs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Token Cidrs
+         * @description 修改来源 IP 白名单（方案 5.17）。持有人改自己的令牌用 issue_own，改他人的用 manage。
+         */
+        put: operations["set_token_cidrs_api_v1_tokens__token_id__allowed_cidrs_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tokens/{token_id}/revoke": {
         parameters: {
             query?: never;
@@ -2686,6 +2706,8 @@ export interface components {
         CustomerTokenIn: {
             /** Alias */
             alias: string;
+            /** Allowed Cidrs */
+            allowed_cidrs?: string[];
             /** Member Id */
             member_id?: string | null;
             /** Models */
@@ -2695,6 +2717,8 @@ export interface components {
         CustomerTokenOut: {
             /** Alias */
             alias: string;
+            /** Allowed Cidrs */
+            allowed_cidrs?: string[];
             /**
              * Created At
              * Format: date-time
@@ -2911,6 +2935,8 @@ export interface components {
         IssuedCustomerTokenOut: {
             /** Alias */
             alias: string;
+            /** Allowed Cidrs */
+            allowed_cidrs?: string[];
             /**
              * Created At
              * Format: date-time
@@ -2950,6 +2976,8 @@ export interface components {
         IssuedTokenOut: {
             /** Alias */
             alias: string;
+            /** Allowed Cidrs */
+            allowed_cidrs?: string[];
             /**
              * Created At
              * Format: date-time
@@ -4112,10 +4140,17 @@ export interface components {
          * @enum {string}
          */
         SubjectType: "individual" | "enterprise";
+        /** TokenCidrsIn */
+        TokenCidrsIn: {
+            /** Allowed Cidrs */
+            allowed_cidrs: string[];
+        };
         /** TokenIn */
         TokenIn: {
             /** Alias */
             alias: string;
+            /** Allowed Cidrs */
+            allowed_cidrs?: string[];
             /** Employee Id */
             employee_id?: string | null;
             /** Models */
@@ -4144,6 +4179,8 @@ export interface components {
         TokenOut: {
             /** Alias */
             alias: string;
+            /** Allowed Cidrs */
+            allowed_cidrs?: string[];
             /**
              * Created At
              * Format: date-time
@@ -8569,6 +8606,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApprovalOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_token_cidrs_api_v1_tokens__token_id__allowed_cidrs_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TokenCidrsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenOut"];
                 };
             };
             /** @description Validation Error */

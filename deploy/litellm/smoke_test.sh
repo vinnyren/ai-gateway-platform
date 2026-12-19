@@ -9,6 +9,8 @@
 #   7. 门户配额停用：/team/block 后该 team 的令牌被拒，再投影（/team/update）不会解封，/team/unblock 恢复
 #   8. 内部实验模型隔离（ADR-0018）：access group 与插件硬过滤各自挡住客户组织
 #   9. 网关指标端口（GW_METRICS_PORT）暴露 gw_* 指标，且不在业务端口上
+#  10. 令牌来源 IP 白名单（方案 5.17）：metadata.allowed_cidrs 之外的来源被插件拒绝，伪造的
+#      X-Forwarded-For 不算数；/key/update 按哈希整体替换 metadata 后立即生效
 set -euo pipefail
 IMAGE="${1:?usage: smoke_test.sh <image>}"
 
@@ -174,4 +176,24 @@ metrics=$(curl -sf localhost:9100/metrics) || { docker logs gw-litellm | tail -5
 for name in gw_reserve_total gw_billing_circuit_open gw_price_snapshot_version gw_moderation_checks_total gw_moderation_seconds; do
   echo "$metrics" | grep -q "^# TYPE $name " || { echo "缺少指标 $name"; exit 1; }
 done
+echo "ok"
+
+echo "== 10. 令牌来源 IP 白名单"
+# 容器未设 GATEWAY_TRUSTED_PROXY_HOPS（默认 0）：调用方 IP 即直连对端，X-Forwarded-For 一概不看
+cidr=$(curl -sf localhost:4000/key/generate "${admin[@]}" \
+  -d '{"metadata":{"kind":"internal","token_id":"tok-cidr","department_id":"dep-cidr","allowed_cidrs":["192.0.2.0/24"]}}')
+cidr_key=$(echo "$cidr" | python3 -c 'import sys, json; print(json.load(sys.stdin)["key"])')
+cidr_hash=$(echo "$cidr" | python3 -c 'import sys, json; print(json.load(sys.stdin)["token_id"])')
+call_cidr() {
+  curl -s -o /tmp/cidr.json -w "%{http_code}" localhost:4000/v1/chat/completions \
+    -H "Authorization: Bearer $cidr_key" -H "Content-Type: application/json" -H "X-Forwarded-For: 192.0.2.10" \
+    -d '{"model":"mock-chat","messages":[{"role":"user","content":"hello cidr"}]}'
+}
+code=$(call_cidr)
+[ "$code" = 403 ] && grep -q ip_not_allowed /tmp/cidr.json \
+  || { cat /tmp/cidr.json; echo; echo "白名单外的来源未被拒绝（$code）"; exit 1; }
+# 门户改白名单：/key/update 传哈希、整份 metadata
+curl -sf localhost:4000/key/update "${admin[@]}" -d "{\"key\":\"$cidr_hash\",\"metadata\":{\"kind\":\"internal\",\"token_id\":\"tok-cidr\",\"department_id\":\"dep-cidr\",\"allowed_cidrs\":[\"0.0.0.0/0\",\"::/0\"]}}" >/dev/null
+code=$(call_cidr)
+[ "$code" = 200 ] || { cat /tmp/cidr.json; echo; echo "放开白名单后调用失败（$code）"; docker logs gw-litellm | tail -30; exit 1; }
 echo "ok"

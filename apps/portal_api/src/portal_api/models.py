@@ -373,6 +373,11 @@ class ApiToken(Timestamped, Base):
     project_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("project.id"))
     alias: Mapped[str] = mapped_column(String(100))
     models: Mapped[list[str]] = mapped_column(ARRAY(String(200)), default=list)
+    # 来源 IP 白名单（方案 5.17，规范化后的网段，见 gw_domain.network）；空表示不限来源。
+    # 投影到 key metadata.allowed_cidrs，由网关插件在 pre-call 最先校验
+    allowed_cidrs: Mapped[list[str]] = mapped_column(
+        ARRAY(String(50)), server_default="{}", default=list
+    )
     status: Mapped[TokenStatus] = mapped_column(
         Enum(TokenStatus, name="token_status"), default=TokenStatus.PENDING
     )

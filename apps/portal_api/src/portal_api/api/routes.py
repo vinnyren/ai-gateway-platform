@@ -31,6 +31,7 @@ from portal_api.api.schemas import (
     ProjectOut,
     RoleBindingIn,
     RoleBindingOut,
+    TokenCidrsIn,
     TokenIn,
     TokenOut,
 )
@@ -50,7 +51,7 @@ from portal_api.models import (
     RoleBinding,
     TokenStatus,
 )
-from portal_api.projection import project_department, team_id_for, token_snapshot
+from portal_api.projection import key_metadata, project_department, team_id_for, token_snapshot
 
 router = APIRouter(prefix="/api/v1")
 
@@ -353,6 +354,7 @@ async def issue_token(
         project_id=body.project_id,
         alias=body.alias,
         models=body.models,
+        allowed_cidrs=body.allowed_cidrs,
     )
     issued = await token_issue.issue(session, litellm, actor, token)
     return IssuedTokenOut(
@@ -427,6 +429,65 @@ async def revoke_token(
         session,
         actor,
         "token.revoke",
+        "api_token",
+        str(token.id),
+        before=before,
+        after=token_snapshot(token),
+    )
+    await session.commit()
+    return token
+
+
+@router.put("/tokens/{token_id}/allowed-cidrs", response_model=TokenOut)
+async def set_token_cidrs(
+    token_id: uuid.UUID,
+    body: TokenCidrsIn,
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    actor: ActorDep,
+    litellm: LiteLLMDep,
+) -> ApiToken:
+    """修改来源 IP 白名单（方案 5.17）。持有人改自己的令牌用 issue_own，改他人的用 manage。"""
+    token = await _lock_token(session, token_id)
+    if token.customer_org_id is not None:
+        member = await member_of(session, principal)
+        own = member is not None and token.member_id == member.id
+        await require_org(
+            request,
+            session,
+            principal,
+            token.customer_org_id,
+            "token",
+            "issue_own" if own else "manage",
+        )
+    else:
+        me = await employee_of(session, principal)
+        own = me is not None and token.employee_id == me.id
+        await require(
+            request,
+            session,
+            principal,
+            token.department_id,
+            "token",
+            "issue_own" if own else "manage",
+        )
+    # 签发中（pending）的 key 还没确定，已吊销的没有意义；只改生效中的令牌
+    if token.status != TokenStatus.ACTIVE or not token.litellm_key_hash:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"token is {token.status}")
+    if list(token.allowed_cidrs) == body.allowed_cidrs:
+        return token
+    before = token_snapshot(token)
+    token.allowed_cidrs = body.allowed_cidrs
+    # 先改网关侧再提交：LiteLLM 失败时门户不显示新白名单（与吊销同序）
+    try:
+        await litellm.update_key_metadata(token.litellm_key_hash, key_metadata(token))
+    except LiteLLMAdminError as exc:
+        raise _upstream_error(exc) from exc
+    await audit.append(
+        session,
+        actor,
+        "token.set_allowed_cidrs",
         "api_token",
         str(token.id),
         before=before,
