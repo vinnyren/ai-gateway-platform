@@ -59,8 +59,15 @@ test('客户从注册到调用计费的完整旅程', async ({ page, browser, re
   await signIn(ops, '员工登录', 'ops')
   await ops.getByRole('row', { name: new RegExp(ORG) }).getByRole('button', { name: '管理' }).click()
   await ops.getByRole('button', { name: '开户', exact: true }).click()
-  await ops.getByRole('dialog', { name: '开户', exact: true }).getByRole('button', { name: '开户', exact: true }).click()
-  await expect(ops.getByText('开户时间')).toBeVisible()
+  const opening = ops.getByRole('dialog', { name: '开户', exact: true })
+  const [opened] = await Promise.all([
+    ops.waitForResponse(r => r.request().method() === 'POST' && /\/customer-orgs\/[^/]+\/open$/.test(r.url())),
+    opening.getByRole('button', { name: '开户', exact: true }).click()
+  ])
+  expect(opened.ok()).toBeTruthy()
+  await expect(opening).toBeHidden()
+  await expect(ops.getByRole('button', { name: '冻结', exact: true })).toBeVisible()
+  await expect(ops.getByText('开户时间').locator('..').locator('dd')).toHaveText(/\d{4}/)
   await staff.close()
 
   // 4. 在线充值 100 元（沙箱渠道），在充值记录里模拟付款
