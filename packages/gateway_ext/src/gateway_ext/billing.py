@@ -28,7 +28,7 @@ from litellm.proxy._types import ProxyException
 from gateway_ext.metrics import BILLING_CIRCUIT_OPEN, PRICE_SNAPSHOT_VERSION, RESERVE
 from gateway_ext.publisher import _shared_client
 from gw_contracts.billing_state import BillingState, HoldRequest, ReserveResult, billing_lag
-from gw_contracts.events import CUSTOMER_ORG_FIELD, USAGE_STREAM
+from gw_contracts.events import CUSTOMER_ORG_FIELD, USAGE_STREAM, Reservation
 from gw_contracts.price_snapshot import PriceSnapshot, current_version, load
 from gw_domain.billing import reserve_amount, snapshot_rule
 
@@ -181,7 +181,14 @@ class Reserver:
             est_tokens=prompt_bytes + max_output,
         )
         try:
-            result = await self._billing().reserve(request)
+            created_ms = time.time_ns() // 1_000_000
+            result = await self._billing().reserve(request, now_ms=created_ms)
+            # 普通预扣无额外查询。套餐必须保留已选中的桶及时间窗，迟到回调不得改扣现金。
+            plan = await self._billing().hold(hold_id) if result is ReserveResult.PLAN else None
+            if result is ReserveResult.PLAN and not (
+                plan and plan.plan_bucket_id and plan.plan_field
+            ):
+                raise RuntimeError("plan reservation missing")
         except Exception as exc:
             logger.exception("reserve failed org=%s", org_id)
             raise _reject(503, "billing_unavailable", "计费系统暂不可用") from exc
@@ -193,7 +200,20 @@ class Reserver:
             raise _reject(403, "account_inactive", "客户组织未开通或已停用")
         if result not in (ReserveResult.OK, ReserveResult.PLAN):
             raise _reject(503, "billing_unavailable", "预扣失败，请重试")
-        _stash(data, {"hold_id": hold_id, "price_version": snapshot.version})
+        reservation = Reservation(
+            tier=tier,
+            created_ms=created_ms,
+            plan_bucket_id=plan.plan_bucket_id if plan else None,
+            plan_field=plan.plan_field if plan else None,
+        )
+        _stash(
+            data,
+            {
+                "hold_id": hold_id,
+                "price_version": snapshot.version,
+                "reservation": reservation.model_dump(exclude_none=True),
+            },
+        )
         return "plan" if result is ReserveResult.PLAN else "ok"
 
     async def release_unused(self, kwargs: dict[str, Any]) -> None:

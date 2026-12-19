@@ -112,6 +112,8 @@ async def test_reserve_stashes_hold_and_event_carries_it(valkey: "redis.Redis") 
     assert billing_stash(kwargs) == stash
     event = build_usage_event(kwargs)
     assert event is not None
+    assert event.reservation is not None and event.reservation.tier == hold.tier
+    assert event.reservation.created_ms == hold.created_ms
     assert (event.hold_id, event.price_version) == (stash["hold_id"], VERSION)
 
 

@@ -2,7 +2,7 @@
 
 一次结算（每个事件）：
 1. 价目：优先用预扣时记下的价目版本与价格等级（Valkey 中的预扣记录，网关写入、客户端无法伪造）；
-   预扣已不在（到期被兜底释放后回调才到）时，用该组织当前的价格等级与调用发生时已发布的最新版本
+   预扣已释放时从计量事件恢复原始等级与套餐，仅存量事件按发生时版本和当前等级回退
 2. 售价按 gw_domain 复算；成本价按渠道成本价复算，渠道未定价时退回 LiteLLM 的 response_cost
 3. 预扣记在套餐桶上：按桶的计量单位记实际用量，不从余额扣（bill_micros 为 0）
 4. 同一 PG 事务：账本消费（幂等键 usage:<预扣 id>）＋ usage_record（同一幂等键唯一），
@@ -27,7 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from gw_contracts import ledger_store
 from gw_contracts.billing_state import BillingState, Hold
-from gw_contracts.events import PrincipalKind, UsageEvent, hold_settle_key
+from gw_contracts.events import PrincipalKind, Reservation, UsageEvent, hold_settle_key
 from gw_domain.money import MICRO_PER_YUAN
 from gw_domain.plans import Unit, actual_units, billing_date, from_ms
 from gw_domain.price_book import PriceBook
@@ -174,9 +174,10 @@ class Settler:
     async def _settle_in_pg(
         self, conn: AsyncConnection, event: UsageEvent, key: str, org: Any, hold: Hold | None
     ) -> Settled:
-        if hold is not None:
-            version: int | None = hold.price_version
-            tier: str = hold.tier
+        basis = hold or event.reservation
+        if basis is not None:
+            version: int | None = hold.price_version if hold else event.price_version
+            tier: str = basis.tier
         else:
             version = await self._fallback_version(conn, event.occurred_at)
             tier = org.price_tier
@@ -194,17 +195,17 @@ class Settler:
                 version,
                 event.call_id,
             )
-        plan_unit = await self._plan_unit(conn, hold)
+        plan_unit = await self._plan_unit(conn, basis, event.principal_id)
         plan_units = 0
         bucket_id = field = None
-        if plan_unit is not None and hold is not None:
+        if plan_unit is not None and basis is not None:
             bucket_id, field = (
-                uuid.UUID(str(hold.plan_bucket_id)),
-                hold.plan_field,
+                uuid.UUID(str(basis.plan_bucket_id)),
+                basis.plan_field,
             )  # 预扣记在套餐桶上：按桶的计量单位记用量，不从余额扣
             plan_units = actual_units(plan_unit, list_micros=bill, usage=usage)
             bill = 0
-        spend_day = billing_date(from_ms(hold.created_ms) if hold else event.occurred_at)
+        spend_day = billing_date(from_ms(basis.created_ms) if basis else event.occurred_at)
         txn_id = None
         if bill > 0:
             posted = await ledger_store.consume(
@@ -255,20 +256,18 @@ class Settler:
         return Settled(bill, cost, version, plan_units, event.call_id, event.occurred_at)
 
     @staticmethod
-    async def _plan_unit(conn: AsyncConnection, hold: Hold | None) -> Unit | None:
-        """预扣记在套餐桶上时返回桶的计量单位；桶不在 PG（不应发生）时按余额结算。"""
+    async def _plan_unit(
+        conn: AsyncConnection, hold: Hold | Reservation | None, org_id: str
+    ) -> Unit | None:
         if hold is None or hold.plan_bucket_id is None:
             return None
-        try:
-            bucket_id = uuid.UUID(hold.plan_bucket_id)
-        except ValueError:
-            return None
         unit = await conn.scalar(
-            text("SELECT unit FROM entitlement_bucket WHERE id = :id"), {"id": bucket_id}
+            text("SELECT unit FROM entitlement_bucket WHERE id = :id AND customer_org_id = :org"),
+            {"id": uuid.UUID(hold.plan_bucket_id), "org": uuid.UUID(org_id)},
         )
-        if unit is None:
-            logger.error("hold %s names unknown plan bucket %s", hold.hold_id, bucket_id)
-            return None
+        if unit is None or not hold.plan_field:
+            # 无法确认权益归属时保留待处理消息，不能静默扣用其他客户或现金余额。
+            raise ValueError("unresolved plan reservation")
         return Unit(unit)
 
 

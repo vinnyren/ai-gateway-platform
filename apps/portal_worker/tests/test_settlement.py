@@ -246,3 +246,24 @@ async def test_department_rerank_uses_frozen_version_and_never_touches_customer_
     await sink.write([customer])
     [record] = await _records(portal_db, org)
     assert record.cost_micros == 123
+
+
+async def test_late_settlement_honours_quote_after_price_and_tier_change(
+    portal_db: AsyncEngine, valkey: "redis.Redis"
+) -> None:
+    await _publish_book(portal_db, 1, 1_000_000, T0)
+    await _publish_book(portal_db, 2, 3_000_000, T0 + timedelta(hours=1))
+    org = await _org(portal_db, paid=10_000, tier="standard")
+    event = _event(
+        org,
+        "released",
+        price_version=1,
+        reservation={"tier": "vip", "created_ms": int(T0.timestamp() * 1000)},
+    )
+    worker = Settler(portal_db, valkey)
+    for _ in range(2):
+        settled = await worker.settle(event)
+        assert settled and (settled.price_version, settled.bill_micros) == (1, 1000)
+    assert await _paid(portal_db, org) == 9000
+    [record] = await _records(portal_db, org)
+    assert record.price_tier == "vip"

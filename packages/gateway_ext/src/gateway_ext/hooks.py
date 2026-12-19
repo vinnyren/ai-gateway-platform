@@ -294,6 +294,7 @@ class GatewayHooks(CustomLogger):
                     usage_source=UsageSource.ESTIMATED,
                     hold_id=str(stash["hold_id"]) if stash.get("hold_id") else None,
                     price_version=version if isinstance(version, int) else None,
+                    reservation=stash.get("reservation") if stash.get("hold_id") else None,
                 )
             )
             record = ContentRecord(

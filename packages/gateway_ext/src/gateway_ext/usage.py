@@ -91,4 +91,5 @@ def build_usage_event(kwargs: dict[str, Any]) -> UsageEvent | None:
         first_byte_ms=first_byte_ms,
         hold_id=str(hold_id) if hold_id else None,
         price_version=version if isinstance(version, int) else None,
+        reservation=stash.get("reservation") if stash.get("hold_id") else None,
     )

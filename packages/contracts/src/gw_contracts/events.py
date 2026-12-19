@@ -91,6 +91,16 @@ def is_metered_call(tokens: UsageTokens, call_type: object, *, succeeded: bool) 
     )
 
 
+class Reservation(BaseModel):
+    """预扣时固化的计价上下文。仅由网关创建，不能带入可用余额或支付凭据。"""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    tier: str = Field(min_length=1)
+    created_ms: int = Field(ge=0)
+    plan_bucket_id: str | None = None
+    plan_field: str | None = None
+
+
 class UsageEvent(BaseModel):
     """一次调用结束（成功、失败或被内容安全截断）后产生的结算事件。"""
 
@@ -108,6 +118,7 @@ class UsageEvent(BaseModel):
     response_cost: float | None = Field(
         default=None, description="LiteLLM 计算的成本，仅用于对账（ADR-0008）"
     )
+    reservation: Reservation | None = None
     price_version: int | None = Field(default=None, description="预扣时使用的价目表版本")
     succeeded: bool
     occurred_at: datetime
