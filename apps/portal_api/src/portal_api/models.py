@@ -381,6 +381,7 @@ class ApiToken(Timestamped, Base):
     status: Mapped[TokenStatus] = mapped_column(
         Enum(TokenStatus, name="token_status"), default=TokenStatus.PENDING
     )
+    portal_policy: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
     litellm_key_hash: Mapped[str | None] = mapped_column(String(128), unique=True)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # 有效期（方案 6）：随 key 下发到 LiteLLM，到期由网关拒绝；为空表示长期有效

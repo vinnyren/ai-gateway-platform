@@ -122,13 +122,16 @@ async def reconcile(settings: Settings) -> int:
         settings.litellm_base_url, settings.litellm_master_key.get_secret_value()
     )
     try:
+        from portal_api.api.key_policy_routes import reconcile_grants
+
         tokens = await reconcile_pending_tokens(sessionmaker, litellm)
         applied, still_failing = await reapply_approved(sessionmaker, litellm)
+        still_failing += await reconcile_grants(sessionmaker, litellm)
     finally:
         await litellm.aclose()
         await engine.dispose()
     logger.info(
-        "reconcile done: tokens_failed=%d approvals_applied=%d approvals_still_failing=%d",
+        "reconcile done: tokens_failed=%d approvals_applied=%d reconciliation_failures=%d",
         tokens,
         applied,
         still_failing,

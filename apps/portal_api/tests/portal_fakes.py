@@ -14,7 +14,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from downstream_fake import DownstreamFake
 
 from gw_contracts.litellm_admin import LiteLLMAdmin, hash_key
-from gw_contracts.routing import RUNTIME_FIELDS, fingerprint
+from gw_contracts.routing import CACHE_STATE, RUNTIME_FIELDS, fingerprint
 from portal_api.auth import (
     CUSTOMER_REALM,
     STAFF_REALM,
@@ -40,6 +40,7 @@ class FakeLiteLLM:
 
         self.resources = ResourceFake()
         self.router_settings: dict[str, Any] = {"enable_pre_call_checks": True}
+        self.profiles: dict[str, Any] = {}
         self.cache_settings: dict[str, Any] = {}
         self.limit: int | None = None
         self.priority: dict[str, Any] = {}
@@ -121,7 +122,8 @@ class FakeLiteLLM:
                         "enforce_limits": "enforce_model_rate_limits" in checks,
                         "budget_active": bool(router.get("provider_budget_config")),
                         "cache_enabled": bool(self.cache_settings.get("supported_call_types")),
-                        "cache": fingerprint(self.cache_settings),
+                        "cache_profiles": self.profiles,
+                        "cache": fingerprint({k: self.cache_settings.get(k) for k in CACHE_STATE}),
                         "cooldowns": [],
                         "redis_ready": True,
                         "global_limit": self.limit,
@@ -208,6 +210,33 @@ class FakeLiteLLM:
                     return httpx.Response(404, json={"detail": "key not found"})
                 self.keys[body["key"]].update({k: v for k, v in body.items() if k != "key"})
                 return httpx.Response(200, json=self.keys[body["key"]])
+            case "/spend/logs":
+                call = request.url.params.get("request_id", "")
+                if not call.startswith("demo-"):
+                    return httpx.Response(200, json=[])
+                identity = call[5:]
+                meta = {
+                    "user_api_key_customer_" + k + "_id": identity
+                    for k in ("org", "team", "member")
+                }
+                if identity.startswith("legacy-"):
+                    meta = {}
+                return httpx.Response(
+                    200,
+                    json=[
+                        dict(
+                            request_id=call,
+                            metadata=meta,
+                            end_user=identity,
+                            model_group="aurora-chat",
+                            spend=0.0032,
+                            total_tokens=800,
+                            request_duration_ms=328,
+                            status="success",
+                            messages="redact-me",
+                        )
+                    ],
+                )
             case "/key/list":
                 alias = request.url.params.get("key_alias")
                 found = [k for k in self.keys.values() if k["key_alias"] == alias]

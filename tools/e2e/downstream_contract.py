@@ -15,6 +15,7 @@ from gw_contracts.litellm_admin import LiteLLMAdmin
 from portal_api.downstream import (
     CustomerAdmin,
     CustomerChange,
+    CustomerTemplate,
     Entity,
     IncreaseChange,
     TemplateChange,
@@ -104,7 +105,9 @@ async def verify() -> None:
                     expected_revision=templates.budget_groups_revision,
                     default_budget_template="sample",
                     default_budgets=[
-                        dict(name="sample", max_budget=50, cap_policy="pause_allow_increase")
+                        CustomerTemplate(
+                            name="sample", max_budget=50, cap_policy="pause_allow_increase"
+                        )
                     ],
                     note="模板",
                 )

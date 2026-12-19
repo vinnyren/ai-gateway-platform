@@ -565,6 +565,17 @@ async def main() -> int:
         try:
             idp = IdP(base_url)
             fake = FakeLiteLLM()
+            fake.profiles = {
+                "s3": {"store": "example-objects"},
+                "gcs": {"store": "example-gcs"},
+                "redis-semantic": {"store": "example-index", "model": "index-vector"},
+                "valkey-semantic": {"store": "example-index", "model": "index-vector"},
+                "qdrant-semantic": {
+                    "store": "example-index",
+                    "model": "index-vector",
+                    "dimensions": 1024,
+                },
+            }
             settings = Settings(
                 env="e2e",
                 internal_control_enabled=os.getenv("E2E_WHITE_LABEL") != "1",

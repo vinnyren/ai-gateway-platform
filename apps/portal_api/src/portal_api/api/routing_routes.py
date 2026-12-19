@@ -10,7 +10,14 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from gw_contracts.litellm_admin import LiteLLMAdmin, LiteLLMAdminError
-from gw_contracts.routing import CACHE_PREFIX, RUNTIME_FIELDS, fingerprint
+from gw_contracts.routing import (
+    ADVANCED_CACHE,
+    CACHE_PREFIX,
+    CACHE_STATE,
+    RUNTIME_FIELDS,
+    cache_profiles,
+    fingerprint,
+)
 from gw_domain.catalog import ComplianceLevel, Provider
 from portal_api import audit
 from portal_api.api.deps import ActorDep, LiteLLMDep, PrincipalDep, SessionDep, require
@@ -73,6 +80,7 @@ class RoutingBoard(BaseModel):
     in_flight: int | None
     active_limit: int | None
     dynamic_loaded: bool
+    approved_caches: list[str]
     cache_backend: str | None
     cache_ttl: float | None
     cache_isolated: bool
@@ -145,6 +153,7 @@ class Projection:
         self.issues: list[str] = []
         self.router = _mapping((router_info or {}).get("current_values"))
         self.source = _mapping((router_info or {}).get("source"))
+        self.profiles = cache_profiles((runtime or {}).get("cache_profiles"))
         self.cache = _mapping((cache_info or {}).get("current_values"))
         self.runtime = runtime or {}
         if not self.router or not self.source:
@@ -162,6 +171,7 @@ class Projection:
             [
                 {k: self.router.get(k) for k in RoutingPolicy().native()},
                 {k: self.cache.get(k) for k in RoutingPolicy().cache_settings(0)},
+                self.profiles,
                 self.runtime.get("global_limit"),
                 self.runtime.get("dynamic_settings"),
             ]
@@ -196,6 +206,8 @@ class Projection:
             and (self.runtime.get("cache_enabled") or self.cache.get("namespace"))
         ):
             raise HTTPException(409, "已接入外部响应缓存，请先迁移至隔离配置")
+        if policy.cache in ADVANCED_CACHE and policy.cache not in self.profiles:
+            raise HTTPException(409, "当前网关未批准该缓存后端")
         if policy.cache == "redis" and self.runtime.get("redis_ready") is not True:
             raise HTTPException(409, "网关未预置响应缓存连接")
 
@@ -217,10 +229,12 @@ class Projection:
         if self.runtime.get("budget_active") is not bool(policy.budgets):
             diff.append("runtime.provider_budget_config")
         if policy.cache != "off" or self.managed_cache:
-            cache = policy.cache_settings(revision)
+            if policy.cache in ADVANCED_CACHE and policy.cache not in self.profiles:
+                return [*diff, "runtime.cache"]
+            cache = policy.cache_settings(revision, self.profiles)
             if any(self.cache.get(k) != v for k, v in cache.items()):
                 diff.append("cache_settings")
-            if self.runtime.get("cache") != fingerprint(cache):
+            if self.runtime.get("cache") != fingerprint({k: cache[k] for k in CACHE_STATE}):
                 diff.append("runtime.cache")
         if (self.runtime.get("global_limit") or 0) != policy.global_limit:
             diff.append("runtime.global_limit")
@@ -307,6 +321,7 @@ async def _board(
         active_limit=observed.runtime.get("global_limit"),
         in_flight=observed.runtime.get("in_flight"),
         dynamic_loaded=observed.runtime.get("dynamic_loaded") is True,
+        approved_caches=sorted(observed.profiles),
         cache_backend=observed.runtime.get("cache_type"),
         cache_ttl=observed.runtime.get("cache_ttl"),
         cache_isolated=observed.runtime.get("cache_isolated") is True,
@@ -389,7 +404,9 @@ async def publish_routing(
         await litellm._call("POST", "/config/update", json=payload)
         if policy.cache != "off" or remote.managed_cache:
             await litellm._call(
-                "POST", "/cache/settings", json={"cache_settings": policy.cache_settings(event.id)}
+                "POST",
+                "/cache/settings",
+                json={"cache_settings": policy.cache_settings(event.id, remote.profiles)},
             )
     except (LiteLLMAdminError, ValueError):
         error = "修订已保存，但网关写入未确认。请重新核对，必要时重新同步"

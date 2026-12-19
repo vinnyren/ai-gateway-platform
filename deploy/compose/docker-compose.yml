@@ -83,6 +83,17 @@ services:
     depends_on:
       portal-migrate: { condition: service_completed_successfully }
 
+  lens-worker:
+    image: ghcr.io/astral-sh/uv:python3.12-bookworm-slim
+    working_dir: /repo
+    command: ["uv", "run", "--frozen", "python", "-m", "portal_api.lens_worker"]
+    environment: *portal-env
+    volumes:
+      - ../..:/repo
+    depends_on:
+      portal-migrate: { condition: service_completed_successfully }
+      portal-worker-migrate: { condition: service_completed_successfully }
+
   # ---------- 分析与观测 ----------
 
   clickhouse:

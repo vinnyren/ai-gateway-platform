@@ -183,3 +183,47 @@ def test_routing_check(policy: dict[str, Any]) -> None:
     ]
     with pytest.raises(ValueError):
         RoutingPolicy.model_validate(policy).check(deployments)
+
+
+async def test_advanced_cache_requires_deployment_registration(
+    client: httpx.AsyncClient, idp: FakeIdP, litellm: FakeLiteLLM
+) -> None:
+    admin = idp.headers("owner", ["platform_admin"])
+
+    async def submit_cache(name: str, code: int) -> dict[str, Any]:
+        current = (await client.get(PATH, headers=admin)).json()
+        response = await client.put(
+            PATH,
+            headers=admin,
+            json=dict(
+                previous=current["revision"],
+                observed=current["observed"],
+                note="缓存隔离验证",
+                policy=dict(cache=name, cache_plan=name, similarity=93),
+            ),
+        )
+        assert response.status_code == code, response.text
+        return dict(response.json())
+
+    await submit_cache("s3", 409)
+    litellm.profiles = {
+        "s3": {"store": "test-s3"},
+        "gcs": {"store": "test-gcs", "api_key": "do-not-copy"},
+    }
+    await submit_cache("gcs", 409)
+    litellm.profiles["gcs"] = {"store": "test-gcs"}
+    for backend in ("redis-semantic", "valkey-semantic", "qdrant-semantic"):
+        litellm.profiles[backend] = {"store": "chat-index", "model": "gw-embed"}
+    litellm.profiles["qdrant-semantic"]["dimensions"] = 1024
+    for name in litellm.profiles:
+        saved = await submit_cache(name, 200)
+        assert saved["state"] == "matched" and saved["cache_backend"] == name
+        params = litellm.cache_settings
+        if "semantic" in name:
+            assert (
+                params["similarity_threshold"] == 0.93
+                and params["semantic_cache_scope"] == "end_user"
+            )
+            assert params[name.replace("-", "_") + "_cache_embedding_model"] == "gw-embed"
+        else:
+            assert params[name + "_bucket_name"] == "test-" + name

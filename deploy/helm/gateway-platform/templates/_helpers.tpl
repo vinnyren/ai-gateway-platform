@@ -592,3 +592,22 @@ spec:
     matchLabels: {{- include "gw.selector" (list $ctx $component) | nindent 6 }}
 {{- end }}
 {{- end -}}
+
+{{- define "gw.lensEnv" -}}
+{{- if .Values.lens.models }}
+{{- if not (hasPrefix "https://" .Values.lens.gatewayUrl) }}
+{{- fail "lens.gatewayUrl must use HTTPS for online evaluations" }}
+{{- end }}
+- name: PORTAL_LENS_GATEWAY_URL
+  value: {{ .Values.lens.gatewayUrl | quote }}
+- name: PORTAL_LENS_MODELS
+  value: {{ join "," .Values.lens.models | quote }}
+- name: PORTAL_LENS_DAILY_CALLS
+  value: {{ .Values.lens.dailyCalls | quote }}
+- name: PORTAL_LENS_GATEWAY_KEY
+  valueFrom:
+    secretKeyRef:
+      name: {{ required "set lens.keySecretName to a budget-limited virtual key secret" .Values.lens.keySecretName }}
+      key: {{ .Values.lens.keySecretKey | quote }}
+{{- end }}
+{{- end }}

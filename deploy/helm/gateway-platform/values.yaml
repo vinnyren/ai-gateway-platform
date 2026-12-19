@@ -592,3 +592,12 @@ experiment:
 
 # 预批准的网关 HTTPS 端点，名称按 mcp.、agent.、pass. 或 guard. 分组。
 gatewayTargets: {}
+
+# 本地规则调查使用 ClickHouse 和 PostgreSQL。在线模型另行配置专用预算令牌。
+lens:
+  schedule: "*/5 * * * *"
+  gatewayUrl: ""
+  models: []
+  dailyCalls: 100
+  keySecretName: ""
+  keySecretKey: gateway-key

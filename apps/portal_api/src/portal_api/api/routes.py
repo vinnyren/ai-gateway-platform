@@ -490,6 +490,8 @@ async def set_token_cidrs(
         raise HTTPException(status.HTTP_409_CONFLICT, "token is expired")
     if list(token.allowed_cidrs) == body.allowed_cidrs:
         return token
+    if (token.portal_policy or {}).get("pending"):
+        raise HTTPException(409, "上次策略修改正在核对，请稍后再试")
     before = token_snapshot(token)
     token.allowed_cidrs = body.allowed_cidrs
     # 先改网关侧再提交：LiteLLM 失败时门户不显示新白名单（与吊销同序）

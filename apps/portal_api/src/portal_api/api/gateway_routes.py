@@ -1,11 +1,12 @@
 """网关管理域。目录仅供检索，实际写操作有独立的权限和参数约束。"""
 
 import asyncio
+from datetime import UTC, datetime, timedelta
 from typing import Literal, cast
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 
 from gw_domain.catalog import ComplianceLevel, ModelKind
 from portal_api import audit
@@ -81,15 +82,17 @@ async def inventory(
 
 
 async def _attach(session: SessionDep, items: list[gw.ResourceOut]) -> None:
-    stmt = (
-        select(AuditLog)
+    if not items:
+        return
+    ids = (
+        select(func.max(AuditLog.id))
         .where(
             AuditLog.resource_type == "gateway_config",
-            AuditLog.resource_id.in_([i.family + ":" + i.name for i in items]),
+            AuditLog.resource_id.in_([item.family + ":" + item.name for item in items]),
         )
-        .distinct(AuditLog.resource_id)
-        .order_by(AuditLog.resource_id, AuditLog.id.desc())
+        .group_by(AuditLog.resource_id)
     )
+    stmt = select(AuditLog).where(AuditLog.id.in_(ids))
     latest: dict[str, AuditLog] = {}
     for record in await session.scalars(stmt):
         latest.setdefault(record.resource_id, record)
@@ -122,12 +125,49 @@ async def resources(
         sample=settings.env == "e2e",
     )
 
+    observations: dict[str, dict[str, float]] = {}
+    server_status: dict[str, str] = {}
+    today = datetime.now(UTC).date()
+
     async def probe(group: str, path: str) -> None:
         try:
             if group in gw.ENDPOINTS:
                 out.objects.extend(await gw.rows(admin, cast(gw.Family, group)))
             else:
-                data = await gw.remote_call(admin, "GET", path)
+                params = (
+                    {
+                        "start_date": (today - timedelta(days=6)).isoformat(),
+                        "end_date": today.isoformat(),
+                    }
+                    if group in ("agent_usage", "guard_usage")
+                    else {}
+                )
+                data = await gw.remote_call(admin, "GET", path, params=params)
+                if group == "agent_usage":
+                    for key in (
+                        "total_spend",
+                        "total_tokens",
+                        "total_api_requests",
+                        "total_failed_requests",
+                    ):
+                        v = data["metadata"].get(key)
+                        if type(v) in (int, float):
+                            out.metrics["agent_" + key] = v
+                if group == "guard_usage":
+                    for row in data.get("rows", []):
+                        observations[row["name"]] = {
+                            k: row[k]
+                            for k in ("requestsEvaluated", "failRate", "avgLatency", "cost")
+                            if type(row.get(k)) in (int, float)
+                        }
+                if group == "servers":
+                    server_status.update(
+                        {
+                            r["server_id"]: str(r["status"])
+                            for r in data
+                            if r.get("status") in ("healthy", "unhealthy", "unknown")
+                        }
+                    )
                 if group == "tools":
                     out.tools = sorted(
                         {
@@ -169,12 +209,18 @@ async def resources(
                 "health": "/health/readiness",
                 "backlog": "/health/backlog",
                 "guard_usage": "/guardrails/usage/overview",
+                "agent_usage": "/agent/daily/activity/aggregated",
                 "models": "/health/latest",
                 "servers": "/v1/mcp/server/health",
                 "tools": "/v1/mcp/tools",
             }.items()
         )
     )
+    for item in out.objects:
+        if item.family == "guard":
+            item.counters = observations.get(item.name, {})
+        if item.family == "mcp":
+            item.status = server_status.get(item.identifier, "unknown")
     await _attach(session, out.objects)
     out.objects.sort(key=lambda item: (item.family, item.name))
     await audit.append(session, actor, "gateway.read", "gateway", "inventory")
@@ -203,13 +249,33 @@ async def save_resource(
     name = "/portal-proxy/" + spec.name if family == "pass" else "gw_" + spec.name
     key = family + ":" + name
     await session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": "gw:" + key})
-    current = next((r for r in await gw.rows(admin, family) if r.name == name), None)
+    if family in ("policy", "guard", "mcp", "toolset"):
+        lock = "guard" if family in ("policy", "guard") else "mcp"
+        await session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": "gw:dependencies:" + lock}
+        )
+    candidates = [r for r in await gw.rows(admin, family) if r.name == name]
+    if len(candidates) > 1:
+        raise HTTPException(409, "发现同名资源，无法确定唯一版本")
+    current = candidates[0] if candidates else None
     if current:
         await _attach(session, [current])
         if not current.managed or change.revision != current.revision:
             raise HTTPException(409, "配置已变更或不由本平台管理，请刷新再操作")
     elif change.revision or retire:
         raise HTTPException(409, "远程资源已不存在，请刷新")
+    if retire and current and family in ("guard", "mcp"):
+        refs = await gw.rows(admin, "policy" if family == "guard" else "toolset")
+        identifier = current.name if family == "guard" else current.identifier
+        if any(identifier in r.references for r in refs):
+            raise HTTPException(409, "仍有策略组或工具集引用此资源，请先迁移")
+    if family == "policy" and not retire:
+        if current:
+            raise HTTPException(409, "请新建另一具名策略组，再迁移使用方")
+        guards = await gw.rows(admin, "guard")
+        await _attach(session, guards)
+        if set(spec.guards) - {r.name for r in guards if r.managed and not r.drift}:
+            raise HTTPException(422, "只能使用当前平台管理且回读一致的护栏")
     if spec.signal and not retire:
         await require(request, session, principal, None, "observability", "read")
         if (
@@ -246,7 +312,7 @@ async def save_resource(
     previous = {"revision": current.revision, "id": current.identifier} if current else None
     try:
         await gw.project(admin, spec, body, current, delete=retire)
-        after = next((r for r in await gw.rows(admin, family) if r.name == name), None)
+        after = next((r for r in await gw.rows(admin, family, body) if r.name == name), None)
         if (after is None) != retire:
             raise HTTPException(502, "未确认下发结果")
     except HTTPException:
@@ -263,19 +329,26 @@ async def save_resource(
         return ResourceResult(
             state="uncertain", text="未确认实际状态，请先刷新远端资源，检查失败记录后再操作"
         )
+    verified = after is None or after._verified
     await audit.append(
         session,
         actor,
-        "gateway.retire" if retire else "gateway.publish",
+        "gateway.retire" if retire else "gateway.publish" if verified else "gateway.mismatch",
         "gateway_config",
         key,
         before=previous,
-        after={"id": after.identifier, "spec": spec.model_dump(), "revision": after.revision}
+        after={
+            "id": after.identifier,
+            "spec": spec.model_dump(),
+            "revision": after.revision if verified else "",
+        }
         if after
         else None,
         note=change.note,
     )
     await session.commit()
+    if not verified:
+        return ResourceResult(state="uncertain", text="已登记但网关回读存在差异，请核对配置或撤下")
     if retire:
         return ResourceResult(state="retired", text="已撤下，网关列表已确认")
     return ResourceResult(state="published", text="已下发，网关已返回资源记录")

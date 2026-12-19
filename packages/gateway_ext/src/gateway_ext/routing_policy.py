@@ -2,8 +2,10 @@
 
 import asyncio
 import hmac
+import json
 import logging
 import os
+import time
 from typing import Any
 
 import litellm
@@ -15,7 +17,20 @@ from litellm.types.utils import BudgetConfig, PriorityReservationSettings
 from gateway_ext import routing_capacity
 from gateway_ext.billing import _reject
 from gateway_ext.usage import token_principal
-from gw_contracts.routing import CACHE_PREFIX, RUNTIME_FIELDS, fingerprint
+from gw_contracts.routing import (
+    ADVANCED_CACHE,
+    CACHE_PREFIX,
+    RUNTIME_FIELDS,
+    cache_profiles,
+    fingerprint,
+)
+
+
+def approved_profiles() -> dict[str, dict[str, Any]]:
+    try:
+        return cache_profiles(json.loads(os.getenv("GATEWAY_CACHE_PROFILES", "{}")))
+    except (TypeError, ValueError):
+        return {}
 
 
 def enforce(auth: Any, data: dict[str, Any], call_type: str) -> None:
@@ -58,7 +73,12 @@ def enforce(auth: Any, data: dict[str, Any], call_type: str) -> None:
     if litellm.cache is None:
         return
     data["cache"] = {"no-store": True, "no-cache": True, "use-cache": False}
-    # 仅精确缓存、显式选择的单轮文本对话。禁止多轮、工具、流式、非门户身份和匿名共享。
+    # 下游客户共用应用令牌，即使容量不足、未能创建原生记录也禁止共享缓存。
+    from gateway_ext.downstream import is_customer_call
+
+    if is_customer_call() or getattr(auth, "customer_hierarchy", None):
+        return
+    # 仅限显式选择的单轮文本对话。禁止多轮、工具、流式、非门户身份和匿名共享。
     meta = getattr(auth, "metadata", None)
     owner = token_principal(meta) if isinstance(meta, dict) else None
     messages = data.get("messages")
@@ -68,7 +88,7 @@ def enforce(auth: Any, data: dict[str, Any], call_type: str) -> None:
         or not isinstance(meta, dict)
         or not isinstance(namespace, str)
         or not namespace.startswith(CACHE_PREFIX)
-        or getattr(litellm.cache, "type", None) not in ("local", "redis")
+        or getattr(litellm.cache, "type", None) not in ("local", "redis", *ADVANCED_CACHE)
         or "acompletion" not in (getattr(litellm.cache, "supported_call_types", None) or ())
         or call_type not in ("completion", "acompletion")
         or not isinstance(options, dict)
@@ -86,7 +106,19 @@ def enforce(auth: Any, data: dict[str, Any], call_type: str) -> None:
         )
     ):
         return
-    scope = fingerprint([owner[0].value, owner[1], meta["token_id"], data.get("model")])
+    backend = litellm.cache.type
+    if backend in ADVANCED_CACHE:
+        profile = approved_profiles().get(backend)
+        if not profile or not namespace.endswith("-" + fingerprint(profile)[:16]):
+            return
+        # 对象和向量后端可能没有物理 TTL。分时隔离约束可读取时间，另需存储生命周期。
+        ttl = getattr(litellm.cache, "ttl", None)
+        if not isinstance(ttl, (int, float)) or not 0 < ttl <= 86400:
+            return
+        namespace += ":" + str(int(time.time() // ttl))
+    scope = fingerprint(
+        [owner[0].value, owner[1], meta["token_id"], data.get("model"), data.get("user")]
+    )
     data["cache"] = {"namespace": f"{namespace}:{scope}", "use-cache": True}
 
 
@@ -204,6 +236,7 @@ async def runtime(router: Any) -> dict[str, Any]:
         )
         if cache
         else None,
+        "cache_profiles": approved_profiles(),
         "redis_ready": bool(os.environ.get("REDIS_HOST") or os.environ.get("REDIS_URL")),
     }
 

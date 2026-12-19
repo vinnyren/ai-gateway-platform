@@ -102,7 +102,7 @@ class LiteLLMAdmin:
             raise LiteLLMAdminError(0, f"{type(exc).__name__}: {exc}") from exc
         if response.status_code >= 400:
             raise LiteLLMAdminError(response.status_code, response.text)
-        if response.status_code == 204:
+        if response.status_code == 204 or (method == "DELETE" and not response.content.strip()):
             return None
         return response.json()
 

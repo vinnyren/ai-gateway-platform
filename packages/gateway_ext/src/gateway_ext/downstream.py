@@ -111,6 +111,10 @@ class CustomerGate:
         return access, org, member, team
 
 
+def is_customer_call() -> bool:
+    return _identity.get() is not None
+
+
 def check_customer(auth: Any) -> None:
     """二次比对 LiteLLM 解析的实际身份。严格模式下容量不足时拒绝未完整记账的推理。"""
     identity = _identity.get()

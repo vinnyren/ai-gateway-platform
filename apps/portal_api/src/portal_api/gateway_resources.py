@@ -8,16 +8,17 @@ from typing import Any, Literal
 from urllib.parse import urlsplit
 
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
 from gw_contracts.litellm_admin import LiteLLMAdmin, LiteLLMAdminError
 from portal_api.settings import Settings
 
-Family = Literal["guard", "mcp", "agent", "toolset", "pass"]
+Family = Literal["guard", "policy", "mcp", "agent", "toolset", "pass"]
 Provider = Literal["litellm_content_filter", "presidio", "generic_guardrail_api", "llm_as_a_judge"]
 # 读写路径不同，所有路径由服务端选择。
 ENDPOINTS = {
     "guard": "/v2/guardrails/list",
+    "policy": "/policies/list",
     "mcp": "/v1/mcp/server",
     "agent": "/v1/agents",
     "toolset": "/v1/mcp/toolset",
@@ -25,6 +26,7 @@ ENDPOINTS = {
 }
 ID = {
     "guard": "guardrail_id",
+    "policy": "policy_id",
     "agent": "agent_id",
     "mcp": "server_id",
     "toolset": "toolset_id",
@@ -32,6 +34,7 @@ ID = {
 }
 NAME = {
     "guard": "guardrail_name",
+    "policy": "policy_name",
     "agent": "agent_name",
     "mcp": "server_name",
     "toolset": "toolset_name",
@@ -63,6 +66,7 @@ class ResourceSpec(BaseModel):
     skip_system: bool = False
     skip_tool: bool = False
     action: Literal["BLOCK", "MASK"] = "BLOCK"
+    guards: list[str] = Field(default_factory=list, max_length=20)
     terms: list[str] = Field(default_factory=list, max_length=100)
     anonymizer: str = ""
     threshold: float = Field(default=0.8, ge=0, le=1, allow_inf_nan=False)
@@ -77,11 +81,15 @@ class ResourceChange(BaseModel):
 
 
 class ResourceOut(BaseModel):
+    _verified: bool = PrivateAttr(default=False)
     family: Family
     name: str
     identifier: str
     revision: str
     summary: str
+    status: str = ""
+    counters: dict[str, float] = Field(default_factory=dict)
+    references: list[str] = Field(default_factory=list)
     managed: bool = False
     drift: bool = False
     spec: ResourceSpec | None = None
@@ -135,6 +143,14 @@ def payload(s: ResourceSpec, targets: dict[str, str]) -> dict[str, Any]:
             raise _bad("请选择部署管理员预先登记的同类服务地址")
         return targets[key]
 
+    if s.family == "policy":
+        if not s.guards or any(not SAFE.fullmatch(g) for g in s.guards):
+            raise _bad("请选择至少一条已发布护栏")
+        return dict(
+            policy_name=name,
+            guardrails_add=list(dict.fromkeys(s.guards)),
+            description=s.description,
+        )
     if s.family in ("mcp", "toolset"):
         if not s.tools or any(not TOOL.fullmatch(t) for t in s.tools):
             raise _bad("请填写明确授权的工具，不允许通配符")
@@ -213,7 +229,7 @@ def payload(s: ResourceSpec, targets: dict[str, str]) -> dict[str, Any]:
             raise _bad("评审模型与评审准则均为必填项")
         params.update(
             judge_model=s.judge,
-            criteria=[{"name": "screen", "description": s.description, "weight": 1.0}],
+            criteria=[{"name": "screen", "description": s.description, "weight": 100.0}],
             overall_threshold=s.threshold * 100,
             on_failure="log" if s.mode == "logging_only" else "block",
         )
@@ -224,7 +240,15 @@ def parse(family: Family, remote: dict[str, Any]) -> ResourceOut:
     identifier = str(remote.get(ID[family]) or "")
     name = str(remote.get(NAME[family]) or remote.get("alias") or identifier)
     summary = ""
-    if family == "guard":
+    refs = []
+    if family == "policy":
+        refs = [
+            g
+            for g in remote.get("guardrails_add") or []
+            if isinstance(g, str) and SAFE.fullmatch(g)
+        ]
+        summary = f"{len(refs)} 项护栏 · v{remote.get('version_number') or 1}"
+    elif family == "guard":
         params = remote.get("litellm_params") or {}
         provider = re.sub("[^a-z0-9_]", "", str(params.get("guardrail", "")))[:62]
         mode = str(params.get("mode", ""))
@@ -238,6 +262,12 @@ def parse(family: Family, remote: dict[str, Any]) -> ResourceOut:
     elif family == "pass":
         summary = "需认证" if remote.get("auth") else "未要求认证"
     else:
+        if family == "toolset":
+            refs = [
+                str(t["server_id"])
+                for t in remote.get("tools") or []
+                if isinstance(t, dict) and "server_id" in t
+            ]
         n = len(remote.get("tools" if family == "toolset" else "allowed_tools") or [])
         summary = f"{n} 项工具" if n else "未列出工具范围"
     # 排除会随调用变化的运行字段。
@@ -262,6 +292,7 @@ def parse(family: Family, remote: dict[str, Any]) -> ResourceOut:
         identifier=identifier[:100],
         revision=digest,
         summary=summary,
+        references=refs,
     )
 
 
@@ -275,13 +306,42 @@ async def remote_call(admin: LiteLLMAdmin, method: str, path: str, **kwargs: Any
         raise HTTPException(502, "网关应答超时或格式异常，请刷新回读") from exc
 
 
-async def rows(admin: LiteLLMAdmin, family: Family) -> list[ResourceOut]:
+def _matches(actual: Any, expected: Any) -> bool:
+    # 代理可以补充元数据，但工具范围、顺序、端点及关键开关必须满足下发值。
+    if isinstance(expected, dict):
+        return isinstance(actual, dict) and all(
+            k in actual and _matches(actual[k], v) for k, v in expected.items()
+        )
+    if isinstance(expected, list):
+        return (
+            isinstance(actual, list)
+            and len(actual) == len(expected)
+            and all(_matches(a, b) for a, b in zip(actual, expected, strict=True))
+        )
+    if expected == "" and actual is None:
+        return True
+    if isinstance(expected, bool):
+        return actual is expected
+    return bool(actual == expected)
+
+
+async def rows(
+    admin: LiteLLMAdmin, family: Family, expected: dict[str, Any] | None = None
+) -> list[ResourceOut]:
     data = await remote_call(admin, "GET", ENDPOINTS[family])
     if isinstance(data, dict):
-        data = data.get("guardrails" if family == "guard" else "endpoints")
+        data = data.get({"guard": "guardrails", "policy": "policies"}.get(family, "endpoints"))
     if not isinstance(data, list):
         raise HTTPException(502, "网关返回结构不兼容")
-    return [parse(family, r) for r in data if isinstance(r, dict)]
+    items = []
+    for r in data:
+        if not isinstance(r, dict):
+            continue
+        row = parse(family, r)
+        if expected:
+            row._verified = _matches(r, expected.get("guardrail", expected))
+        items.append(row)
+    return items
 
 
 async def project(
@@ -292,7 +352,7 @@ async def project(
     delete: bool = False,
 ) -> None:
     family = s.family
-    path = ENDPOINTS[family] if family != "guard" else "/guardrails"
+    path = {"policy": "/policies", "guard": "/guardrails"}.get(family, ENDPOINTS[family])
     method = "POST"
     if current:
         identity = current.identifier
@@ -304,6 +364,8 @@ async def project(
             else:
                 await remote_call(admin, "DELETE", path + "/" + identity)
             return
+        if family == "policy":
+            raise HTTPException(409, "生效中的策略组不支持直接改写，请新建具名版本")
         if family in ("agent", "guard", "pass"):
             path += "/" + identity
             if family != "pass":

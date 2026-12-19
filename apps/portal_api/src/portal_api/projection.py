@@ -133,6 +133,8 @@ def key_metadata(token: ApiToken) -> dict[str, Any]:
         }
     if token.department_id and not token.employee_id and token.project_id:
         meta["service_account_id"] = str(token.id)
+    if token.portal_policy:
+        meta["portal_policy"] = token.portal_policy
     meta[ALLOWED_CIDRS_FIELD] = list(token.allowed_cidrs)
     return meta
 

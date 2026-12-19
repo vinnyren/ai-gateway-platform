@@ -166,3 +166,58 @@ async def test_disabled_capacity_bypasses_backend_and_enabled_fails_closed(
     with pytest.raises(ProxyException) as rejected:
         await capacity.acquire(proxy)
     assert rejected.value.code == "503"
+
+
+@pytest.mark.parametrize(
+    "backend", ["s3", "gcs", "valkey-semantic", "qdrant-semantic", "redis-semantic"]
+)
+def test_registered_cache_scoped_by_token_and_ttl(
+    backend: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+
+    from gateway_ext import routing_policy
+
+    cfg: dict[str, Any] = {"store": "bucket"}
+    if backend.endswith("-semantic"):
+        cfg["model"] = "test-embedding"
+    if backend == "qdrant-semantic":
+        cfg["dimensions"] = 512
+    instance = Cache(
+        type=LiteLLMCacheType.LOCAL,
+        namespace="gw-exact-v1-12-" + fingerprint(cfg)[:16],
+        mode=CacheMode.default_off,
+        ttl=60,
+        supported_call_types=["acompletion"],
+        max_messages=1,
+    )
+    state: Any = instance
+    state.type = LiteLLMCacheType(backend)
+    monkeypatch.setattr(litellm, "cache", instance)
+
+    def key(name: str, customer: bool = False) -> str | None:
+        data: dict[str, Any] = {
+            "messages": [MESSAGE],
+            "model": "test",
+            "cache": {"use-cache": True},
+        }
+        enforce(
+            SimpleNamespace(
+                metadata={"kind": "internal", "department_id": "t", "token_id": name},
+                customer_hierarchy=customer,
+            ),
+            data,
+            "completion",
+        )
+        if data["cache"]["use-cache"] is not True:
+            return None
+        return instance.get_cache_key(**data)
+
+    monkeypatch.delenv("GATEWAY_CACHE_PROFILES", raising=False)
+    assert not key("one")
+    monkeypatch.setenv("GATEWAY_CACHE_PROFILES", json.dumps({backend: cfg}))
+    monkeypatch.setattr(routing_policy, "time", SimpleNamespace(time=lambda: 10))
+    a = key("one")
+    assert a and a == key("one") and a != key("two") and not key("one", True)
+    monkeypatch.setattr(routing_policy, "time", SimpleNamespace(time=lambda: 70))
+    assert key("one") != a

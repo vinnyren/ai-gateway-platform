@@ -34,6 +34,7 @@ from gateway_ext import (
 )
 from gateway_ext.billing import BILLING_FIELD, Reserver
 from gateway_ext.content import MAX_BYTES, build_content_record, mark_retention
+from gateway_ext.key_grants import check_grant
 from gateway_ext.moderation import CONTENT_FILTER, ModerationGate
 from gateway_ext.publisher import ContentPublisher, UsagePublisher
 from gateway_ext.trace import Trace, TracePublisher, failure_code
@@ -127,6 +128,8 @@ class GatewayHooks(CustomLogger):
         stage = "source_ip"
         try:
             source_ip.check(user_api_key_dict, data)
+            stage = "key_grant"
+            check_grant(user_api_key_dict)
             stage = "customer"
             downstream.check_customer(user_api_key_dict)
             stage = "experiment"

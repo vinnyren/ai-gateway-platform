@@ -5,7 +5,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from gw_contracts.routing import CACHE_PREFIX
+from gw_contracts.routing import ADVANCED_CACHE, CACHE_PREFIX, cache_params, fingerprint
 from gw_domain.catalog import ModelKind, Provider
 
 Strategy = Literal[
@@ -89,7 +89,9 @@ class RoutingPolicy(Rule):
     fallback: list[RouteFallback] = Field(default_factory=list, max_length=128)
     retry_rules: list[RouteRetry] = Field(default_factory=list, max_length=128)
     budgets: list[RouteBudget] = Field(default_factory=list, max_length=32)
-    cache: Literal["off", "local", "redis"] = "off"
+    cache: Literal[
+        "off", "local", "redis", "s3", "gcs", "redis-semantic", "valkey-semantic", "qdrant-semantic"
+    ] = "off"
     cache_ttl: int = Field(default=300, ge=1, le=86400, strict=True)
 
     global_limit: int = Field(default=0, ge=0, le=1000000, strict=True)
@@ -116,6 +118,8 @@ class RoutingPolicy(Rule):
         }
 
     def check(self, deployments: list[RouteDeployment]) -> None:
+        if self.cache in ADVANCED_CACHE and self.cache != self.cache_plan:
+            raise ValueError("高级缓存必须先选择相同的目标后端并核对隔离设置")
         if any(len(set(items)) != len(items) for items in (self.borrow, self.split)):
             raise ValueError("动态分摊与超借主体不可重复")
         if self.dynamic and not any(d.ready and (d.rpm or d.tpm) for d in deployments):
@@ -219,12 +223,23 @@ class RoutingPolicy(Rule):
             scope[retry.error] = retry.count
         return result
 
-    def cache_settings(self, revision: int) -> dict[str, Any]:
+    def cache_settings(
+        self, revision: int, profiles: dict[str, dict[str, Any]] | None = None
+    ) -> dict[str, Any]:
+        extra = {}
+        namespace = f"{CACHE_PREFIX}{revision}"
+        if self.cache in ADVANCED_CACHE:
+            profile = (profiles or {}).get(self.cache)
+            if not profile:
+                raise ValueError("部署未批准目标缓存")
+            extra = cache_params(self.cache, profile, self.similarity)
+            namespace += "-" + fingerprint(profile)[:16]
         return {
+            **extra,
             "type": self.cache if self.cache != "off" else "local",
             "mode": "default_off",
             "ttl": self.cache_ttl,
             "max_messages": 1,
-            "namespace": f"{CACHE_PREFIX}{revision}",
+            "namespace": namespace,
             "supported_call_types": ["acompletion"] if self.cache != "off" else [],
         }

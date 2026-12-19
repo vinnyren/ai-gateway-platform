@@ -8,9 +8,11 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
-from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
+from sqlalchemy import or_, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from gw_contracts.litellm_admin import LiteLLMAdmin
 from gw_domain.catalog import ComplianceLevel
 from portal_api import audit, token_issue
 from portal_api.api.deps import (
@@ -33,6 +35,7 @@ from portal_api.models import (
     Project,
     TokenStatus,
 )
+from portal_api.projection import key_metadata
 
 router = APIRouter(prefix="/api/v1/gateway/keys")
 
@@ -66,6 +69,7 @@ class PolicyValues(BaseModel):
 
 
 class GatewayKeyInfo(BaseModel):
+    _policy: dict[str, Any] = PrivateAttr(default_factory=dict)
     revision: str
     values: PolicyValues
     spend: float
@@ -93,7 +97,11 @@ async def directory(
     await access(request, session, principal)
     internal = request.app.state.settings.internal_control_enabled
     stmt = select(ApiToken).where(
-        ApiToken.status == TokenStatus.ACTIVE, ApiToken.alias.contains(q.strip(), autoescape=True)
+        ApiToken.status == TokenStatus.ACTIVE,
+        or_(
+            ApiToken.alias.contains(q.strip(), autoescape=True),
+            ApiToken.portal_policy["tags"].contains([q.strip()]),
+        ),
     )
     if not internal:
         stmt = stmt.where(ApiToken.department_id.is_(None))
@@ -227,24 +235,30 @@ async def _read(admin: LiteLLMDep, token: ApiToken) -> GatewayKeyInfo:
     )
     if not raw:
         raise HTTPException(409, "未找到匹配的网关令牌，请核对投影")
+    policy = (raw.get("metadata") or {}).get("portal_policy") or {}
     duration = raw.get("budget_duration")
+    if "until" in policy and (duration != "1d" or raw.get("max_budget") != policy["ceiling"]):
+        raise HTTPException(409, "临时增额与网关额度不符，请核对手工变更")
     result = GatewayKeyInfo(
         values=PolicyValues(
             rpm=raw.get("rpm_limit"),
             tpm=raw.get("tpm_limit"),
             parallel=raw.get("max_parallel_requests"),
             blocked=bool(raw.get("blocked")),
-            daily=raw.get("max_budget") if duration == "1d" and raw.get("max_budget") else None,
+            daily=policy.get("base", raw.get("max_budget"))
+            if duration == "1d" and raw.get("max_budget")
+            else None,
             aliases=raw.get("aliases") or {},
-            tags=raw.get("tags") or [],
+            tags=policy.get("tags") or [],
         ),
-        temp_amount=raw.get("temp_budget_increase"),
-        temp_until=raw.get("temp_budget_expiry"),
+        temp_amount=policy.get("amount"),
+        temp_until=policy.get("until"),
         spend=raw.get("spend") or 0,
         ceiling=raw.get("max_budget"),
         duration=duration,
         revision="",
     )
+    result._policy = policy
     result.revision = hashlib.sha256(
         json.dumps(result.model_dump(exclude={"spend"}), sort_keys=True).encode()
     ).hexdigest()
@@ -279,6 +293,8 @@ async def save(
 ) -> GatewayKeyInfo:
     token = await _token(request, session, principal, uid, True)
     prev = await _read(admin, token)
+    if (token.portal_policy or {}).get("pending"):
+        raise HTTPException(409, "上次回执待核对，请等待对账任务")
     if prev.revision != body.revision:
         raise HTTPException(409, "网关配置已经改变，请重新读取")
     v = body.values
@@ -290,7 +306,6 @@ async def save(
         ("tpm", "tpm_limit"),
         ("parallel", "max_parallel_requests"),
         ("aliases", "aliases"),
-        ("tags", "tags"),
         ("blocked", "blocked"),
     ):
         value = getattr(v, k)
@@ -315,7 +330,12 @@ async def save(
             or set(v.aliases.values()) - public.intersection(token.models)
         ):
             raise HTTPException(422, "别名只允许指向部门令牌白名单中的非实验模型")
+    policy = dict(prev._policy)
+    if v.tags != prev.values.tags:
+        policy["tags"] = v.tags
     if v.daily != prev.values.daily or v.temp is not None or v.hours is not None:
+        if prev.temp_until or policy.get("until"):
+            raise HTTPException(409, "临时额度尚未回收，不能叠加变更")
         if token.customer_org_id or not v.daily or (prev.duration not in (None, "1d")):
             raise HTTPException(422, "客户熔断额度与其他周期预算不可在此变更")
         if v.daily != prev.values.daily:
@@ -323,20 +343,28 @@ async def save(
         if v.temp is not None or v.hours is not None:
             if not v.temp or not v.hours:
                 raise HTTPException(422, "请同时填写临时增额和时长")
-            fields.update(
-                temp_budget_increase=v.temp,
-                temp_budget_expiry=(datetime.now(UTC) + timedelta(hours=v.hours)).isoformat(),
+            until = datetime.now(UTC) + timedelta(hours=v.hours)
+            policy.update(
+                amount=v.temp, until=until.isoformat(), base=v.daily, ceiling=v.daily + v.temp
             )
+            fields["max_budget"] = policy["ceiling"]
+    if policy != prev._policy:
+        token.portal_policy = policy
+        fields["metadata"] = key_metadata(token)
     try:
         if len(fields) > 1:
             await remote_call(admin, "POST", "/key/update", json=fields)
         actual = await _read(admin, token)
     except HTTPException:
+        if "metadata" in fields:
+            # 回执丢失后由对账任务回读网关。核对前禁止其他入口覆盖 metadata。
+            token.portal_policy = prev._policy | {"pending": True}
         await audit.append(
             session, actor, "key_policy.uncertain", "api_token", str(uid), note=body.note
         )
         await session.commit()
         raise
+    token.portal_policy = actual._policy
     matches = actual.values.model_dump(exclude={"temp", "hours"}) == v.model_dump(
         exclude={"temp", "hours"}
     ) and (not v.temp or actual.temp_amount == v.temp)
@@ -354,3 +382,67 @@ async def save(
     if not matches:
         raise HTTPException(409, "网关回读与提交值不同，请重新读取并核对")
     return actual
+
+
+async def reconcile_grants(
+    sessions: async_sessionmaker[AsyncSession], admin: LiteLLMAdmin, now: datetime | None = None
+) -> int:
+    """对账任务按实际状态恢复普通日限额。重复执行不会叠加额度或重置预算周期。"""
+    actor = audit.Actor(subject="system:key-policy", realm="system")
+    cutoff = (now or datetime.now(UTC)).astimezone(UTC).isoformat()
+    async with sessions() as session:
+        due = list(
+            await session.scalars(
+                select(ApiToken.id).where(
+                    ApiToken.status == TokenStatus.ACTIVE,
+                    or_(
+                        ApiToken.portal_policy["until"].astext <= cutoff,
+                        ApiToken.portal_policy["pending"].as_boolean().is_(True),
+                    ),
+                )
+            )
+        )
+    failed = 0
+    for uid in due:
+        async with sessions() as session, session.begin():
+            token = await session.get(ApiToken, uid, with_for_update=True)
+            if token is None or token.status != TokenStatus.ACTIVE:
+                continue
+            original = token.portal_policy
+            try:
+                actual = await _read(admin, token)
+                if actual.temp_until and actual.temp_until <= cutoff:
+                    base = actual.values.daily
+                    if not base:
+                        raise HTTPException(409, "未找到原始日预算")
+                    token.portal_policy = {"tags": actual.values.tags} if actual.values.tags else {}
+                    await remote_call(
+                        admin,
+                        "POST",
+                        "/key/update",
+                        json={
+                            "key": token.litellm_key_hash,
+                            "max_budget": base,
+                            "metadata": key_metadata(token),
+                        },
+                    )
+                    actual = await _read(admin, token)
+                    if actual.temp_until or actual.ceiling != base:
+                        raise HTTPException(409, "未确认额度已恢复")
+                token.portal_policy = actual._policy
+            except HTTPException:
+                token.portal_policy = original | {"pending": True}
+                failed += 1
+                await audit.append(session, actor, "key_policy.retry", "api_token", str(uid))
+                continue
+            if original != token.portal_policy:
+                await audit.append(
+                    session,
+                    actor,
+                    "key_policy.reconcile",
+                    "api_token",
+                    str(uid),
+                    before=original,
+                    after=token.portal_policy,
+                )
+    return failed

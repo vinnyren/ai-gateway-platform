@@ -132,3 +132,23 @@ async def test_hierarchy_templates_legacy_audit(
         assert any(r.action.endswith(".unconfirmed") for r in rows)
         assert any(r.action == "downstream.templates.applied" for r in rows)
         assert all(r.actor == "a" and r.note for r in rows)
+
+
+async def test_charge_scoped_and_redacted(client: httpx.AsyncClient, idp: FakeIdP) -> None:
+    admin = idp.headers("operator", ["platform_admin"])
+    body = dict(entity_id="starlink", kind="member", call_id="demo-starlink")
+    path = BASE + "/charges"
+    r = await client.post(path, json=body, headers=admin)
+    assert (
+        r.status_code == 200
+        and "redact-me" not in r.text
+        and r.headers["cache-control"] == "no-store"
+    )
+    assert r.json() == [
+        dict(model="aurora-chat", duration_ms=328, status="success", spend=0.0032, tokens=800)
+    ]
+    for diff in [dict(entity_id="elsewhere"), dict(kind="legacy")]:
+        assert (await client.post(path, json=body | diff, headers=admin)).json() == []
+    assert (
+        await client.post(path, json=body, headers=idp.customer_headers("operator"))
+    ).status_code == 403

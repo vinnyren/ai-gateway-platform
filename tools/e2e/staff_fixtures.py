@@ -317,6 +317,9 @@ async def _seed(
 
 
 def mount_staff_fixtures(app: FastAPI, headers: Headers) -> None:
+    from demo_lens import mount_gateway_fixtures
+
+    mount_gateway_fixtures(app, headers)
     mount_probe_fixtures(app, headers)
 
     @app.post("/e2e/staff/insight-pages", include_in_schema=False)

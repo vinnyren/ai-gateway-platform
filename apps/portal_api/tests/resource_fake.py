@@ -16,6 +16,7 @@ class ResourceFake:
                 "/v1/mcp/toolset",
                 "/guardrails",
                 "/config/pass_through_endpoint",
+                "/policies",
             )
         }
         self.docs["/guardrails"].append(
@@ -34,6 +35,15 @@ class ResourceFake:
         path = request.url.path
         method = request.method
         fixed = {
+            "/policies/list": {"policies": self.docs["/policies"]},
+            "/agent/daily/activity/aggregated": {
+                "metadata": {
+                    "total_api_requests": 68,
+                    "total_tokens": 10980,
+                    "total_failed_requests": 1,
+                    "total_spend": 0.32,
+                }
+            },
             "/health/readiness": {"status": "healthy"},
             "/health/backlog": {
                 "queued_requests": 0,
@@ -42,7 +52,15 @@ class ResourceFake:
                 "rejected_requests": 3,
             },
             "/health/latest": {"total_models": 6},
-            "/guardrails/usage/overview": {"totalRequests": 287, "totalBlocked": 6},
+            "/guardrails/usage/overview": {
+                "totalRequests": 287,
+                "totalBlocked": 6,
+                "rows": [
+                    dict(
+                        name="gw_safety", requestsEvaluated=80, avgLatency=12, failRate=0.02, cost=0
+                    )
+                ],
+            },
             "/v1/mcp/server/health": [],
             "/v1/mcp/tools": {"tools": []},
             "/v2/guardrails/list": {"guardrails": self.docs["/guardrails"]},
@@ -77,7 +95,9 @@ class ResourceFake:
                     result = result.replace(word["keyword"], "***")
             return httpx.Response(200, json={"response_text": result})
         for base, name in zip(
-            self.docs, ["agent_id", "server_id", "toolset_id", "guardrail_id", "id"], strict=True
+            self.docs,
+            ["agent_id", "server_id", "toolset_id", "guardrail_id", "id", "policy_id"],
+            strict=True,
         ):
             if path != base and not path.startswith(base + "/"):
                 continue

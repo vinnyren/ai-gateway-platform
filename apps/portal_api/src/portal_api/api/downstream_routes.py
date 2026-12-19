@@ -8,8 +8,8 @@ from datetime import UTC, date, datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel, ConfigDict
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from pydantic import BaseModel, ConfigDict, Field
 from redis.asyncio import Redis
 from redis.exceptions import RedisError, WatchError
 from sqlalchemy import Select, select
@@ -38,6 +38,7 @@ from portal_api.downstream import (
     Note,
     TemplateChange,
 )
+from portal_api.gateway_resources import remote_call
 from portal_api.models import ApiToken, TokenStatus
 
 
@@ -246,3 +247,80 @@ async def configure(
             raise HTTPException(409, "设置已更改，请刷新后核对") from None
         except (RedisError, ValueError):
             raise HTTPException(503, "网关接入设置写入结果未知，请先刷新核对") from None
+
+
+class CallLookup(BaseModel):
+    kind: Entity
+    entity_id: CustomerIdentifier
+    call_id: str = Field(min_length=1, max_length=160, pattern=r"^[A-Za-z0-9_:.@/+\-]+$")
+
+
+class CustomerCharge(BaseModel):
+    model: str
+    tokens: int
+    spend: float
+    duration_ms: float | None
+    status: str
+
+
+async def charges(litellm: LiteLLMDep, body: CallLookup) -> list[CustomerCharge]:
+    """请求标识可能由客户端指定，须再比对客户归属。响应按白名单构造。"""
+    data = await remote_call(litellm, "GET", "/spend/logs", params={"request_id": body.call_id})
+    if not isinstance(data, list):
+        raise HTTPException(502, "无法识别网关用量日志")
+    results = []
+    for row in data:
+        if not isinstance(row, dict) or body.call_id not in (
+            row.get("request_id"),
+            row.get("litellm_call_id"),
+        ):
+            continue
+        metadata = row.get("metadata") or {}
+        if not isinstance(metadata, dict):
+            continue
+        if body.kind == "legacy":
+            if (
+                metadata.get("user_api_key_customer_org_id")
+                or row.get("end_user") != body.entity_id
+            ):
+                continue
+        else:
+            name = "org" if body.kind == "organization" else body.kind
+            if metadata.get(f"user_api_key_customer_{name}_id") != body.entity_id:
+                continue
+        status = row.get("status")
+        results.append(
+            CustomerCharge(
+                model=str(row.get("model_group") or row.get("model") or "—")[:128],
+                tokens=row.get("total_tokens") or 0,
+                spend=row.get("spend") or 0,
+                duration_ms=row.get("request_duration_ms"),
+                status=status if status in ("success", "failure", "failed", "error") else "unknown",
+            )
+        )
+    return results
+
+
+@router.post("/charges")
+async def lookup(
+    body: CallLookup,
+    request: Request,
+    response: Response,
+    litellm: LiteLLMDep,
+    session: SessionDep,
+    principal: PrincipalDep,
+    actor: ActorDep,
+) -> list[CustomerCharge]:
+    await require(request, session, principal, None, "observability", "read")
+    response.headers["Cache-Control"] = "no-store"
+    results = await charges(litellm, body)
+    await audit.append(
+        session,
+        actor,
+        "downstream.lookup",
+        "downstream",
+        body.entity_id,
+        after={"kind": body.kind, "matches": len(results)},
+    )
+    await session.commit()
+    return results
