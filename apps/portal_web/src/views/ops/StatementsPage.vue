@@ -4,6 +4,7 @@ import { computed, ref } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 
 import { api, download, errorText, unwrap } from '../../api/client'
+import DailyClosing from './DailyClosing.vue'
 import StatementPrint from '../../StatementPrint.vue'
 import type { Schemas } from '../../api/client'
 import { formatMicros, formatTime, statusLabel } from '../../format'
@@ -88,6 +89,7 @@ const columns = [
         <label class="flex flex-col gap-1 text-sm">逾期宽限（天）<SInputNumber v-model="days" :min="0" :max="90" /></label>
       </ActionDialog>
     </div>
+    <DailyClosing v-if="can('statement:read') && can('ledger:read')" />
     <SSelect
       v-model="status"
       :items="[{ label: '未结清', value: 'issued' }, { label: '已结清', value: 'settled' }, { label: '全部', value: 'all' }]"

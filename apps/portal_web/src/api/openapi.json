@@ -2744,6 +2744,130 @@
         "title": "CheckoutOut",
         "type": "object"
       },
+      "ClosingRow": {
+        "properties": {
+          "billed": {
+            "title": "Billed",
+            "type": "integer"
+          },
+          "call_id": {
+            "title": "Call Id",
+            "type": "string"
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost"
+          },
+          "customer": {
+            "title": "Customer",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "posted": {
+            "title": "Posted",
+            "type": "integer"
+          },
+          "reference": {
+            "title": "Reference",
+            "type": "string"
+          },
+          "result": {
+            "title": "Result",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "reference",
+          "customer",
+          "model",
+          "billed",
+          "posted",
+          "cost",
+          "result",
+          "version",
+          "call_id"
+        ],
+        "title": "ClosingRow",
+        "type": "object"
+      },
+      "ClosingSummary": {
+        "properties": {
+          "absolute_delta": {
+            "title": "Absolute Delta",
+            "type": "integer"
+          },
+          "billed": {
+            "title": "Billed",
+            "type": "integer"
+          },
+          "checked": {
+            "title": "Checked",
+            "type": "integer"
+          },
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "exceptions": {
+            "title": "Exceptions",
+            "type": "integer"
+          },
+          "known_cost": {
+            "title": "Known Cost",
+            "type": "integer"
+          },
+          "missing_cost": {
+            "title": "Missing Cost",
+            "type": "integer"
+          },
+          "posted": {
+            "title": "Posted",
+            "type": "integer"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/ClosingRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "day",
+          "checked",
+          "billed",
+          "posted",
+          "known_cost",
+          "missing_cost",
+          "exceptions",
+          "absolute_delta",
+          "rows"
+        ],
+        "title": "ClosingSummary",
+        "type": "object"
+      },
       "ComplianceLevel": {
         "enum": [
           "official",
@@ -20690,6 +20814,84 @@
           }
         },
         "summary": "Usage Records"
+      }
+    },
+    "/api/v1/daily-closing": {
+      "get": {
+        "operationId": "daily_closing_api_v1_daily_closing_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "day",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "Day",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClosingSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Daily Closing"
+      }
+    },
+    "/api/v1/daily-closing.csv": {
+      "get": {
+        "operationId": "daily_export_api_v1_daily_closing_csv_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "day",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "Day",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Daily Export"
       }
     },
     "/api/v1/departments": {

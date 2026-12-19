@@ -1164,6 +1164,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/daily-closing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Daily Closing */
+        get: operations["daily_closing_api_v1_daily_closing_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/daily-closing.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Daily Export */
+        get: operations["daily_export_api_v1_daily_closing_csv_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/departments": {
         parameters: {
             query?: never;
@@ -4745,6 +4779,51 @@ export interface components {
             order: components["schemas"]["PaymentOrderOut"];
             /** Pay Url */
             pay_url: string | null;
+        };
+        /** ClosingRow */
+        ClosingRow: {
+            /** Billed */
+            billed: number;
+            /** Call Id */
+            call_id: string;
+            /** Cost */
+            cost: number | null;
+            /** Customer */
+            customer: string;
+            /** Model */
+            model: string;
+            /** Posted */
+            posted: number;
+            /** Reference */
+            reference: string;
+            /** Result */
+            result: string;
+            /** Version */
+            version: number | null;
+        };
+        /** ClosingSummary */
+        ClosingSummary: {
+            /** Absolute Delta */
+            absolute_delta: number;
+            /** Billed */
+            billed: number;
+            /** Checked */
+            checked: number;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Exceptions */
+            exceptions: number;
+            /** Known Cost */
+            known_cost: number;
+            /** Missing Cost */
+            missing_cost: number;
+            /** Posted */
+            posted: number;
+            /** Rows */
+            rows: components["schemas"]["ClosingRow"][];
         };
         /**
          * ComplianceLevel
@@ -12274,6 +12353,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UsageRecordOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    daily_closing_api_v1_daily_closing_get: {
+        parameters: {
+            query: {
+                day: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClosingSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    daily_export_api_v1_daily_closing_csv_get: {
+        parameters: {
+            query: {
+                day: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

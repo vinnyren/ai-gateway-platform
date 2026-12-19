@@ -289,3 +289,65 @@ async def test_reconcile_ledger_task_exit_code(
         await session.execute(text("SET LOCAL session_replication_role = replica"))
         await session.execute(text("UPDATE ledger_account SET balance_micros = 0"))
     assert await maintenance.reconcile_ledger(settings) == 1
+
+
+async def test_daily_reconciliation_no_netting_and_scoping(
+    sessionmaker: async_sessionmaker[AsyncSession], client: httpx.AsyncClient, idp: FakeIdP
+) -> None:
+    from datetime import datetime
+
+    from gw_contracts import ledger_store
+    from gw_domain.plans import BILLING_TZ
+    from portal_api.models import UsageRecord
+
+    now = datetime.now(BILLING_TZ)
+    org = await _org(sessionmaker, credit=100000)
+    async with sessionmaker.begin() as session:
+        for key, billed, posted in (
+            ("under", 90, 100),
+            ("over", 110, 100),
+            ("missing", 50, 0),
+            ("orphan", 0, 50),
+        ):
+            txn = (
+                await ledger_store.consume(
+                    session, org.id, 100000, posted, idempotency_key=key, actor="seed"
+                )
+                if posted
+                else None
+            )
+            if billed:
+                session.add(
+                    UsageRecord(
+                        settle_key=key,
+                        call_id="=SUM(1)",
+                        customer_org_id=org.id,
+                        token_id="id",
+                        model="chat",
+                        channel_id="demo",
+                        usage={},
+                        usage_source="reported",
+                        succeeded=True,
+                        price_tier="standard",
+                        bill_micros=billed,
+                        occurred_at=now,
+                        ledger_txn_id=txn.txn_id if txn else None,
+                    )
+                )
+    endpoint = "/api/v1/daily-closing"
+    read = idp.headers("f", ["finance"])
+    params = {"day": now.date().isoformat()}
+    assert (
+        await client.get(endpoint, headers=idp.headers("unknown", []), params=params)
+    ).status_code == 403
+    assert (
+        await client.get(endpoint, headers=read, params={"day": "2000-01-01"})
+    ).status_code == 422
+    res = await client.get(endpoint, headers=read, params=params)
+    assert res.status_code == 200, res.text
+    data = res.json()
+    assert data["billed"] == data["posted"] == 250
+    assert data["absolute_delta"] == 120 and data["exceptions"] == 4
+    assert {x["result"] for x in data["rows"]} == {"金额不符", "缺入账", "缺计量"}
+    csv = await client.get(endpoint + ".csv", headers=read, params=params)
+    assert csv.status_code == 200 and "'=SUM(1)" in csv.text
