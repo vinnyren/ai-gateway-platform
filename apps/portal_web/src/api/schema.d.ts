@@ -1304,6 +1304,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/governance/months/{month}/receipt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Acknowledge Receipt */
+        post: operations["acknowledge_receipt_api_v1_governance_months__month__receipt_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/governance/months/{month}/tolerance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Set Month Tolerance */
+        post: operations["set_month_tolerance_api_v1_governance_months__month__tolerance_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/governance/retention": {
         parameters: {
             query?: never;
@@ -2103,6 +2137,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/reports/budget-checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Budget Checks */
+        get: operations["budget_checks_api_v1_reports_budget_checks_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/budget-checks/{check_id}/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Verify Budget Check
+         * @description 重读任务对应账期的汇总。补齐后才关闭任务，停用与解封仍由预算任务执行。
+         */
+        post: operations["verify_budget_check_api_v1_reports_budget_checks__check_id__verify_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/reports/department-costs": {
         parameters: {
             query?: never;
@@ -2565,6 +2636,11 @@ export interface components {
             department: string;
             /** Department Id */
             department_id: string;
+            /**
+             * Detail Version
+             * @default
+             */
+            detail_version: string;
             /** Issue */
             issue: string | null;
             /** Missing Calls */
@@ -2813,6 +2889,47 @@ export interface components {
             /** Window */
             window: string;
         };
+        /** BudgetCheckIn */
+        BudgetCheckIn: {
+            /** Note */
+            note: string;
+        };
+        /** BudgetCheckOut */
+        BudgetCheckOut: {
+            /**
+             * Department Id
+             * Format: uuid
+             */
+            department_id: string;
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Note */
+            note: string | null;
+            period: components["schemas"]["BudgetPeriod"];
+            /** Resolved */
+            resolved: boolean;
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /** Suspended */
+            suspended: boolean;
+            /**
+             * Through
+             * Format: date
+             */
+            through: string;
+            usage: components["schemas"]["PeriodSpend"];
+        };
+        /**
+         * BudgetPeriod
+         * @description 取值即 LiteLLM budget_duration 的写法。
+         * @enum {string}
+         */
+        BudgetPeriod: "1d" | "1w" | "1mo";
         /** BudgetRequestIn */
         BudgetRequestIn: {
             /**
@@ -3494,6 +3611,25 @@ export interface components {
             /** Days */
             days: number;
         };
+        /** GroupCheck */
+        GroupCheck: {
+            /** Channel Id */
+            channel_id: string;
+            /** Department */
+            department: string;
+            /** Department Id */
+            department_id: string;
+            /** Difference Yuan */
+            difference_yuan: string | null;
+            /** Estimated Yuan */
+            estimated_yuan: string;
+            /** Invoice Yuan */
+            invoice_yuan: string | null;
+            /** Issue */
+            issue: string | null;
+            /** Lines */
+            lines: components["schemas"]["InvoiceLine"][];
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -3796,13 +3932,38 @@ export interface components {
         /** InvoiceIn */
         InvoiceIn: {
             /** Amount Yuan */
-            amount_yuan: string;
+            amount_yuan?: string | null;
+            /** Lines */
+            lines?: components["schemas"]["InvoiceLine"][];
             /** Note */
             note: string;
             /** Reference */
             reference: string;
             /** Revision */
             revision: string;
+        };
+        /** InvoiceLine */
+        InvoiceLine: {
+            /** Adjustment Reason */
+            adjustment_reason: string;
+            /** Channel Id */
+            channel_id: string;
+            /** Contract Version */
+            contract_version: string;
+            /** Currency */
+            currency: string;
+            /** Deduction */
+            deduction: string;
+            /** Department Id */
+            department_id: string;
+            /** Fx Rate */
+            fx_rate: string;
+            /** Line No */
+            line_no: string;
+            /** Original */
+            original: string;
+            /** Supplier */
+            supplier: string;
         };
         /** IssuedCustomerTokenOut */
         IssuedCustomerTokenOut: {
@@ -4257,18 +4418,26 @@ export interface components {
         MonthlyGovernance: {
             /** Allocated Yuan */
             allocated_yuan: string[];
+            /** Approval Id */
+            approval_id?: number | null;
             /** Blockers */
             blockers: string[];
             /** Computed At */
             computed_at: string | null;
             /** Coverage Percent */
             coverage_percent: string | null;
+            /** Cutoff */
+            cutoff: string | null;
+            /** Detail Version */
+            detail_version: string;
             /** Difference Percent */
             difference_percent: string | null;
             /** Difference Yuan */
             difference_yuan: string | null;
             /** Fingerprint */
             fingerprint: string;
+            /** Groups */
+            groups: components["schemas"]["GroupCheck"][];
             /** Invoice Yuan */
             invoice_yuan: string | null;
             /** Isolated Yuan */
@@ -4278,8 +4447,12 @@ export interface components {
             missing_calls: number;
             /** Month */
             month: string;
+            /** Receipt Id */
+            receipt_id?: string | null;
             /** Reference */
             reference: string | null;
+            /** Reversal Id */
+            reversal_id?: string | null;
             /** Revision */
             revision: string;
             /** Rows */
@@ -4290,11 +4463,12 @@ export interface components {
              * Stage
              * @enum {string}
              */
-            stage: "showback" | "submitted" | "disputed" | "approved" | "stale";
+            stage: "showback" | "submitted" | "disputed" | "approved" | "stale" | "posted" | "reversed";
             /** Submitted By */
             submitted_by: string | null;
             /** Timezone */
             timezone: string;
+            tolerance: components["schemas"]["Tolerance"];
             /** Total Yuan */
             total_yuan: string;
             /** Unknown Calls */
@@ -4468,6 +4642,21 @@ export interface components {
             refunded_micros: number;
             /** Status */
             status: string;
+        };
+        /** PeriodSpend */
+        PeriodSpend: {
+            /** Calls */
+            calls: number;
+            /** Computed At */
+            computed_at: string | null;
+            /** Cost Micros */
+            cost_micros: number;
+            /** Cost Missing Calls */
+            cost_missing_calls: number;
+            /** Cost Unknown Calls */
+            cost_unknown_calls: number;
+            /** Synchronized */
+            synchronized: boolean;
         };
         /** PhoneCodeIn */
         PhoneCodeIn: {
@@ -4692,6 +4881,17 @@ export interface components {
         ReasonIn: {
             /** Reason */
             reason: string;
+        };
+        /** ReceiptIn */
+        ReceiptIn: {
+            /** Note */
+            note: string;
+            /** Receipt Id */
+            receipt_id: string;
+            /** Reverses */
+            reverses?: string | null;
+            /** Revision */
+            revision: string;
         };
         /** RedeemBatchOut */
         RedeemBatchOut: {
@@ -5379,6 +5579,26 @@ export interface components {
             revoked_at: string | null;
             /** Status */
             status: string;
+        };
+        /** Tolerance */
+        Tolerance: {
+            /** Basis Points */
+            basis_points: number;
+            /** Reference */
+            reference: string;
+            /** Version */
+            version: number;
+        };
+        /** ToleranceIn */
+        ToleranceIn: {
+            /** Basis Points */
+            basis_points: number;
+            /** Note */
+            note: string;
+            /** Reference */
+            reference: string;
+            /** Revision */
+            revision: string;
         };
         /** Traffic */
         Traffic: {
@@ -8337,6 +8557,72 @@ export interface operations {
             };
         };
     };
+    acknowledge_receipt_api_v1_governance_months__month__receipt_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReceiptIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_month_tolerance_api_v1_governance_months__month__tolerance_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ToleranceIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     retention_policy_api_v1_governance_retention_get: {
         parameters: {
             query?: never;
@@ -9778,6 +10064,61 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RefundOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    budget_checks_api_v1_reports_budget_checks_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BudgetCheckOut"][];
+                };
+            };
+        };
+    };
+    verify_budget_check_api_v1_reports_budget_checks__check_id__verify_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                check_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BudgetCheckIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BudgetCheckOut"];
                 };
             };
             /** @description Validation Error */
