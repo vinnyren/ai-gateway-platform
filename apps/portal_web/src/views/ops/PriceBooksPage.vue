@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** 价目表：版本只增不改；新版本经审批后发布，并下发快照到网关（方案 P2-1）。 */
-import PointPolicyEditor from './PointPolicyEditor.vue'
+import PriceBookFields from './PriceBookFields.vue'
+import PointWalletPanel from './PointWalletPanel.vue'
 import PointReplay from './PointReplay.vue'
 import { computed, ref, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
@@ -11,7 +12,7 @@ import { formatMicros, formatTime } from '../../format'
 import ActionDialog from '../../staff/ActionDialog.vue'
 import CalibrationCard from './CalibrationCard.vue'
 import JsonView from '../../staff/JsonView.vue'
-import { parseJsonObject } from '../../staff/json'
+import { fromBook, toBook, problem } from './priceForm'
 import { useLatestPriceBook, useStaff } from '../../staff/perms'
 
 type Version = Schemas['PriceBookVersionOut']
@@ -26,14 +27,14 @@ const book = useQuery({
   enabled: computed(() => viewing.value !== null)
 })
 
-const draft = ref('')
-const parsed = computed(() => parseJsonObject(draft.value))
+const draft = ref(fromBook(null))
+const draftProblem = computed(() => problem(draft.value))
 async function requestPublish(reason: string) {
-  await unwrap(api.POST('/api/v1/price-books/publish-requests', { body: { content: parsed.value as Record<string, unknown>, reason } }))
+  await unwrap(api.POST('/api/v1/price-books/publish-requests', { body: { content: toBook(draft.value), reason } }))
 }
 
 // 试算
-const quote = ref({ model: '', channel: 'none', tier: 'standard', org: '', input: 1000, output: 1000 })
+const quote = ref({ model: '', channel: 'none', tier: 'standard', org: '', input: 1000, output: 1000, success: true, at: '' })
 const quoteResult = ref<Schemas['QuoteOut'] | null>(null)
 const quoteError = ref<string | null>(null)
 const channels = computed(() => [
@@ -54,7 +55,8 @@ async function runQuote() {
         body: {
           model: quote.value.model || null,
           channel: quote.value.channel === 'none' ? null : quote.value.channel.slice(8),
-          tier: quote.value.tier,
+          tier: quote.value.tier, succeeded: quote.value.success,
+          started_at: quote.value.at ? new Date(quote.value.at + ':00+08:00').toISOString() : null,
           customer_org_id: quote.value.org.trim() || null,
           usage: { input_tokens: quote.value.input, output_tokens: quote.value.output, cache_read_tokens: 0, cache_write_tokens: 0, reasoning_tokens: 0 }
         }
@@ -90,13 +92,14 @@ const columns = [
         variant="solid"
         title="提交价目表新版本"
         description="以当前版本为底稿修改；提交后需另一位有审批权限的同事批准。"
-        :ready="parsed !== null"
+        :ready="!draftProblem"
+        :disabled="versions.isPending.value || (latest !== null && !content)"
         :action="requestPublish"
-        @open="draft = JSON.stringify(content ?? { tiers: { standard: 1000000 }, models: {} }, null, 2)"
+        @open="draft = fromBook(content)"
       >
-        <PointPolicyEditor v-model="draft" />
-        <STextarea v-model="draft" class="font-mono" :autosize="{ minRows: 12, maxRows: 24 }" aria-label="价目表 JSON" />
-        <span v-if="parsed === null" class="text-xs text-destructive">不是合法的 JSON 对象</span>
+        <p class="text-sm">底稿版本 {{ latest ? 'v'+latest : '首版' }}。将发布 {{ draft.models.length }} 个模型、{{ draft.channels.length }} 条渠道成本、{{ draft.exclusive.length }} 条专属价。</p>
+        <PriceBookFields v-model="draft" />
+        <span v-if="draftProblem" class="text-xs text-destructive">{{ draftProblem }}</span>
       </ActionDialog>
     </div>
     <SAlert v-if="versions.isError.value" color="destructive" :description="errorText(versions.error.value)" />
@@ -116,6 +119,10 @@ const columns = [
         <SInput v-model="quote.org" placeholder="客户组织 ID（专属价，选填）" class="w-72" aria-label="客户组织 ID" />
         <label class="flex flex-col gap-1 text-xs">输入 token<SInputNumber v-model="quote.input" :min="0" class="w-32" /></label>
         <label class="flex flex-col gap-1 text-xs">输出 token<SInputNumber v-model="quote.output" :min="0" class="w-32" /></label>
+        <label class="flex flex-col gap-1 text-xs">请求时间（北京）
+          <input v-model="quote.at" type="datetime-local" class="p-2 rounded bg-muted" />
+        </label>
+        <label class="flex gap-1 p-2 text-xs"><input v-model="quote.success" type="checkbox" />请求成功</label>
         <SButton type="submit" :disabled="!quote.model">试算</SButton>
       </form>
       <SAlert v-if="quoteError" class="mt-3" color="destructive" :description="quoteError" />
@@ -123,10 +130,15 @@ const columns = [
         售价 {{ quoteResult.sell_micros == null ? '—' : formatMicros(quoteResult.sell_micros) }}，成本
         {{ quoteResult.cost_micros == null ? '—' : formatMicros(quoteResult.cost_micros) }}（v{{ quoteResult.version }}）
         <p v-if="quoteResult.points" class="text-muted-foreground mt-2">影子计价 {{ quoteResult.points.exact }} 点，舍入后 {{ quoteResult.points.charged }} 点，尾差 {{ quoteResult.points.residue }} 点。</p>
+        <p v-if="quoteResult.points">每元 {{ quoteResult.points.points_per_yuan }} 点 · 叠加倍率 {{ quoteResult.points.factors_ppm.map(n => n / 1e6).join(' × ') }}
+          <span v-if="quoteResult.points.matched_rules.length"> · 命中第 {{ quoteResult.points.matched_rules.join('、') }} 条规则</span>
+          <strong v-if="quoteResult.points.bounded">（合计倍率已限制在 0.1 至 10）</strong>
+        </p>
       </div>
     </SCard>
 
     <PointReplay v-if="latest !== null && can('ledger:read')" :versions="(versions.data.value ?? []).map(row => row.version)" :latest="latest" />
+    <PointWalletPanel v-if="latest !== null && can('ledger:read') && can('customer_org:read')" :models="models" :writable="can('ledger:adjust_request')" />
     <CalibrationCard v-if="latest !== null" :key="latest" :version="latest" />
     <SDrawer
       :open="viewing !== null"

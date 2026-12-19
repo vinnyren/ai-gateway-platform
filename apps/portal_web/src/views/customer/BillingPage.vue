@@ -9,6 +9,7 @@ import StatementPrint from '../../StatementPrint.vue'
 import type { Schemas } from '../../api/client'
 import { useOrg } from '../../composables/org'
 import { formatMicros, formatTime, parseYuan, statusLabel } from '../../format'
+import PointWalletPanel from '../ops/PointWalletPanel.vue'
 import RefundCard from './RefundCard.vue'
 
 type Order = Schemas['PaymentOrderOut']
@@ -204,6 +205,7 @@ const firstError = computed(() =>
 <template>
   <section class="flex flex-col gap-4">
     <h1 class="text-xl font-semibold">充值与账单</h1>
+    <PointWalletPanel v-if="orgId" :key="orgId" :org-id="orgId" />
     <SAlert v-if="firstError" color="destructive" :description="errorText(firstError)" />
     <SAlert v-if="redeem.isSuccess.value" color="success" :description="`兑换成功，${formatMicros(redeem.data.value?.amount_micros ?? 0)} 已入账。`" />
     <SAlert v-if="transfer.isSuccess.value" color="success" description="转账回单已提交，财务核实到账后入账。" />
