@@ -10,7 +10,7 @@
 
 ## 用量数据升级
 
-部署门户前将 PostgreSQL 升级至 0030 或后续版本。0029 新增只追加的 `governance_invoice_line` 与 `governance_receipt`，旧总额清单须重新核对。0030 新增保全范围和轨迹快照。切换前暂停旧版清理和归档任务，确认门户、任务镜像和归档 worker 均升级后再恢复。旧版任务无法识别保全。
+部署门户前将 PostgreSQL 升级至 0031 或后续版本。0029 新增只追加的 `governance_invoice_line` 与 `governance_receipt`，旧总额清单须重新核对。0031 新增保全范围和轨迹快照。切换前暂停旧版清理和归档任务，确认门户、任务镜像和归档 worker 均升级后再恢复。旧版任务无法识别保全。
 
 执行现有的 `python -m portal_worker migrate-clickhouse`，核实各副本上 `usage_event`、`usage_event_archiving` 有 `cost_reported`，`usage_daily` 有迁移 0013 添加的 `cost_missing_calls Nullable(UInt64)`。再更新用量写入及日汇总 worker 和门户服务。核对 `WORKER_REPORT_TIMEZONE` 和 `PORTAL_REPORT_TIMEZONE` 一致。
 

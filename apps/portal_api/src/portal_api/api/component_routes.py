@@ -11,6 +11,7 @@ import httpx
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel
 from sqlalchemy import select, text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from gw_contracts import price_snapshot, valkey
 from gw_contracts.clickhouse_migrate import migrations
@@ -19,6 +20,7 @@ from portal_api import audit, channels, price_book
 from portal_api.api.deps import ActorDep, PrincipalDep, SessionDep, require
 from portal_api.auth import STAFF_REALM
 from portal_api.models import Base, Channel, ChannelStatus
+from portal_api.release_models import ReleaseBinding
 from portal_api.settings import Settings
 
 router = APIRouter(prefix="/api/v1/integrations")
@@ -39,8 +41,11 @@ def _version(value: object) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, default=str).encode()).hexdigest()[:12]
 
 
-def deployment_versions(
-    local: list[Channel], remote: list[dict[str, Any]], book: PriceBook | None
+async def deployment_versions(
+    session: AsyncSession,
+    local: list[Channel],
+    remote: list[dict[str, Any]],
+    book: PriceBook | None,
 ) -> tuple[str, str]:
     """只比较受管字段。密钥与网关生成的属性永远不进入摘要。"""
     deployed = {
@@ -48,6 +53,7 @@ def deployment_versions(
         for item in remote
         if (item.get("model_info") or {}).get("id")
     }
+    bindings = {item.channel_id: item for item in await session.scalars(select(ReleaseBinding))}
     expected = {}
     actual: dict[str, object] = {}
     for channel in local:
@@ -58,6 +64,8 @@ def deployment_versions(
         config = channels.desired_deployment(
             channel, None, book.cost_rule(channel.name) if book else None
         )
+        if binding := bindings.get(channel.id):
+            await channels.release_deployment(session, channel, binding, config)
         fields = {k: v for k, v in config.litellm_params.items() if k != "api_key"}
         expected[channel.name] = [config.model_name, fields, config.model_info]
         observed = deployed.get(channel.name)
@@ -67,7 +75,11 @@ def deployment_versions(
             actual[channel.name] = [
                 observed.get("model_name"),
                 {k: params.get(k) for k in fields},
-                {k: info.get(k) for k in config.model_info},
+                {
+                    k: info.get(k)
+                    for k in set(config.model_info)
+                    | {key for key in info if key.startswith("gw_") and info[key] is not None}
+                },
             ]
     return _version(expected), _version(actual)
 
@@ -125,7 +137,9 @@ async def checks(
             await client.aclose()
 
     async def deployments() -> tuple[str, str]:
-        return deployment_versions(local, await state.litellm.list_deployments(), book)
+        return await deployment_versions(
+            session, local, await state.litellm.list_deployments(), book
+        )
 
     async def issuers() -> tuple[str, str]:
         return str(1 + bool(config.oidc_customer_issuer)), str(

@@ -13,8 +13,9 @@ export function buttonCoverage(): Plugin {
       if (file.startsWith('ui/')) return
       let code = source.replace(/<(button|SButton|ActionDialog)\b/g, (start, tag, offset) => {
         const line = source.slice(0, offset).split('\n').length
-        const name = `${file}:${line}:${tag}`
-        if (entries.includes(name)) throw new Error('同一行有多个按钮，需拆分 ' + name)
+        const column = offset - source.lastIndexOf('\n', offset)
+        const name = `${file}:${line}:${tag}@${column}`
+        if (entries.includes(name)) throw new Error('按钮位置重复 ' + name)
         entries.push(name)
         return `${start} data-gw-control="${name}"`
       })
