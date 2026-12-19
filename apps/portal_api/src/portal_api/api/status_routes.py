@@ -32,6 +32,11 @@ class Publish(Bulletin):
     revision: int = Field(ge=0)
 
 
+class StoredEvent(BaseModel):
+    revision: int
+    bulletin: Bulletin
+
+
 class PublicEvent(Bulletin):
     published_at: datetime
 
@@ -52,12 +57,10 @@ async def current(session: SessionDep) -> tuple[int, list[PublicEvent]]:
             .limit(50)
         )
     ).all()
+    records = [(StoredEvent.model_validate(data), stamp) for data, stamp in events]
     return (
-        int(events[0][0]["revision"]) if events else 0,
-        [
-            PublicEvent.model_validate(dict(row[0]["bulletin"], published_at=row[1]))
-            for row in events
-        ],
+        records[0][0].revision if records else 0,
+        [PublicEvent(published_at=stamp, **item.bulletin.model_dump()) for item, stamp in records],
     )
 
 

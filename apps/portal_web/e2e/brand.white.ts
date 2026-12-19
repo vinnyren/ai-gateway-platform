@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { button, login } from './staff-helpers'
+import { button, login, row } from './staff-helpers'
 
 test('白牌品牌色、链接、员工后台、内控关闭和留存状态', async ({ page, request }) => {
   const config = await (await request.get('/api/v1/web-config')).json()
@@ -40,7 +40,7 @@ test('白牌品牌色、链接、员工后台、内控关闭和留存状态', as
     await expect(page).toHaveURL('/models')
   }
   await login(page, 'admin', '/admin/runtime')
-  await expect(page.getByText('到期内容销毁')).toBeVisible()
+  await expect(row(page,'到期内容销毁')).toBeVisible()
   await expect(page.getByRole('link', { name: '部门', exact: true })).toHaveCount(0)
   await expect(page.locator('nav a[href="/admin/governance"]')).toHaveCount(0)
   await expect(page.getByText('员工账号同步')).toHaveCount(0)

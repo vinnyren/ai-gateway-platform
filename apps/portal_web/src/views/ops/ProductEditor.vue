@@ -15,14 +15,18 @@ const { can, me }=useStaff()
 const caps:Record<Capability,string>={chat:'对话',vision:'图像理解',tools:'工具调用',reasoning:'深度思考',json:'结构化输出',embedding:'向量',audio:'语音',rerank:'重排'}
 const kinds = {single:'单模型',bundle:'组合模型',plan:'订阅套餐'}
 const modeLabels:Record<string,string>={chat:'对话',embedding:'向量',rerank:'重排'}
-const clone=(x:Spec):Spec=>({...x,members:[...(x.members??[])],languages:[...(x.languages??[])],fallback:[...(x.fallback??[])],
+const clone=(x:Spec):Spec=>({...x,inputs:[...(x.inputs??[])],outputs:[...(x.outputs??[])],members:[...(x.members??[])],languages:[...(x.languages??[])],fallback:[...(x.fallback??[])],
   listing:{...x.listing,capabilities:[...(x.listing.capabilities??[])]}})
 function initial():Spec {
   const {draft,live,feeds,model}=props.line
   if (draft || live) return clone((draft||live)!)
   const m=props.material
   const mode=feeds?.[0]?.mode ?? 'chat'
-  return {kind:'single', members:[], combination:'router',languages:['zh'], plan_code:'',fallback:['block'],
+  const inputs:Spec['inputs']=['text']
+  if(mode==='rerank')inputs.push('documents')
+  if(m?.capabilities?.includes('vision'))inputs.push('image')
+  if(m?.capabilities?.includes('audio'))inputs.push('audio')
+  return {kind:'single', inputs,outputs:[mode==='rerank'?'scores':mode==='embedding'?'vector':'text'], members:[], combination:'router',languages:['zh'], plan_code:'',fallback:['block'],
     listing:{display_name:m?.display_name ?? model, vendor:m?.vendor??'', description:m?.description??'',
       sort_order:m?.sort_order??0,hidden:false,context_tokens:m?.context_tokens??feeds?.[0]?.limits??null,
       capabilities:(m?.capabilities?.length?m.capabilities:[mode]) as Capability[]},
@@ -113,14 +117,20 @@ async function direct(action:'check'|'save') {
               <label>声明最大输出（Token）<input type="number" min="1" v-model.number="form.max_output" placeholder="不额外声明"/></label>
             </div>
             <p>供接入方选择模型。实际请求上限由部署和网关策略限制，不能超过最小渠道上限。</p>
+            <h3>输入模态</h3>
+            <div class="options"><label v-for="(title,k) in {text:'文本',image:'图片',audio:'音频',documents:'文档列表'}" :key="k"><input type="checkbox" v-model="form.inputs" :value="k" :aria-label="'输入'+title"/>{{title}}</label></div>
+            <h3>输出模态</h3>
+            <div class="options"><label v-for="(title,k) in {text:'文本',audio:'音频',vector:'向量',scores:'相关性评分'}" :key="k"><input type="checkbox" v-model="form.outputs" :value="k" :aria-label="'输出'+title"/>{{title}}</label></div>
+            <p>按已验证协议声明。向量接口接收文本并返回向量，重排接口接收查询和文档并返回评分。多模态对话需要同时勾选相应能力。</p>
             <h3>支持语言</h3>
             <div class="options"><label v-for="(title,k) in {zh:'中文',en:'英语',ja:'日语',multilingual:'多语言'}" :key="k"><input type="checkbox" v-model="form.languages" :value="k"/>{{title}}</label></div>
           </template>
           <template v-else-if="active===1">
             <h3>供给与验真</h3>
-            <p>核查当前别名及成员的所有启用渠道。内部实验不会进入候选。试跑须在 7 天内完成，对话渠道还需正式验真基线和通过的全量报告。</p>
+            <p>核查当前别名及成员的所有启用渠道。内部实验不会进入候选。试跑须使用当前价目且在 7 天内完成，对话渠道还需正式验真基线和通过的全量报告。</p>
             <div v-for="feed in allFeeds" :key="feed.channel" class="feed">
               <strong>{{feed.channel}}</strong> · {{modeLabels[feed.mode]??feed.mode}} · {{feed.version}}
+              <p>上游上下文 {{feed.limits??'未申报'}} · {{feed.kind==='large_chat'?'大模型':feed.kind==='small_chat'?'小模型':modeLabels[feed.mode]}}</p>
               <p :class="{warn:feed.status!=='ready'}">{{feed.reason}}</p>
             </div>
             <p v-if="!allFeeds.length" class="warn">暂无启用渠道。请先配置同名渠道并验证调用。</p>

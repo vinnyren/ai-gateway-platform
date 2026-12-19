@@ -1210,6 +1210,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/customer-orgs/{org_id}/point-wallet/refill": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Refill State */
+        get: operations["refill_state_api_v1_customer_orgs__org_id__point_wallet_refill_get"];
+        /** Refill Config */
+        put: operations["refill_config_api_v1_customer_orgs__org_id__point_wallet_refill_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/customer-orgs/{org_id}/price-tier": {
         parameters: {
             query?: never;
@@ -8302,6 +8320,8 @@ export interface components {
              * @default false
              */
             exclusive: boolean;
+            /** Inputs */
+            inputs?: string[];
             /** Languages */
             languages?: string[];
             /** Max Documents */
@@ -8313,6 +8333,8 @@ export interface components {
             /** Model */
             model: string;
             model_kind: components["schemas"]["ModelKind"] | null;
+            /** Outputs */
+            outputs?: string[];
             /** Plan Code */
             plan_code?: string | null;
             price: components["schemas"]["SellPriceOut"];
@@ -9708,6 +9730,8 @@ export interface components {
              *     ]
              */
             fallback: ("pack" | "points" | "block")[];
+            /** Inputs */
+            inputs?: ("text" | "image" | "audio" | "documents")[];
             /**
              * Kind
              * @default single
@@ -9726,6 +9750,8 @@ export interface components {
              * @default
              */
             migration: string;
+            /** Outputs */
+            outputs?: ("text" | "audio" | "vector" | "scores")[];
             /**
              * Plan Code
              * @default
@@ -10016,6 +10042,40 @@ export interface components {
         ReferenceIn: {
             /** Bank Reference */
             bank_reference: string;
+        };
+        /** RefillRule */
+        RefillRule: {
+            /** Amount */
+            amount: number;
+            /** Daily */
+            daily: number;
+            /** Enabled */
+            enabled: boolean;
+            /** Revision */
+            revision: number;
+            /** Threshold */
+            threshold: number;
+            /** Version */
+            version: number;
+        };
+        /** RefillState */
+        RefillState: {
+            /** Amount */
+            amount: number;
+            /** Checked At */
+            checked_at: string | null;
+            /** Daily */
+            daily: number;
+            /** Enabled */
+            enabled: boolean;
+            /** Outcome */
+            outcome: string | null;
+            /** Revision */
+            revision: number;
+            /** Threshold */
+            threshold: number;
+            /** Version */
+            version: number;
         };
         /**
          * RefundBankAccountOut
@@ -14379,6 +14439,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PointCheck"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    refill_state_api_v1_customer_orgs__org_id__point_wallet_refill_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefillState"] | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    refill_config_api_v1_customer_orgs__org_id__point_wallet_refill_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RefillRule"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefillState"];
                 };
             };
             /** @description Validation Error */

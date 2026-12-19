@@ -77,3 +77,31 @@ async def test_staff_trial_permissions_refund_expiry_and_monitoring(
     assert isinstance(app, FastAPI)
     app.state.settings.env = "prod"
     assert (await client.post(f"{path}/orders", headers=fin, json=gift)).status_code == 403
+
+
+async def test_refill_scope_limits_stale_and_disable(
+    client: httpx.AsyncClient, idp: FakeIdP, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    ops = idp.headers("ops", ["operations"])
+    org = await _opened(
+        client, idp, {"ops": ops, "compliance": idp.headers("cmp", ["compliance"])}, sessionmaker
+    )
+    await _publish(client, ops, idp.headers("fin", ["finance"]), _content())
+    path = f"/api/v1/customer-orgs/{org['id']}/point-wallet/refill"
+    alice = idp.customer_headers("alice")
+    rule = dict(version=1, enabled=True, threshold=5000, amount=1000, daily=1000, revision=0)
+    assert (
+        await client.put(path, headers=idp.customer_headers("bob"), json=rule)
+    ).status_code == 403
+    assert (await client.put(path, headers=alice, json=rule | {"daily": 999})).status_code == 422
+    res = await client.put(path, headers=alice, json=rule)
+    assert res.status_code == 200, res.text
+    assert "模拟补充" in res.json()["outcome"]
+    assert (await client.put(path, headers=alice, json=rule)).status_code == 409
+    again = await client.put(path, headers=alice, json=rule | {"revision": 1})
+    assert "已达当日" in again.json()["outcome"]
+    off = await client.put(path, headers=alice, json=rule | {"revision": 2, "enabled": False})
+    assert not off.json()["enabled"]
+    assert (
+        len((await client.get(path.removesuffix("/refill"), headers=alice)).json()["batches"]) == 1
+    )

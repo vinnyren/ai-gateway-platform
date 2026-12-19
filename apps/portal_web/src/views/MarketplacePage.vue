@@ -37,6 +37,8 @@ const market = useQuery({
       : unwrap(api.GET('/api/v1/marketplace'))
 })
 
+const media:Record<string,string>={text:'文本',image:'图片',audio:'音频',documents:'文档列表',vector:'向量',scores:'相关性评分'}
+const langs:Record<string,string>={zh:'中文',en:'英语',ja:'日语',multilingual:'多语言'}
 const keyword = ref('')
 const capability = ref('')
 const inputs = ref<number | null>(1000)
@@ -227,6 +229,8 @@ const quoted = computed(() =>
           </button>
           <p v-if="m.announcement">{{ m.announcement }}</p>
           <small v-if="m.members?.length">成员模型 {{ m.members.join('、') }}</small>
+          <small v-if="m.inputs?.length">输入 {{m.inputs.map(k=>media[k]).join('、')}} → 输出 {{m.outputs?.map(k=>media[k]).join('、')}}</small>
+          <small v-if="m.languages?.length">支持 {{m.languages.map(k=>langs[k]).join('、')}}</small>
           <small v-if="m.max_output">最大输出 {{ m.max_output }} Token</small>
           <a v-if="m.documentation?.startsWith('https://')" :href="m.documentation" target="_blank" rel="noopener noreferrer">查看接入文档 ↗</a>
           <small v-if="m.model_kind">{{ kindLabels[m.model_kind] }} · {{ modelPath(m.model_kind) }}</small>

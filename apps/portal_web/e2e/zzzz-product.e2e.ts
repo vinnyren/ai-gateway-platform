@@ -16,6 +16,11 @@ test('上架资料、成员、真实准入检查、撤回、驳回、双人发�
   await select(page,'配置上架')
   await page.getByLabel('厂商',{exact:true}).fill('模拟向量厂商')
   await page.getByLabel('展示名称').fill('验证检索')
+  await expect(page.getByLabel('输入文本',{exact:true})).toBeChecked()
+  await page.getByLabel('输出向量').uncheck()
+  await button(page,'检查配置').click()
+  await expect(page.getByText('向量模型须设置文本输入和向量输出')).toBeVisible()
+  await page.getByLabel('输出向量').check()
   await page.getByLabel('组合模型',{exact:true}).check()
   await expect(page.getByLabel('组合方式')).toBeVisible()
   await page.getByLabel('订阅套餐',{exact:true}).check()
@@ -48,6 +53,8 @@ test('上架资料、成员、真实准入检查、撤回、驳回、双人发�
   }
   const inMarket=async()=> (await (await request.get('/api/v1/marketplace')).json()).models.some((m:{model:string})=>m.model===model)
   expect(await inMarket()).toBeTruthy()
+  const market=(await (await request.get('/api/v1/marketplace')).json()).models
+  expect(market.find((m:{model:string})=>m.model===model)).toMatchObject({inputs:['text'],outputs:['vector']})
   await page.getByRole('button',{name:/发布范围/}).click()
   await page.getByLabel('存量迁移方案').fill('通知使用方，保留已有凭证')
   await submit(await open(page,'下架商品'),'测试期结束')

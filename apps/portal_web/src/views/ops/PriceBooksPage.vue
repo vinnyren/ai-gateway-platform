@@ -78,8 +78,8 @@ const columns = [
 </script>
 
 <template>
-  <section class="flex flex-col gap-4">
-    <div class="flex items-start justify-between gap-4">
+  <section class="flex flex-col gap-4 min-w-0 price-page">
+    <div class="flex flex-wrap items-start justify-between gap-4">
       <div>
         <h1 class="text-xl font-semibold">价目表</h1>
         <p class="text-sm text-muted-foreground">
@@ -153,3 +153,7 @@ const columns = [
     </SDrawer>
   </section>
 </template>
+<style scoped>
+.price-page > * { min-width:0; max-width:100% }
+.price-page :deep(select) {max-width:100%;text-overflow:ellipsis}
+</style>

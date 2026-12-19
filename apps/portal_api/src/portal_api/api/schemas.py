@@ -732,6 +732,8 @@ class SellPriceOut(BaseModel):
 
 
 class MarketplaceModelOut(BaseModel):
+    inputs: list[str] = Field(default_factory=list)
+    outputs: list[str] = Field(default_factory=list)
     product_kind: str | None = None
     release_version: str | None = None
     announcement: str | None = None

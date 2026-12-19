@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PointRefill from '../customer/PointRefill.vue'
 import { computed, ref, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { api, errorText, unwrap, type Schemas } from '../../api/client'
@@ -6,7 +7,7 @@ import { formatMicros, formatTime } from '../../format'
 
 type Command = Schemas['PointCommand']
 type Batch = Schemas['Batch']
-const props = defineProps<{ orgId?: string; models?: string[]; writable?: boolean }>()
+const props = defineProps<{ canRefill?:boolean; orgId?: string; models?: string[]; writable?: boolean }>()
 const chosen = ref('')
 const org = computed(() => props.orgId || chosen.value)
 const orgs = useQuery({
@@ -151,6 +152,7 @@ async function reconcile() {
 }
 </script>
 <template>
+  <PointRefill v-if="canRefill&&orgId&&state?.trial_enabled&&state.current_version" :org-id="orgId" :version="state.current_version" @changed="load()" />
   <section v-if="!orgId || state?.transactions.length || error" aria-label="点点账户" class="wallet work-panel p-5">
     <div class="flex items-center flex-wrap gap-2">
       <h2 class="font-semibold text-base mr-auto">点点账户 · 本地试运行</h2>
@@ -231,12 +233,13 @@ async function reconcile() {
   </section>
 </template>
 <style scoped>
-.wallet { display:grid;gap:14px;font-size:13px;min-width:0;overflow-wrap:anywhere }
+.wallet { display:grid;grid-template-columns:minmax(0,1fr);gap:14px;font-size:13px;min-width:0;overflow-wrap:anywhere }
 .balances,.fields {display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr));align-items:end;min-width:0}
 .balances {padding:14px;border-block:1px solid var(--line,hsl(var(--border)))}
 .balances b {display:block;font-size:18px;margin:4px 0}
 .balances span,.line span {color:hsl(var(--muted-foreground))}
 select,input {display:block;min-width:0;max-width:100%;padding:6px;border-radius:6px;border:1px solid hsl(var(--input));background:hsl(var(--background))}
+label, .wallet > * {min-width:0;max-width:100%}
 label select,label input {width:100%;margin-top:4px}
 summary {cursor:pointer;font-weight:500}
 .line {display:flex;gap:6px 14px;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid hsl(var(--border))}

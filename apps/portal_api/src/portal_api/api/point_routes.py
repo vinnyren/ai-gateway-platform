@@ -236,3 +236,79 @@ async def check_points(
     )
     await session.commit()
     return check
+
+
+class RefillRule(BaseModel, extra="forbid"):
+    enabled: bool
+    revision: int = Field(ge=0)
+    version: int = Field(ge=1)
+    threshold: int = Field(gt=0, le=10**8, strict=True)
+    amount: int = Field(gt=0, le=10**7, strict=True)
+    daily: int = Field(gt=0, le=10**8, strict=True)
+
+
+class RefillState(RefillRule):
+    checked_at: datetime | None
+    outcome: str | None
+
+
+@router.get("/refill")
+async def refill_state(
+    org_id: uuid.UUID, request: Request, session: SessionDep, principal: PrincipalDep
+) -> RefillState | None:
+    await require_org(request, session, principal, org_id, "ledger", "read")
+    if not _enabled(request):
+        return None
+    row = (
+        await session.execute(text("SELECT * FROM point_refill WHERE org=:org"), {"org": org_id})
+    ).first()
+    return RefillState.model_validate(row, from_attributes=True) if row else None
+
+
+@router.put("/refill")
+async def refill_config(
+    org_id: uuid.UUID,
+    body: RefillRule,
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    actor: ActorDep,
+) -> RefillState:
+    from portal_api import point_refill
+
+    roles = await require_org(request, session, principal, org_id, "plan", "purchase")
+    if "org_admin" not in roles or not _enabled(request):
+        raise HTTPException(403, "仅试运行客户管理员可设置自动补点")
+    if body.daily < body.amount:
+        raise HTTPException(422, "每日上限不得小于单次补充")
+    await point_store.lock(session, org_id)
+    current = await latest(session)
+    if not current or (body.enabled and current.version != body.version):
+        raise HTTPException(409, "价目已更新，请重新确认")
+    prior = await refill_state(org_id, request, session, principal)
+    if (prior.revision if prior else 0) != body.revision:
+        raise HTTPException(409, "策略已被修改，请刷新")
+    await session.execute(
+        text("""
+        INSERT INTO point_refill(org,revision,version,enabled,threshold,amount,daily)
+        VALUES (:org,:revision+1,:version,:enabled,:threshold,:amount,:daily)
+        ON CONFLICT(org) DO UPDATE SET revision=EXCLUDED.revision,version=EXCLUDED.version,
+            enabled=EXCLUDED.enabled,threshold=EXCLUDED.threshold,amount=EXCLUDED.amount,
+            daily=EXCLUDED.daily,outcome=NULL,checked_at=NULL
+    """),
+        {"org": org_id, **body.model_dump()},
+    )
+    await point_refill.evaluate(session, org_id, datetime.now(UTC))
+    result = await refill_state(org_id, request, session, principal)
+    assert result
+    await audit.append(
+        session,
+        actor,
+        "points.refill",
+        "customer_org",
+        str(org_id),
+        before=prior.model_dump(mode="json") if prior else None,
+        after=result.model_dump(mode="json"),
+    )
+    await session.commit()
+    return result

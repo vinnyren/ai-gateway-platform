@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed,ref } from 'vue'
 import { pageGuides } from './pageGuides'
 const props=defineProps<{path:string}>()
+const open=ref(false)
 const guide=computed(()=>pageGuides[props.path.replace(/^\/admin\//,'')])
 </script>
 <template>
-  <details v-if="guide" class="help">
+  <details v-if="guide" class="help" @toggle="open=($event.target as HTMLDetailsElement).open">
     <summary>操作说明</summary>
-    <div>
+    <div v-if="open">
       <section><strong>如何操作</strong><p>{{guide[0]}}</p></section>
       <section><strong>影响与核对</strong><p>{{guide[1]}}</p></section>
     </div>

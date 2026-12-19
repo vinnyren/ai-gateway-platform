@@ -38,6 +38,12 @@ class ProductSpec(BaseModel):
     documentation: str = Field(default="", max_length=500)
     price_version: int = Field(ge=0)
     max_output: int | None = Field(default=None, ge=1, le=10000000)
+    inputs: list[Literal["text", "image", "audio", "documents"]] = Field(
+        default_factory=lambda: ["text"], max_length=4
+    )
+    outputs: list[Literal["text", "audio", "vector", "scores"]] = Field(
+        default_factory=lambda: ["text"], max_length=4
+    )
     languages: list[Literal["zh", "en", "ja", "multilingual"]] = Field(
         default_factory=list, max_length=4
     )
@@ -171,6 +177,28 @@ def checks(desk: ProductDesk, model: str, spec: ProductSpec) -> list[str]:
         or not spec.listing.vendor.strip()
     ):
         issues.append("展示名称、厂商为必填项，发布时不可隐藏")
+    inputs, outputs = set(spec.inputs), set(spec.outputs)
+    caps = set(spec.listing.capabilities)
+    if len(inputs) != len(spec.inputs) or len(outputs) != len(spec.outputs):
+        issues.append("输入和输出模态不可重复")
+    if "embedding" in caps:
+        if inputs != {"text"} or outputs != {"vector"}:
+            issues.append("向量模型须设置文本输入和向量输出")
+    elif "rerank" in caps:
+        if inputs != {"text", "documents"} or outputs != {"scores"}:
+            issues.append("重排须设置查询文本、文档列表输入和相关性评分输出")
+    else:
+        if (
+            "text" not in inputs
+            or "text" not in outputs
+            or "documents" in inputs
+            or outputs - {"text", "audio"}
+        ):
+            issues.append("对话模型需要文本输入和输出，不可声明重排或向量协议")
+        if ("image" in inputs) != ("vision" in caps):
+            issues.append("图片输入和图像理解需同时设置")
+        if ("audio" in inputs | outputs) != ("audio" in caps):
+            issues.append("音频模态和语音能力需同时设置")
     if not spec.listing.capabilities:
         issues.append("请声明模型能力")
     if not spec.contract_ref:

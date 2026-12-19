@@ -8,11 +8,16 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from gw_contracts import point_store
 from gw_domain.plans import BILLING_TZ
+from portal_api import point_refill
 
 
 async def run(engine: AsyncEngine, now: datetime) -> int:
     async with engine.connect() as db:
-        orgs = list(await db.scalars(text("SELECT DISTINCT org FROM point_txn")))
+        orgs = list(
+            await db.scalars(
+                text("SELECT org FROM point_txn UNION SELECT org FROM point_refill WHERE enabled")
+            )
+        )
     differences = 0
     for org in orgs:
         async with engine.begin() as db:
@@ -21,6 +26,7 @@ async def run(engine: AsyncEngine, now: datetime) -> int:
                 differences += len(report.discrepancies)
                 continue
             await point_store.expire(db, org, now)
+            await point_refill.evaluate(db, org, now)
             for b in await point_store.batches(db, org):
                 if (
                     b.source == "plan"

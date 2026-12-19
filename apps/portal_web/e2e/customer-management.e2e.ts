@@ -17,7 +17,7 @@ test('门户组织、成员、团队、财务预算和版本审计', async ({ pa
   await org.getByLabel('管理员登录账号 ID').fill('owner-' + tag)
   await submit(org, '创建客户档案')
   await expect(row(page, '组织负责人')).toBeVisible()
-  await expect(page.getByText(/仅站内观测/)).toBeVisible()
+  await expect(page.getByText(/仅站内观测/).filter({visible:true})).toBeVisible()
   await button(page, '刷新').click()
   await button(page, '团队').click()
   const team = await open(page, '新建团队')

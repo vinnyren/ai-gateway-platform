@@ -11322,6 +11322,13 @@
             "title": "Exclusive",
             "type": "boolean"
           },
+          "inputs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Inputs",
+            "type": "array"
+          },
           "languages": {
             "items": {
               "type": "string"
@@ -11371,6 +11378,13 @@
                 "type": "null"
               }
             ]
+          },
+          "outputs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Outputs",
+            "type": "array"
           },
           "plan_code": {
             "anyOf": [
@@ -15196,6 +15210,20 @@
             "title": "Fallback",
             "type": "array"
           },
+          "inputs": {
+            "items": {
+              "enum": [
+                "text",
+                "image",
+                "audio",
+                "documents"
+              ],
+              "type": "string"
+            },
+            "maxItems": 4,
+            "title": "Inputs",
+            "type": "array"
+          },
           "kind": {
             "default": "single",
             "enum": [
@@ -15249,6 +15277,20 @@
             "maxLength": 600,
             "title": "Migration",
             "type": "string"
+          },
+          "outputs": {
+            "items": {
+              "enum": [
+                "text",
+                "audio",
+                "vector",
+                "scores"
+              ],
+              "type": "string"
+            },
+            "maxItems": 4,
+            "title": "Outputs",
+            "type": "array"
           },
           "plan_code": {
             "default": "",
@@ -16034,6 +16076,125 @@
           "bank_reference"
         ],
         "title": "ReferenceIn",
+        "type": "object"
+      },
+      "RefillRule": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 10000000.0,
+            "title": "Amount",
+            "type": "integer"
+          },
+          "daily": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 100000000.0,
+            "title": "Daily",
+            "type": "integer"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "revision": {
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "threshold": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 100000000.0,
+            "title": "Threshold",
+            "type": "integer"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "revision",
+          "version",
+          "threshold",
+          "amount",
+          "daily"
+        ],
+        "title": "RefillRule",
+        "type": "object"
+      },
+      "RefillState": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 10000000.0,
+            "title": "Amount",
+            "type": "integer"
+          },
+          "checked_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checked At"
+          },
+          "daily": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 100000000.0,
+            "title": "Daily",
+            "type": "integer"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome"
+          },
+          "revision": {
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "threshold": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 100000000.0,
+            "title": "Threshold",
+            "type": "integer"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "enabled",
+          "revision",
+          "version",
+          "threshold",
+          "amount",
+          "daily",
+          "checked_at",
+          "outcome"
+        ],
+        "title": "RefillState",
         "type": "object"
       },
       "RefundBankAccountOut": {
@@ -24830,6 +24991,102 @@
           }
         },
         "summary": "Check Points"
+      }
+    },
+    "/api/v1/customer-orgs/{org_id}/point-wallet/refill": {
+      "get": {
+        "operationId": "refill_state_api_v1_customer_orgs__org_id__point_wallet_refill_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/RefillState"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Refill State Api V1 Customer Orgs  Org Id  Point Wallet Refill Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Refill State"
+      },
+      "put": {
+        "operationId": "refill_config_api_v1_customer_orgs__org_id__point_wallet_refill_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefillRule"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefillState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Refill Config"
       }
     },
     "/api/v1/customer-orgs/{org_id}/price-tier": {

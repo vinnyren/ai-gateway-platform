@@ -8,6 +8,7 @@ import uuid
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from gw_domain.catalog import ComplianceLevel
 from gw_domain.price_book import PriceBook, rule_to_spec
 from portal_api.api.schemas import MarketplaceModelOut, MarketplaceOut, SellPriceOut
 from portal_api.catalog_release import ProductSpec, exposure
@@ -33,7 +34,11 @@ async def marketplace(
             func.min(Channel.dimensions).label("dimensions"),
             func.min(Channel.max_documents).label("max_documents"),
         )
-        .where(Channel.status == ChannelStatus.ACTIVE)
+        .where(
+            Channel.status == ChannelStatus.ACTIVE,
+            Channel.compliance_level != ComplianceLevel.INTERNAL_EXPERIMENT,
+            Channel.secret_expires_at.is_(None) | (Channel.secret_expires_at > func.now()),
+        )
         .group_by(Channel.model, Channel.model_kind)
     )
     groups = {r.model: r for r in await session.execute(query)}
@@ -90,6 +95,8 @@ async def marketplace(
                 model,
                 MarketplaceModelOut(
                     model=model,
+                    inputs=list(spec_product.inputs) if spec_product else [],
+                    outputs=list(spec_product.outputs) if spec_product else [],
                     product_kind=spec_product.kind if spec_product else None,
                     release_version=spec_product.version if spec_product else None,
                     announcement=spec_product.announcement if spec_product else None,
