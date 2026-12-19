@@ -67,7 +67,59 @@ class ReviewIn(BaseModel):
     note: str = Field(min_length=1, max_length=2000)
 
 
+class SharedFee(BaseModel):
+    """独立于推理费的当月平台运营费，按已有调用的部门分摊。"""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    amount: Amount
+    basis: Literal["equal", "fixed", "usage"]
+    voucher: str = Field(min_length=1, max_length=120)
+    bps: dict[str, int] = Field(default_factory=dict, max_length=5000)
+
+    @model_validator(mode="after")
+    def validate_rule(self) -> Self:
+        if Decimal(self.amount) <= 0:
+            raise ValueError("运营费必须为正数")
+        if self.basis == "fixed":
+            if min(self.bps.values(), default=-1) < 0 or sum(self.bps.values()) != 10000:
+                raise ValueError("各部门基点必须非负且合计 10000")
+        elif self.bps:
+            raise ValueError("仅固定比例可指定基点")
+        return self
+
+
+class FeeShare(BaseModel):
+    department_id: str
+    department: str
+    weight: int
+    amount_yuan: str
+
+
+def distribute(fee: SharedFee, rows: list[AllocationRow]) -> list[FeeShare]:
+    names = {r.department_id: r.department for r in rows}
+    if not names or any(r.issue or r.cost_micros < 0 for r in rows):
+        raise HTTPException(409, "请先核对部门归属与成本")
+    if fee.basis == "fixed" and names.keys() != fee.bps.keys():
+        raise HTTPException(409, "按本月全部用量部门填写分摊比例")
+    costs = {k: 0 for k in names}
+    for row in rows:
+        costs[row.department_id] += row.cost_micros
+    keys = sorted(names)
+    weights = [
+        fee.bps[k] if fee.basis == "fixed" else costs[k] if fee.basis == "usage" else 1
+        for k in keys
+    ]
+    if not sum(weights):
+        raise HTTPException(409, "无可用的分摊依据")
+    amounts = allocate(weights, int(Decimal(fee.amount) * MICRO_PER_YUAN))
+    return [
+        FeeShare(department_id=k, department=names[k], weight=w, amount_yuan=yuan(v))
+        for k, w, v in zip(keys, weights, amounts, strict=True)
+    ]
+
+
 class InvoiceIn(ReviewIn):
+    shared_fee: SharedFee | None = None
     reference: str = Field(min_length=1, max_length=200)
     amount_yuan: Amount | None = None
     lines: list[InvoiceLine] = Field(default_factory=list, max_length=5000)
@@ -110,6 +162,7 @@ class Evidence(BaseModel):
 
 
 class Reconciliation(BaseModel):
+    shared_fee: SharedFee | None = None
     reference: str
     invoice_micros: int
     submitted_by: str
@@ -120,6 +173,8 @@ class Reconciliation(BaseModel):
 
 
 class MonthlyGovernance(BaseModel):
+    shared_fee: SharedFee | None = None
+    shares: list[FeeShare] = Field(default_factory=list)
     month: str
     timezone: str
     rule: str
@@ -217,6 +272,8 @@ def summarize(
     if rec and rec.stage == "disputed":
         blockers.append("存在异议，请核查后重新提交对账")
     return MonthlyGovernance(
+        shared_fee=rec.shared_fee if rec else None,
+        shares=distribute(rec.shared_fee, rows) if rec and rec.shared_fee and not stale else [],
         allocated_yuan=[] if blockers else allocated,
         groups=groups,
         tolerance=policy,
@@ -334,7 +391,10 @@ def transition(
             if {line.group for line in body.lines} != expected:
                 raise HTTPException(409, "账单行必须覆盖且仅覆盖本月的部门和渠道")
             amount = sum(line.micros for line in body.lines)
+        if body.shared_fee:
+            distribute(body.shared_fee, report.rows)
         return Reconciliation(
+            shared_fee=body.shared_fee,
             reference=body.reference,
             invoice_micros=amount,
             lines=body.lines,
@@ -352,6 +412,7 @@ def transition(
             raise HTTPException(403, "提交人与复核人必须不同")
     assert report.reference and report.invoice_yuan and report.submitted_by
     return Reconciliation(
+        shared_fee=report.shared_fee,
         reference=report.reference,
         lines=[line for group in report.groups for line in group.lines],
         cutoff=report.computed_at,
@@ -387,6 +448,7 @@ async def record(
             "rows": len(report.rows),
             "detail_version": report.detail_version,
             "tolerance": report.tolerance.model_dump(),
+            "shares": [r.model_dump() for r in report.shares] if rec.stage == "approved" else [],
             "allocation": report.allocated_yuan if rec.stage == "approved" else [],
             "details": [row.model_dump() for row in report.rows] if rec.stage == "approved" else [],
         },
@@ -542,4 +604,33 @@ def export_csv(report: MonthlyGovernance) -> str:
                 _cell(report.receipt_id or ""),
             ]
         )
+    if report.shared_fee:
+        for share in report.shares:
+            writer.writerow(
+                [
+                    report.month,
+                    _cell(share.department_id),
+                    _cell(share.department),
+                    "",
+                    "",
+                    "平台运营费",
+                    "",
+                    0,
+                    "",
+                    share.amount_yuan,
+                    _cell(report.shared_fee.voucher),
+                    "platform-" + report.shared_fee.basis,
+                    report.approval_id,
+                    "",
+                    "",
+                    "CNY",
+                    "",
+                    "",
+                    "",
+                    "",
+                    report.cutoff.isoformat() if report.cutoff else "",
+                    report.detail_version,
+                    _cell(report.receipt_id or ""),
+                ]
+            )
     return buf.getvalue()

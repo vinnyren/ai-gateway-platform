@@ -229,3 +229,24 @@ def test_exact_group_split_and_foreign_currency() -> None:
 def test_invalid_line(changes: dict[str, str]) -> None:
     with pytest.raises(ValidationError):
         _line("d", "c", "2", **changes)
+
+
+@pytest.mark.parametrize(
+    ("basis", "weights", "expected"),
+    [
+        ("equal", {}, ["0.000003", "0.000002"]),
+        ("fixed", {"d1": 8000, "d2": 2000}, ["0.000004", "0.000001"]),
+        ("usage", {}, ["0.000001", "0.000004"]),
+    ],
+)
+def test_shared_fee_tail(basis: str, weights: dict[str, int], expected: list[str]) -> None:
+    rows = [_row(8, department_id="d2"), _row(1), _row(1)]
+    fee = g.SharedFee.model_validate(
+        dict(amount="0.000005", voucher="op", basis=basis, bps=weights)
+    )
+    assert [s.amount_yuan for s in g.distribute(fee, rows)] == expected
+    if weights:
+        with pytest.raises(HTTPException):
+            g.distribute(fee, rows[1:])
+    with pytest.raises(ValidationError):
+        g.SharedFee.model_validate(dict(amount="1", voucher="op", basis="fixed", bps={"d1": 9999}))

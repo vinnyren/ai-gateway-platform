@@ -6408,6 +6408,34 @@
         "title": "ExportOrder",
         "type": "object"
       },
+      "FeeShare": {
+        "properties": {
+          "amount_yuan": {
+            "title": "Amount Yuan",
+            "type": "string"
+          },
+          "department": {
+            "title": "Department",
+            "type": "string"
+          },
+          "department_id": {
+            "title": "Department Id",
+            "type": "string"
+          },
+          "weight": {
+            "title": "Weight",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "department_id",
+          "department",
+          "weight",
+          "amount_yuan"
+        ],
+        "title": "FeeShare",
+        "type": "object"
+      },
       "Feed": {
         "properties": {
           "channel": {
@@ -8126,6 +8154,16 @@
             "pattern": "^[a-f0-9]{64}$",
             "title": "Revision",
             "type": "string"
+          },
+          "shared_fee": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SharedFee"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -12226,6 +12264,23 @@
           "rule": {
             "title": "Rule",
             "type": "string"
+          },
+          "shared_fee": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SharedFee"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "shares": {
+            "items": {
+              "$ref": "#/components/schemas/FeeShare"
+            },
+            "title": "Shares",
+            "type": "array"
           },
           "stage": {
             "enum": [
@@ -18554,6 +18609,47 @@
           "note"
         ],
         "title": "SetPolicy",
+        "type": "object"
+      },
+      "SharedFee": {
+        "additionalProperties": false,
+        "description": "独立于推理费的当月平台运营费，按已有调用的部门分摊。",
+        "properties": {
+          "amount": {
+            "pattern": "^[0-9]{1,12}(\\.[0-9]{1,6})?$",
+            "title": "Amount",
+            "type": "string"
+          },
+          "basis": {
+            "enum": [
+              "equal",
+              "fixed",
+              "usage"
+            ],
+            "title": "Basis",
+            "type": "string"
+          },
+          "bps": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "maxProperties": 5000,
+            "title": "Bps",
+            "type": "object"
+          },
+          "voucher": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Voucher",
+            "type": "string"
+          }
+        },
+        "required": [
+          "amount",
+          "basis",
+          "voucher"
+        ],
+        "title": "SharedFee",
         "type": "object"
       },
       "Shelf": {

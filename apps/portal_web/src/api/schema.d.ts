@@ -6438,6 +6438,17 @@ export interface components {
              */
             statement_id: string;
         };
+        /** FeeShare */
+        FeeShare: {
+            /** Amount Yuan */
+            amount_yuan: string;
+            /** Department */
+            department: string;
+            /** Department Id */
+            department_id: string;
+            /** Weight */
+            weight: number;
+        };
         /** Feed */
         Feed: {
             /** Channel */
@@ -7169,6 +7180,7 @@ export interface components {
             reference: string;
             /** Revision */
             revision: string;
+            shared_fee?: components["schemas"]["SharedFee"] | null;
         };
         /** InvoiceLine */
         InvoiceLine: {
@@ -8555,6 +8567,9 @@ export interface components {
             rows: components["schemas"]["AllocationRow"][];
             /** Rule */
             rule: string;
+            shared_fee?: components["schemas"]["SharedFee"] | null;
+            /** Shares */
+            shares?: components["schemas"]["FeeShare"][];
             /**
              * Stage
              * @enum {string}
@@ -10882,6 +10897,25 @@ export interface components {
             /** Revision */
             revision: string;
             values: components["schemas"]["PolicyValues"];
+        };
+        /**
+         * SharedFee
+         * @description 独立于推理费的当月平台运营费，按已有调用的部门分摊。
+         */
+        SharedFee: {
+            /** Amount */
+            amount: string;
+            /**
+             * Basis
+             * @enum {string}
+             */
+            basis: "equal" | "fixed" | "usage";
+            /** Bps */
+            bps?: {
+                [key: string]: number;
+            };
+            /** Voucher */
+            voucher: string;
         };
         /** Shelf */
         Shelf: {

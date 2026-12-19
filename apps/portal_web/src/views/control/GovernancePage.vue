@@ -46,7 +46,17 @@ type Line = Schemas['InvoiceLine']
 const drafts = ref<{ department: string, lines: Line[] }[]>([])
 const lines = computed(() => drafts.value.flatMap(group => group.lines))
 const money = /^\d{1,12}(\.\d{1,6})?$/
-const ready = computed(() => Boolean(reference.value.trim()) && lines.value.length > 0 &&
+const split=ref(false)
+const basis=ref<Schemas['SharedFee']['basis']>('equal')
+const methods={equal:'部门均摊', fixed:'固定比例',usage:'按估算推理成本'}
+const voucher=ref('')
+const fee=ref('')
+const weights=ref<Record<string,number>>({})
+const recipients=computed(()=>Array.from(new Map((report.value?.groups??[]).map(g=>[g.department_id,g.department]))))
+const bpsSum=computed(()=>recipients.value.reduce((n,[key])=>n+Number(weights.value[key]??0),0))
+const feeReady=computed(()=>!split.value || (money.test(fee.value) && Number(fee.value)>0 && voucher.value.trim()!=='' &&
+ (basis.value!=='fixed' || (bpsSum.value===10000 && recipients.value.every(([id])=>Number.isInteger(weights.value[id]) && weights.value[id]!>=0)))))
+const ready = computed(() => feeReady.value && Boolean(reference.value.trim()) && lines.value.length > 0 &&
   lines.value.every(line => line.supplier.trim() && line.contract_version.trim() && line.line_no.trim() &&
     /^[A-Z]{3}$/.test(line.currency) && money.test(line.original) && money.test(line.deduction) &&
     (/^0+(\.0+)?$/.test(line.deduction) || Boolean(line.adjustment_reason.trim())) &&
@@ -79,13 +89,20 @@ function prepareInvoice() {
       original: '', deduction: '0', fx_rate: '1', adjustment_reason: ''
     }]
   }))
+  const rule=report.value?.shared_fee
+  split.value=!!rule
+  fee.value=rule?.amount??''
+  basis.value=rule?.basis??'equal'
+  voucher.value=rule?.voucher??''
+  weights.value=Object.fromEntries(recipients.value.map(([id])=>[id,rule?.bps?.[id]??0]))
   reference.value = report.value?.reference ?? ''
 }
 
 async function invoice(note: string) {
   await send(api.POST('/api/v1/governance/months/{month}/invoice', {
     params: { path: { month: month.value } },
-    body: { lines: lines.value, reference: reference.value.trim(), note, revision: revision.value }
+    body: { shared_fee:split.value ? {basis:basis.value,amount:fee.value,voucher:voucher.value,
+      bps:basis.value==='fixed'?weights.value:{}} : null, lines: lines.value, reference: reference.value.trim(), note, revision: revision.value }
   }))
   await monthly.refetch()
 }
@@ -227,6 +244,11 @@ async function exportCsv() {
               {{ report.tolerance.basis_points ? '各组绝对差异率须低于 ' + (report.tolerance.basis_points / 100) + '%' : '各组金额须完全一致' }}
             </p>
             <p class="muted">每个部门按渠道核对账单，再按组内估算成本分摊。日汇总可能未含阶梯价和按次费。过账和冲正只登记内部财务回执，不扣款。</p>
+            <div v-if="report.shared_fee" class="fee">
+              <strong>平台运营费 ¥{{report.shared_fee.amount}} · {{methods[report.shared_fee.basis]}}</strong>
+              <p>凭证 {{report.shared_fee.voucher}} · 与供应商推理费分列，随本月清单复核、过账或冲正。</p>
+              <p v-for="s in report.shares" :key="s.department_id">{{s.department}} · 依据 {{s.weight}}{{report.shared_fee.basis==='fixed'?' 基点':report.shared_fee.basis==='usage'?' 微元':' 份'}} · 分摊 ¥{{s.amount_yuan}}</p>
+            </div>
             <p v-if="!report.tolerance.version" class="muted">演示容差只供试算和导出。过账前须先登记本月正式制度，再提交明细并由另一人复核。</p>
             <p v-if="report.approval_id" class="muted">复核 #{{ report.approval_id }} · 汇总截止 {{ formatTime(report.cutoff) }} · 明细版本 {{ report.detail_version }}</p>
             <p v-if="report.receipt_id">过账回执 {{ report.receipt_id }} · ¥{{ report.invoice_yuan }}
@@ -245,6 +267,18 @@ async function exportCsv() {
                     field="核对说明" :ready="ready" :action="invoice" @open="prepareInvoice">
                     <label>账单或凭证编号<SInput v-model="reference" :maxlength="200" /></label>
                     <div class="invoice-scroll">
+                      <label><input v-model="split" type="checkbox"/>另行分摊平台运营费</label>
+                      <fieldset v-if="split" class="fee">
+                        <legend>按本月有调用的部门分摊</legend>
+                        <p>运营费单独列示，不计入模型成本和客户扣费。尾差按最大余数补齐到微元。</p>
+                        <label>运营费金额（元）<SInput v-model="fee" inputmode="decimal"/></label>
+                        <label>运营费凭证<SInput v-model="voucher" :maxlength="120"/></label>
+                        <label>分摊方式<select v-model="basis"><option v-for="(v,k) in methods" :value="k" :key="k">{{v}}</option></select></label>
+                        <template v-if="basis==='fixed'">
+                          <label v-for="[id,dept] in recipients" :key="id">{{dept}} · 分摊基点<input type="number" min="0" max="10000" step="1" v-model.number="weights[id]"/></label>
+                          <p>已分配 {{bpsSum}} / 10000 基点。1 基点为 0.01%。</p>
+                        </template>
+                      </fieldset>
                       <fieldset v-for="(group, k) in drafts" :key="k">
                         <legend>{{ group.department }} / {{ group.lines[0]?.channel_id }}</legend>
                         <div v-for="(line, i) in group.lines" :key="i" class="line-fields">
@@ -442,6 +476,8 @@ async function exportCsv() {
 </template>
 
 <style scoped>
+.fee{display:grid;gap:8px;font-size:13px;border:1px solid hsl(var(--border));padding:12px;border-radius:8px}
+.fee input,.fee select{border:1px solid hsl(var(--input));padding:6px;background:white;border-radius:6px}
 .evidence-detail { white-space: normal; min-width: 200px; max-width: 50vw; overflow-wrap: anywhere; }
 .invoice-scroll { max-height: 36vh; overflow: auto; padding: 4px; }
 .invoice-scroll fieldset { min-width: 0; padding-bottom: 8px; }
