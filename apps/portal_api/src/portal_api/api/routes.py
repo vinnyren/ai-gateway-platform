@@ -42,6 +42,7 @@ from portal_api.authz import (
     employee_of,
     member_of,
 )
+from portal_api.console_menu import INTERNAL_POINTS
 from portal_api.models import (
     ApiToken,
     Department,
@@ -82,7 +83,14 @@ async def me(request: Request, session: SessionDep, principal: PrincipalDep) -> 
     if member is not None and notifications.sync_member_email(member, principal.email):
         await session.commit()
     permissions = await all_permissions(session, request.app.state.enforcer, principal)
+    global_permissions = await staff.global_permissions(
+        session, request.app.state.enforcer, principal
+    )
+    if not request.app.state.settings.internal_control_enabled:
+        permissions -= INTERNAL_POINTS
+        global_permissions -= INTERNAL_POINTS
     return MeOut(
+        global_permissions=sorted(global_permissions),
         subject=principal.subject,
         realm=principal.realm,
         platform_roles=sorted(principal.platform_roles),

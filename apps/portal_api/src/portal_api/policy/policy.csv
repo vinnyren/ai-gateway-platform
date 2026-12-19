@@ -184,3 +184,16 @@ p, platform_admin, maintenance, retry
 p, operations, maintenance, read
 p, auditor, maintenance, read
 p, finance, maintenance, read
+p, platform_admin, observability, read
+p, operations, observability, read
+p, auditor, observability, read
+p, finance, observability, read
+p, platform_admin, integration, read
+p, operations, integration, read
+p, auditor, integration, read
+p, platform_admin, governance, read
+p, finance, governance, read
+p, auditor, governance, read
+p, compliance, governance, read
+p, platform_admin, governance, manage
+p, finance, governance, manage

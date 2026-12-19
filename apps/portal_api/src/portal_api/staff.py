@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from portal_api import audit
 from portal_api.auth import STAFF_REALM, Principal
 from portal_api.authz import CUSTOM, custom_grants, role_permissions, staff_account
-from portal_api.console_menu import DEPARTMENT_DOMAIN, GRANTABLE
+from portal_api.console_menu import DEPARTMENT_DOMAIN, GLOBAL_ONLY, GRANTABLE
 from portal_api.models import (
     DataScope,
     StaffAccount,
@@ -136,6 +136,14 @@ async def set_disabled(
 # ---- 自定义角色 ----
 
 
+def _check_scope(scope: str, permissions: Iterable[str]) -> None:
+    grants = set(permissions)
+    if scope != DataScope.ALL.value and GLOBAL_ONLY.intersection(grants):
+        raise StaffError(422, "全局功能只可授予数据范围为全部的角色")
+    if "governance:manage" in grants and "governance:read" not in grants:
+        raise StaffError(422, "复核治理凭证需要同时授予查看权限")
+
+
 def _check_permissions(permissions: Iterable[str]) -> list[str]:
     wanted = sorted(set(permissions))
     unknown = [p for p in wanted if p not in GRANTABLE]
@@ -181,6 +189,7 @@ async def create_role(
     if not CODE.match(code) or code in RESERVED:
         raise StaffError(422, "code must match [a-z][a-z0-9_]{1,49} and not be a built-in role")
     wanted = _check_permissions(permissions)
+    _check_scope(data_scope.value, wanted)
     _require_holds(held, wanted)
     exists = await session.scalar(
         select(func.count())
@@ -221,6 +230,7 @@ async def update_role(
     _require_holds(held, current)
     before = _snapshot(role, current)
     wanted = current if permissions is None else set(_check_permissions(permissions))
+    _check_scope(data_scope.value if data_scope else role.data_scope, wanted)
     _require_holds(held, wanted)
     if name is not None and name != role.name:
         taken = await session.scalar(

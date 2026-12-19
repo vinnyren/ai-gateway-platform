@@ -4,7 +4,7 @@
 ``(obj, act)``，写成 ``obj:act``。目录随代码发布、不入库，与前端路由同步评审。
 
 - ``points``：本菜单拥有的功能点，自定义角色在角色编辑页按菜单勾选；同一功能点只属于一个菜单。
-- ``requires``：只用于显示，持有其中任一功能点即可看到菜单（如两个后台都有的审批中心）。
+- ``requires``：只用于显示，持有其中任一功能点即可看到菜单。
 - ``domain="department"`` 的功能点在接口里按部门校验，自定义角色的数据范围只约束这一类。
 - ``grantable=False`` 的功能点不能放进自定义角色，只给内置 ``platform_admin``（防提权）。
 """
@@ -15,14 +15,12 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from typing import Literal
 
-Console = Literal["ops", "control"]
-
 
 @dataclass(frozen=True, slots=True)
 class Point:
     permission: str  # obj:act
     label: str
-    domain: Literal["platform", "department"] = "platform"
+    domain: Literal["platform", "department", "global"] = "platform"
     grantable: bool = True
 
 
@@ -48,237 +46,15 @@ def _d(permission: str, label: str, *, grantable: bool = True) -> Point:
     return Point(permission, label, domain="department", grantable=grantable)
 
 
-OPS = Menu(
-    key="ops",
-    label="运营后台",
-    path="/ops",
-    children=(
-        Menu(
-            "ops.approvals",
-            "审批中心",
-            "/ops/approvals",
-            points=(_p("approval:read", "查看审批单"),),
-        ),
-        Menu(
-            "ops.runtime",
-            "运行中心",
-            "/ops/runtime",
-            points=(
-                _p("maintenance:read", "查看任务与告警"),
-                _p("maintenance:retry", "重试只读对账", grantable=False),
-            ),
-        ),
-        Menu(
-            "ops.customers",
-            "客户",
-            children=(
-                Menu(
-                    "ops.customer-orgs",
-                    "客户组织",
-                    "/ops/customer-orgs",
-                    points=(
-                        _p("customer_org:read", "查看客户组织"),
-                        _p("customer_org:open", "开户"),
-                        _p("customer_org:set_tier", "设置价格等级"),
-                        _p("member:manage", "管理成员"),
-                        _p("ledger:read", "查看账本"),
-                        _p("ledger:adjust_request", "发起手工调账"),
-                        _p("ledger:adjust_approve", "审批手工调账"),
-                        _p("credit:request", "发起授信"),
-                        _p("credit:approve", "审批授信"),
-                        _p("token:set_limits", "设置令牌限额"),
-                    ),
-                ),
-                Menu(
-                    "ops.kyc",
-                    "实名审核",
-                    "/ops/kyc",
-                    points=(
-                        _p("kyc:read", "查看实名提交"),
-                        _p("kyc:read_own", "查看组织实名状态"),
-                        _p("kyc:review", "人工审核"),
-                        _p("kyc:reveal", "查看证件号明文"),
-                    ),
-                ),
-                Menu(
-                    "ops.compliance",
-                    "开户与合规",
-                    "/ops/compliance",
-                    points=(
-                        _p("onboarding:read", "查看开户开关与确认单"),
-                        _p("onboarding:manage", "签字与开关开户"),
-                    ),
-                ),
-            ),
-        ),
-        Menu(
-            "ops.products",
-            "商品",
-            children=(
-                Menu(
-                    "ops.price-books",
-                    "价目表",
-                    "/ops/price-books",
-                    points=(
-                        _p("price_book:read", "查看价目表"),
-                        _p("price_book:request", "发起发布"),
-                        _p("price_book:approve", "审批发布"),
-                    ),
-                ),
-                Menu(
-                    "ops.catalog",
-                    "模型上架",
-                    "/ops/catalog",
-                    points=(_p("catalog:read", "查看上架"), _p("catalog:manage", "上架与下架")),
-                ),
-                Menu(
-                    "ops.plans",
-                    "套餐",
-                    "/ops/plans",
-                    points=(
-                        _p("plan:request", "发起发布"),
-                        _p("plan:approve", "审批发布"),
-                        _p("plan:retire", "下架"),
-                    ),
-                ),
-            ),
-        ),
-        Menu(
-            "ops.finance",
-            "资金",
-            children=(
-                Menu(
-                    "ops.payments",
-                    "支付订单",
-                    "/ops/payments",
-                    points=(
-                        _p("payment:read", "查看支付订单"),
-                        _p("payment:credit_request", "发起对公转账入账"),
-                        _p("payment:credit_approve", "审批对公转账入账"),
-                        _p("payment:reject", "驳回转账回单"),
-                        _p("payment:configure", "设置单日充值与退款上限"),
-                    ),
-                ),
-                Menu(
-                    "ops.refunds",
-                    "退款",
-                    "/ops/refunds",
-                    points=(
-                        _p("refund:read", "查看退款单"),
-                        _p("refund:request", "发起退款审批"),
-                        _p("refund:approve", "审批退款"),
-                        _p("refund:reject", "驳回退款"),
-                        _p("refund:complete", "登记退款完成"),
-                    ),
-                ),
-                Menu(
-                    "ops.redeem",
-                    "兑换码",
-                    "/ops/redeem",
-                    points=(
-                        _p("redeem:read", "查看批次"),
-                        _p("redeem:request", "发起生成"),
-                        _p("redeem:approve", "审批生成"),
-                        _p("redeem:export", "导出兑换码"),
-                    ),
-                ),
-                Menu(
-                    "ops.statements",
-                    "月结账单",
-                    "/ops/statements",
-                    points=(
-                        _p("statement:read", "查看账单"),
-                        _p("statement:settle_request", "发起核销"),
-                        _p("statement:settle_approve", "审批核销"),
-                        _p("statement:waive_request", "发起减免"),
-                        _p("statement:waive_approve", "审批减免"),
-                        _p("statement:configure", "设置逾期宽限"),
-                    ),
-                ),
-            ),
-        ),
-        Menu(
-            "ops.moderation",
-            "内容安全",
-            "/ops/moderation",
-            points=(
-                _p("moderation:read", "查看违规事件"),
-                _p("moderation:manage_terms", "维护敏感词"),
-                _p("moderation:configure", "审核设置"),
-                _p("moderation:freeze", "冻结组织"),
-                _p("moderation:unfreeze_request", "发起解冻"),
-                _p("moderation:unfreeze_approve", "审批解冻"),
-            ),
-        ),
-        Menu(
-            "ops.channels",
-            "渠道",
-            "/ops/channels",
-            points=(
-                _p("channel:read", "查看渠道"),
-                _p("channel:manage", "管理渠道"),
-                _p("channel:manage_experiment", "管理内部实验渠道"),
-            ),
-        ),
-        Menu(
-            "ops.sms",
-            "通知",
-            "/ops/sms",
-            points=(
-                _p("sms:read", "查看短信发送记录"),
-                _p("sms:manage", "维护短信黑名单"),
-                _p("notification:read", "查看通知邮件发送记录"),
-            ),
-        ),
-        Menu(
-            "ops.system",
-            "系统管理",
-            children=(
-                Menu(
-                    "ops.accounts",
-                    "员工账号",
-                    "/ops/system/accounts",
-                    points=(
-                        _p("staff_account:read", "查看账号"),
-                        _p("staff_account:manage", "停用与启用账号", grantable=False),
-                    ),
-                ),
-                Menu(
-                    "ops.roles",
-                    "角色",
-                    "/ops/system/roles",
-                    points=(
-                        _p("staff_role:read", "查看角色"),
-                        _p("staff_role:manage", "管理角色与授予", grantable=False),
-                    ),
-                ),
-                Menu(
-                    "ops.audit",
-                    "审计日志",
-                    "/ops/system/audit",
-                    points=(_p("audit:read", "检索审计日志"),),
-                ),
-            ),
-        ),
-    ),
-)
-
 CONTROL = Menu(
     key="control",
-    label="内控后台",
-    path="/control",
+    label="企业内控",
     internal_control=True,
     children=(
         Menu(
-            "control.approvals",
-            "审批中心",
-            "/control/approvals",
-            requires=("approval:read", "budget:request", "content_retention:request"),
-        ),
-        Menu(
             "control.departments",
             "部门",
-            "/control/departments",
+            "/admin/departments",
             points=(
                 _d("department:read", "查看部门"),
                 _p("department:create", "新建部门"),
@@ -298,19 +74,29 @@ CONTROL = Menu(
         Menu(
             "control.employees",
             "员工",
-            "/control/employees",
+            "/admin/employees",
             points=(_d("employee:manage", "管理员工"),),
         ),
         Menu(
             "control.cost-report",
             "成本分摊",
-            "/control/cost-report",
+            "/admin/cost-report",
             points=(_d("cost_report:read", "查看成本报表"),),
+        ),
+        Menu(
+            "control.governance",
+            "成本与留存治理",
+            "/admin/governance",
+            points=(
+                Point("governance:read", "查看跨部门对账与留存", "global"),
+                Point("governance:manage", "提交及复核治理凭证", "global"),
+            ),
+            requires=("governance:read",),
         ),
         Menu(
             "control.content",
             "内容调阅",
-            "/control/content-access",
+            "/admin/content-access",
             points=(
                 _d("content:request_access", "发起调阅"),
                 _d("content:approve_access", "审批调阅"),
@@ -319,7 +105,262 @@ CONTROL = Menu(
     ),
 )
 
-ROOTS: tuple[Menu, ...] = (OPS, CONTROL)
+ADMIN = Menu(
+    "admin",
+    "管理工作台",
+    "/admin",
+    children=(
+        Menu(
+            "ops.approvals",
+            "审批中心",
+            "/admin/approvals",
+            points=(_p("approval:read", "查看审批单"),),
+            requires=(
+                "budget:request",
+                "budget:approve",
+                "content_retention:request",
+                "content_retention:approve",
+                "content:request_access",
+                "content:approve_access",
+            ),
+        ),
+        Menu(
+            "ops.runtime",
+            "运行中心",
+            "/admin/runtime",
+            points=(
+                _p("maintenance:read", "查看任务与告警"),
+                _p("maintenance:retry", "重试只读对账", grantable=False),
+            ),
+        ),
+        Menu(
+            "ops.insights",
+            "模型用量观测",
+            "/admin/insights",
+            points=(Point("observability:read", "跨组织查看模型用量与导出", "global"),),
+        ),
+        Menu(
+            "ops.integrations",
+            "集成管理",
+            "/admin/integrations",
+            points=(Point("integration:read", "查看接入配置与能力", "global"),),
+        ),
+        Menu(
+            "ops.customers",
+            "客户",
+            children=(
+                Menu(
+                    "ops.customer-orgs",
+                    "客户组织",
+                    "/admin/customer-orgs",
+                    points=(
+                        _p("customer_org:read", "查看客户组织"),
+                        _p("customer_org:open", "开户"),
+                        _p("customer_org:set_tier", "设置价格等级"),
+                        _p("member:manage", "管理成员"),
+                        _p("ledger:read", "查看账本"),
+                        _p("ledger:adjust_request", "发起手工调账"),
+                        _p("ledger:adjust_approve", "审批手工调账"),
+                        _p("credit:request", "发起授信"),
+                        _p("credit:approve", "审批授信"),
+                        _p("token:set_limits", "设置令牌限额"),
+                    ),
+                ),
+                Menu(
+                    "ops.kyc",
+                    "实名审核",
+                    "/admin/kyc",
+                    points=(
+                        _p("kyc:read", "查看实名提交"),
+                        _p("kyc:read_own", "查看组织实名状态"),
+                        _p("kyc:review", "人工审核"),
+                        _p("kyc:reveal", "查看证件号明文"),
+                    ),
+                ),
+                Menu(
+                    "ops.compliance",
+                    "开户与合规",
+                    "/admin/compliance",
+                    points=(
+                        _p("onboarding:read", "查看开户开关与确认单"),
+                        _p("onboarding:manage", "签字与开关开户"),
+                    ),
+                ),
+            ),
+        ),
+        Menu(
+            "ops.products",
+            "商品",
+            children=(
+                Menu(
+                    "ops.price-books",
+                    "价目表",
+                    "/admin/price-books",
+                    points=(
+                        _p("price_book:read", "查看价目表"),
+                        _p("price_book:request", "发起发布"),
+                        _p("price_book:approve", "审批发布"),
+                    ),
+                ),
+                Menu(
+                    "ops.catalog",
+                    "模型上架",
+                    "/admin/catalog",
+                    points=(_p("catalog:read", "查看上架"), _p("catalog:manage", "上架与下架")),
+                ),
+                Menu(
+                    "ops.plans",
+                    "套餐",
+                    "/admin/plans",
+                    points=(
+                        _p("plan:request", "发起发布"),
+                        _p("plan:approve", "审批发布"),
+                        _p("plan:retire", "下架"),
+                    ),
+                ),
+            ),
+        ),
+        Menu(
+            "ops.finance",
+            "资金",
+            children=(
+                Menu(
+                    "ops.payments",
+                    "支付订单",
+                    "/admin/payments",
+                    points=(
+                        _p("payment:read", "查看支付订单"),
+                        _p("payment:credit_request", "发起对公转账入账"),
+                        _p("payment:credit_approve", "审批对公转账入账"),
+                        _p("payment:reject", "驳回转账回单"),
+                        _p("payment:configure", "设置单日充值与退款上限"),
+                    ),
+                ),
+                Menu(
+                    "ops.refunds",
+                    "退款",
+                    "/admin/refunds",
+                    points=(
+                        _p("refund:read", "查看退款单"),
+                        _p("refund:request", "发起退款审批"),
+                        _p("refund:approve", "审批退款"),
+                        _p("refund:reject", "驳回退款"),
+                        _p("refund:complete", "登记退款完成"),
+                    ),
+                ),
+                Menu(
+                    "ops.redeem",
+                    "兑换码",
+                    "/admin/redeem",
+                    points=(
+                        _p("redeem:read", "查看批次"),
+                        _p("redeem:request", "发起生成"),
+                        _p("redeem:approve", "审批生成"),
+                        _p("redeem:export", "导出兑换码"),
+                    ),
+                ),
+                Menu(
+                    "ops.statements",
+                    "月结账单",
+                    "/admin/statements",
+                    points=(
+                        _p("statement:read", "查看账单"),
+                        _p("statement:settle_request", "发起核销"),
+                        _p("statement:settle_approve", "审批核销"),
+                        _p("statement:waive_request", "发起减免"),
+                        _p("statement:waive_approve", "审批减免"),
+                        _p("statement:configure", "设置逾期宽限"),
+                    ),
+                ),
+            ),
+        ),
+        Menu(
+            "ops.moderation",
+            "内容安全",
+            "/admin/moderation",
+            points=(
+                _p("moderation:read", "查看违规事件"),
+                _p("moderation:manage_terms", "维护敏感词"),
+                _p("moderation:configure", "审核设置"),
+                _p("moderation:freeze", "冻结组织"),
+                _p("moderation:unfreeze_request", "发起解冻"),
+                _p("moderation:unfreeze_approve", "审批解冻"),
+            ),
+        ),
+        Menu(
+            "ops.channels",
+            "渠道",
+            "/admin/channels",
+            points=(
+                _p("channel:read", "查看渠道"),
+                _p("channel:manage", "管理渠道"),
+                _p("channel:manage_experiment", "管理内部实验渠道"),
+            ),
+        ),
+        Menu(
+            "ops.sms",
+            "通知",
+            "/admin/sms",
+            points=(
+                _p("sms:read", "查看短信发送记录"),
+                _p("sms:manage", "维护短信黑名单"),
+                _p("notification:read", "查看通知邮件发送记录"),
+            ),
+        ),
+        CONTROL,
+        Menu(
+            "ops.system",
+            "系统管理",
+            children=(
+                Menu(
+                    "ops.accounts",
+                    "员工账号",
+                    "/admin/system/accounts",
+                    points=(
+                        _p("staff_account:read", "查看账号"),
+                        _p("staff_account:manage", "停用与启用账号", grantable=False),
+                    ),
+                ),
+                Menu(
+                    "ops.roles",
+                    "角色",
+                    "/admin/system/roles",
+                    points=(
+                        _p("staff_role:read", "查看角色"),
+                        _p("staff_role:manage", "管理角色与授予", grantable=False),
+                    ),
+                ),
+                Menu(
+                    "ops.audit",
+                    "审计日志",
+                    "/admin/system/audit",
+                    points=(_p("audit:read", "检索审计日志"),),
+                ),
+            ),
+        ),
+    ),
+)
+
+# 客户功能与员工功能共享目录结构，按身份域分别投影，同名功能点不能跨域继承。
+SELF_SERVICE = Menu(
+    "admin",
+    "管理工作台",
+    "/admin",
+    children=(
+        Menu("my.overview", "概览", "/admin/my/overview", requires=("customer_org:read",)),
+        Menu("my.models", "模型广场", "/admin/my/models", requires=("customer_org:read",)),
+        Menu("my.tokens", "令牌", "/admin/my/tokens", requires=("token:issue_own", "token:manage")),
+        Menu("my.usage", "调用明细", "/admin/my/usage", requires=("customer_org:read",)),
+        Menu(
+            "my.notifications", "通知", "/admin/my/notifications", requires=("customer_org:read",)
+        ),
+        Menu("my.billing", "充值与账单", "/admin/my/billing", requires=("ledger:read",)),
+        Menu("my.members", "成员", "/admin/my/members", requires=("member:manage",)),
+        Menu("my.kyc", "实名认证", "/admin/my/kyc", requires=("kyc:submit",)),
+    ),
+)
+
+ROOTS: tuple[Menu, ...] = (ADMIN,)
 
 
 def walk(menus: Iterable[Menu] = ROOTS) -> Iterator[Menu]:
@@ -347,8 +388,17 @@ class MenuNode:
     children: list[MenuNode] = field(default_factory=list)
 
 
-def visible_tree(granted: set[str], *, internal_control: bool) -> list[MenuNode]:
+GLOBAL_ONLY = frozenset(k for k, p in POINTS.items() if p.domain == "global")
+INTERNAL_POINTS = frozenset(p.permission for m in walk((CONTROL,)) for p in m.points)
+
+
+def visible_tree(
+    granted: set[str], *, internal_control: bool, customer: bool = False
+) -> list[MenuNode]:
     """按功能点过滤菜单树：叶子菜单持有任一功能点才显示，目录有可见子菜单才显示。"""
+
+    if not internal_control and not customer:
+        granted = granted - INTERNAL_POINTS
 
     def keep(menu: Menu) -> MenuNode | None:
         if menu.internal_control and not internal_control:
@@ -360,4 +410,5 @@ def visible_tree(granted: set[str], *, internal_control: bool) -> list[MenuNode]
             return MenuNode(menu.key, menu.label, menu.path)
         return None
 
-    return [n for m in ROOTS if (n := keep(m)) is not None]
+    root = keep(SELF_SERVICE if customer else ADMIN)
+    return [root] if root else []

@@ -29,9 +29,9 @@ from portal_api.api.schemas import (
     StaffRoleOut,
     StaffRolePatch,
 )
-from portal_api.auth import PLATFORM_ROLES, Principal
-from portal_api.authz import all_permissions, role_permissions, staff_account
-from portal_api.console_menu import ROOTS, Menu, MenuNode, visible_tree
+from portal_api.auth import CUSTOMER_REALM, PLATFORM_ROLES, Principal
+from portal_api.authz import all_permissions, member_of, role_permissions, staff_account
+from portal_api.console_menu import INTERNAL_POINTS, ROOTS, Menu, MenuNode, visible_tree
 from portal_api.models import (
     DataScope,
     Department,
@@ -71,12 +71,18 @@ async def console_menus(
     request: Request, session: SessionDep, principal: PrincipalDep
 ) -> list[MenuNodeOut]:
     """当前账号可见的后台菜单树（只决定显示，接口照旧逐个校验）。"""
+    if principal.realm == CUSTOMER_REALM:
+        member = await member_of(session, principal)
+        if member is None:
+            return []
+        grants = role_permissions(_enforcer(request), member.role.value)
+        return [_menu_out(n) for n in visible_tree(grants, internal_control=False, customer=True)]
     granted = await all_permissions(session, _enforcer(request), principal)
     enabled = request.app.state.settings.internal_control_enabled
     return [_menu_out(n) for n in visible_tree(granted, internal_control=enabled)]
 
 
-def _catalog_out(menu: Menu) -> CatalogMenuOut:
+def _catalog_out(menu: Menu, enabled: bool) -> CatalogMenuOut:
     return CatalogMenuOut(
         key=menu.key,
         label=menu.label,
@@ -85,7 +91,9 @@ def _catalog_out(menu: Menu) -> CatalogMenuOut:
             PointOut(permission=p.permission, label=p.label, domain=p.domain, grantable=p.grantable)
             for p in menu.points
         ],
-        children=[_catalog_out(c) for c in menu.children],
+        children=[
+            _catalog_out(c, enabled) for c in menu.children if enabled or not c.internal_control
+        ],
         internal_control=menu.internal_control,
     )
 
@@ -96,7 +104,7 @@ async def console_catalog(
 ) -> list[CatalogMenuOut]:
     """完整的菜单与功能点目录，供角色编辑页勾选。"""
     await require(request, session, principal, None, "staff_role", "read")
-    return [_catalog_out(m) for m in ROOTS]
+    return [_catalog_out(m, request.app.state.settings.internal_control_enabled) for m in ROOTS]
 
 
 @router.get("/staff/builtin-roles", response_model=list[BuiltinRoleOut])
@@ -300,6 +308,8 @@ async def _manager(
     """角色管理的前置：持有 staff_role:manage，返回其全局功能点与账号。"""
     await require(request, session, principal, None, "staff_role", "manage")
     held = await staff.global_permissions(session, _enforcer(request), principal)
+    if not request.app.state.settings.internal_control_enabled:
+        held -= INTERNAL_POINTS
     return held, await staff_account(session, principal)
 
 

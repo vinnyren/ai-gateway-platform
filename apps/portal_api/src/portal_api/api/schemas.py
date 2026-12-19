@@ -151,6 +151,7 @@ class MeOut(BaseModel):
     member: "MemberOut | None" = None
     # 员工侧：内置、部门域与自定义角色的功能点并集（obj:act），用于渲染菜单与按钮（ADR-0022）
     permissions: list[str] = []
+    global_permissions: list[str] = []
     account_disabled: bool = False
 
 

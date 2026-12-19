@@ -21,6 +21,7 @@ from portal_api.api.schemas import (
     DecisionIn,
     RejectIn,
 )
+from portal_api.auth import STAFF_REALM
 from portal_api.authz import allowed, departments_allowing, roles_in, staff_account
 from portal_api.budget import DEPARTMENT_BUDGET
 from portal_api.models import Approval, ApprovalStatus, Department
@@ -85,7 +86,12 @@ async def list_approvals(
     principal: PrincipalDep,
     status_: Annotated[ApprovalStatus | None, Query(alias="status")] = None,
 ) -> list[ApprovalItemOut]:
+    if principal.realm != STAFF_REALM:
+        raise HTTPException(403, "staff only")
     query = select(Approval).order_by(Approval.created_at.desc()).limit(500)
+    internal = request.app.state.settings.internal_control_enabled
+    if not internal:
+        query = query.where(Approval.department_id.is_(None))
     if status_ is not None:
         query = query.where(Approval.status == status_)
     enforcer = request.app.state.enforcer
@@ -95,9 +101,13 @@ async def list_approvals(
         if account is not None and account.disabled:
             return []
         # 能在部门里发起或审批部门类申请的，看得到这些部门的审批单（含数据范围授予的自定义角色）
-        for obj, act in _DEPARTMENT_APPROVAL_POINTS:
+        for obj, act in _DEPARTMENT_APPROVAL_POINTS if internal else ():
             more = await departments_allowing(session, enforcer, principal, obj, act)
             if more is None:
+                # 部门权限即使覆盖全部部门，也不扩大到平台类审批。
+                query = query.where(
+                    or_(Approval.department_id.is_not(None), Approval.maker == principal.subject)
+                )
                 visible = None
                 break
             visible |= more
@@ -133,10 +143,17 @@ async def _load_for(
     permission: str,
 ) -> Approval:
     """加锁读取审批单并在其部门域内校验权限。permission: submit / decide / read。"""
+    if principal.realm != STAFF_REALM:
+        raise HTTPException(403, "staff only")
     try:
         approval = await approvals.lock(session, approval_id)
     except approvals.ApprovalError as exc:
         raise _http(exc) from exc
+    if (
+        approval.department_id is not None
+        and not request.app.state.settings.internal_control_enabled
+    ):
+        raise HTTPException(404, "not found")
     kind = approvals.kind_of(approval)
     obj, act = {
         "submit": kind.submit_permission,
