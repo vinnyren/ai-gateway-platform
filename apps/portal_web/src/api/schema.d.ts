@@ -1355,6 +1355,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/governance/retention/evidence.json": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export Retention */
+        get: operations["export_retention_api_v1_governance_retention_evidence_json_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/governance/retention/holds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Hold */
+        post: operations["create_hold_api_v1_governance_retention_holds_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/governance/retention/holds/{hold_id}/capture": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Capture Hold */
+        post: operations["capture_hold_api_v1_governance_retention_holds__hold_id__capture_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/governance/retention/holds/{hold_id}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Release Hold */
+        post: operations["release_hold_api_v1_governance_retention_holds__hold_id__release_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/governance/retention/inspect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Inspect Retention */
+        post: operations["inspect_retention_api_v1_governance_retention_inspect_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/governance/retention/review": {
         parameters: {
             query?: never;
@@ -1508,6 +1593,108 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/integrations/probes/evidence/{event_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Probe Evidence */
+        get: operations["probe_evidence_api_v1_integrations_probes_evidence__event_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/probes/{channel_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Probe Board */
+        get: operations["probe_board_api_v1_integrations_probes__channel_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/probes/{channel_id}/dataset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Probe Dataset */
+        get: operations["probe_dataset_api_v1_integrations_probes__channel_id__dataset_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/probes/{channel_id}/profiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Probe Profile */
+        post: operations["probe_profile_api_v1_integrations_probes__channel_id__profiles_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/probes/{channel_id}/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Probe Review */
+        post: operations["probe_review_api_v1_integrations_probes__channel_id__reviews_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/probes/{channel_id}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Probe Run */
+        post: operations["probe_run_api_v1_integrations_probes__channel_id__runs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/kyc-submissions": {
         parameters: {
             query?: never;
@@ -1630,6 +1817,125 @@ export interface paths {
         /** Put Listing */
         put: operations["put_listing_api_v1_model_listings__model__put"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/model-releases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Catalog */
+        get: operations["catalog_api_v1_model_releases_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/model-releases/bindings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bind */
+        post: operations["bind_api_v1_model_releases_bindings_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/model-releases/bindings/{channel_id}/stage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stage */
+        post: operations["stage_api_v1_model_releases_bindings__channel_id__stage_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/model-releases/bindings/{channel_id}/trial": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Trial */
+        post: operations["trial_api_v1_model_releases_bindings__channel_id__trial_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/model-releases/connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Connection */
+        post: operations["create_connection_api_v1_model_releases_connections_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/model-releases/connections/{connection_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Rotate */
+        put: operations["rotate_api_v1_model_releases_connections__connection_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/model-releases/pools": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Pool */
+        post: operations["create_pool_api_v1_model_releases_pools_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2892,6 +3198,30 @@ export interface components {
             /** Bank Name */
             bank_name: string;
         };
+        /** BankScore */
+        BankScore: {
+            /**
+             * Bank
+             * @enum {string}
+             */
+            bank: "F" | "C" | "S" | "R" | "E";
+            /** Distribution */
+            distribution: {
+                [key: string]: number;
+            };
+            /** Expected */
+            expected: number;
+            /** Levels */
+            levels: {
+                [key: string]: number;
+            };
+            /** Score */
+            score: number | null;
+            /** Threshold */
+            threshold: number | null;
+            /** Valid */
+            valid: number;
+        };
         /** BankTransferIn */
         BankTransferIn: {
             /** Amount Micros */
@@ -2899,6 +3229,68 @@ export interface components {
             /** Payer Note */
             payer_note: string;
             voucher: components["schemas"]["VoucherIn"];
+        };
+        /** BindIn */
+        BindIn: {
+            /**
+             * Channel Id
+             * Format: uuid
+             */
+            channel_id: string;
+            /** Contract */
+            contract: string;
+            /**
+             * Pool Id
+             * Format: uuid
+             */
+            pool_id: string;
+            /** Rpm */
+            rpm: number;
+            /** Tpm */
+            tpm: number;
+            /**
+             * Unit
+             * @enum {string}
+             */
+            unit: "tokens" | "request";
+        };
+        /** BindingOut */
+        BindingOut: {
+            /** Candidate */
+            candidate: string | null;
+            /**
+             * Channel Id
+             * Format: uuid
+             */
+            channel_id: string;
+            /**
+             * Connection Id
+             * Format: uuid
+             */
+            connection_id: string;
+            /** Contract */
+            contract: string;
+            observed: components["schemas"]["ObservedOut"] | null;
+            /** Percent */
+            percent: number;
+            /**
+             * Pool Id
+             * Format: uuid
+             */
+            pool_id: string;
+            /** Previous Model */
+            previous_model: string | null;
+            /** Price Version */
+            price_version: number | null;
+            /** Read At */
+            read_at: string | null;
+            /** Revision */
+            revision: number;
+            /** Stage */
+            stage: string;
+            /** Test Group */
+            test_group: string | null;
+            trial: components["schemas"]["TrialResult"] | null;
         };
         /** BlacklistIn */
         BlacklistIn: {
@@ -2985,6 +3377,43 @@ export interface components {
             code: string;
             /** Permissions */
             permissions: string[];
+        };
+        /** Calibration */
+        Calibration: {
+            /** Max First Ms */
+            max_first_ms: number;
+            /** Min Success */
+            min_success: number;
+            /** Min Tokens Per Second */
+            min_tokens_per_second: number;
+            /** Negative */
+            negative: {
+                [key: string]: number;
+            };
+            /** Positive */
+            positive: {
+                [key: string]: number;
+            };
+            /** Thresholds */
+            thresholds: {
+                [key: string]: number;
+            };
+        };
+        /** Capture */
+        Capture: {
+            /** Event Id */
+            event_id: number;
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+            /** Row Count */
+            row_count: number;
+            /** Sha256 */
+            sha256: string;
+            /** Source */
+            source: string;
         };
         /** CatalogMenuOut */
         CatalogMenuOut: {
@@ -3211,6 +3640,18 @@ export interface components {
             /** Secret */
             secret: string;
         };
+        /** Check */
+        Check: {
+            /** Detail */
+            detail: string;
+            /** Label */
+            label: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ok" | "failed" | "unknown";
+        };
         /** ChecklistItemOut */
         ChecklistItemOut: {
             /** Key */
@@ -3287,12 +3728,58 @@ export interface components {
              */
             state: "matched" | "different" | "unavailable" | "unconfigured" | "partial";
         };
+        /** ConnectionIn */
+        ConnectionIn: {
+            /**
+             * Channel Id
+             * Format: uuid
+             */
+            channel_id: string;
+            /** Name */
+            name: string;
+            /**
+             * Secret
+             * Format: password
+             */
+            secret: string;
+        };
+        /** ConnectionOut */
+        ConnectionOut: {
+            /** Base Url */
+            base_url: string;
+            /** Compliance Level */
+            compliance_level: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Provider */
+            provider: string;
+            /** Revision */
+            revision: number;
+        };
         /** ContactPhoneIn */
         ContactPhoneIn: {
             /** Code */
             code: string;
             /** Phone */
             phone: string;
+        };
+        /** ContractOut */
+        ContractOut: {
+            /** Dimensions */
+            dimensions: number | null;
+            /** Kind */
+            kind: string;
+            /** Max Documents */
+            max_documents: number | null;
+            /** Name */
+            name: string;
+            /** Unit */
+            unit: string;
         };
         /** CostDecisionIn */
         CostDecisionIn: {
@@ -3723,6 +4210,66 @@ export interface components {
              */
             window_minutes: number;
         };
+        /** Hold */
+        Hold: {
+            /** Actor */
+            actor: string;
+            /** Captures */
+            captures: components["schemas"]["Capture"][];
+            /** Id */
+            id: number;
+            /** Kind */
+            kind: string;
+            /** Note */
+            note: string | null;
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+            /**
+             * Principal Id
+             * Format: uuid
+             */
+            principal_id: string;
+            /**
+             * Since
+             * Format: date
+             */
+            since: string;
+            /**
+             * Until
+             * Format: date
+             */
+            until: string;
+        };
+        /** HoldIn */
+        HoldIn: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "department" | "customer_org";
+            /** Note */
+            note: string;
+            /**
+             * Principal Id
+             * Format: uuid
+             */
+            principal_id: string;
+            /** Revision */
+            revision: string;
+            /**
+             * Since
+             * Format: date
+             */
+            since: string;
+            /**
+             * Until
+             * Format: date
+             */
+            until: string;
+        };
         /** IncidentIn */
         IncidentIn: {
             /** At Ms */
@@ -3987,6 +4534,23 @@ export interface components {
              * @default 0
              */
             reasoning_tokens: number;
+        };
+        /** Inspection */
+        Inspection: {
+            /** Basis */
+            basis: string;
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+            /** Checks */
+            checks: components["schemas"]["Check"][];
+            /**
+             * Valid Until
+             * Format: date-time
+             */
+            valid_until: string;
         };
         /** IntegrationSummary */
         IntegrationSummary: {
@@ -4319,6 +4883,30 @@ export interface components {
             /** Subject */
             subject: string;
         };
+        /** Measurement */
+        Measurement: {
+            /** Attempted */
+            attempted: number;
+            /** Banks */
+            banks: components["schemas"]["BankScore"][];
+            /** Cost Micros */
+            cost_micros: number;
+            /** Median First Ms */
+            median_first_ms: number | null;
+            /** Reasons */
+            reasons: string[];
+            /** Reported */
+            reported: string[];
+            /** Success Percent */
+            success_percent: number;
+            /** Tokens Per Second */
+            tokens_per_second: number | null;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "pass" | "warning" | "inconclusive";
+        };
         /** MemberIn */
         MemberIn: {
             /** Display Name */
@@ -4606,6 +5194,13 @@ export interface components {
             /** Unread */
             unread: number;
         };
+        /** ObservedOut */
+        ObservedOut: {
+            /** Mismatch */
+            mismatch: string[];
+            /** Revision */
+            revision: number | null;
+        };
         /** OnboardingIn */
         OnboardingIn: {
             /** Enabled */
@@ -4827,6 +5422,59 @@ export interface components {
             policy: components["schemas"]["HealthPolicy"];
             previous: components["schemas"]["HealthPolicy"];
         };
+        /** PolicyReview */
+        PolicyReview: {
+            /** Actor */
+            actor: string;
+            /** Id */
+            id: number;
+            /** Note */
+            note: string | null;
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+            /** Signed At */
+            signed_at: string | null;
+            /** Signed By */
+            signed_by: string | null;
+            /** Signed Months */
+            signed_months: number | null;
+        };
+        /** PoolIn */
+        PoolIn: {
+            /**
+             * Connection Id
+             * Format: uuid
+             */
+            connection_id: string;
+            /** Name */
+            name: string;
+            /** Rpm */
+            rpm: number;
+            /** Tpm */
+            tpm: number;
+        };
+        /** PoolOut */
+        PoolOut: {
+            /**
+             * Connection Id
+             * Format: uuid
+             */
+            connection_id: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Rpm */
+            rpm: number;
+            /** Tpm */
+            tpm: number;
+        };
         /** PriceBookOut */
         PriceBookOut: {
             /**
@@ -4903,6 +5551,155 @@ export interface components {
             /** When Input Tokens Gt */
             when_input_tokens_gt: number;
         };
+        /** ProbeBoard */
+        ProbeBoard: {
+            /**
+             * Admission
+             * @enum {string}
+             */
+            admission: "expired" | "awaiting" | "sandbox" | "hold" | "eligible";
+            /** Awaiting */
+            awaiting: number[];
+            /** Dataset */
+            dataset: string;
+            /** History */
+            history: components["schemas"]["ProbeEvent"][];
+            /** Pending */
+            pending: number[];
+            profile: components["schemas"]["ProbeEvent"] | null;
+            /** Reviewed */
+            reviewed: number[];
+            /** Revision */
+            revision: number;
+            /** Scorer */
+            scorer: string;
+        };
+        /** ProbeEvent */
+        ProbeEvent: {
+            /** Actor */
+            actor: string;
+            calibration?: components["schemas"]["Calibration"] | null;
+            /**
+             * Channel Id
+             * Format: uuid
+             */
+            channel_id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Dataset */
+            dataset: string;
+            /** Due */
+            due?: string | null;
+            /** Id */
+            id: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "profile" | "run" | "review" | "request";
+            measurement?: components["schemas"]["Measurement"] | null;
+            /** Model */
+            model: string;
+            /** Note */
+            note: string | null;
+            /** Profile Id */
+            profile_id?: number | null;
+            /** Request Id */
+            request_id?: number | null;
+            /** Run Id */
+            run_id?: number | null;
+            /** Sandbox */
+            sandbox: boolean;
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "daily" | "full";
+            /** Scorer */
+            scorer: string;
+            /** Source */
+            source: string;
+            /**
+             * Source Id
+             * Format: uuid
+             */
+            source_id: string;
+            /** Trace Ids */
+            trace_ids?: string[];
+            /**
+             * Trigger
+             * @enum {string}
+             */
+            trigger: "manual" | "daily" | "weekly" | "retest" | "rotation";
+            /** Version */
+            version: string;
+        };
+        /** ProbeReference */
+        ProbeReference: {
+            baseline: components["schemas"]["ProbeTrace"];
+            negative: components["schemas"]["ProbeTrace"];
+            positive: components["schemas"]["ProbeTrace"];
+        };
+        /** ProbeReviewIn */
+        ProbeReviewIn: {
+            /** Note */
+            note: string;
+            /** Revision */
+            revision: number;
+            /** Run Id */
+            run_id: number;
+        };
+        /** ProbeRunIn */
+        ProbeRunIn: {
+            evidence?: components["schemas"]["ProbeTrace"] | null;
+            /** Note */
+            note: string;
+            /** Request Id */
+            request_id?: number | null;
+            /** Retest Of */
+            retest_of?: number | null;
+            /** Revision */
+            revision: number;
+            /** Scenario */
+            scenario?: ("normal" | "degraded" | "mixed" | "quota" | "mismatch" | "slow") | null;
+        };
+        /** ProbeTrace */
+        ProbeTrace: {
+            /**
+             * Captured At
+             * Format: date-time
+             */
+            captured_at: string;
+            /**
+             * Channel Id
+             * Format: uuid
+             */
+            channel_id: string;
+            /** Dataset */
+            dataset: string;
+            /** Model */
+            model: string;
+            /** Samples */
+            samples: components["schemas"]["Sample"][];
+            /**
+             * Trace Id
+             * Format: uuid
+             */
+            trace_id: string;
+            /** Version */
+            version: string;
+        };
+        /** ProfileIn */
+        ProfileIn: {
+            evidence?: components["schemas"]["ProbeReference"] | null;
+            /** Note */
+            note: string;
+            /** Revision */
+            revision: number;
+        };
         /** ProjectIn */
         ProjectIn: {
             /** Name */
@@ -4922,6 +5719,15 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+        };
+        /** ProjectionOut */
+        ProjectionOut: {
+            /** Channels */
+            channels: string[];
+            /** Failures */
+            failures: {
+                [key: string]: string;
+            };
         };
         /**
          * Provider
@@ -5108,6 +5914,17 @@ export interface components {
             /** Note */
             note: string;
         };
+        /** ReleaseCatalog */
+        ReleaseCatalog: {
+            /** Bindings */
+            bindings: components["schemas"]["BindingOut"][];
+            /** Connections */
+            connections: components["schemas"]["ConnectionOut"][];
+            /** Contracts */
+            contracts: components["schemas"]["ContractOut"][];
+            /** Pools */
+            pools: components["schemas"]["PoolOut"][];
+        };
         /** Report */
         Report: {
             /**
@@ -5145,6 +5962,8 @@ export interface components {
             department_policy_hash: string;
             /** Departments */
             departments: number;
+            /** Evidence Hours */
+            evidence_hours: number;
             /** Moderation Months */
             moderation_months: number;
             /** Retaining Departments */
@@ -5157,6 +5976,8 @@ export interface components {
             signed_by: string | null;
             /** Signed Months */
             signed_months: number | null;
+            /** Storage Version */
+            storage_version: string;
             /** Usage Days */
             usage_days: number;
         };
@@ -5169,8 +5990,28 @@ export interface components {
         };
         /** RetentionReview */
         RetentionReview: {
+            /** Basis */
+            basis: string;
             /** Blockers */
             blockers: string[];
+            /**
+             * Evidence State
+             * @enum {string}
+             */
+            evidence_state: "unknown" | "expired" | "stale" | "ok" | "failed";
+            /**
+             * Execution State
+             * @enum {string}
+             */
+            execution_state: "failed" | "ok" | "unknown" | "stale";
+            /** Healthy */
+            healthy: boolean;
+            /** History */
+            history: components["schemas"]["PolicyReview"][];
+            /** Holds */
+            holds: components["schemas"]["Hold"][];
+            inspected_by: components["schemas"]["Evidence"] | null;
+            inspection: components["schemas"]["Inspection"] | null;
             latest: components["schemas"]["Evidence"] | null;
             policy: components["schemas"]["RetentionPolicy"];
             /** Reviewed */
@@ -5274,6 +6115,16 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** RotationIn */
+        RotationIn: {
+            /** Revision */
+            revision: number;
+            /**
+             * Secret
+             * Format: password
+             */
+            secret: string;
+        };
         /** Run */
         Run: {
             /** Difference Micros */
@@ -5298,6 +6149,25 @@ export interface components {
             started_at: string;
             /** Task */
             task: string;
+        };
+        /** Sample */
+        Sample: {
+            /** Cost Micros */
+            cost_micros: number;
+            /** Elapsed Ms */
+            elapsed_ms: number;
+            /** Feature */
+            feature: ("list" | "text" | "json" | "A" | "B" | "C" | "other") | number | null;
+            /** First Ms */
+            first_ms: number | null;
+            /** Http */
+            http: number;
+            /** Key */
+            key: string;
+            /** Tokens */
+            tokens: number;
+            /** Upstream */
+            upstream: string | null;
         };
         /** SandboxPayIn */
         SandboxPayIn: {
@@ -5476,6 +6346,25 @@ export interface components {
             permissions?: string[] | null;
             /** Remark */
             remark?: string | null;
+        };
+        /** StageIn */
+        StageIn: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "group" | "canary" | "live" | "rollback" | "retry" | "verify";
+            /** Candidate */
+            candidate?: string | null;
+            /** Group Id */
+            group_id?: string | null;
+            /**
+             * Percent
+             * @default 5
+             */
+            percent: number;
+            /** Revision */
+            revision: number;
         };
         /** StatementOut */
         StatementOut: {
@@ -5705,6 +6594,29 @@ export interface components {
             requests: number;
             /** Updated Ms */
             updated_ms: number | null;
+        };
+        /** TrialIn */
+        TrialIn: {
+            /** Candidate */
+            candidate: string;
+            /** Revision */
+            revision: number;
+        };
+        /** TrialResult */
+        TrialResult: {
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+            /** Duration Ms */
+            duration_ms: number;
+            /** Estimated Micros */
+            estimated_micros: number | null;
+            /** Ok */
+            ok: boolean;
+            /** Summary */
+            summary: string;
         };
         /** UsageIn */
         UsageIn: {
@@ -8730,6 +9642,163 @@ export interface operations {
             };
         };
     };
+    export_retention_api_v1_governance_retention_evidence_json_get: {
+        parameters: {
+            query: {
+                revision: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_hold_api_v1_governance_retention_holds_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HoldIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    capture_hold_api_v1_governance_retention_holds__hold_id__capture_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hold_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    release_hold_api_v1_governance_retention_holds__hold_id__release_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                hold_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    inspect_retention_api_v1_governance_retention_inspect_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     review_retention_api_v1_governance_retention_review_post: {
         parameters: {
             query?: never;
@@ -9019,6 +10088,208 @@ export interface operations {
             };
         };
     };
+    probe_evidence_api_v1_integrations_probes_evidence__event_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    probe_board_api_v1_integrations_probes__channel_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProbeBoard"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    probe_dataset_api_v1_integrations_probes__channel_id__dataset_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    probe_profile_api_v1_integrations_probes__channel_id__profiles_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProfileIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": number;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    probe_review_api_v1_integrations_probes__channel_id__reviews_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProbeReviewIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": number;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    probe_run_api_v1_integrations_probes__channel_id__runs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProbeRunIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": number;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_submissions_api_v1_kyc_submissions_get: {
         parameters: {
             query?: {
@@ -9204,6 +10475,230 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ModelListingOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    catalog_api_v1_model_releases_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReleaseCatalog"];
+                };
+            };
+        };
+    };
+    bind_api_v1_model_releases_bindings_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BindIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stage_api_v1_model_releases_bindings__channel_id__stage_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StageIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    trial_api_v1_model_releases_bindings__channel_id__trial_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrialIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrialResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_connection_api_v1_model_releases_connections_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConnectionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rotate_api_v1_model_releases_connections__connection_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connection_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RotationIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_pool_api_v1_model_releases_pools_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PoolIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PoolOut"];
                 };
             };
             /** @description Validation Error */

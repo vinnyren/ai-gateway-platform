@@ -10,6 +10,7 @@ from zipfile import ZipFile
 
 SRC = Path(__file__).resolve().parents[2] / "apps/portal_web/src"
 SPECIAL = {
+    "/api/v1/governance/retention/evidence.json": "views/control/GovernancePage.vue",
     "/api/v1/insights/traffic.csv": "views/ops/TrafficPanel.vue",
     "/api/v1/insights.csv": "views/ops/InsightsPage.vue",
     "/api/v1/governance/months/{month}/allocation.csv": "views/control/GovernancePage.vue",
@@ -49,7 +50,21 @@ def sources() -> dict[Operation, list[str]]:
                     and path in code
                     and "api." + verb + "(url" in code
                 )
-                if direct.search(code) or custom or statement or calibration:
+                probe = (
+                    name == "views/ops/ProbeVerification.vue"
+                    and "download('/api/v1/integrations/probes/' + path" in code
+                    and (
+                        (
+                            path == "/api/v1/integrations/probes/evidence/{event_id}"
+                            and "`evidence/${entry.id}`" in code
+                        )
+                        or (
+                            path == "/api/v1/integrations/probes/{channel_id}/dataset"
+                            and "`${id.value}/dataset`" in code
+                        )
+                    )
+                )
+                if direct.search(code) or custom or statement or calibration or probe:
                     refs.append(name)
             operations[(verb, path)] = refs
     return operations
