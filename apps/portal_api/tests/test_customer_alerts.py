@@ -230,7 +230,8 @@ async def test_optional_sms_template_skipped_when_not_registered(
             raise AssertionError("未报备的模板不该发送")
 
     service = sms.Sms(cast(Any, _Gateway()), cast(Any, None), SETTINGS)
-    run = await sms.deliver(sessionmaker, service, now=NOW + timedelta(minutes=1))
+    # 短信入队时 next_attempt_at 取数据库当前时间，投递时刻须以真实时钟为准，不能用固定的 NOW
+    run = await sms.deliver(sessionmaker, service, now=datetime.now(UTC) + timedelta(minutes=1))
     assert (run.sent, run.skipped) == (0, 1)
     async with sessionmaker() as session:
         message = await session.scalar(
