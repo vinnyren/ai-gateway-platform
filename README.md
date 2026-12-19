@@ -4,6 +4,9 @@
 
 ## 文档
 
+- [Gateway、Lens 与下游客户管理的功能矩阵、验收和部署边界](docs/verification/litellm-inheritance.md)
+- [路由、缓存与限流](docs/deploy/routing.md) · [Lens 追踪、调查和评测](docs/ops/lens-developer.md) · [下游客户管理](docs/downstream-customers.md)
+
 - [六项整改、演示入口与验收证据](docs/verification/six-remediation.md) · [千帆与火山 1214 实测](docs/verification/models.md)
 - [统一平台代码复审与改造建议](docs/verification/unified-review.md) · [脚手架选型与升级顺序](docs/adr/0025-unified-workspace.md)
 - [模型用量观测](docs/ops/model-insights.md) · [月度对账和留存复核](docs/ops/internal-governance.md) · [渠道协议](docs/cleanroom/channels.md)

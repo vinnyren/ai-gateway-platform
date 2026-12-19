@@ -35,6 +35,10 @@ x-litellm-customer-member-id: acme-01
 
 LiteLLM 在花费提交后触发组织、团队和成员的 `soft_budget_crossed` 与 `budget_crossed` 事件。接收端对原始 JSON 字节做 HMAC-SHA256，与 `X-Gateway-Signature` 的 `sha256=<十六进制摘要>` 作恒定时间比较，再核验事件时间并按 `Idempotency-Key` 去重。收到有效事件应返回 2xx。网关不跟随重定向，对连接错误、超时、408、429、5xx 最多尝试三次。最近 100 条投递结果在「应用接入」可见，连续 30 天无事件后过期。投递是尽力而为，进程中断时没有持久化重放，不影响原交易结算。
 
+## 按请求核对费用
+
+在组织、团队、成员或旧版用户的用量对话框里输入请求 ID 或网关调用 ID，选择“查询单笔费用”。此项还要求员工全局 `observability:read`。门户先按 ID 查询网关 SpendLogs，再核对日志中的客户归属。返回模型、总 Token、成本、耗时和状态。重复 ID 的多条匹配分别显示。日志未入库、已过保留期或归属不匹配均返回空列表。旧版用户不会读取三层客户的记录。核对网关账单币种与成本配置后再用于本地对账。
+
 ## 验证
 
 - `python -m pytest apps/portal_api/tests/test_downstream.py packages/gateway_ext/tests/test_customer_gate.py` 检查身份域、越权、参数、分页、审计链、签名及失败重试。
