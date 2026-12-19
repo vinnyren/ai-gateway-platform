@@ -297,10 +297,10 @@ function newBudget(p: Policy) {
               <h2>条件选路</h2>
               <SButton v-if="editable" size="sm" type="button" variant="outline" :disabled="!options.models.length || (policy.cost_plan.rules?.length ?? 0) >= 64" @click="addCostRule(policy)">添加选路规则</SButton>
             </div>
-            <p>按优先级从 100 到 1 判断，首条满足全部条件的规则生效。无匹配时使用默认最低成本策略。仅比较这个模型的健康、质量达标且已有报价的渠道。</p>
+            <p>按优先级从 100 到 1 判断，首条满足全部条件且已放量的规则生效。无匹配时使用默认最低成本策略。仅比较这个模型的健康、质量达标且已有报价的渠道。</p>
             <p>输入下限按估算 Token 数计算。预算条件仅适用于已登记日预算的内控项目，剩余比例包含在途预留的影响，无法读取时跳过该条件所在规则。填 0 可关闭相应条件。</p>
             <p>优先使用目标渠道时，如均不可选则回到最低成本策略。仅限目标渠道时，如均不可选则本模型没有候选，仍可按已有降级链切换模型。</p>
-            <p>放量比例为 0 时只记录模拟结果，100 时全部应用。中间值按请求随机放量，未放量请求仍记录模拟结果。发布后可在调用明细中对照。</p>
+            <p>放量比例为 0 时只记录模拟结果，100 时全部应用。中间值按请求随机放量，未放量时记录最高优先级的模拟结果，继续匹配已放量的规则。发布后可在调用明细中对照。</p>
             <div class="rule" v-for="(rule,index) in policy.cost_plan.rules" :key="index">
               <div class="fields">
                 <label>规则优先级<input type="number" min="1" max="100" required v-model.number="rule.priority" /></label>

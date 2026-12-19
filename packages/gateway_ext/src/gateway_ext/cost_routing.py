@@ -160,33 +160,34 @@ class CostFilter:
             for row in candidates:
                 if not row.excluded and row.channel in failed:
                     row.excluded = "failed"
-        rule = next(
-            (
-                r
-                for r in sorted(self.plan.rules, key=lambda item: -item.priority)
-                if r.model == model
-                and self.inputs >= r.min_inputs
-                and (
-                    not r.remaining_below
-                    or (self.remaining is not None and self.remaining < r.remaining_below)
-                )
-            ),
-            None,
-        )
+        # 影子或未命中灰度的规则不消耗生产首命中，不能遮蔽低优先级的生效规则。
+        rule = None
         projected = None
         apply = False
-        if rule:
-            apply = self.cohort < rule.rollout
-            restricted = [(s, c) for s, c in ranking if c in rule.targets]
-            if not restricted and rule.action == "prefer":
+        for candidate in sorted(self.plan.rules, key=lambda item: -item.priority):
+            if candidate.model != model or self.inputs < candidate.min_inputs:
+                continue
+            if candidate.remaining_below and (
+                self.remaining is None or self.remaining >= candidate.remaining_below
+            ):
+                continue
+            active = self.cohort < candidate.rollout
+            if rule is not None and not active:
+                continue
+            restricted = [(s, c) for s, c in ranking if c in candidate.targets]
+            if not restricted and candidate.action == "prefer":
                 restricted = ranking
-            projected = min(restricted)[1] if restricted else None
-            if apply:
+            if rule is None:
+                rule = candidate
+                apply = active
+                projected = min(restricted)[1] if restricted else None
+            if active:
                 removed = {c for _, c in ranking} - {c for _, c in restricted}
                 for row in candidates:
                     if row.channel in removed:
                         row.excluded = "rule"
                 ranking = restricted
+                break
         self.selected = min(ranking)[1] if ranking else None
         return CostDecision(
             model=model,

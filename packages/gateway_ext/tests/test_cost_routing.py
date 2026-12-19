@@ -210,7 +210,8 @@ def test_rule_priority_budget_shadow_canary_and_loss_of_eligible_channel() -> No
     cost.cohort = 20
     shadow = cost.choose("chat", items, set())
     assert shadow.rule_mode == "shadow"
-    assert shadow.chosen == "default" and shadow.projected == "cheap"
+    assert shadow.chosen == "fast" and shadow.projected == "cheap"
+    assert shadow.rule_priority == 80  # 影子仍记录，但不能遮蔽已经发布的 40 号规则
     cost.inputs = 99
     assert cost.choose("chat", items, set()).chosen == "fast"
     assert cost.choose("chat", items[2:], set()).chosen == "default"
