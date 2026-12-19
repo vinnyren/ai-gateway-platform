@@ -46,6 +46,8 @@ class Settings(BaseSettings):
     # 主密钥：id:base64(32 字节)[,id:base64...]；为空时调阅不可用（加密销毁不需要主密钥）
     content_kek: SecretStr = SecretStr("")
     content_retention_months: int = 6
+    usage_archive_bucket: str = "usage-archive"
+    retention_evidence_hours: int = Field(default=24, ge=1, le=8760)
     # 留存清理（方案 11.3）：PG 结算明细天数（历史在 ClickHouse）、内容安全命中记录月数
     usage_record_retention_days: int = 90
     moderation_retention_months: int = 6

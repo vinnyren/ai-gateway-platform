@@ -10,7 +10,7 @@
 
 ## 用量数据升级
 
-部署门户前将 PostgreSQL 升级至 0029 或后续版本。迁移会新增只追加的 `governance_invoice_line` 与 `governance_receipt`，旧总额清单须重新核对。
+部署门户前将 PostgreSQL 升级至 0030 或后续版本。0029 新增只追加的 `governance_invoice_line` 与 `governance_receipt`，旧总额清单须重新核对。0030 新增保全范围和轨迹快照。切换前暂停旧版清理和归档任务，确认门户、任务镜像和归档 worker 均升级后再恢复。旧版任务无法识别保全。
 
 执行现有的 `python -m portal_worker migrate-clickhouse`，核实各副本上 `usage_event`、`usage_event_archiving` 有 `cost_reported`，`usage_daily` 有迁移 0013 添加的 `cost_missing_calls Nullable(UInt64)`。再更新用量写入及日汇总 worker 和门户服务。核对 `WORKER_REPORT_TIMEZONE` 和 `PORTAL_REPORT_TIMEZONE` 一致。
 
@@ -35,7 +35,26 @@
 
 在「审计日志」按动作前缀 `governance.` 检索治理读访问、提交、复核、异议和下载，按 `cost_report.` 检索成本查询与导出。成本查询与导出只记录操作人、请求标识、范围、期间、维度和行数。月度和留存复核事件使用独立对象类型，依据既有只追加审计链保存版本。对同一账期的写入与下载使用事务锁，过期版本返回 409。门户不读取调用正文。
 
+### 判断执行状态
+
+在**留存复核**核对三项状态。政策复核保留当时的签核人、期限、日期与复核人。执行状态取运行中心最新任务及各自上报期限。抽检证据取最新存储核验记录。三项均通过时 `healthy` 才为真。任一任务失败、超期或未上报都会阻止显示正常，历史复核不受影响。内容对象清理失败会记录 `content_key.purge_failed` 并使任务非零退出，保留待重试状态。
+
+1. 在门户配置 `PORTAL_USAGE_ARCHIVE_BUCKET`，与 worker 的 `WORKER_USAGE_ARCHIVE_BUCKET` 一致。Helm 共用 `contentStore.usageArchiveBucket`。门户核验需要读取桶生命周期、列出用量归档批次内的对象并读取清单和样本。无法读取时检查存储权限，切勿授予页面修改权限。
+2. 由具备 `governance:manage` 的人员选择**抽检存储证据**。核对数据库时区、实际分区、暂存积压和桶生命周期。任何启用的对象过期规则均提示风险，需人工核对适用前缀。配置缺失、无样本或存储不可用时不能判定通过。
+3. 抽检读取 `usage_archive FINAL` 最新一批，核对自然日清单、文件路径、总行数及每日对象是否存在。对首个非空日流式解压并核对调用标识、主体、日期、行数和 SHA-256。在线上限为每行 1 MiB、解压后合计 256 MiB。超限须离线核对。抽检不回灌数据，也不能替代全量备份恢复演练。
+4. 证据默认有效 24 小时，由 `PORTAL_RETENTION_EVIDENCE_HOURS` 调整。政策、存储配置或保全范围改变后须重新抽检。查看人员可选择**导出留存证据**，以 `shasum -a 256 retention-evidence.json` 对照 `governance.retention_export`。导出不含调用正文、快照原文或连接凭据。
+5. 通过 `content.read`、`content.denied` 和 `governance.denied` 追查已认证主体的调阅、权限拒绝、版本冲突与校验失败。拒绝日志只保存路由模板、关联号、请求标识和状态。入口未认证请求与白牌隐藏路由不进入这一审计链。
+
+### 保全与解除
+
+1. 选择**冻结保全**，输入部门或客户组织 UUID、UTC 起止日期及工单号。起止日均包含在内。保全持续至解除，结束日期只限定数据范围。已销毁的密钥或已过期的源数据无法恢复。
+2. 保全会跳过该主体相应日期的内容密钥销毁与对象删除。客户组织的结算明细和违规记录也跳过清理。用量明细按整月移动分区。遇到命中保全的月份时归档从该月暂停，避免跨月日汇总丢行。若归档途中新增保全，保留暂存分区，解除后由后续例行任务接续。
+3. 数据库自动过期和外部桶策略不受上述应用锁控制。到期前选择**固化保全快照**，复制该主体、日期内已有的请求轨迹及直接以该主体或其内容为资源的审计镜像元数据。结果为零行时请检查数据源和镜像同步。迟到数据需再次固化。每表未压缩上限 16 MiB，超限整批不写入，可另建更小日期范围。
+4. 快照压缩后保存在 PostgreSQL 只追加表 `retention_capture`。该表撤销公共访问权，部署时仅向服务账号和受控取证人员授权。管理页和证据文件只含行数、时间、摘要和审计编号。快照不包含调阅正文和审计备注。该操作不修改源表 TTL。
+5. 由另一位具备治理管理权限的人员选择**解除保全**，核对范围并登记依据。解除不会立即清理，也不会删除历史快照。重叠的其他保全仍然有效。页面不提供清理、销毁或基础设施变更操作。
+
 ## 验收
 
 - 使用隔离测试库运行 `apps/portal_api/tests/test_governance.py`、`test_governance_api.py`、`test_cost_report.py` 和 `apps/portal_worker/tests/test_rollup.py`，覆盖门槛边界、尾差守恒、异人复核、失效、审计与缺报。
-- 使用现有 Playwright 测试台运行 `e2e/governance.e2e.ts`，核对相反差异阻断、制度登记、下载、异议暂停、重新核对、回执、冲正、留存复核和窄屏视图。
+- 在隔离环境运行 `apps/portal_api/tests/test_retention_evidence.py`、`test_content_retention.py`、`test_retention.py` 和 `apps/portal_worker/tests/test_usage_archive.py`，核对归档途中冻结、异人解除、对象缺失、摘要损坏、恢复、证据过期、跨主体隔离和审计。
+- 使用现有 Playwright 测试台运行 `e2e/governance.e2e.ts`，核对相反差异阻断、制度登记、下载、异议暂停、重新核对、回执、冲正、留存复核、存储抽检、冻结、固化、异人解除和窄屏视图。

@@ -25,6 +25,7 @@ const monthly = useQuery({
 })
 const retention = useQuery({
   queryKey: ['governance-retention'],
+  refetchInterval: 60000,
   queryFn: () => unwrap(api.GET('/api/v1/governance/retention')),
   enabled: computed(() => allowed.value && tab.value === 'retention')
 })
@@ -115,6 +116,62 @@ async function decide(decision: 'approve' | 'dispute', note: string) {
 async function attest(note: string) {
   await send(api.POST('/api/v1/governance/retention/review', { body: { note, revision: revision.value } }))
   await retention.refetch()
+}
+
+const evidenceStates = { ok: '抽检通过', failed: '抽检异常', expired: '已过期', stale: '依据已变更', unknown: '证据不足' }
+const holdKind = ref<Schemas['HoldIn']['kind']>('department')
+const principalId = ref('')
+const since = ref('')
+const until = ref('')
+const canHold = computed(() => /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(principalId.value.trim()) &&
+  Boolean(since.value && until.value && since.value <= until.value))
+const evidenceError = ref('')
+const downloading = ref(false)
+
+function prepareHold() {
+  revision.value = review.value?.revision ?? ''
+  holdKind.value = 'department'
+  principalId.value = since.value = until.value = ''
+}
+
+async function freeze(note: string) {
+  await send(api.POST('/api/v1/governance/retention/holds', {
+    body: { kind: holdKind.value, principal_id: principalId.value.trim(), since: since.value,
+      until: until.value, note, revision: revision.value }
+  }))
+  await retention.refetch()
+}
+
+async function capture(hold_id: number, note: string) {
+  await send(api.POST('/api/v1/governance/retention/holds/{hold_id}/capture', {
+    params: { path: { hold_id } }, body: { note, revision: revision.value }
+  }))
+  await retention.refetch()
+}
+
+async function release(hold_id: number, note: string) {
+  await send(api.POST('/api/v1/governance/retention/holds/{hold_id}/release', {
+    params: { path: { hold_id } }, body: { note, revision: revision.value }
+  }))
+  await retention.refetch()
+}
+
+async function inspect(note: string) {
+  await send(api.POST('/api/v1/governance/retention/inspect', { body: { note, revision: revision.value } }))
+  await retention.refetch()
+}
+
+async function exportEvidence() {
+  if (!review.value) return
+  evidenceError.value = ''
+  downloading.value = true
+  try {
+    await download(`/api/v1/governance/retention/evidence.json?revision=${review.value.revision}`, 'retention-evidence.json')
+  } catch (error) {
+    evidenceError.value = errorText(error)
+  } finally {
+    downloading.value = false
+  }
 }
 
 async function exportCsv() {
@@ -278,6 +335,29 @@ async function exportCsv() {
       </div>
       <SAlert v-if="retention.isError.value" color="destructive" :description="errorText(retention.error.value)" />
       <template v-else-if="review && policy">
+        <SAlert v-if="!review.healthy" :color="review.execution_state === 'failed' || review.evidence_state === 'failed' ? 'destructive' : 'warning'"
+          :title="'任务执行 · ' + states[review.execution_state] + '　存储证据 · ' + evidenceStates[review.evidence_state]"
+          description="政策签核与任务执行分别核对。请查看下方失败任务、缺失证据及保全范围。" />
+        <SAlert v-else color="success" title="政策已复核，任务正常，存储抽检通过" />
+        <div class="flex flex-wrap items-center gap-2">
+          <ActionDialog v-if="can('governance:manage')" label="抽检存储证据" variant="solid" field="抽检依据"
+            description="读取分区和对象生命周期，核对最新归档清单，解压一个非空日的用量并校验摘要。不会回写数据。"
+            :action="inspect" @open="revision = review?.revision ?? ''" />
+          <SButton variant="outline" :loading="downloading" @click="exportEvidence">导出留存证据</SButton>
+          <ActionDialog v-if="can('governance:manage')" label="冻结保全" field="保全依据与工单号"
+            description="按主体和 UTC 日期暂停清理，包含起止当天。冻结持续至另一人确认解除。已销毁的数据无法恢复。"
+            :action="freeze" :ready="canHold" @open="prepareHold">
+            <label>主体类型
+              <select v-model="holdKind" class="h-9 rounded border bg-card px-2">
+                <option value="department">部门</option><option value="customer_org">客户组织</option>
+              </select>
+            </label>
+            <label>主体 ID<SInput v-model="principalId" placeholder="部门或客户组织的 UUID" /></label>
+            <label>开始日期 <input v-model="since" type="date" class="h-9 rounded border bg-card px-2" /></label>
+            <label>结束日期 <input v-model="until" type="date" :min="since" class="h-9 rounded border bg-card px-2" /></label>
+          </ActionDialog>
+        </div>
+        <SAlert v-if="evidenceError" color="destructive" :description="evidenceError" />
         <SCard>
           <div class="flex flex-col gap-3">
             <h2 class="font-semibold">门户留存配置 · {{ review.reviewed ? '已复核' : review.latest ? '配置或签核已变化' : '待复核' }}</h2>
@@ -289,9 +369,11 @@ async function exportCsv() {
             </dl>
             <p>已开启内容留存 {{ policy.retaining_departments }} / {{ policy.departments }} 个部门 · 内容调阅{{ policy.retrieval_enabled ? '已配置' : '未配置' }}</p>
             <p v-if="policy.signed_by">合规签核 {{ policy.signed_months }} 个月 · {{ policy.signed_by }} · {{ formatTime(policy.signed_at) }}</p>
-            <p v-if="review.latest" class="muted">上次复核 #{{ review.latest.id }} · {{ review.latest.actor }} · {{ formatTime(review.latest.occurred_at) }} · {{ review.latest.note }}</p>
+            <p v-for="item in review.history" :key="item.id" class="muted">复核记录 #{{ item.id }} · {{ item.actor }} · {{ formatTime(item.occurred_at) }} · {{ item.note }}
+              <small v-if="item.signed_by">当时签核 {{ item.signed_months }} 个月 · {{ item.signed_by }} · {{ formatTime(item.signed_at) }}</small>
+            </p>
             <SAlert v-if="review.blockers.length" color="warning" :description="review.blockers.join('。')" />
-            <p class="muted">复核只记录当前配置与任务摘要。部署参数、部门策略和合规签核变更后须重新复核。这里不会触发清理，也不验证存储内容。</p>
+            <p class="muted">部署参数、部门策略和合规签核变更后须重新复核。这里仅展示最近 10 次复核，完整记录见治理审计。</p>
             <div v-if="can('governance:manage') && !review.blockers.length">
               <span v-if="policy.signed_by === subject">须由签核人以外的治理人员复核。</span>
               <ActionDialog v-else label="复核留存配置" variant="solid" field="复核依据与待跟进事项"
@@ -300,12 +382,56 @@ async function exportCsv() {
             </div>
           </div>
         </SCard>
+        <div class="flex flex-wrap justify-between gap-2">
+          <h2 class="font-semibold">存储证据 · {{ evidenceStates[review.evidence_state] }}</h2>
+          <span class="muted">有效期 {{ policy.evidence_hours }} 小时</span>
+        </div>
+        <template v-if="review.inspection && review.inspected_by">
+          <p>抽检 #{{ review.inspected_by.id }} · {{ review.inspected_by.actor }} · {{ formatTime(review.inspection.checked_at) }}
+            · 截止 {{ formatTime(review.inspection.valid_until) }}</p>
+          <div class="table-wrap">
+            <table aria-label="留存存储抽检">
+              <thead><tr><th>核验项</th><th>结果</th><th>执行证据</th></tr></thead>
+              <tbody><tr v-for="check in review.inspection.checks" :key="check.label">
+                <td>{{ check.label }}</td><td :class="{ warning: check.state !== 'ok' }">{{ check.state === 'unknown' ? '未验证' : states[check.state] }}</td>
+                <td class="evidence-detail">{{ check.detail }}</td>
+              </tr></tbody>
+            </table>
+          </div>
+        </template>
+        <p v-else class="muted">尚未抽检，需由治理人员发起只读核验。</p>
+        <h2 class="font-semibold">保全范围 · {{ review.holds.length }} 项</h2>
+        <p v-if="review.holds.length" class="muted">冻结只约束应用清理。请求轨迹和审计镜像仍按存储期限到期，请在到期前固化快照。迟到数据须再次固化。对象存储自动删除规则需另行核实。</p>
+        <div v-if="review.holds.length" class="table-wrap">
+          <table aria-label="保全范围">
+            <thead><tr><th>主体</th><th>日期（UTC）</th><th>登记人 / 依据</th><th>最新快照</th><th>状态</th></tr></thead>
+            <tbody><tr v-for="hold in review.holds" :key="hold.id">
+              <td>{{ hold.kind === 'department' ? '部门' : '客户组织' }} #{{ hold.id }}<small>{{ hold.principal_id }}</small></td>
+              <td>{{ hold.since }} 至 {{ hold.until }}</td><td>{{ hold.actor }}<small>{{ hold.note }}</small></td>
+              <td>
+                <small v-for="snap in hold.captures" :key="snap.source" :title="snap.sha256">
+                  #{{ snap.event_id }} {{ snap.source === 'request_trace' ? '请求轨迹' : '审计镜像' }} {{ snap.row_count }} 行 · {{ formatTime(snap.occurred_at) }}
+                </small>
+                <span v-if="!hold.captures.length">尚未固化</span>
+                <ActionDialog v-if="can('governance:manage')" label="固化保全快照" field="固化依据与工单号"
+                  :description="'按保全 #' + hold.id + ' 复制当前仍可读取的请求轨迹与直接关联的审计元数据。仅保存到受限库，不展示原文。'"
+                  :action="(note: string) => capture(hold.id, note)" @open="revision = review?.revision ?? ''" />
+              </td>
+              <td>已冻结
+                <ActionDialog v-if="can('governance:manage') && hold.actor !== subject" label="解除保全" field="解除依据与工单号"
+                  color="warning" :description="'解除 #' + hold.id + ' · ' + hold.principal_id + ' 的保全，后续例行任务将按期限处理到期数据。'"
+                  :action="(note: string) => release(hold.id, note)" @open="revision = review?.revision ?? ''" />
+              </td>
+            </tr></tbody>
+          </table>
+        </div>
+        <p v-else class="muted">当前没有生效的保全范围。</p>
         <h2 class="font-semibold">审计与留存任务</h2>
         <div class="table-wrap">
           <table>
             <thead><tr><th>任务</th><th>最近状态</th><th>完成时间</th></tr></thead>
             <tbody><tr v-for="task in review.tasks" :key="task.label">
-              <td>{{ task.label }}</td><td :class="{ warning: task.state !== 'ok' }">{{ states[task.state] ?? task.state }}</td>
+              <td>{{ task.label }}<small v-if="task.run_id">#{{ task.run_id }}</small></td><td :class="{ warning: task.state !== 'ok' }">{{ states[task.state] ?? task.state }}</td>
               <td>{{ formatTime(task.finished_at) }}</td>
             </tr></tbody>
           </table>
@@ -316,6 +442,7 @@ async function exportCsv() {
 </template>
 
 <style scoped>
+.evidence-detail { white-space: normal; min-width: 200px; max-width: 50vw; overflow-wrap: anywhere; }
 .invoice-scroll { max-height: 36vh; overflow: auto; padding: 4px; }
 .invoice-scroll fieldset { min-width: 0; padding-bottom: 8px; }
 .invoice-scroll legend { font-weight: 600; overflow-wrap: anywhere; }

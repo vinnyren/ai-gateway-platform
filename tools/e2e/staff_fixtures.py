@@ -223,7 +223,7 @@ async def _seed(
                 }
             )
         await app.state.clickhouse.insert("usage_daily", rows)
-        return data | {"dept": name, "month": month}
+        return data | {"dept": name, "dept_id": dept["id"], "month": month}
     if kind == "report":
         name = f"报表部-{tag}"
         dept = await post("/departments", "admin", {"name": name})

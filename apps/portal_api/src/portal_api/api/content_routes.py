@@ -4,10 +4,14 @@ import uuid
 from datetime import date
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Request, status
+from botocore.exceptions import BotoCoreError, ClientError
+from cryptography.exceptions import InvalidTag
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
+from gw_contracts.content_archive import ContentArchiveError
 from portal_api import approvals, content
+from portal_api.api.access_audit import audit_refusals
 from portal_api.api.deps import INTERNAL_CONTROL, ActorDep, PrincipalDep, SessionDep, require
 from portal_api.api.schemas import ApprovalOut
 from portal_api.models import Approval, Department
@@ -36,7 +40,7 @@ def _http(exc: approvals.ApprovalError | content.ContentAccessError) -> HTTPExce
     "/departments/{department_id}/content-retention-requests",
     response_model=ApprovalOut,
     status_code=status.HTTP_201_CREATED,
-    dependencies=INTERNAL_CONTROL,
+    dependencies=[*INTERNAL_CONTROL, Depends(audit_refusals)],
 )
 async def request_retention_change(
     department_id: uuid.UUID,
@@ -69,7 +73,7 @@ async def request_retention_change(
     "/content-access-requests",
     response_model=ApprovalOut,
     status_code=status.HTTP_201_CREATED,
-    dependencies=INTERNAL_CONTROL,
+    dependencies=[*INTERNAL_CONTROL, Depends(audit_refusals)],
 )
 async def request_content_access(
     body: AccessRequestIn,
@@ -91,7 +95,9 @@ async def request_content_access(
     return approval
 
 
-@router.get("/content-access/{approval_id}", dependencies=INTERNAL_CONTROL)
+@router.get(
+    "/content-access/{approval_id}", dependencies=[*INTERNAL_CONTROL, Depends(audit_refusals)]
+)
 async def read_content(
     approval_id: uuid.UUID,
     request: Request,
@@ -116,4 +122,13 @@ async def read_content(
         record = await content.read_granted(session, archive, actor, approval_id)
     except content.ContentAccessError as exc:
         raise _http(exc) from exc
+    except (
+        BotoCoreError,
+        ClientError,
+        ContentArchiveError,
+        InvalidTag,
+        OSError,
+        ValueError,
+    ) as exc:
+        raise HTTPException(503, "内容对象读取或完整性核验失败") from exc
     return record.model_dump(mode="json")

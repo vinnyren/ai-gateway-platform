@@ -190,6 +190,12 @@ async def test_content_access_flow(
         ("comp-a", f"{dept}/{DAY.isoformat()}/call-1")
     ]
 
+    async with sessionmaker() as session:
+        denied = list(
+            await session.scalars(select(AuditLog).where(AuditLog.action == "content.denied"))
+        )
+        assert {row.actor for row in denied} >= {"bob", "comp-a", "comp-b"}
+        assert all("机密" not in str(row.after) for row in denied)
     # 超过时限
     async with sessionmaker() as session:
         with pytest.raises(content.ContentAccessError) as exc:
@@ -353,3 +359,60 @@ async def test_shred_revisits_recently_destroyed_days(
             )
         ).all()
     assert purges == [{"objects_deleted": 1}, {"objects_deleted": 1}]
+
+
+async def test_hold_preserves_key_and_object_until_other_actor_releases(
+    content_client: httpx.AsyncClient,
+    idp: FakeIdP,
+    archive: ContentArchive,
+    sessionmaker: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = content_client
+    dept = await _department(client, idp)
+    creator = idp.headers(ADMIN, ["platform_admin"])
+    checker = idp.headers("finance", ["finance"])
+    path = "/api/v1/governance/retention"
+    await _archive_call(archive, dept, "protected", DAY)
+    await _archive_call(archive, dept, "unprotected", DAY - timedelta(days=1))
+    ref = content.ContentRef(uuid.UUID(dept), DAY, "protected")
+    data = {
+        "kind": "department",
+        "principal_id": dept,
+        "since": str(DAY),
+        "until": str(DAY),
+        "revision": (await client.get(path, headers=creator)).json()["revision"],
+        "note": "test",
+    }
+    assert (await client.post(path + "/holds", headers=creator, json=data)).status_code == 204
+    status = (await client.get(path, headers=creator)).json()
+    release = path + "/holds/" + str(status["holds"][0]["id"]) + "/release"
+    decision = {"revision": status["revision"], "note": "verified"}
+    assert (await client.post(release, headers=creator, json=decision)).status_code == 403
+    future = date(2028, 1, 1)
+    report = await shred_expired(sessionmaker, archive.objects, today=future)
+    assert report.held_days == 1 and report.destroyed == 1
+    assert await archive.objects.get(ref.object_key) is not None
+    assert await archive.keys.data_key(PrincipalKind.DEPARTMENT, dept, DAY, create=False)
+    assert (await client.post(release, headers=checker, json=decision)).status_code == 204
+    assert (await client.post(release, headers=checker, json=decision)).status_code == 409
+
+    async def unavailable(prefix: str) -> int:
+        raise OSError("unavailable")
+
+    with monkeypatch.context() as m:
+        m.setattr(archive.objects, "delete_prefix", unavailable)
+        failed = await shred_expired(sessionmaker, archive.objects, today=future)
+    assert failed.purge_failures and failed.destroyed == 1
+    assert await archive.objects.get(ref.object_key) is not None
+    retry = await shred_expired(sessionmaker, archive.objects, today=future)
+    assert not retry.purge_failures and retry.purged_objects == 1
+    assert await archive.objects.get(ref.object_key) is None
+    async with sessionmaker() as session:
+        actions = set(await session.scalars(select(AuditLog.action)))
+        assert {
+            "governance.hold_create",
+            "governance.hold_release",
+            "governance.denied",
+            "content_key.purge_failed",
+        } <= actions

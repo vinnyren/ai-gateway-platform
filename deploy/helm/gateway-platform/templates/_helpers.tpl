@@ -390,6 +390,8 @@ app.kubernetes.io/component: {{ index . 1 }}
     secretKeyRef: { name: {{ .Values.secrets.channelKek.name }}, key: {{ .Values.secrets.channelKek.key }} }
 - name: PORTAL_CONTENT_RETENTION_MONTHS
   value: {{ .Values.portal.contentRetentionMonths | quote }}
+- name: PORTAL_USAGE_ARCHIVE_BUCKET
+  value: {{ .Values.contentStore.usageArchiveBucket | quote }}
 - name: PORTAL_USAGE_RECORD_RETENTION_DAYS
   value: {{ .Values.portal.retention.usageRecordDays | quote }}
 - name: PORTAL_MODERATION_RETENTION_MONTHS

@@ -29,6 +29,7 @@ from gw_contracts.content_archive import (
 )
 from gw_contracts.events import ContentRecord, PrincipalKind
 from gw_contracts.litellm_admin import LiteLLMAdmin
+from gw_contracts.retention_hold import protected
 from portal_api import audit
 from portal_api.approvals import ApprovalError, ApprovalKind, register
 from portal_api.models import Approval, ApprovalStatus, Department
@@ -274,6 +275,8 @@ class ShredReport:
     destroyed: int
     purged_objects: int
     purged_days: int
+    purge_failures: int = 0
+    held_days: int = 0
 
 
 async def shred_expired(
@@ -292,6 +295,9 @@ async def shred_expired(
     两步都幂等：删除对象失败的日期 purged_at 仍为空，下次运行继续删除；
     销毁后 REPURGE_WINDOW 内的日期每次运行都复查，清掉销毁前后迟到写入的对象。
     """
+    if months < 1:
+        raise ValueError("内容留存期限须为正")
+    scope = principal_id
     cutoff = retention_cutoff(today or datetime.now(UTC).date(), months)
     async with sessionmaker() as session:
         expired = (
@@ -306,7 +312,7 @@ async def shred_expired(
             )
         ).all()
 
-    destroyed = 0
+    destroyed = held = failures = 0
     for kind, principal_id, day in expired:
         where = (
             (content_key.c.principal_kind == kind)
@@ -314,6 +320,9 @@ async def shred_expired(
             & (content_key.c.day == day)
         )
         async with sessionmaker() as session, session.begin():
+            if await protected(session, kind, principal_id, day):
+                held += 1
+                continue
             row = (
                 await session.execute(
                     select(content_key.c.destroyed_at).where(where).with_for_update()
@@ -351,6 +360,7 @@ async def shred_expired(
                 )
                 .where(
                     content_key.c.destroyed_at.is_not(None),
+                    *([content_key.c.principal_id == scope] if scope else []),
                     content_key.c.purged_at.is_(None)
                     | (content_key.c.destroyed_at > revisit_since),
                 )
@@ -361,14 +371,26 @@ async def shred_expired(
     purged_objects = purged_days = 0
     for kind, principal_id, day, purged_at in unpurged:
         prefix = day_prefix(kind, principal_id, day)
-        try:
-            count = await objects.delete_prefix(prefix)
-        except Exception:
-            logger.exception("failed to purge %s; will retry next run", prefix)
-            continue
-        if purged_at is not None and count == 0:
-            continue  # 复查无残留，不重复记审计
         async with sessionmaker() as session, session.begin():
+            if await protected(session, kind, principal_id, day):
+                held += 1
+                continue
+            try:
+                count = await objects.delete_prefix(prefix)
+            except Exception:
+                logger.exception("failed to purge %s; will retry next run", prefix)
+                await audit.append(
+                    session,
+                    SYSTEM_ACTOR,
+                    "content_key.purge_failed",
+                    "content_key",
+                    prefix.rstrip("/"),
+                    after={"retry": True},
+                )
+                failures += 1
+                continue
+            if purged_at is not None and count == 0:
+                continue
             await session.execute(
                 content_key.update()
                 .where(
@@ -389,4 +411,4 @@ async def shred_expired(
             )
         purged_objects += count
         purged_days += 1
-    return ShredReport(destroyed, purged_objects, purged_days)
+    return ShredReport(destroyed, purged_objects, purged_days, failures, held)

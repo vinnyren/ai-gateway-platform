@@ -34,6 +34,10 @@ from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+
+from gw_contracts import retention_hold
 from gw_contracts.clickhouse import ClickHouse
 from gw_contracts.content_archive import ObjectStore
 from gw_contracts.events import PrincipalKind
@@ -81,6 +85,7 @@ class ArchiveReport:
     rows: int = 0
     # 已归档过的月份又出现分区（迟到事件）：只归档迟到行，日汇总未重算
     late: list[int] = field(default_factory=list)
+    held: list[int] = field(default_factory=list)
 
 
 LIVE = "usage_event"
@@ -158,16 +163,51 @@ async def _export_day(
     return {"day": f"{day:%Y-%m-%d}", "key": key, "rows": rows, "sha256": digest.hexdigest()}
 
 
+async def _held(conn: AsyncConnection, ch: ClickHouse, month: int) -> bool:
+    """整月分区不可部分删除。移动前和最终删除前各核查一次。"""
+    await retention_hold.lock(conn)
+    c = retention_hold.holds.c
+    scopes = await conn.execute(
+        select(retention_hold.holds).where(
+            c.release_id.is_(None),
+            c.since < _month_start(_add_months(month, 1)).date(),
+            c.until >= _month_start(month).date(),
+        )
+    )
+    for scope in scopes:
+        rows = await ch.query(
+            """SELECT 1 FROM (
+                SELECT principal_kind,principal_id,occurred_at FROM usage_event
+                UNION ALL
+                SELECT principal_kind,principal_id,occurred_at FROM usage_event_archiving
+            ) WHERE toYYYYMM(occurred_at)={month:UInt32}
+              AND principal_kind={kind:String} AND principal_id={id:String}
+              AND toDate32(occurred_at,'UTC') BETWEEN {since:Date32} AND {until:Date32}
+              LIMIT 1""",
+            {
+                "month": str(month),
+                "kind": scope.kind,
+                "id": str(scope.principal_id),
+                "since": scope.since.isoformat(),
+                "until": scope.until.isoformat(),
+            },
+        )
+        if rows:
+            return True
+    return False
+
+
 async def archive_month(
     ch: ClickHouse,
     objects: ObjectStore,
     month: int,
     *,
+    db: AsyncEngine,
     tz: str,
     previous_archived: bool,
     already_archived: bool,
     now: datetime,
-) -> int:
+) -> int | None:
     """归档一个月份并删除，返回归档行数。调用前该月的明细须已移入暂存表。"""
     start, end = _month_start(month), _month_start(_add_months(month, 1))
     if not already_archived:
@@ -192,29 +232,35 @@ async def archive_month(
         "days": days,
         "archived_at": now.isoformat(),
     }
-    await objects.put(f"{prefix}manifest.json", json.dumps(manifest, ensure_ascii=False).encode())
-    # 与导出使用相同的 FINAL。旧行和未结算事件仍导出，不能用来证明 PG 结算已留存。
-    await ch.command(
-        "INSERT INTO usage_archive_call (call_id, month, principal_id, hold_id)"
-        f" SELECT DISTINCT call_id, {int(month)}, principal_id, hold_id FROM {STAGING} FINAL"
-        f" WHERE toYYYYMM(occurred_at) = {int(month)} AND principal_kind = {{kind:String}}"
-        " AND hold_id != '' AND bill_micros IS NOT NULL"
-        " SETTINGS async_insert = 0",
-        params={"kind": PrincipalKind.CUSTOMER_ORG.value},
-    )
-    await ch.insert(
-        "usage_archive",
-        [
-            {
-                "month": month,
-                "prefix": prefix,
-                "rows": exported,
-                "days": len(days),
-                "archived_at": now.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
-            }
-        ],
-    )
-    await ch.command(f"ALTER TABLE {STAGING} DROP PARTITION {int(month)}")
+    blob = json.dumps(manifest, ensure_ascii=False).encode()
+    await objects.put(f"{prefix}manifest.json", blob)
+    if await objects.get(f"{prefix}manifest.json") != blob:
+        raise ArchiveError(f"{month} 归档清单读回不一致，保留暂存分区")
+    async with db.begin() as conn:
+        if await _held(conn, ch, month):
+            return None
+        # 与导出使用相同的 FINAL。旧行和未结算事件仍导出，不能用来证明 PG 结算已留存。
+        await ch.command(
+            "INSERT INTO usage_archive_call (call_id, month, principal_id, hold_id)"
+            f" SELECT DISTINCT call_id, {int(month)}, principal_id, hold_id FROM {STAGING} FINAL"
+            f" WHERE toYYYYMM(occurred_at) = {int(month)} AND principal_kind = {{kind:String}}"
+            " AND hold_id != '' AND bill_micros IS NOT NULL"
+            " SETTINGS async_insert = 0",
+            params={"kind": PrincipalKind.CUSTOMER_ORG.value},
+        )
+        await ch.insert(
+            "usage_archive",
+            [
+                {
+                    "month": month,
+                    "prefix": prefix,
+                    "rows": exported,
+                    "days": len(days),
+                    "archived_at": now.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
+                }
+            ],
+        )
+        await ch.command(f"ALTER TABLE {STAGING} DROP PARTITION {int(month)}")
     return exported
 
 
@@ -222,10 +268,13 @@ async def archive_usage(
     ch: ClickHouse,
     objects: ObjectStore,
     *,
+    db: AsyncEngine,
     tz: str,
     months: int = DETAIL_MONTHS,
     now: datetime | None = None,
 ) -> ArchiveReport:
+    if months < 1:
+        raise ValueError("用量明细留存期限须为正")
     now = now or datetime.now(UTC)
     cutoff = cutoff_month(now, months)
     archived = {int(r["month"]) for r in await ch.query("SELECT DISTINCT month FROM usage_archive")}
@@ -234,18 +283,28 @@ async def archive_usage(
     live = {m for m in await _partitions(ch, LIVE) if m < cutoff}
     # 暂存表里还有的月份：上次中途失败，接着做完
     for month in sorted(live | await _partitions(ch, STAGING)):
-        if month in live:
-            await ch.command(f"ALTER TABLE {LIVE} MOVE PARTITION {int(month)} TO TABLE {STAGING}")
+        async with db.begin() as conn:
+            if await _held(conn, ch, month):
+                report.held.append(month)
+                break
+            if month in live:
+                await ch.command(
+                    f"ALTER TABLE {LIVE} MOVE PARTITION {int(month)} TO TABLE {STAGING}"
+                )
         again = month in archived
         rows = await archive_month(
             ch,
             objects,
             month,
+            db=db,
             tz=tz,
             previous_archived=_add_months(month, -1) in archived,
             already_archived=again,
             now=now,
         )
+        if rows is None:
+            report.held.append(month)
+            break
         archived.add(month)
         report.archived.append(month)
         report.rows += rows

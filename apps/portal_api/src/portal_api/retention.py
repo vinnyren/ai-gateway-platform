@@ -21,9 +21,11 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import bindparam, delete, exists, select, text
+from sqlalchemy import Date, bindparam, delete, exists, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.sql import ColumnElement
 
+from gw_contracts import retention_hold
 from gw_contracts.clickhouse import ClickHouse
 from gw_contracts.events import PrincipalKind, hold_settle_key
 from portal_api import audit
@@ -82,6 +84,18 @@ class UsagePruneReport:
     missing: list[str] = field(default_factory=list)
 
 
+def _free_to_delete(model: type[UsageRecord] | type[ModerationEvent]) -> ColumnElement[bool]:
+    hold = retention_hold.holds.c
+    day = func.timezone("UTC", model.occurred_at).cast(Date)
+    return ~exists().where(
+        hold.release_id.is_(None),
+        hold.kind == "customer_org",
+        hold.principal_id == model.customer_org_id,
+        hold.since <= day,
+        hold.until >= day,
+    )
+
+
 async def prune_usage_records(
     sessionmaker: async_sessionmaker[AsyncSession],
     ch: ClickHouse,
@@ -114,6 +128,7 @@ async def prune_usage_records(
                     .where(
                         UsageRecord.occurred_at < report.cutoff,
                         UsageRecord.id > after,
+                        _free_to_delete(UsageRecord),
                         UsageRecord.plan_bucket_id.is_(None) | ~plan_active,
                     )
                     .order_by(UsageRecord.id)
@@ -145,10 +160,11 @@ async def _delete_batch(
 ) -> int:
     """删除一批明细，同一事务把其中的令牌消费累加到 pruned_spend_micros 并入审计。"""
     async with sessionmaker() as session, session.begin():
+        await retention_hold.lock(session)
         deleted = (
             await session.execute(
                 delete(UsageRecord)
-                .where(UsageRecord.id.in_(ids))
+                .where(UsageRecord.id.in_(ids), _free_to_delete(UsageRecord))
                 .returning(UsageRecord.token_id, UsageRecord.bill_micros)
             )
         ).all()
@@ -191,13 +207,18 @@ async def prune_moderation_events(
     batch: int = 5000,
 ) -> ModerationPruneReport:
     now = now or datetime.now(UTC)
+    if months < 1:
+        raise ValueError("违规记录留存期限须为正")
     cutoff_day = retention_cutoff(now.astimezone(UTC).date(), months)
     report = ModerationPruneReport(cutoff=datetime.combine(cutoff_day, datetime.min.time(), UTC))
     while True:
         async with sessionmaker() as session, session.begin():
+            await retention_hold.lock(session)
             chosen = (
                 select(ModerationEvent.event_id)
-                .where(ModerationEvent.occurred_at < report.cutoff)
+                .where(
+                    ModerationEvent.occurred_at < report.cutoff, _free_to_delete(ModerationEvent)
+                )
                 .order_by(ModerationEvent.occurred_at)
                 .limit(batch)
                 .scalar_subquery()

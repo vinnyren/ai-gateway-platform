@@ -209,12 +209,16 @@ async def archive_usage_task(settings: WorkerSettings) -> int:
         settings.s3_secret_key.get_secret_value(),
         settings.s3_region,
     )
+    engine = create_async_engine(settings.database_url, pool_size=1)
     try:
         report = await archive_usage(
-            ch, objects, tz=settings.report_timezone, months=settings.usage_detail_months
+            ch, objects, db=engine, tz=settings.report_timezone, months=settings.usage_detail_months
         )
     finally:
+        await engine.dispose()
         await ch.aclose()
+    if report.held:
+        logger.warning("archive-usage: retention hold paused archiving at %s", report.held)
     logger.info("archive-usage: months %s, %d rows", report.archived or "none", report.rows)
     if report.late:
         # 已归档月份又出现的迟到明细：已归档，但没有计入日汇总，需人工核对

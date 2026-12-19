@@ -146,6 +146,11 @@ def test_whitelabel_hidden_even_without_credentials() -> None:
         ("POST", "months/2025-01/receipt"),
         ("GET", "retention"),
         ("POST", "retention/review"),
+        ("POST", "retention/inspect"),
+        ("GET", "retention/evidence.json"),
+        ("POST", "retention/holds"),
+        ("POST", "retention/holds/1/release"),
+        ("POST", "retention/holds/1/capture"),
     ]:
         assert client.request(method, "/api/v1/governance/" + path, json={}).status_code == 404
 

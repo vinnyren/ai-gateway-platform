@@ -160,12 +160,14 @@ async def shred_content(
     finally:
         await engine.dispose()
     logger.info(
-        "shred-content done: keys_destroyed=%d days_purged=%d objects_deleted=%d",
+        "shred-content: destroyed=%d purged=%d objects=%d failures=%d held=%d",
         report.destroyed,
         report.purged_days,
         report.purged_objects,
+        report.purge_failures,
+        report.held_days,
     )
-    return 0
+    return 1 if report.purge_failures else 0
 
 
 async def budget_guard(settings: Settings) -> int:

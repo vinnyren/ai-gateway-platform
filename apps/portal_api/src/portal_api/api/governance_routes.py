@@ -1,11 +1,22 @@
 """全局内控治理。读、提交、复核与导出都留痕；读事件和导出事件不参与业务状态计算。"""
 
+import asyncio
 import hashlib
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
 
-from portal_api import audit, compliance, governance, retention_review
+from gw_contracts import retention_hold
+from portal_api import (
+    audit,
+    compliance,
+    governance,
+    retention_capture,
+    retention_evidence,
+    retention_review,
+)
+from portal_api.api.access_audit import audit_refusals
 from portal_api.api.deps import (
     INTERNAL_CONTROL,
     ActorDep,
@@ -28,7 +39,10 @@ async def _manage(request: Request, session: SessionDep, principal: PrincipalDep
     await require(request, session, principal, None, "governance", "manage")
 
 
-router = APIRouter(prefix="/api/v1/governance", dependencies=[*INTERNAL_CONTROL, Depends(_read)])
+router = APIRouter(
+    prefix="/api/v1/governance",
+    dependencies=[*INTERNAL_CONTROL, Depends(audit_refusals), Depends(_read)],
+)
 Month = Annotated[str, Path(pattern=r"^20[0-9]{2}-(0[1-9]|1[0-2])$")]
 
 
@@ -164,4 +178,113 @@ async def acknowledge_receipt(
 ) -> None:
     await governance.lock(session, month)
     await governance.acknowledge(session, actor, await _report(request, session, month), body)
+    await session.commit()
+
+
+@router.post("/retention/inspect", status_code=204, dependencies=[Depends(_manage)])
+async def inspect_retention(
+    request: Request, session: SessionDep, actor: ActorDep, body: ReviewIn
+) -> None:
+    review = await _retention(request, session)
+    governance.check_revision(body.revision, review.revision)
+    state = request.app.state
+    try:
+        async with asyncio.timeout(45):
+            result = await retention_evidence.collect(
+                session, state.settings, state.clickhouse, review.basis
+            )
+    except TimeoutError:
+        now = datetime.now(UTC)
+        result = retention_evidence.Inspection(
+            basis=review.basis,
+            checked_at=now,
+            valid_until=now + timedelta(hours=review.policy.evidence_hours),
+            checks=[
+                retention_evidence.Check(
+                    label="存储核验", state="failed", detail="抽检超时，请核实服务状态后重试"
+                )
+            ],
+        )
+    await governance.lock(session, "policy")
+    governance.check_revision(body.revision, (await _retention(request, session)).revision)
+    await audit.append(
+        session,
+        actor,
+        "governance.retention_inspect",
+        governance.RETENTION,
+        "inspection",
+        after=result.model_dump(mode="json"),
+        note=body.note,
+    )
+    await session.commit()
+
+
+@router.post("/retention/holds", status_code=204, dependencies=[Depends(_manage)])
+async def create_hold(
+    request: Request, session: SessionDep, actor: ActorDep, body: retention_review.HoldIn
+) -> None:
+    await retention_hold.lock(session, write=True)
+    await governance.lock(session, "policy")
+    await retention_review.freeze(session, actor, await _retention(request, session), body)
+    await session.commit()
+
+
+@router.post("/retention/holds/{hold_id}/release", status_code=204, dependencies=[Depends(_manage)])
+async def release_hold(
+    request: Request, session: SessionDep, actor: ActorDep, hold_id: int, body: ReviewIn
+) -> None:
+    await retention_hold.lock(session, write=True)
+    await governance.lock(session, "policy")
+    await retention_review.release(
+        session, actor, await _retention(request, session), hold_id, body
+    )
+    await session.commit()
+
+
+@router.get("/retention/evidence.json", response_class=Response)
+async def export_retention(
+    request: Request,
+    session: SessionDep,
+    actor: ActorDep,
+    revision: Annotated[str, Query(pattern=r"^[a-f0-9]{64}$")],
+) -> Response:
+    review = await _retention(request, session)
+    governance.check_revision(revision, review.revision)
+    data = review.model_dump_json().encode()
+    await audit.append(
+        session,
+        actor,
+        "governance.retention_export",
+        "governance_access",
+        "policy",
+        after={
+            "revision": revision,
+            "file_sha256": hashlib.sha256(data).hexdigest(),
+            "inspection_id": review.inspected_by.id if review.inspected_by else None,
+        },
+    )
+    await session.commit()
+    return Response(
+        data,
+        media_type="application/json",
+        headers={
+            "Content-Disposition": 'attachment; filename="retention-evidence.json"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@router.post("/retention/holds/{hold_id}/capture", status_code=204, dependencies=[Depends(_manage)])
+async def capture_hold(
+    request: Request, session: SessionDep, actor: ActorDep, hold_id: int, body: ReviewIn
+) -> None:
+    review = await _retention(request, session)
+    governance.check_revision(body.revision, review.revision)
+    hold = next((h for h in review.holds if h.id == hold_id), None)
+    if hold is None:
+        raise HTTPException(409, "保全已解除或不存在")
+    snapshots = await retention_capture.capture(request.app.state.clickhouse, hold)
+    await governance.lock(session, "policy")
+    governance.check_revision(body.revision, (await _retention(request, session)).revision)
+    await retention_capture.save(session, actor, hold, snapshots, body.note)
     await session.commit()

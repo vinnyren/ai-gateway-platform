@@ -290,3 +290,50 @@ async def test_prune_moderation_events(sessionmaker: async_sessionmaker[AsyncSes
     assert report.deleted == 1
     async with sessionmaker() as session:
         assert set(await session.scalars(select(ModerationEvent.event_id))) == {"e1", "e2"}
+
+
+async def test_held_customer_records_survive_both_cleanup_paths(
+    sessionmaker: async_sessionmaker[AsyncSession],
+    ch: ClickHouse,
+) -> None:
+    from gw_contracts.retention_hold import holds
+    from portal_api import audit
+
+    day = datetime(2026, 11, 5, tzinfo=UTC)
+    async with sessionmaker.begin() as session:
+        org = CustomerOrg(name="held")
+        session.add(org)
+        await session.flush()
+        event = await audit.append(
+            session, audit.Actor("tester", "staff"), "governance.hold_create", "hold", "test"
+        )
+        await session.execute(
+            holds.insert().values(
+                id=event.id,
+                kind="customer_org",
+                principal_id=org.id,
+                since=day.date(),
+                until=day.date(),
+            )
+        )
+        for call, when in [("frozen", day), ("other", day + timedelta(days=1))]:
+            session.add(_record(org.id, "token", call, when, 0))
+            session.add(
+                ModerationEvent(
+                    event_id=call,
+                    call_id=call,
+                    customer_org_id=org.id,
+                    token_id="token",
+                    model="m",
+                    stage="input",
+                    labels=["x"],
+                    provider="keyword",
+                    occurred_at=when,
+                )
+            )
+    await _archive(ch, org.id, "token", "frozen", "other")
+    assert (await prune_usage_records(sessionmaker, ch, now=NOW, batch=1)).deleted == 1
+    assert (await prune_moderation_events(sessionmaker, now=NOW, batch=1)).deleted == 1
+    async with sessionmaker() as session:
+        assert list(await session.scalars(select(UsageRecord.call_id))) == ["frozen"]
+        assert list(await session.scalars(select(ModerationEvent.call_id))) == ["frozen"]
