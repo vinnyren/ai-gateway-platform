@@ -3,8 +3,8 @@ import { test, button, cancel, choose, clearFilter, close, decide, download, log
 
 test('运营发布价目，财务审批后试算、上架模型、编辑与隐藏', async ({ page, colleague }) => {
   const model = `staff-${runId()}`
-  await login(page, 'ops', '/ops/approvals')
-  await nav(page, '/ops/price-books')
+  await login(page, 'ops', '/admin/approvals')
+  await nav(page, '/admin/price-books')
   await button(page, '导入厂商报价').click()
   const rates = page.getByLabel('厂商报价 JSON')
   await rates.fill('[]')
@@ -43,20 +43,20 @@ test('运营发布价目，财务审批后试算、上架模型、编辑与隐�
   draft.channels[model] = { model, cost: draft.models[model].base_cost }
   await editor.fill(JSON.stringify(draft))
   await submit(dialog)
-  await nav(page, '/ops/approvals')
+  await nav(page, '/admin/approvals')
   const pending = row(page, model)
   await expect(button(pending, '撤回')).toBeVisible()
   await expect(button(pending, '批准')).toHaveCount(0)
-  const checker = await colleague('finance', '/ops/approvals')
+  const checker = await colleague('finance', '/admin/approvals')
   await decide(checker, model, '批准', true)
-  await nav(checker, '/ops/price-books')
+  await nav(checker, '/admin/price-books')
   await expect(row(checker, '当前')).toBeVisible()
   await expect(button(checker, '提交新版本')).toHaveCount(0)
   await choose(checker, '模型', model)
   await choose(checker, '成本渠道', model)
   await button(checker, '试算').click()
   await expect(checker.getByText(/售价 ¥0.015，成本 ¥0.01/)).toBeVisible()
-  await nav(page, '/ops/catalog')
+  await nav(page, '/admin/catalog')
   await page.getByLabel('筛选模型').fill(model)
   const target = row(page, model)
   await expect(target).toContainText('未上架')
@@ -80,18 +80,18 @@ test('运营发布价目，财务审批后试算、上架模型、编辑与隐�
   await expect(target).toContainText('内部演示')
   await clearFilter(page, '筛选模型')
   await expect(row(page, 'e2e-chat')).toBeVisible()
-  await nav(checker, '/ops/catalog')
+  await nav(checker, '/admin/catalog')
   await expect(row(checker, model)).toContainText('已隐藏')
   await expect(button(checker, '编辑')).toHaveCount(0)
 })
 
 test('套餐经撤回、驳回、发布后下架，显示已下架开关有效', async ({ page, colleague }) => {
   const tag = runId()
-  await login(page, 'ops', '/ops/approvals')
-  const checker = await colleague('finance', '/ops/approvals')
+  await login(page, 'ops', '/admin/approvals')
+  const checker = await colleague('finance', '/admin/approvals')
   for (const [index, action] of (['撤回', '驳回', '撤回', '驳回', '批准'] as const).entries()) {
     const code = `pkg-${tag}-${index}`
-    await nav(page, '/ops/plans')
+    await nav(page, '/admin/plans')
     const dialog = await open(page, '上新套餐')
     const editor = dialog.getByLabel('套餐 JSON')
     const template = JSON.parse(await editor.inputValue())
@@ -99,10 +99,10 @@ test('套餐经撤回、驳回、发布后下架，显示已下架开关有效',
     await expect(dialog).toContainText('不是合法的 JSON 对象')
     await editor.fill(JSON.stringify({ ...template, name: code, code }))
     await submit(dialog, code)
-    await nav(page, '/ops/approvals')
+    await nav(page, '/admin/approvals')
     await expect(row(page, code)).toContainText('套餐发布')
     if (index === 0) {
-      const auditor = await colleague('auditor', '/ops/approvals')
+      const auditor = await colleague('auditor', '/admin/approvals')
       const readOnly = row(auditor, code)
       await expect(button(readOnly, '详情')).toBeVisible()
       await expect(readOnly.getByRole('button')).toHaveCount(1)
@@ -114,7 +114,7 @@ test('套餐经撤回、驳回、发布后下架，显示已下架开关有效',
     }
     await decide(action === '撤回' ? page : checker, code, action, index < 2)
   }
-  await nav(page, '/ops/plans')
+  await nav(page, '/admin/plans')
   const plan = row(page, tag)
   await expect(plan).toContainText(`pkg-${tag}-4`)
   await expect(plan).toContainText('¥30.00')
@@ -131,8 +131,8 @@ test('套餐经撤回、驳回、发布后下架，显示已下架开关有效',
 
 test('渠道创建、筛选、编辑、写入凭证、健康、停启与归档', async ({ page, colleague }) => {
   const name = `staff-${runId()}`
-  await login(page, 'ops', '/ops/approvals')
-  await nav(page, '/ops/channels')
+  await login(page, 'ops', '/admin/approvals')
+  await nav(page, '/admin/channels')
   const dialog = await open(page, '新建渠道')
   await expect(button(dialog, '创建')).toBeDisabled()
   await dialog.getByLabel('名称', { exact: true }).fill(name)
@@ -185,7 +185,7 @@ test('渠道创建、筛选、编辑、写入凭证、健康、停启与归档',
   await submit(await open(channel, '归档'), name)
   await expect(channel).toContainText('已归档')
   await expect(channel.getByRole('button')).toHaveCount(1)
-  const admin = await colleague('admin', '/ops/channels')
+  const admin = await colleague('admin', '/admin/channels')
   const experiment = await open(admin, '新建渠道')
   await choose(experiment, '合规等级', '内部实验')
   await cancel(experiment)

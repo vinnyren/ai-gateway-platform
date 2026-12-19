@@ -253,7 +253,7 @@ async def channel_health(
     ch = request.app.state.clickhouse
     if ch is None:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "usage store unavailable")
-    h = await channels.health(ch, channel.name)
+    h = await channels.health(ch, channel.name, policy=await channels.health_policy(session))
     return ChannelHealthOut(
         name=channel.name,
         status=h.status,  # type: ignore[arg-type]

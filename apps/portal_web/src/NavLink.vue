@@ -4,7 +4,10 @@ import { RouterLink } from 'vue-router'
 
 defineProps<{ to: string; label: string }>()
 const icons: Record<string, string> = {
-  console: 'lucide:layout-dashboard',
+  integrations: 'lucide:network',
+  governance: 'lucide:file-check-2',
+  insights: 'lucide:chart-no-axes-combined',
+  overview: 'lucide:layout-dashboard',
   tokens: 'lucide:key-round',
   models: 'lucide:boxes',
   usage: 'lucide:chart-no-axes-combined',

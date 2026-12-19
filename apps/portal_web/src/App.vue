@@ -1,14 +1,11 @@
 <script setup lang="ts">
 import { RouterLink, RouterView } from 'vue-router'
 
-import { computed } from 'vue'
 import { Icon } from '@iconify/vue'
 
 import { logout, session } from './auth'
-import { enabledConsoles } from './consoles'
 import { site } from './site'
 
-const staffConsoles = computed(() => enabledConsoles(site.internalControl).filter((c) => c.key !== 'customer'))
 const year = new Date().getFullYear()
 </script>
 
@@ -22,17 +19,13 @@ const year = new Date().getFullYear()
         </RouterLink>
         <div class="site-links">
           <RouterLink to="/models">模型广场</RouterLink>
-          <RouterLink v-if="session.realm !== 'staff'" to="/console">控制台</RouterLink>
-          <template v-else>
-            <RouterLink v-for="c in staffConsoles" :key="c.key" :to="c.path">{{ c.title }}</RouterLink>
-          </template>
+          <RouterLink to="/admin">管理工作台</RouterLink>
         </div>
         <div class="account">
           <template v-if="session.user">
             <span class="user-id">{{ session.user.profile.email ?? session.user.profile.preferred_username }}</span>
             <button @click="logout()"><Icon icon="lucide:log-out" />退出</button>
           </template>
-          <RouterLink v-else to="/ops"><Icon icon="lucide:briefcase-business" />员工入口</RouterLink>
         </div>
       </header>
       <main class="app-main">

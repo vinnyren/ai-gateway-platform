@@ -524,3 +524,16 @@ a.text-2xs {
     transition: none;
   }
 }
+
+.nav-search {
+  grid-column: 1 / -1;
+  padding: 4px 4px 10px;
+}
+.nav-search input {
+  width: 100%;
+  font-size: 14px;
+  padding: 8px 11px;
+  background: hsl(var(--background));
+  border: 1px solid hsl(var(--border));
+  border-radius: 8px;
+}

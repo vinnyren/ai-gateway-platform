@@ -25,14 +25,16 @@ async function checkPages(page: Page, expected: number) {
 }
 
 test('逐一点击运营与内控菜单，核对激活项、页面标题与桌面和手机宽度', async ({ page, colleague }) => {
-  await login(page, 'admin', '/ops/approvals')
-  await checkPages(page, 18)
-  await page.getByRole('link', { name: '内控后台' }).click()
-  await expect(page).toHaveURL('/control/approvals')
-  await checkPages(page, 4)
-  await expect(page.locator('nav a[href="/control/content-access"]')).toHaveCount(0)
-  const compliance = await colleague('compliance', '/control/approvals')
-  await nav(compliance, '/control/content-access')
+  await login(page, 'admin', '/admin/approvals')
+  await expect(page.locator('nav a[href="/admin/approvals"]')).toHaveCount(1)
+  await checkPages(page, 24)
+  await page.getByLabel('搜索菜单').fill('内控')
+  await expect(page.locator('nav a[href="/admin/channels"]')).toHaveCount(0)
+  await nav(page, '/admin/departments')
+  await expect(page.getByLabel('搜索菜单')).toHaveValue('')
+  await expect(page.locator('nav a[href="/admin/content-access"]')).toHaveCount(0)
+  const compliance = await colleague('compliance', '/admin/approvals')
+  await nav(compliance, '/admin/content-access')
   await expect(compliance.locator('h1')).toHaveText('内容调阅')
   await compliance.setViewportSize({ width: 390, height: 844 })
   await expect.poll(() => compliance.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
@@ -40,17 +42,17 @@ test('逐一点击运营与内控菜单，核对激活项、页面标题与桌�
 
 test('逐一点击客户管理员菜单，核对窄屏布局和令牌快捷方式', async ({ page, request }) => {
   const { tag } = await seed(request, 'customer')
-  await page.goto('/console')
+  await page.goto('/admin/my/overview')
   await button(page, '登录 / 注册').click()
   await page.getByLabel('用户名').fill('customer-' + tag)
   await button(page, '登录').click()
-  await expect(page).toHaveURL('/console')
+  await expect(page).toHaveURL('/admin/my/overview')
   await page.getByRole('link', { name: '管理令牌', exact: true }).click()
-  await expect(page).toHaveURL('/console/tokens')
+  await expect(page).toHaveURL('/admin/my/tokens')
   await checkPages(page, 8)
   await page.setViewportSize({ width: 390, height: 844 })
-  await button(page, '客户控制台目录').click()
-  await nav(page, '/console')
+  await button(page, '管理工作台目录').click()
+  await nav(page, '/admin/my/overview')
   const copy = button(page, '复制')
   await expect(copy).toBeVisible()
   expect(await copy.evaluate(b => {
@@ -63,5 +65,5 @@ test('逐一点击客户管理员菜单，核对窄屏布局和令牌快捷方�
     }
     return 0
   })).toBe(1)
-  await expect(button(page, '客户控制台目录')).toHaveAttribute('aria-expanded', 'false')
+  await expect(button(page, '管理工作台目录')).toHaveAttribute('aria-expanded', 'false')
 })

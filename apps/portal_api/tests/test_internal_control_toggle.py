@@ -9,6 +9,13 @@ from portal_api.main import create_app
 from portal_api.settings import Settings
 
 INTERNAL = [
+    ("GET", "/api/v1/reports/departments"),
+    ("GET", "/api/v1/governance/months/2026-11"),
+    ("GET", "/api/v1/governance/months/2026-11/allocation.csv"),
+    ("POST", "/api/v1/governance/months/2026-11/invoice"),
+    ("POST", "/api/v1/governance/months/2026-11/decision"),
+    ("GET", "/api/v1/governance/retention"),
+    ("POST", "/api/v1/governance/retention/review"),
     ("GET", "/api/v1/departments"),
     ("POST", "/api/v1/departments"),
     ("GET", "/api/v1/departments/00000000-0000-0000-0000-000000000001/employees"),

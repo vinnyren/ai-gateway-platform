@@ -43,7 +43,7 @@ const inputs = ref<number | null>(1000)
 const outputs = ref<number | null>(500)
 const feedback = ref('')
 const estimating = ref(false)
-const target = computed(() => (props.orgId ? '/console/tokens' : '/console'))
+const target = computed(() => (props.orgId ? '/admin/my/tokens' : '/admin'))
 const choices = computed(() => [...new Set((market.data.value?.models ?? []).flatMap((m) => m.capabilities))])
 
 const vendor = ref<string>('全部')

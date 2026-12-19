@@ -5,7 +5,7 @@ import { button, cancel, choose, close, download, nav, open, popup, row, runId, 
 
 test.use({ permissions: ['clipboard-read', 'clipboard-write'] })
 
-async function login(page: Page, username: string, path = '/console') {
+async function login(page: Page, username: string, path = '/admin/my/overview') {
   // 故意提交非法参数时会收到 4xx。读取失败和服务端异常不能被空表或静态文案掩盖。
   page.on('response', response => {
     const { pathname } = new URL(response.url())
@@ -21,10 +21,10 @@ async function login(page: Page, username: string, path = '/console') {
   await expect(page).toHaveURL(path)
 }
 
-async function customer(page: Page, request: APIRequestContext, path = '/console', kind: 'customer' | 'payments' | 'statement' = 'customer') {
+async function customer(page: Page, request: APIRequestContext, path = '/admin/my/overview', kind: 'customer' | 'payments' | 'statement' = 'customer') {
   const data = await seed(request, kind)
   await login(page, `customer-${data.tag}`, path)
-  await expect(page.getByRole('navigation', { name: '客户控制台' })).toContainText(`示例-${data.tag}`)
+  await expect(page.getByRole('navigation', { name: '管理工作台' })).toContainText(`示例-${data.tag}`)
   return data
 }
 
@@ -74,7 +74,7 @@ test('概览复制账号、联系手机验证码失败重试与更换、组织�
     await expect(page.getByText(number)).toHaveCount(0)
   }
 
-  await nav(page, '/console/models')
+  await nav(page, '/admin/my/models')
   await expect(page.getByText(/价格等级 standard/)).toBeVisible()
   await choose(page, '厂商', '测试')
   const search = page.getByLabel('搜索模型')
@@ -101,10 +101,10 @@ test('注册及企业实名校验、沙箱驳回后重提、证件脱敏与未�
   await page.getByLabel('你的称呼').fill('管理员')
   await button(page, '注册').click()
   await expect(page.getByText('组织尚未开户', { exact: false })).toBeVisible()
-  await nav(page, '/console/tokens')
+  await nav(page, '/admin/my/tokens')
   await page.getByLabel('名称').fill('不可签发')
   await expect(button(page, '签发')).toBeDisabled()
-  await nav(page, '/console/kyc')
+  await nav(page, '/admin/my/kyc')
   await choose(page, '主体类型', '企业')
   await page.getByLabel('企业名称').fill('模拟不符公司')
   await page.getByLabel('统一社会信用代码').fill('INVALID')
@@ -128,9 +128,9 @@ test('注册及企业实名校验、沙箱驳回后重提、证件脱敏与未�
 })
 
 test('未读通知与余额提醒开关、自定义非法金额和默认值恢复', async ({ page, request }) => {
-  await customer(page, request, '/console', 'payments')
+  await customer(page, request, '/admin/my/overview', 'payments')
   await expect(page.getByLabel(/条未读/)).toBeVisible()
-  await nav(page, '/console/notifications')
+  await nav(page, '/admin/my/notifications')
   const list = page.getByRole('list', { name: '通知列表' })
   await expect(list).toContainText('充值 ¥100.00 已到账')
   await button(page, '全部标为已读').click()
@@ -154,7 +154,7 @@ test('未读通知与余额提醒开关、自定义非法金额和默认值恢�
 })
 
 test('调用列表空态、缓存及思考 token、套餐、截断、失败与第 51 条翻页', async ({ page, request }) => {
-  const { org, tag } = await customer(page, request, '/console/usage')
+  const { org, tag } = await customer(page, request, '/admin/my/usage')
   await button(page, '查看违规记录').click()
   await expect(row(page, tag)).toContainText('输出')
   await button(page, '收起违规记录').click()
@@ -171,7 +171,7 @@ test('调用列表空态、缓存及思考 token、套餐、截断、失败与�
   await expect(row(page, 'old-only')).toHaveCount(1)
   await expect(row(page, '1,050 / 130')).toHaveCount(51)
   await expect(button(page, '加载更多')).toHaveCount(0)
-  await nav(page, '/console')
+  await nav(page, '/admin/my/overview')
   await expect(page.getByText(/最近 50 次可见调用/)).toBeVisible()
   for (const [model, calls, summary] of [
     ['alpha', '30', '30 次 · 失败 0 次 · ¥3.00'],
@@ -184,7 +184,7 @@ test('调用列表空态、缓存及思考 token、套餐、截断、失败与�
   }
   await expect(page.getByText('old-only')).toHaveCount(0)
   await page.getByRole('link', { name: /查看调用明细/ }).click()
-  await expect(page).toHaveURL('/console/usage')
+  await expect(page).toHaveURL('/admin/my/usage')
 })
 
 async function copyIssued(page: Page) {
@@ -200,7 +200,7 @@ async function copyIssued(page: Page) {
 }
 
 test('令牌签发、白名单格式与清空、三类限额保存与取消、调用和吊销', async ({ page, request }) => {
-  await customer(page, request, '/console/tokens', 'payments')
+  await customer(page, request, '/admin/my/tokens', 'payments')
   const alias = '控制台令牌'
   await expect(button(page, '签发')).toBeDisabled()
   await page.getByLabel('名称').fill(alias)
@@ -254,12 +254,12 @@ test('令牌签发、白名单格式与清空、三类限额保存与取消、�
   await submit(limits, '取消全部限额', '保存')
   await expect(target).not.toContainText(summary)
   await expect.poll(async () => (await call()).status(), { timeout: 30000 }).toBe(200)
-  await nav(page, '/console/usage')
+  await nav(page, '/admin/my/usage')
   await expect(async () => {
     await page.reload()
     await expect(row(page, 'e2e-chat')).toContainText('¥0.0072', { timeout: 2000 })
   }).toPass({ timeout: 30000 })
-  await nav(page, '/console/tokens')
+  await nav(page, '/admin/my/tokens')
   const warning = '吊销后使用该令牌的请求会立即失败，且不可恢复。'
   await popup(target, '吊销', warning, '取消')
   await expect(target).toContainText('正常')
@@ -270,7 +270,7 @@ test('令牌签发、白名单格式与清空、三类限额保存与取消、�
 })
 
 test('添加成员、重复拒绝、角色隔离、停用成员并吊销关联令牌', async ({ page, browser, request }) => {
-  const { tag } = await customer(page, request, '/console/members')
+  const { tag } = await customer(page, request, '/admin/my/members')
   await expect(button(row(page, tag).filter({ hasText: '管理员' }), '停用')).toHaveCount(0)
   await expect(button(page, '添加')).toBeDisabled()
   const member = await browser.newPage({ permissions: ['clipboard-read', 'clipboard-write'] })
@@ -296,12 +296,12 @@ test('添加成员、重复拒绝、角色隔离、停用成员并吊销关联�
   await expect(row(page, '备用负责人')).toContainText('管理员')
 
   await member.reload()
-  const links = member.getByRole('navigation', { name: '客户控制台' })
+  const links = member.getByRole('navigation', { name: '管理工作台' })
   await expect(links).toContainText(`示例-${tag}`)
   await expect(links.getByRole('link')).toHaveCount(5)
   await expect(links).not.toContainText('充值与账单')
   await expect(member.getByLabel('手机号')).toHaveCount(0)
-  await nav(member, '/console/tokens')
+  await nav(member, '/admin/my/tokens')
   await expect(member.getByText('还没有令牌')).toBeVisible()
   await member.getByLabel('名称').fill('成员令牌')
   await button(member, '签发').click()
@@ -321,7 +321,7 @@ test('添加成员、重复拒绝、角色隔离、停用成员并吊销关联�
 })
 
 test('沙箱充值、回单格式与上传、超余额退款拒绝、原路与对公退款冻结', async ({ page, request }) => {
-  await customer(page, request, '/console/billing')
+  await customer(page, request, '/admin/my/billing')
   const amount = page.getByLabel('充值金额')
   await amount.fill('0.009')
   await button(page, '去支付').click()
@@ -373,7 +373,7 @@ test('沙箱充值、回单格式与上传、超余额退款拒绝、原路与�
   await expect(row(page, '待审核')).toHaveCount(2)
   await expect(row(page, '¥8.25')).toContainText('对公转账')
   await expect(page.getByText('0000111122223333')).toHaveCount(0)
-  await nav(page, '/console')
+  await nav(page, '/admin/my/overview')
   await expect(page.getByText('¥81.75', { exact: true })).toHaveCount(2)
 })
 
@@ -381,7 +381,7 @@ test('套餐余额不足、兑换码一次生效、响应丢失后刷新重试�
   const products = await request.post('/e2e/customer/products')
   await expect(products).toBeOK()
   const { plan, code } = await products.json()
-  await customer(page, request, '/console/billing')
+  await customer(page, request, '/admin/my/billing')
   const pack = page.getByText(plan, { exact: true }).locator('../..')
   const buy = () => popup(pack, '购买', `从余额扣除 ¥30.00 购买「${plan}」？`)
   await buy()
@@ -420,26 +420,26 @@ test('套餐余额不足、兑换码一次生效、响应丢失后刷新重试�
   expect(keys[0]).toBeTruthy()
   expect(keys[1]).toBe(keys[0])
   expect(ids[1]).toBe(ids[0])
-  await nav(page, '/console')
+  await nav(page, '/admin/my/overview')
   await expect(page.getByText('¥70.00', { exact: true })).toHaveCount(2)
-  await nav(page, '/console/billing')
+  await nav(page, '/admin/my/billing')
   await buy()
   await expect(subscription).toHaveCount(2)
   expect(keys[2]).toBeTruthy()
   expect(keys[2]).not.toBe(keys[1])
   expect(ids[2]).not.toBe(ids[1])
-  await nav(page, '/console')
+  await nav(page, '/admin/my/overview')
   await expect(page.getByText('¥40.00', { exact: true })).toHaveCount(2)
 })
 
 test('后付费组织核对授信、账单金额和 Excel 导出', async ({ page, request }) => {
-  await customer(page, request, '/console', 'statement')
+  await customer(page, request, '/admin/my/overview', 'statement')
   await expect(page.getByText('后付费', { exact: true })).toBeVisible()
   await expect(page.getByText('应收 ¥123.45')).toBeVisible()
-  await nav(page, '/console/notifications')
+  await nav(page, '/admin/my/notifications')
   await expect(page.getByTestId('alert-summary')).toContainText('授信用到额度')
   await expect(page.getByLabel('余额不足提醒')).toHaveCount(0)
-  await nav(page, '/console/billing')
+  await nav(page, '/admin/my/billing')
   const bill = row(page, '待付款')
   await expect(bill).toContainText('¥123.45')
   const period = await bill.getByRole('cell').first().innerText()

@@ -143,7 +143,10 @@ ADMIN = Menu(
             "ops.integrations",
             "集成管理",
             "/admin/integrations",
-            points=(Point("integration:read", "查看接入配置与能力", "global"),),
+            points=(
+                Point("integration:read", "查看接入配置与能力", "global"),
+                Point("integration:manage", "设置渠道观测阈值", "global", grantable=False),
+            ),
         ),
         Menu(
             "ops.customers",

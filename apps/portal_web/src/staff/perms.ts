@@ -21,9 +21,9 @@ export function useStaff() {
 
 export function useMenus() {
   return useQuery({
-    queryKey: ['console-menus'],
+    queryKey: ['console-menus', computed(() => session.realm), computed(() => session.user?.profile.sub)],
     queryFn: () => unwrap(api.GET('/api/v1/console/menus')),
-    enabled: computed(() => session.user !== null && session.realm === 'staff')
+    enabled: computed(() => session.user !== null)
   })
 }
 

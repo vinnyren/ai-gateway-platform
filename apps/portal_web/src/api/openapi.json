@@ -105,6 +105,76 @@
         "title": "AccountIdsIn",
         "type": "object"
       },
+      "AllocationRow": {
+        "properties": {
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "channel_id": {
+            "title": "Channel Id",
+            "type": "string"
+          },
+          "cost_micros": {
+            "title": "Cost Micros",
+            "type": "integer"
+          },
+          "department": {
+            "title": "Department",
+            "type": "string"
+          },
+          "department_id": {
+            "title": "Department Id",
+            "type": "string"
+          },
+          "issue": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issue"
+          },
+          "missing_calls": {
+            "title": "Missing Calls",
+            "type": "integer"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "project": {
+            "title": "Project",
+            "type": "string"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "unknown_calls": {
+            "title": "Unknown Calls",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "department_id",
+          "department",
+          "project_id",
+          "project",
+          "model",
+          "channel_id",
+          "calls",
+          "cost_micros",
+          "missing_calls",
+          "unknown_calls",
+          "issue"
+        ],
+        "title": "AllocationRow",
+        "type": "object"
+      },
       "AnchorReportOut": {
         "properties": {
           "checked": {
@@ -920,6 +990,7 @@
         "type": "object"
       },
       "ChannelIn": {
+        "additionalProperties": false,
         "properties": {
           "base_url": {
             "anyOf": [
@@ -936,11 +1007,67 @@
           "compliance_level": {
             "$ref": "#/components/schemas/ComplianceLevel"
           },
+          "context_tokens": {
+            "anyOf": [
+              {
+                "maximum": 10000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context Tokens"
+          },
+          "dimensions": {
+            "anyOf": [
+              {
+                "maximum": 65536.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dimensions"
+          },
+          "max_documents": {
+            "anyOf": [
+              {
+                "maximum": 10000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Documents"
+          },
+          "max_retries": {
+            "anyOf": [
+              {
+                "maximum": 5.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Retries"
+          },
           "model": {
             "maxLength": 128,
             "minLength": 1,
             "title": "Model",
             "type": "string"
+          },
+          "model_kind": {
+            "$ref": "#/components/schemas/ModelKind",
+            "default": "large_chat"
           },
           "name": {
             "maxLength": 63,
@@ -958,6 +1085,19 @@
           "provider": {
             "$ref": "#/components/schemas/Provider"
           },
+          "rpm": {
+            "anyOf": [
+              {
+                "maximum": 10000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rpm"
+          },
           "secret": {
             "anyOf": [
               {
@@ -970,6 +1110,32 @@
               }
             ],
             "title": "Secret"
+          },
+          "timeout_seconds": {
+            "anyOf": [
+              {
+                "maximum": 600.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeout Seconds"
+          },
+          "tpm": {
+            "anyOf": [
+              {
+                "maximum": 2000000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tpm"
           },
           "upstream_model": {
             "maxLength": 200,
@@ -1012,6 +1178,17 @@
             "title": "Compliance Level",
             "type": "string"
           },
+          "context_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context Tokens"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -1020,6 +1197,17 @@
           "created_by": {
             "title": "Created By",
             "type": "string"
+          },
+          "dimensions": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dimensions"
           },
           "has_secret": {
             "title": "Has Secret",
@@ -1030,9 +1218,34 @@
             "title": "Id",
             "type": "string"
           },
+          "max_documents": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Documents"
+          },
+          "max_retries": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Retries"
+          },
           "model": {
             "title": "Model",
             "type": "string"
+          },
+          "model_kind": {
+            "$ref": "#/components/schemas/ModelKind"
           },
           "name": {
             "title": "Name",
@@ -1069,9 +1282,42 @@
             "title": "Provider",
             "type": "string"
           },
+          "rpm": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rpm"
+          },
           "status": {
             "title": "Status",
             "type": "string"
+          },
+          "timeout_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeout Seconds"
+          },
+          "tpm": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tpm"
           },
           "updated_at": {
             "format": "date-time",
@@ -1088,6 +1334,14 @@
           }
         },
         "required": [
+          "model_kind",
+          "rpm",
+          "tpm",
+          "timeout_seconds",
+          "max_retries",
+          "context_tokens",
+          "dimensions",
+          "max_documents",
           "id",
           "name",
           "model",
@@ -1109,7 +1363,8 @@
         "type": "object"
       },
       "ChannelPatch": {
-        "description": "name、model、compliance_level、provider 不可改（ADR-0018），要换就新建渠道。",
+        "additionalProperties": false,
+        "description": "名称、对外模型、模型类型、合规等级与供应商不可改。限制项传 null 清除。",
         "properties": {
           "base_url": {
             "anyOf": [
@@ -1127,6 +1382,58 @@
             "default": false,
             "title": "Clear Base Url",
             "type": "boolean"
+          },
+          "context_tokens": {
+            "anyOf": [
+              {
+                "maximum": 10000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context Tokens"
+          },
+          "dimensions": {
+            "anyOf": [
+              {
+                "maximum": 65536.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dimensions"
+          },
+          "max_documents": {
+            "anyOf": [
+              {
+                "maximum": 10000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Documents"
+          },
+          "max_retries": {
+            "anyOf": [
+              {
+                "maximum": 5.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Retries"
           },
           "note": {
             "anyOf": [
@@ -1153,6 +1460,19 @@
             ],
             "title": "Priority"
           },
+          "rpm": {
+            "anyOf": [
+              {
+                "maximum": 10000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rpm"
+          },
           "status": {
             "anyOf": [
               {
@@ -1168,6 +1488,32 @@
               }
             ],
             "title": "Status"
+          },
+          "timeout_seconds": {
+            "anyOf": [
+              {
+                "maximum": 600.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeout Seconds"
+          },
+          "tpm": {
+            "anyOf": [
+              {
+                "maximum": 2000000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tpm"
           },
           "upstream_model": {
             "anyOf": [
@@ -1414,6 +1760,56 @@
         "title": "ContactPhoneIn",
         "type": "object"
       },
+      "CostDecisionIn": {
+        "additionalProperties": false,
+        "properties": {
+          "decision": {
+            "enum": [
+              "approve",
+              "dispute"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "note": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Note",
+            "type": "string"
+          },
+          "revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision",
+          "note",
+          "decision"
+        ],
+        "title": "CostDecisionIn",
+        "type": "object"
+      },
+      "CostDepartmentOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "CostDepartmentOut",
+        "type": "object"
+      },
       "CostReportOut": {
         "properties": {
           "computed_at": {
@@ -1499,6 +1895,14 @@
             "title": "Cost Micros",
             "type": "integer"
           },
+          "cost_missing_calls": {
+            "title": "Cost Missing Calls",
+            "type": "integer"
+          },
+          "cost_unknown_calls": {
+            "title": "Cost Unknown Calls",
+            "type": "integer"
+          },
           "cost_yuan": {
             "title": "Cost Yuan",
             "type": "string"
@@ -1539,6 +1943,8 @@
           "output_tokens",
           "reasoning_tokens",
           "cost_micros",
+          "cost_missing_calls",
+          "cost_unknown_calls",
           "cost_yuan"
         ],
         "title": "CostRowOut",
@@ -2325,6 +2731,42 @@
         "title": "EmployeeStatus",
         "type": "string"
       },
+      "Evidence": {
+        "properties": {
+          "actor": {
+            "title": "Actor",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "title": "Occurred At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "actor",
+          "occurred_at",
+          "note"
+        ],
+        "title": "Evidence",
+        "type": "object"
+      },
       "ExperimentAccessIn": {
         "properties": {
           "enabled": {
@@ -2391,6 +2833,533 @@
           }
         },
         "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "HealthPolicy": {
+        "additionalProperties": false,
+        "properties": {
+          "error_percent": {
+            "default": 20,
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Error Percent",
+            "type": "integer"
+          },
+          "min_calls": {
+            "default": 10,
+            "maximum": 1000000.0,
+            "minimum": 1.0,
+            "title": "Min Calls",
+            "type": "integer"
+          },
+          "window_minutes": {
+            "default": 15,
+            "maximum": 1440.0,
+            "minimum": 1.0,
+            "title": "Window Minutes",
+            "type": "integer"
+          }
+        },
+        "title": "HealthPolicy",
+        "type": "object"
+      },
+      "InsightCall": {
+        "properties": {
+          "call_ref": {
+            "title": "Call Ref",
+            "type": "string"
+          },
+          "channel_id": {
+            "title": "Channel Id",
+            "type": "string"
+          },
+          "cost_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Micros"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "first_byte_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Byte Ms"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "title": "Occurred At",
+            "type": "string"
+          },
+          "succeeded": {
+            "title": "Succeeded",
+            "type": "boolean"
+          },
+          "total_tokens": {
+            "title": "Total Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "call_ref",
+          "occurred_at",
+          "model",
+          "channel_id",
+          "succeeded",
+          "total_tokens",
+          "cost_micros",
+          "duration_ms",
+          "first_byte_ms"
+        ],
+        "title": "InsightCall",
+        "type": "object"
+      },
+      "InsightDay": {
+        "properties": {
+          "cache_read_tokens": {
+            "default": 0,
+            "title": "Cache Read Tokens",
+            "type": "integer"
+          },
+          "cache_write_tokens": {
+            "default": 0,
+            "title": "Cache Write Tokens",
+            "type": "integer"
+          },
+          "calls": {
+            "default": 0,
+            "title": "Calls",
+            "type": "integer"
+          },
+          "cost_micros": {
+            "default": 0,
+            "title": "Cost Micros",
+            "type": "integer"
+          },
+          "cost_samples": {
+            "default": 0,
+            "title": "Cost Samples",
+            "type": "integer"
+          },
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "duration_p95_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration P95 Ms"
+          },
+          "duration_samples": {
+            "default": 0,
+            "title": "Duration Samples",
+            "type": "integer"
+          },
+          "estimated_calls": {
+            "default": 0,
+            "title": "Estimated Calls",
+            "type": "integer"
+          },
+          "failed_calls": {
+            "default": 0,
+            "title": "Failed Calls",
+            "type": "integer"
+          },
+          "first_byte_p95_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Byte P95 Ms"
+          },
+          "first_byte_samples": {
+            "default": 0,
+            "title": "First Byte Samples",
+            "type": "integer"
+          },
+          "input_tokens": {
+            "default": 0,
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "output_tokens": {
+            "default": 0,
+            "title": "Output Tokens",
+            "type": "integer"
+          },
+          "reasoning_tokens": {
+            "default": 0,
+            "title": "Reasoning Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "day"
+        ],
+        "title": "InsightDay",
+        "type": "object"
+      },
+      "InsightMetrics": {
+        "properties": {
+          "cache_read_tokens": {
+            "default": 0,
+            "title": "Cache Read Tokens",
+            "type": "integer"
+          },
+          "cache_write_tokens": {
+            "default": 0,
+            "title": "Cache Write Tokens",
+            "type": "integer"
+          },
+          "calls": {
+            "default": 0,
+            "title": "Calls",
+            "type": "integer"
+          },
+          "cost_micros": {
+            "default": 0,
+            "title": "Cost Micros",
+            "type": "integer"
+          },
+          "cost_samples": {
+            "default": 0,
+            "title": "Cost Samples",
+            "type": "integer"
+          },
+          "duration_p95_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration P95 Ms"
+          },
+          "duration_samples": {
+            "default": 0,
+            "title": "Duration Samples",
+            "type": "integer"
+          },
+          "estimated_calls": {
+            "default": 0,
+            "title": "Estimated Calls",
+            "type": "integer"
+          },
+          "failed_calls": {
+            "default": 0,
+            "title": "Failed Calls",
+            "type": "integer"
+          },
+          "first_byte_p95_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Byte P95 Ms"
+          },
+          "first_byte_samples": {
+            "default": 0,
+            "title": "First Byte Samples",
+            "type": "integer"
+          },
+          "input_tokens": {
+            "default": 0,
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "output_tokens": {
+            "default": 0,
+            "title": "Output Tokens",
+            "type": "integer"
+          },
+          "reasoning_tokens": {
+            "default": 0,
+            "title": "Reasoning Tokens",
+            "type": "integer"
+          }
+        },
+        "title": "InsightMetrics",
+        "type": "object"
+      },
+      "InsightReport": {
+        "properties": {
+          "end": {
+            "format": "date",
+            "title": "End",
+            "type": "string"
+          },
+          "recent": {
+            "items": {
+              "$ref": "#/components/schemas/InsightCall"
+            },
+            "title": "Recent",
+            "type": "array"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/InsightRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "series": {
+            "items": {
+              "$ref": "#/components/schemas/InsightDay"
+            },
+            "title": "Series",
+            "type": "array"
+          },
+          "start": {
+            "format": "date",
+            "title": "Start",
+            "type": "string"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          },
+          "total": {
+            "$ref": "#/components/schemas/InsightMetrics"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "timezone",
+          "total",
+          "series",
+          "rows",
+          "recent"
+        ],
+        "title": "InsightReport",
+        "type": "object"
+      },
+      "InsightRow": {
+        "properties": {
+          "cache_read_tokens": {
+            "default": 0,
+            "title": "Cache Read Tokens",
+            "type": "integer"
+          },
+          "cache_write_tokens": {
+            "default": 0,
+            "title": "Cache Write Tokens",
+            "type": "integer"
+          },
+          "calls": {
+            "default": 0,
+            "title": "Calls",
+            "type": "integer"
+          },
+          "channel_id": {
+            "title": "Channel Id",
+            "type": "string"
+          },
+          "cost_micros": {
+            "default": 0,
+            "title": "Cost Micros",
+            "type": "integer"
+          },
+          "cost_samples": {
+            "default": 0,
+            "title": "Cost Samples",
+            "type": "integer"
+          },
+          "duration_p95_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration P95 Ms"
+          },
+          "duration_samples": {
+            "default": 0,
+            "title": "Duration Samples",
+            "type": "integer"
+          },
+          "estimated_calls": {
+            "default": 0,
+            "title": "Estimated Calls",
+            "type": "integer"
+          },
+          "failed_calls": {
+            "default": 0,
+            "title": "Failed Calls",
+            "type": "integer"
+          },
+          "first_byte_p95_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Byte P95 Ms"
+          },
+          "first_byte_samples": {
+            "default": 0,
+            "title": "First Byte Samples",
+            "type": "integer"
+          },
+          "input_tokens": {
+            "default": 0,
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "output_tokens": {
+            "default": 0,
+            "title": "Output Tokens",
+            "type": "integer"
+          },
+          "reasoning_tokens": {
+            "default": 0,
+            "title": "Reasoning Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "model",
+          "channel_id"
+        ],
+        "title": "InsightRow",
+        "type": "object"
+      },
+      "IntegrationSummary": {
+        "properties": {
+          "audit_anchor_days": {
+            "title": "Audit Anchor Days",
+            "type": "integer"
+          },
+          "channel_encryption": {
+            "title": "Channel Encryption",
+            "type": "boolean"
+          },
+          "customer_login": {
+            "title": "Customer Login",
+            "type": "boolean"
+          },
+          "email_configured": {
+            "title": "Email Configured",
+            "type": "boolean"
+          },
+          "health": {
+            "$ref": "#/components/schemas/HealthPolicy"
+          },
+          "object_storage_credentials": {
+            "title": "Object Storage Credentials",
+            "type": "boolean"
+          },
+          "report_timezone": {
+            "title": "Report Timezone",
+            "type": "string"
+          },
+          "sms_configured": {
+            "title": "Sms Configured",
+            "type": "boolean"
+          },
+          "usage_record_days": {
+            "title": "Usage Record Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "health",
+          "report_timezone",
+          "customer_login",
+          "channel_encryption",
+          "object_storage_credentials",
+          "audit_anchor_days",
+          "usage_record_days",
+          "email_configured",
+          "sms_configured"
+        ],
+        "title": "IntegrationSummary",
+        "type": "object"
+      },
+      "InvoiceIn": {
+        "additionalProperties": false,
+        "properties": {
+          "amount_yuan": {
+            "pattern": "^[0-9]{1,12}(\\.[0-9]{1,6})?$",
+            "title": "Amount Yuan",
+            "type": "string"
+          },
+          "note": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Note",
+            "type": "string"
+          },
+          "reference": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Reference",
+            "type": "string"
+          },
+          "revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision",
+          "note",
+          "reference",
+          "amount_yuan"
+        ],
+        "title": "InvoiceIn",
         "type": "object"
       },
       "IssuedCustomerTokenOut": {
@@ -2970,6 +3939,17 @@
             "title": "Description",
             "type": "string"
           },
+          "dimensions": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dimensions"
+          },
           "display_name": {
             "title": "Display Name",
             "type": "string"
@@ -2979,9 +3959,30 @@
             "title": "Exclusive",
             "type": "boolean"
           },
+          "max_documents": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Documents"
+          },
           "model": {
             "title": "Model",
             "type": "string"
+          },
+          "model_kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ModelKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "price": {
             "$ref": "#/components/schemas/SellPriceOut"
@@ -2999,6 +4000,9 @@
           }
         },
         "required": [
+          "model_kind",
+          "dimensions",
+          "max_documents",
           "model",
           "display_name",
           "vendor",
@@ -3059,6 +4063,14 @@
                 "type": "null"
               }
             ]
+          },
+          "global_permissions": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Global Permissions",
+            "type": "array"
           },
           "member": {
             "anyOf": [
@@ -3223,6 +4235,16 @@
         "title": "MenuNodeOut",
         "type": "object"
       },
+      "ModelKind": {
+        "enum": [
+          "large_chat",
+          "small_chat",
+          "embedding",
+          "rerank"
+        ],
+        "title": "ModelKind",
+        "type": "string"
+      },
       "ModelListingIn": {
         "properties": {
           "capabilities": {
@@ -3234,11 +4256,12 @@
                 "reasoning",
                 "json",
                 "embedding",
-                "audio"
+                "audio",
+                "rerank"
               ],
               "type": "string"
             },
-            "maxItems": 7,
+            "maxItems": 8,
             "title": "Capabilities",
             "type": "array"
           },
@@ -3514,6 +4537,191 @@
           "created_at"
         ],
         "title": "ModerationTermOut",
+        "type": "object"
+      },
+      "MonthlyGovernance": {
+        "properties": {
+          "allocated_yuan": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Allocated Yuan",
+            "type": "array"
+          },
+          "blockers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Blockers",
+            "type": "array"
+          },
+          "computed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Computed At"
+          },
+          "coverage_percent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coverage Percent"
+          },
+          "difference_percent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Difference Percent"
+          },
+          "difference_yuan": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Difference Yuan"
+          },
+          "fingerprint": {
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "invoice_yuan": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invoice Yuan"
+          },
+          "isolated_yuan": {
+            "title": "Isolated Yuan",
+            "type": "string"
+          },
+          "latest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Evidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "missing_calls": {
+            "title": "Missing Calls",
+            "type": "integer"
+          },
+          "month": {
+            "title": "Month",
+            "type": "string"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/AllocationRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "rule": {
+            "title": "Rule",
+            "type": "string"
+          },
+          "stage": {
+            "enum": [
+              "showback",
+              "submitted",
+              "disputed",
+              "approved",
+              "stale"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
+          "submitted_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted By"
+          },
+          "timezone": {
+            "title": "Timezone",
+            "type": "string"
+          },
+          "total_yuan": {
+            "title": "Total Yuan",
+            "type": "string"
+          },
+          "unknown_calls": {
+            "title": "Unknown Calls",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "month",
+          "timezone",
+          "rule",
+          "computed_at",
+          "revision",
+          "fingerprint",
+          "stage",
+          "rows",
+          "total_yuan",
+          "missing_calls",
+          "unknown_calls",
+          "allocated_yuan",
+          "isolated_yuan",
+          "coverage_percent",
+          "invoice_yuan",
+          "reference",
+          "submitted_by",
+          "difference_yuan",
+          "difference_percent",
+          "blockers",
+          "latest"
+        ],
+        "title": "MonthlyGovernance",
         "type": "object"
       },
       "NoteIn": {
@@ -4162,6 +5370,30 @@
         "title": "PointOut",
         "type": "object"
       },
+      "PolicyChange": {
+        "properties": {
+          "note": {
+            "maxLength": 300,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Note",
+            "type": "string"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/HealthPolicy"
+          },
+          "previous": {
+            "$ref": "#/components/schemas/HealthPolicy"
+          }
+        },
+        "required": [
+          "previous",
+          "policy",
+          "note"
+        ],
+        "title": "PolicyChange",
+        "type": "object"
+      },
       "PriceBookOut": {
         "properties": {
           "approval_id": {
@@ -4384,6 +5616,8 @@
       "Provider": {
         "description": "上游类型；值即 LiteLLM 的 provider 前缀（openai_compatible 除外）。",
         "enum": [
+          "cohere",
+          "hosted_vllm",
           "openai",
           "anthropic",
           "gemini",
@@ -4929,6 +6163,98 @@
         "title": "Report",
         "type": "object"
       },
+      "RetentionPolicy": {
+        "properties": {
+          "anchor_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anchor Days"
+          },
+          "content_months": {
+            "title": "Content Months",
+            "type": "integer"
+          },
+          "department_policy_hash": {
+            "title": "Department Policy Hash",
+            "type": "string"
+          },
+          "departments": {
+            "title": "Departments",
+            "type": "integer"
+          },
+          "moderation_months": {
+            "title": "Moderation Months",
+            "type": "integer"
+          },
+          "retaining_departments": {
+            "title": "Retaining Departments",
+            "type": "integer"
+          },
+          "retrieval_enabled": {
+            "title": "Retrieval Enabled",
+            "type": "boolean"
+          },
+          "signed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signed At"
+          },
+          "signed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signed By"
+          },
+          "signed_months": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signed Months"
+          },
+          "usage_days": {
+            "title": "Usage Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "content_months",
+          "usage_days",
+          "moderation_months",
+          "anchor_days",
+          "retrieval_enabled",
+          "departments",
+          "retaining_departments",
+          "department_policy_hash",
+          "signed_months",
+          "signed_by",
+          "signed_at"
+        ],
+        "title": "RetentionPolicy",
+        "type": "object"
+      },
       "RetentionRequestIn": {
         "properties": {
           "reason": {
@@ -4947,6 +6273,98 @@
           "reason"
         ],
         "title": "RetentionRequestIn",
+        "type": "object"
+      },
+      "RetentionReview": {
+        "properties": {
+          "blockers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Blockers",
+            "type": "array"
+          },
+          "latest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Evidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "policy": {
+            "$ref": "#/components/schemas/RetentionPolicy"
+          },
+          "reviewed": {
+            "title": "Reviewed",
+            "type": "boolean"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/RetentionTask"
+            },
+            "title": "Tasks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "revision",
+          "policy",
+          "tasks",
+          "blockers",
+          "reviewed",
+          "latest"
+        ],
+        "title": "RetentionReview",
+        "type": "object"
+      },
+      "RetentionTask": {
+        "properties": {
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "state",
+          "finished_at",
+          "run_id"
+        ],
+        "title": "RetentionTask",
         "type": "object"
       },
       "Retry": {
@@ -5041,6 +6459,28 @@
           "note"
         ],
         "title": "RetryRequest",
+        "type": "object"
+      },
+      "ReviewIn": {
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Note",
+            "type": "string"
+          },
+          "revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision",
+          "note"
+        ],
+        "title": "ReviewIn",
         "type": "object"
       },
       "RevokeOut": {
@@ -10593,6 +12033,449 @@
         ]
       }
     },
+    "/api/v1/governance/months/{month}": {
+      "get": {
+        "operationId": "governance_month_api_v1_governance_months__month__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "month",
+            "required": true,
+            "schema": {
+              "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$",
+              "title": "Month",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MonthlyGovernance"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Governance Month"
+      }
+    },
+    "/api/v1/governance/months/{month}/allocation.csv": {
+      "get": {
+        "operationId": "allocation_csv_api_v1_governance_months__month__allocation_csv_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "month",
+            "required": true,
+            "schema": {
+              "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$",
+              "title": "Month",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "revision",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-f0-9]{64}$",
+              "title": "Revision",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Allocation Csv"
+      }
+    },
+    "/api/v1/governance/months/{month}/decision": {
+      "post": {
+        "operationId": "decide_allocation_api_v1_governance_months__month__decision_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "month",
+            "required": true,
+            "schema": {
+              "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$",
+              "title": "Month",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CostDecisionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Decide Allocation"
+      }
+    },
+    "/api/v1/governance/months/{month}/invoice": {
+      "post": {
+        "operationId": "submit_invoice_api_v1_governance_months__month__invoice_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "month",
+            "required": true,
+            "schema": {
+              "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$",
+              "title": "Month",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvoiceIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Submit Invoice"
+      }
+    },
+    "/api/v1/governance/retention": {
+      "get": {
+        "operationId": "retention_policy_api_v1_governance_retention_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionReview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Retention Policy"
+      }
+    },
+    "/api/v1/governance/retention/review": {
+      "post": {
+        "operationId": "review_retention_api_v1_governance_retention_review_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReviewIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Review Retention"
+      }
+    },
+    "/api/v1/insights": {
+      "get": {
+        "operationId": "model_insights_api_v1_insights_get",
+        "parameters": [
+          {
+            "description": "报表时区起始日（含）",
+            "in": "query",
+            "name": "start",
+            "required": true,
+            "schema": {
+              "description": "报表时区起始日（含）",
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            }
+          },
+          {
+            "description": "结束日（不含），最多 31 天",
+            "in": "query",
+            "name": "end",
+            "required": true,
+            "schema": {
+              "description": "结束日（不含），最多 31 天",
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "model",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Model"
+            }
+          },
+          {
+            "in": "query",
+            "name": "channel_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Channel Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsightReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Model Insights"
+      }
+    },
+    "/api/v1/insights.csv": {
+      "get": {
+        "operationId": "export_model_insights_api_v1_insights_csv_get",
+        "parameters": [
+          {
+            "description": "报表时区起始日（含）",
+            "in": "query",
+            "name": "start",
+            "required": true,
+            "schema": {
+              "description": "报表时区起始日（含）",
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            }
+          },
+          {
+            "description": "结束日（不含），最多 31 天",
+            "in": "query",
+            "name": "end",
+            "required": true,
+            "schema": {
+              "description": "结束日（不含），最多 31 天",
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "model",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Model"
+            }
+          },
+          {
+            "in": "query",
+            "name": "channel_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Channel Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Model Insights"
+      }
+    },
+    "/api/v1/integrations": {
+      "get": {
+        "operationId": "summary_api_v1_integrations_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntegrationSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Summary"
+      }
+    },
+    "/api/v1/integrations/channel-health": {
+      "put": {
+        "operationId": "update_policy_api_v1_integrations_channel_health_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PolicyChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthPolicy"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Policy"
+      }
+    },
     "/api/v1/kyc-submissions": {
       "get": {
         "operationId": "list_submissions_api_v1_kyc_submissions_get",
@@ -12434,6 +14317,29 @@
           }
         },
         "summary": "Department Costs Csv"
+      }
+    },
+    "/api/v1/reports/departments": {
+      "get": {
+        "description": "仅返回可查看成本的部门，不假设组织目录与报表的授权完全一致。",
+        "operationId": "cost_departments_api_v1_reports_departments_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CostDepartmentOut"
+                  },
+                  "title": "Response Cost Departments Api V1 Reports Departments Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Cost Departments"
       }
     },
     "/api/v1/sms-blacklist": {

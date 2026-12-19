@@ -17,6 +17,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from cryptography.exceptions import InvalidTag
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -34,14 +35,24 @@ from gw_domain.catalog import (
 )
 from gw_domain.price_book import PriceBook
 from gw_domain.pricing import PriceRule
-from portal_api.models import Channel, ChannelStatus
+from portal_api.models import Channel, ChannelStatus, PlatformSetting
 from portal_api.price_book import latest
 from portal_api.settings import Settings
 
 COMPLIANCE_FIELD = "gw_compliance_level"
-HEALTH_WINDOW = timedelta(minutes=15)
-DEGRADED_RATE = 0.2
-DEGRADED_MIN_CALLS = 10
+HEALTH_PREFIX = "channel_health_"
+
+
+class HealthPolicy(BaseModel, frozen=True, extra="forbid"):
+    window_minutes: int = Field(default=15, ge=1, le=1440, strict=True)
+    min_calls: int = Field(default=10, ge=1, le=1000000, strict=True)
+    error_percent: int = Field(default=20, ge=1, le=100, strict=True)
+
+
+async def health_policy(session: AsyncSession) -> HealthPolicy:
+    names = [HEALTH_PREFIX + key for key in HealthPolicy.model_fields]
+    rows = await session.scalars(select(PlatformSetting).where(PlatformSetting.name.in_(names)))
+    return HealthPolicy.model_validate({r.name.removeprefix(HEALTH_PREFIX): r.value for r in rows})
 
 
 class ChannelError(Exception):
@@ -259,24 +270,32 @@ class Health:
     window_minutes: int
 
 
-async def health(ch: ClickHouse, name: str, now: datetime | None = None) -> Health:
-    """最近 15 分钟该渠道的调用与失败数（只读，自动摘除由 LiteLLM 冷却负责）。"""
+async def health(
+    ch: ClickHouse, name: str, now: datetime | None = None, *, policy: HealthPolicy | None = None
+) -> Health:
+    """指定时间窗内该渠道的计量与失败数（只读，自动摘除由 LiteLLM 冷却负责）。"""
+    policy = policy or HealthPolicy()
     now = now or datetime.now(UTC)
     rows = await ch.query(
         # FINAL：用量事件至少一次投递，未合并的重复行不能重复计数
         "SELECT count() AS calls, countIf(NOT succeeded) AS failed FROM usage_event FINAL"
         " WHERE channel_id = {name:String} AND occurred_at >= {since:DateTime64(3, 'UTC')}",
-        {"name": name, "since": (now - HEALTH_WINDOW).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]},
+        {
+            "name": name,
+            "since": (now - timedelta(minutes=policy.window_minutes)).strftime(
+                "%Y-%m-%d %H:%M:%S.%f"
+            )[:-3],
+        },
     )
     calls = int(rows[0]["calls"]) if rows else 0
     failed = int(rows[0]["failed"]) if rows else 0
     if calls == 0:
         status = "idle"
-    elif calls >= DEGRADED_MIN_CALLS and failed / calls >= DEGRADED_RATE:
+    elif calls >= policy.min_calls and failed * 100 >= policy.error_percent * calls:
         status = "degraded"
     else:
         status = "healthy"
-    return Health(status, calls, failed, int(HEALTH_WINDOW.total_seconds() // 60))
+    return Health(status, calls, failed, policy.window_minutes)
 
 
 def provider_of(value: str) -> Provider:

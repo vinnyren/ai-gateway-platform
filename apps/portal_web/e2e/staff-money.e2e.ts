@@ -3,9 +3,9 @@ import { test, button, cancel, choose, close, decide, download, login, nav, numb
 
 test('财务核对回单与实收，复核入账、拒绝重复转账和退款、登记对公退款', async ({ page, colleague, request }) => {
   const { tag, bank0, bank1 } = await seed(request, 'payments')
-  const checker = await colleague('admin', '/ops/approvals')
-  await login(page, 'finance', '/ops/approvals')
-  await nav(page, '/ops/payments')
+  const checker = await colleague('admin', '/admin/approvals')
+  await login(page, 'finance', '/admin/approvals')
+  await nav(page, '/admin/payments')
   const order = row(page, bank0)
   await expect(order).toContainText('¥50.00')
   await choose(page, '渠道', '沙箱')
@@ -30,7 +30,7 @@ test('财务核对回单与实收，复核入账、拒绝重复转账和退款�
   await expect(duplicate).toContainText('已驳回')
   await expect(button(duplicate, '申请入账')).toHaveCount(0)
 
-  await nav(page, '/ops/refunds')
+  await nav(page, '/admin/refunds')
   const refund = row(page, `退-${tag}-0`)
   const denied = row(page, `退-${tag}-1`)
   await expect(refund).toContainText('¥10.00')
@@ -59,7 +59,7 @@ test('财务核对回单与实收，复核入账、拒绝重复转账和退款�
 })
 
 test('财务调整单日充值和退款上限，校验后恢复原值', async ({ page }) => {
-  await login(page, 'finance', '/ops/payments')
+  await login(page, 'finance', '/admin/payments')
   await expect(page.getByText(/每个客户组织单日充值上限 ¥/)).toBeVisible()
   const dialog = await open(page, '设置单日上限')
   const topup = dialog.getByLabel('单日充值上限')
@@ -83,9 +83,9 @@ test('财务调整单日充值和退款上限，校验后恢复原值', async ({
 
 test('月结账单导出、全局宽限、单笔宽限、审批核销和查询已结清', async ({ page, colleague, request }) => {
   const { tag, org, until } = await seed(request, 'statement')
-  const checker = await colleague('admin', '/ops/approvals')
-  await login(page, 'finance', '/ops/approvals')
-  await nav(page, '/ops/statements')
+  const checker = await colleague('admin', '/admin/approvals')
+  await login(page, 'finance', '/admin/approvals')
+  await nav(page, '/admin/statements')
   const bill = row(page, org)
   await expect(bill).toContainText('¥123.45')
   const preview = await open(bill, '打印账单', '月结账单摘要')
@@ -128,8 +128,8 @@ test('月结账单导出、全局宽限、单笔宽限、审批核销和查询�
 
 test('运营申请兑换码，财务复核，一次性 CSV 导出和取消', async ({ page, colleague }) => {
   const memo = `兑换-${runId()}`
-  await login(page, 'ops', '/ops/approvals')
-  await nav(page, '/ops/redeem')
+  await login(page, 'ops', '/admin/approvals')
+  await nav(page, '/admin/redeem')
   const issue = await open(page, '申请生成', '申请生成兑换码')
   await issue.getByLabel('面值').fill('5')
   await numberField(issue, '数量', 3)
@@ -137,9 +137,9 @@ test('运营申请兑换码，财务复核，一次性 CSV 导出和取消', asy
   await issue.getByLabel('有效期至').fill(new Date(Date.now() + 86400000 * 30).toISOString().slice(0, 16))
   await issue.getByLabel('批次说明').fill(memo)
   await submit(issue, memo)
-  const checker = await colleague('finance', '/ops/approvals')
+  const checker = await colleague('finance', '/admin/approvals')
   await decide(checker, memo)
-  await nav(checker, '/ops/redeem')
+  await nav(checker, '/admin/redeem')
   await expect(row(checker, memo)).toContainText('实付')
   await expect(button(row(checker, memo), '导出')).toHaveCount(0)
   await page.reload()

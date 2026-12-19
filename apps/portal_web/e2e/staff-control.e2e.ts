@@ -23,8 +23,8 @@ test('内控建立部门树、调上级、管理员任免、项目与令牌、�
   const name = `员工-${tag}`
   const project = `项目-${tag}`
   const alias = `dept-key-${tag}`
-  await login(page, 'admin', '/control/approvals')
-  await nav(page, '/control/departments')
+  await login(page, 'admin', '/admin/approvals')
+  await nav(page, '/admin/departments')
   await createDepartment(page, parent)
   await createDepartment(page, `研发二组-${tag}`, parent)
   await expect(page.locator('dd').filter({ hasText: parent })).toBeVisible()
@@ -94,8 +94,8 @@ test('内控建立部门树、调上级、管理员任免、项目与令牌、�
   await expect(row(page, name)).toContainText('正常')
   await selectDepartment(page, parent)
 
-  await nav(page, '/control/employees')
-  await page.getByLabel('搜索').fill(tag)
+  await nav(page, '/admin/employees')
+  await page.getByLabel('搜索', { exact: true }).fill(tag)
   await choose(page, '部门', parent)
   await choose(page, '状态', '在职')
   const employee = row(page, `id-${tag}`)
@@ -122,21 +122,21 @@ test('内控建立部门树、调上级、管理员任免、项目与令牌、�
 test('内控审批中心分离申请与审批，调整和取消预算，关停与恢复内容留存', async ({ page, colleague }) => {
   const tag = runId()
   const dept = `预算组-${tag}`
-  await login(page, 'admin', '/control/departments')
+  await login(page, 'admin', '/admin/departments')
   await createDepartment(page, dept)
   const budget = await open(page, '申请调整预算')
   await budget.getByLabel('预算（元）').fill('200')
   await choose(budget, '周期', '每周')
   await submit(budget, `预算-${tag}`)
-  await nav(page, '/control/approvals')
+  await nav(page, '/admin/approvals')
   const mine = row(page, `预算-${tag}`)
   await expect(button(mine, '撤回')).toBeVisible()
   await expect(button(mine, '批准')).toHaveCount(0)
-  const checker = await colleague('finance', '/control/departments')
-  await nav(checker, '/control/approvals')
+  const checker = await colleague('finance', '/admin/departments')
+  await nav(checker, '/admin/approvals')
   await decide(checker, `预算-${tag}`, '批准', true)
   await page.reload()
-  await nav(page, '/control/departments')
+  await nav(page, '/admin/departments')
   await selectDepartment(page, dept)
   await expect(page.getByText('每周 ¥200.00')).toBeVisible()
   const clear = await open(page, '申请调整预算')
@@ -147,7 +147,7 @@ test('内控审批中心分离申请与审批，调整和取消预算，关停�
   await page.reload()
   await selectDepartment(page, dept)
   await expect(page.getByText('不限', { exact: true })).toBeVisible()
-  const compliance = await colleague('compliance', '/control/approvals')
+  const compliance = await colleague('compliance', '/admin/approvals')
   for (const action of ['申请关闭内容留存', '申请开启内容留存']) {
     await submit(await open(page, action), `${action}-${tag}`)
     await decide(compliance, `${action}-${tag}`)
@@ -159,8 +159,8 @@ test('内控审批中心分离申请与审批，调整和取消预算，关停�
 
 test('成本分摊，月份、部门和七种分组，下载真实 CSV', async ({ page, request }) => {
   const { dept, day } = await seed(request, 'report')
-  await login(page, 'finance', '/control/departments')
-  await nav(page, '/control/cost-report')
+  await login(page, 'finance', '/admin/departments')
+  await nav(page, '/admin/cost-report')
   await page.getByLabel('月份').fill(day.slice(0, 7))
   await choose(page, '部门', dept)
   await expect(row(page, dept)).toContainText('¥1.50')
@@ -181,8 +181,8 @@ test('成本分摊，月份、部门和七种分组，下载真实 CSV', async (
 
 test('内容调阅由第二名合规人员审批，申请人读取加密测试内容', async ({ page, colleague, request }) => {
   const { tag, dept, call_date, call_id } = await seed(request, 'report')
-  await login(page, 'compliance', '/control/approvals')
-  await nav(page, '/control/content-access')
+  await login(page, 'compliance', '/admin/approvals')
+  await nav(page, '/admin/content-access')
   const access = await open(page, '申请调阅')
   await choose(access, '部门', dept)
   await access.getByLabel('调用 ID').fill(call_id)
@@ -192,9 +192,9 @@ test('内容调阅由第二名合规人员审批，申请人读取加密测试�
   const target = row(page, call_id)
   await expect(target).toContainText('待处理')
   await expect(button(target, '查看内容')).toHaveCount(0)
-  const reviewer = await colleague('reviewer', '/control/approvals')
+  const reviewer = await colleague('reviewer', '/admin/approvals')
   await decide(reviewer, tag, '批准', true)
-  await nav(reviewer, '/control/content-access')
+  await nav(reviewer, '/admin/content-access')
   await expect(reviewer.getByText('我的调阅申请')).toBeVisible()
   await expect(row(reviewer, call_id)).toHaveCount(0)
   await page.reload()

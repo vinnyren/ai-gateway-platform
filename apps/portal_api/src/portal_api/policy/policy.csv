@@ -197,3 +197,4 @@ p, auditor, governance, read
 p, compliance, governance, read
 p, platform_admin, governance, manage
 p, finance, governance, manage
+p, platform_admin, integration, manage

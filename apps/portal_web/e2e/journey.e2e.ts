@@ -32,12 +32,12 @@ function idNumber(): string {
 }
 
 function nav(page: Page, label: string) {
-  return page.getByRole('navigation', { name: '客户控制台' }).getByRole('link', { name: label, exact: true })
+  return page.getByRole('navigation', { name: '管理工作台' }).getByRole('link', { name: label, exact: true })
 }
 
 test('客户从注册到调用计费的完整旅程', async ({ page, browser, request }) => {
   // 1. 客户登录（customer realm）并注册组织
-  await page.goto('/console')
+  await page.goto('/admin/my/overview')
   await signIn(page, '登录 / 注册', `customer-${RUN}`)
   await expect(page.getByText('注册客户组织')).toBeVisible()
   await page.getByLabel('组织名称（与实名主体一致）').fill(ORG)
@@ -55,7 +55,7 @@ test('客户从注册到调用计费的完整旅程', async ({ page, browser, re
   // 3. 平台运营在运营后台开户（staff realm，另一个浏览器上下文）
   const staff = await browser.newContext()
   const ops = await staff.newPage()
-  await ops.goto('/ops/customer-orgs')
+  await ops.goto('/admin/customer-orgs')
   await signIn(ops, '员工登录', 'ops')
   await ops.getByRole('row', { name: new RegExp(ORG) }).getByRole('button', { name: '管理' }).click()
   await ops.getByRole('button', { name: '开户', exact: true }).click()
@@ -124,7 +124,7 @@ test('客户从注册到调用计费的完整旅程', async ({ page, browser, re
 
   // 7. worker 结算后：调用明细出现这次调用，余额扣掉 0.0072 元
   await nav(page, '调用明细').click()
-  await expect(page).toHaveURL(/\/console\/usage$/)
+  await expect(page).toHaveURL(/\/admin\/my\/usage$/)
   const record = page.getByRole('row', { name: /e2e-chat/ })
   await expect(async () => {
     await page.reload()
@@ -162,7 +162,7 @@ test('客户从注册到调用计费的完整旅程', async ({ page, browser, re
   // 8. 平台运营冻结组织 → 客户控制台出现未读站内信，管理员的已验证邮箱排上通知邮件
   const staff2 = await browser.newContext()
   const ops2 = await staff2.newPage()
-  await ops2.goto('/ops/customer-orgs')
+  await ops2.goto('/admin/customer-orgs')
   await signIn(ops2, '员工登录', 'ops')
   await ops2.getByRole('row', { name: new RegExp(ORG) }).getByRole('button', { name: '管理' }).click()
   // 抽屉滑入动画结束、数据加载完再点，否则按钮还在移动
@@ -176,7 +176,7 @@ test('客户从注册到调用计费的完整旅程', async ({ page, browser, re
   await freeze.getByLabel('冻结说明').fill('端到端测试')
   await freeze.getByRole('button', { name: '提交', exact: true }).click()
   await expect(freeze).toBeHidden()
-  await ops2.goto('/ops/sms')
+  await ops2.goto('/admin/sms')
   await ops2.getByRole('tab', { name: '通知邮件' }).click()
   await expect(ops2.getByRole('row', { name: /frozen/ }).first()).toBeVisible()
   await staff2.close()
@@ -186,8 +186,8 @@ test('客户从注册到调用计费的完整旅程', async ({ page, browser, re
   // 充值到账与冻结各一条
   await expect(page.getByLabel('2 条未读')).toBeVisible()
   // 带未读角标时链接名是「通知 2 条未读」
-  await page.getByRole('navigation', { name: '客户控制台' }).getByRole('link', { name: /^通知/ }).click()
-  await expect(page).toHaveURL(/\/console\/notifications$/)
+  await page.getByRole('navigation', { name: '管理工作台' }).getByRole('link', { name: /^通知/ }).click()
+  await expect(page).toHaveURL(/\/admin\/my\/notifications$/)
   const item = page.getByRole('list', { name: '通知列表' }).getByRole('listitem').first()
   await expect(item).toContainText('组织已被冻结')
   await expect(item).toContainText('未读')

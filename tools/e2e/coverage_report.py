@@ -10,6 +10,8 @@ from zipfile import ZipFile
 
 SRC = Path(__file__).resolve().parents[2] / "apps/portal_web/src"
 SPECIAL = {
+    "/api/v1/insights.csv": "views/ops/InsightsPage.vue",
+    "/api/v1/governance/months/{month}/allocation.csv": "views/control/GovernancePage.vue",
     "/api/v1/redeem-batches/{batch_id}/export": "views/ops/RedeemPage.vue",
     "/api/v1/payment-orders/{order_id}/voucher": "views/ops/PaymentsPage.vue",
     "/api/v1/reports/department-costs.csv": "views/control/CostReportPage.vue",
@@ -67,7 +69,8 @@ def completed_clicks(data: bytes, pages: Counter[str], labels: dict[str, set[str
                 path = urlsplit(snap["frameUrl"]).path
                 # 禁止输出动态 ID、URL 参数、身份信息和选择器正文。
                 if re.fullmatch(
-                    r"/(?:(?:ops|control|console)(?:/[a-z-]+){0,2}|models|about/licenses)", path
+                    r"/(?:(?:admin|ops|control|console)(?:/[a-z-]+){0,2}|models|about/licenses)",
+                    path,
                 ):
                     routes[snap["callId"]] = path
         elif b'"type":"after"' in line:

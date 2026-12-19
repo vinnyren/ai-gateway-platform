@@ -5,10 +5,11 @@ import { webConfig } from './auth'
 import { applyBrand, DEFAULT_BRAND, parseBrand } from './brand'
 import type { Brand } from './brand'
 
-export const site = reactive<{ brand: Brand; internalControl: boolean; ready: boolean }>({
+export const site = reactive<{ brand: Brand; internalControl: boolean; customerLogin: boolean; ready: boolean }>({
   brand: DEFAULT_BRAND,
   // 读到配置前先按关闭处理：白牌实例不会闪现内控入口
   internalControl: false,
+  customerLogin: false,
   ready: false
 })
 
@@ -28,6 +29,7 @@ export function loadSite(): Promise<void> {
     const [brand, cfg] = await Promise.all([loadBrand(), webConfig().catch(() => null)])
     site.brand = brand
     site.internalControl = cfg?.internal_control_enabled ?? false
+    site.customerLogin = Boolean(cfg?.customer_issuer)
     applyBrand(brand)
     site.ready = true
   })()

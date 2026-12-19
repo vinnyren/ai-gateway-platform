@@ -72,7 +72,7 @@ const byModel = computed(() => {
   <section class="flex flex-col gap-4">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <h1>概览</h1>
-      <SButton :as="RouterLink" to="/console/tokens" size="sm">管理令牌</SButton>
+      <SButton :as="RouterLink" to="/admin/my/tokens" size="sm">管理令牌</SButton>
     </div>
 
     <div v-if="balance.data.value" class="amounts">
@@ -107,7 +107,7 @@ const byModel = computed(() => {
       <p v-else class="text-sm text-muted-foreground">尚无调用记录。签发令牌后即可尝试首次调用。
         <button type="button" class="text-primary" @click="example?.scrollIntoView({ block: 'center' })">查看接入示例</button>
       </p>
-      <RouterLink v-if="byModel.length" to="/console/usage" class="inline-block mt-3 text-sm text-primary">查看调用明细 →</RouterLink>
+      <RouterLink v-if="byModel.length" to="/admin/my/usage" class="inline-block mt-3 text-sm text-primary">查看调用明细 →</RouterLink>
     </SCard>
     <SCard title="组织">
       <dl v-if="org.data.value" class="grid grid-cols-[6rem_minmax(0,1fr)] gap-y-2 text-sm">

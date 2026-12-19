@@ -59,7 +59,7 @@ function toggleGroup(points: Schemas['PointOut'][], on: boolean | 'indeterminate
   }
   form.permissions = next
 }
-const selectable = (p: Schemas['PointOut']) => p.grantable && granted.value.has(p.permission)
+const selectable = (p: Schemas['PointOut']) => p.grantable && granted.value.has(p.permission) && (p.domain !== 'global' || form.data_scope === 'all' || form.permissions.has(p.permission))
 function groupState(points: Schemas['PointOut'][]): boolean | 'indeterminate' {
   const n = points.filter(p => form.permissions.has(p.permission)).length
   return n === 0 ? false : n === points.length ? true : 'indeterminate'
@@ -222,7 +222,7 @@ const columns = [
         </div>
         <div class="flex flex-col gap-3">
           <div class="text-sm font-medium">功能点（已选 {{ form.permissions.size }} 项）</div>
-          <p class="text-xs text-muted-foreground">灰色项是你自己没有或不可授予的功能点。标「部门」的功能点受数据范围约束。</p>
+          <p class="text-xs text-muted-foreground">灰色项是你自己没有或不可授予的功能点。标「部门」的功能点受数据范围约束。标「仅全局」的功能点必须选择全部范围。其余平台权限始终全局生效。</p>
           <div v-for="g in groups" :key="g.key" class="rounded border p-3">
             <SCheckbox
               :model-value="groupState(g.points)"
@@ -240,6 +240,7 @@ const columns = [
                   @update:model-value="(v: boolean | 'indeterminate') => toggle(p.permission, v)"
                 />
                 <STag v-if="p.domain === 'department'" size="xs" variant="outline" content="部门" />
+                <STag v-else-if="p.domain === 'global'" size="xs" variant="outline" content="仅全局" />
               </div>
             </div>
           </div>
