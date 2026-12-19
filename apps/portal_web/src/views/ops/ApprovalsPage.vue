@@ -7,7 +7,7 @@ import { api, errorText, unwrap } from '../../api/client'
 import type { Schemas } from '../../api/client'
 import { formatTime } from '../../format'
 import ActionDialog from '../../staff/ActionDialog.vue'
-import JsonView from '../../staff/JsonView.vue'
+import FieldReview from '../../staff/FieldReview.vue'
 import { approvalType, staffStatus, statusColor } from '../../staff/labels'
 import { useStaff } from '../../staff/perms'
 
@@ -150,8 +150,8 @@ const tabs = [
         </div>
         <div v-if="detail.applied_at"><span class="text-muted-foreground">生效时间：</span>{{ formatTime(detail.applied_at) }}</div>
         <SAlert v-if="detail.type === 'lens_guard'" color="warning" :description="guardImpact(detail)" />
-        <JsonView label="申请内容" :value="detail.payload" />
-        <JsonView v-if="detail.current" label="当前值" :value="detail.current" />
+        <FieldReview label="申请内容" :value="detail.payload" />
+        <FieldReview v-if="detail.current" label="当前值" :value="detail.current" />
         <div v-if="detail.status === 'pending'" class="flex gap-2">
           <template v-if="detail.can_decide">
             <ActionDialog label="批准" :description="guardImpact(detail)" color="success" field="审批意见" optional :action="(t: string) => approve(detail as Approval, t)" />

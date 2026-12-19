@@ -9,7 +9,6 @@ import CustomerBudgetDialog from './CustomerBudgetDialog.vue'
 import CustomerEditor from './CustomerEditor.vue'
 import CustomerManagementEvents from './CustomerManagementEvents.vue'
 import CustomerUsageReport from './CustomerUsageReport.vue'
-import './downstream.css'
 
 const { can } = useStaff()
 const readable = computed(() => can('customer_org:read'))

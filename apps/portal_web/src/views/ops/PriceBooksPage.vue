@@ -11,7 +11,7 @@ import type { Schemas } from '../../api/client'
 import { formatMicros, formatTime } from '../../format'
 import ActionDialog from '../../staff/ActionDialog.vue'
 import CalibrationCard from './CalibrationCard.vue'
-import JsonView from '../../staff/JsonView.vue'
+import FieldReview from '../../staff/FieldReview.vue'
 import { fromBook, toBook, problem } from './priceForm'
 import { useLatestPriceBook, useStaff } from '../../staff/perms'
 
@@ -149,7 +149,7 @@ const columns = [
       :show-confirm="false"
       @update:open="(v: boolean) => { if (!v) viewing = null }"
     >
-      <JsonView v-if="book.data.value" :value="book.data.value.content" />
+      <FieldReview v-if="book.data.value" :value="book.data.value.content" />
     </SDrawer>
   </section>
 </template>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FieldReview from '../../staff/FieldReview.vue'
 import { computed, ref, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { api, errorText, unwrap } from '../../api/client'
@@ -121,9 +122,10 @@ function download() {
           <summary class="cursor-pointer">
             {{ d.kind === 'models' ? '模型' : '渠道' }} · {{ d.name }} · {{ d.changed.join('、') }}
           </summary>
-          <pre class="overflow-auto">{{
-            JSON.stringify({ 当前规则: d.current, 厂商报价: d.published }, null, 2)
-          }}</pre>
+          <div class="fields">
+            <FieldReview label="当前规则" :value="d.current" />
+            <FieldReview label="厂商报价" :value="d.published" />
+          </div>
         </details>
       </div>
     </form>

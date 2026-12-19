@@ -8,7 +8,7 @@ import type { Schemas } from '../../api/client'
 import { formatTime } from '../../format'
 import ActionDialog from '../../staff/ActionDialog.vue'
 import { flattenTree } from '../../staff/departments'
-import JsonView from '../../staff/JsonView.vue'
+import FieldReview from '../../staff/FieldReview.vue'
 import { staffStatus, statusColor } from '../../staff/labels'
 import { useStaff } from '../../staff/perms'
 
@@ -119,7 +119,7 @@ const columns = [
       :show-confirm="false"
       @update:open="(v: boolean) => { if (!v) content = null }"
     >
-      <JsonView v-if="content" :value="content.value" />
+      <FieldReview v-if="content" :value="content.value" />
     </SDrawer>
   </section>
 </template>

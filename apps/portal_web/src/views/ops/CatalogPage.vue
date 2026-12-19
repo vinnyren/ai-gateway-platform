@@ -112,7 +112,7 @@ const columns=[{accessorKey:'model',header:'模型 / 商品'},{accessorKey:'list
       <button v-for="s in stats" :key="s.id" :aria-pressed="stage===s.id" @click="stage=s.id">{{s.title}} <strong>{{s.count}}</strong></button>
     </div>
     <div class="ds-panel">
-      <div class="ds-toolbar">
+      <div class="ds-toolbar catalog-toolbar">
         <SInput v-model="filter" class="w-64 max-w-full" aria-label="筛选模型" placeholder="模型 ID、名称或厂商" clearable />
         <span class="text-sm">当前价目 v{{desk.data.value?.version??'—'}}</span>
         <RouterLink v-if="can('channel:read')" class="text-primary" to="/admin/channels">接入渠道 ↗</RouterLink>
@@ -179,6 +179,9 @@ const columns=[{accessorKey:'model',header:'模型 / 商品'},{accessorKey:'list
 </template>
 
 <style scoped>
+.catalog-toolbar{justify-content:flex-start;gap:12px 18px;font-size:14px}
+.catalog-toolbar span{margin-right:auto;color:hsl(var(--muted-foreground))}
+.catalog-toolbar a:hover{text-decoration:underline}
 .catalog-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));overflow:hidden}
 .catalog-stats button{display:flex;justify-content:space-between;align-items:center;padding:15px 20px;font-size:14px;cursor:pointer;border-bottom:2px solid transparent;gap:10px}
 .catalog-stats button[aria-pressed=true]{color:hsl(var(--primary));background:#f2faf9;border-color:currentColor}

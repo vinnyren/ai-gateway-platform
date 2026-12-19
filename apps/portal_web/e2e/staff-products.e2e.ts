@@ -15,7 +15,7 @@ test('运营发布价目，财务审批后试算、上架模型、编辑与隐�
   await page.getByLabel('输出单价').fill('8')
   await button(page, '生成差异报告').click()
   await page.getByText('模型 · e2e-chat · input').click()
-  await expect(page.getByText(/当前规则/)).toContainText('2000000')
+  await expect(page.getByRole('group', { name: '当前规则' })).toContainText('2000000')
   const report = await download(page, () => button(page, '下载报告').click(), /^calibration-v.*\.json$/)
   expect(JSON.parse(report.toString())).toMatchObject({changed:1,source:'隔离测试快照'})
   await rates.fill('')

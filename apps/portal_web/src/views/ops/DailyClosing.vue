@@ -33,6 +33,8 @@ async function exportDay() {
     <SAlert v-if="error||failure" color="destructive" :description="failure||errorText(error)" />
     <template v-if="data && !error">
       <p class="ds-tip">北京时间 · 在线明细按写入时间归集，今日尚未封账。按结算键核对，优先展示异常，最多显示 100 条。单日导出上限为 5 万条。</p>
+      <p class="ds-tip">日终任务按组织暂停有差异的月结单。修正后在运行中心重试账本对账，复核通过自动解除。此处重新核对只刷新明细。</p>
+      <p class="bad" v-if="data.held_customers.length">暂停出账 · {{data.held_customers.join('、')}}</p>
       <div class="figures">
         <span>已核对 <b>{{ data.checked }} 笔</b></span><span>应收 <b>{{ formatMicros(data.billed) }}</b></span>
         <span>已入账 <b>{{ formatMicros(data.posted) }}</b></span>

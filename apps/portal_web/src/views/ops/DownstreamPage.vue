@@ -12,7 +12,6 @@ import DownstreamConnection from './DownstreamConnection.vue'
 import DownstreamEditor from './DownstreamEditor.vue'
 import DownstreamTemplates from './DownstreamTemplates.vue'
 import DownstreamUsage from './DownstreamUsage.vue'
-import './downstream.css'
 
 type Kind = Schemas['CustomerChange']['kind']
 type Tab = Kind | 'templates' | 'increases' | 'connection'

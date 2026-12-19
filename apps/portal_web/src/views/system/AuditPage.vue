@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import FieldReview from '../../staff/FieldReview.vue'
 /** 审计日志检索与哈希链校验（方案 5.11）。 */
 import { computed, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
@@ -59,7 +60,7 @@ function prev() {
 const verify = useMutation({ mutationFn: () => unwrap(api.GET('/api/v1/audit/verify')) })
 
 const detail = ref<Event | null>(null)
-const pretty = (v: unknown) => (v == null ? '—' : JSON.stringify(v, null, 2))
+
 
 const columns = [
   { accessorKey: 'occurred_at', header: '时间' },
@@ -144,11 +145,11 @@ const columns = [
         <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
           <div>
             <div class="mb-1 text-muted-foreground">变更前</div>
-            <pre class="overflow-auto rounded bg-muted p-2 text-xs">{{ pretty(detail.before) }}</pre>
+            <FieldReview :value="detail.before" />
           </div>
           <div>
             <div class="mb-1 text-muted-foreground">变更后</div>
-            <pre class="overflow-auto rounded bg-muted p-2 text-xs">{{ pretty(detail.after) }}</pre>
+            <FieldReview :value="detail.after" />
           </div>
         </div>
       </div>
