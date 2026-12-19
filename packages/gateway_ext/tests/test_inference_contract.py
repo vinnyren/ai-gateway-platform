@@ -38,7 +38,7 @@ from gw_contracts.request_trace import RequestTrace
 def test_chat_validation(bad: dict[str, Any]) -> None:
     router = Mock()
     router.registry().deployments.return_value = [{"model_info": {"gw_model_kind": "large_chat"}}]
-    data = {"model": "m", "messages": [{"role": "user", "content": "hi"}]}
+    data: dict[str, Any] = {"model": "m", "messages": [{"role": "user", "content": "hi"}]}
     assert not routing.check_request(router, data, "completion")
     assert data["stream"] is False
     with pytest.raises(ProxyException, match=r".+"):
@@ -115,8 +115,12 @@ async def test_attempt_deadline_classification_and_disconnect() -> None:
     params = {"max_retries": 3, "timeout": 30}
     attempts.before(params)
     assert params["max_retries"] == 0 and 0 < params["timeout"] <= 1
+
+    class ProviderError(httpx.HTTPError):
+        status_code: int
+
     for status in (429, 503, 400):
-        exc = httpx.HTTPError("test")
+        exc = ProviderError("test")
         exc.status_code = status
         attempts.failed(exc)
         if status != 400:

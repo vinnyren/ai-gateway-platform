@@ -12,11 +12,13 @@ from litellm.router import Router
 from gateway_ext import cost_routing
 from gateway_ext.hooks import GatewayHooks
 from gw_contracts.cost_routing import CostDecision
+from gw_contracts.request_trace import RequestTrace
 
 
 async def test_quality_filter_before_cost(monkeypatch: pytest.MonkeyPatch) -> None:
     channels = {"quality-low": (1, 45), "cost-low": (2, 80), "cost-high": (4, 95)}
-    calls, traces = [], []
+    calls: list[str] = []
+    traces: list[RequestTrace] = []
     hooks = GatewayHooks(
         trace_publisher=traces.append,
         publisher=AsyncMock(),
@@ -95,6 +97,7 @@ async def test_quality_filter_before_cost(monkeypatch: pytest.MonkeyPatch) -> No
     response = await router.acompletion(**data)
     await hooks.async_post_call_success_hook(data, auth, response)
     assert calls == ["cost-low.invalid"]
+    assert capture.await_args is not None
     snapshot: CostDecision = capture.await_args.args[1]
     assert snapshot.chosen == "cost-low"
     assert capture.await_args.args[0] == traces[0].request_id

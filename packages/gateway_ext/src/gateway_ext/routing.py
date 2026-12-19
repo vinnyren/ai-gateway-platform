@@ -134,8 +134,10 @@ def _check_chat(data: dict[str, Any], call_type: str) -> None:
             if not (
                 isinstance(body, str)
                 or (isinstance(body, list) and body and all(isinstance(v, dict) for v in body))
-                or (msg["role"] == "assistant"
-                and (msg.get("tool_calls") or msg.get("function_call")))
+                or (
+                    msg["role"] == "assistant"
+                    and (msg.get("tool_calls") or msg.get("function_call"))
+                )
             ):
                 raise _reject(400, "invalid_request_error", "消息应包含文本、内容块或工具调用")
     bounds = [data[k] for k in _OUTPUT_FIELDS if data.get(k) is not None]
