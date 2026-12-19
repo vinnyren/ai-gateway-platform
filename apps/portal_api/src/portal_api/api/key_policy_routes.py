@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from gw_contracts.access_policy import AccessPolicy
 from gw_contracts.litellm_admin import LiteLLMAdmin
 from gw_domain.catalog import ComplianceLevel
 from portal_api import audit, token_issue
@@ -67,6 +68,7 @@ class PolicyValues(BaseModel):
     blocked: bool = False
     aliases: dict[str, str] = Field(default_factory=dict, max_length=50)
     tags: list[str] = Field(default_factory=list, max_length=20)
+    access: AccessPolicy = Field(default_factory=AccessPolicy)
 
 
 class GatewayKeyInfo(BaseModel):
@@ -251,6 +253,7 @@ async def _read(admin: LiteLLMDep, token: ApiToken) -> GatewayKeyInfo:
             else None,
             aliases=raw.get("aliases") or {},
             tags=policy.get("tags") or [],
+            access=AccessPolicy.model_validate(policy.get("access", {})),
         ),
         temp_amount=policy.get("amount"),
         temp_until=policy.get("until"),
@@ -333,6 +336,10 @@ async def save(
         ):
             raise HTTPException(422, "别名只允许指向部门令牌白名单中的非实验模型")
     policy = dict(prev._policy)
+    if "access" not in v.model_fields_set:
+        v.access = prev.values.access
+    if v.access != prev.values.access:
+        policy["access"] = v.access.model_dump(mode="json")
     if v.tags != prev.values.tags:
         policy["tags"] = v.tags
     if v.daily != prev.values.daily or v.temp is not None or v.hours is not None:
@@ -417,7 +424,11 @@ async def reconcile_grants(
                     base = actual.values.daily
                     if not base:
                         raise HTTPException(409, "未找到原始日预算")
-                    token.portal_policy = {"tags": actual.values.tags} if actual.values.tags else {}
+                    token.portal_policy = {
+                        key: value
+                        for key, value in actual._policy.items()
+                        if key not in {"amount", "until", "base", "ceiling", "pending"}
+                    }
                     await remote_call(
                         admin,
                         "POST",

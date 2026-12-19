@@ -60,7 +60,7 @@ function hint(code: string) {
 const percent = (a: number, b: number) => b ? (a * 100 / b).toFixed(2) + '%' : '—'
 const exclusions = { quality: '低于质量底线', failed: '本次已失败', unpriced: '缺少报价', '': '候选' }
 const stage: Record<string, string> = {
-  complete: '完成', source_ip: '来源限制', experiment: '实验授权', routing: '路由',
+  complete: '完成', access: '访问策略', source_ip: '来源限制', experiment: '实验授权', routing: '路由',
   input: '输入审核', billing: '预扣', upstream: '上游', output: '输出审核',
   stream: '流式响应', retry: '重试', fallback: '回退'
 }

@@ -107,3 +107,41 @@ async def test_pre_call_rejects_before_reservation(monkeypatch: pytest.MonkeyPat
             _key(["198.51.100.0/24"]), None, _data("203.0.113.7"), "completion"
         )
     assert reserver.calls == 0
+
+
+def test_access_deny_region_overnight_and_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
+    from datetime import datetime
+
+    monkeypatch.setenv("GATEWAY_TRUSTED_PROXY_HOPS", "0")
+    monkeypatch.setenv("GATEWAY_REGION_CIDRS", '{"CN":["192.0.2.0/24"],"SG":["198.51.100.0/24"]}')
+    key = _key([])
+    key.metadata["portal_policy"] = {
+        "access": {
+            "denied_cidrs": ["192.0.2.1"],
+            "regions": ["CN"],
+            "endpoints": ["chat"],
+            "start": "22:00",
+            "end": "06:00",
+        }
+    }
+
+    def invoke(ip: str, hour: str, endpoint: str = "acompletion") -> None:
+        now = datetime.fromisoformat("2026-12-19T" + hour + ":00+08:00")
+        data = _data(ip)
+        data["metadata"]["region"] = "CN"
+        source_ip.access(key, data, endpoint, now=now)
+
+    invoke("192.0.2.2", "22:00")
+    invoke("192.0.2.2", "05:59")
+    for addr, at, call, reason in (
+        ("192.0.2.2", "06:00", "completion", "outside_access_hours"),
+        ("192.0.2.1", "23:00", "completion", "ip_not_allowed"),
+        ("198.51.100.9", "00:00", "completion", "region_not_allowed"),
+        ("192.0.2.2", "23:30", "embedding", "endpoint_not_allowed"),
+    ):
+        with pytest.raises(ProxyException) as block:
+            invoke(addr, at, call)
+        assert block.value.type == reason
+    monkeypatch.delenv("GATEWAY_REGION_CIDRS")
+    with pytest.raises(ProxyException):
+        invoke("192.0.2.2", "22:00")

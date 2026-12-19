@@ -160,6 +160,7 @@ async def test_service_account_project_only_and_policy(
             "daily": 2,
             "rpm": 5,
             "tags": ["finance"],
+            "access": {"denied_cidrs": ["192.0.2.1"], "endpoints": ["chat"]},
             "temp": 1,
             "hours": 4,
         }
@@ -178,6 +179,7 @@ async def test_service_account_project_only_and_policy(
         restored = (await c.get(key)).json()
         assert restored["ceiling"] == 2 and not restored["temp_until"]
         assert restored["values"]["tags"] == ["finance"]
+        assert restored["values"]["access"]["denied_cidrs"] == ["192.0.2.1/32"]
         assert (await c.put(key, json=update)).status_code == 409
         assert (await c.get(key, headers=idp.customer_headers("admin"))).status_code == 403
 

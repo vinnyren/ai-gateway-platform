@@ -140,6 +140,8 @@ class GatewayHooks(CustomLogger):
         stage = "source_ip"
         try:
             source_ip.check(user_api_key_dict, data)
+            stage = "access"
+            source_ip.access(user_api_key_dict, data, call_type)
             stage = "key_grant"
             check_grant(user_api_key_dict, data)
             stage = "customer"

@@ -20,6 +20,9 @@ const directory = computed(() => index.data.value)
 const choice = ref<Schemas['KeyChoice']>()
 const info = ref<Schemas['GatewayKeyInfo']>()
 const values = ref<Schemas['PolicyValues']>()
+const endpoints = {chat:'对话', text:'文本补全', messages:'Anthropic 消息', responses:'Responses', embedding:'向量', rerank:'重排'}
+const blockedNets = ref('')
+const regions = ref('')
 const tags = ref(''),
   aliases = ref<{ alias: string; model: string }[]>([]),
   error = ref(''),
@@ -44,7 +47,9 @@ function reset() {
 watch([q, offset], reset)
 function fill(data: Schemas['GatewayKeyInfo']) {
   info.value = data
-  values.value = { ...data.values }
+  values.value = JSON.parse(JSON.stringify(data.values))
+  blockedNets.value = (data.values.access?.denied_cidrs ?? []).join(', ')
+  regions.value = (data.values.access?.regions ?? []).join(', ')
   tags.value = (data.values.tags ?? []).join(', ')
   aliases.value = Object.entries(data.values.aliases ?? {}).map(([alias, model]) => ({ alias, model }))
 
@@ -77,6 +82,13 @@ async function save(note: string) {
     values: {
       ...values.value,
       aliases: Object.fromEntries(pairs),
+      access: {
+        ...values.value.access,
+        denied_cidrs: blockedNets.value.split(/[,，]/).map(v => v.trim()).filter(Boolean),
+        regions: regions.value.toUpperCase().split(/[,，]/).map(v => v.trim()).filter(Boolean),
+        start: values.value.access?.start || null,
+        end: values.value.access?.end || null
+      },
       tags: tags.value
         .split(/[,，]/)
         .map((t) => t.trim())
@@ -293,6 +305,21 @@ async function revoke() {
             </div>
             <label class="tick"><input type="checkbox" v-model="values.blocked" />暂停令牌</label>
           </fieldset>
+          <fieldset v-if="values.access" :disabled="!manage" class="fields mt-4">
+            <legend>来源与访问时段</legend>
+            <label>禁止网段<input v-model="blockedNets" placeholder="多个 IP 或网段用逗号分隔" /></label>
+            <label>允许地区<input v-model="regions" placeholder="如 CN, SG" /></label>
+            <label>开放时间（北京时间）<input type="time" v-model="values.access.start" /></label>
+            <label>结束时间（北京时间）<input type="time" v-model="values.access.end" /></label>
+          </fieldset>
+          <p>禁止网段优先于签发时的白名单。地区代码取自网关部署的网段表，开启地区限制后，无法识别的来源会被拒绝。时间可跨日，结束时刻不包含在内。</p>
+          <fieldset v-if="values.access" :disabled="!manage" class="flex flex-wrap gap-3 mt-4">
+            <legend>允许接口（不勾选表示不限）</legend>
+            <label v-for="(label,id) in endpoints" :key="id" class="tick">
+              <input type="checkbox" :value="id" v-model="values.access.endpoints" />{{ label }}
+            </label>
+          </fieldset>
+          <p class="mt-4">令牌限额预览 · 每分钟请求 {{ info.values.rpm ?? '未设' }} → {{ values.rpm ?? '未设' }} · Token {{ info.values.tpm ?? '未设' }} → {{ values.tpm ?? '未设' }} · 并发 {{ info.values.parallel ?? '未设' }} → {{ values.parallel ?? '未设' }}</p>
           <div class="flex flex-wrap gap-3 mt-5">
             <ActionDialog
               v-if="manage"
