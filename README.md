@@ -1,8 +1,11 @@
 # ai-gateway-platform
 
-大模型 API 网关「运营＋企业内控」平台：以 LiteLLM MIT 核心为流量底座，运营与内控能力自建。
+模型 API 网关使用 LiteLLM 处理流量，Vue 3 与 FastAPI 提供统一管理工作台。员工和客户都从 `/admin` 进入，登录后按角色与业务范围加载功能。白牌通过品牌配置与模块开关适配。
 
 ## 文档
+
+- [统一平台代码复审与改造建议](docs/verification/unified-review.md) · [脚手架选型与升级顺序](docs/adr/0025-unified-workspace.md)
+- [模型用量观测](docs/ops/model-insights.md) · [月度对账和留存复核](docs/ops/internal-governance.md) · [渠道协议](docs/cleanroom/channels.md)
 
 - [开发技术方案 v1.3](docs/大模型API网关开发技术方案_20261213.md)
 - [选型方案 v1.1](docs/大模型API网关运营与内控混合平台选型方案_20261213.md)
@@ -48,6 +51,8 @@ make check
 `redis://localhost:6379/15` 和 `http://localhost:8123`，可用 `WORKER_TEST_VALKEY_URL`、
 `WORKER_TEST_CLICKHOUSE_URL` 覆盖；连不上时跳过，设置 `WORKER_REQUIRE_SERVICES=1` 则改为失败（CI 如此设置）。
 门户的成本报表测试也用这个 ClickHouse（受 `PORTAL_REQUIRE_DB` 约束）。
+故障测试另需 `VALKEY_FAULT_TEST_URL` 指向无副本、以 `valkey-server --min-replicas-to-write 1` 启动的独立拒写实例。
+不配置时仅跳过这项故障用例。不要在常规测试或演示库上设置该服务器级参数。
 
 内容留存的测试还需要 S3 兼容对象存储（本地用 SeaweedFS：`weed server -s3 -s3.config=<鉴权配置>`），
 默认 `http://localhost:8333`、访问密钥 `gw-access` / `gw-secret`，可用 `TEST_S3_URL`、
