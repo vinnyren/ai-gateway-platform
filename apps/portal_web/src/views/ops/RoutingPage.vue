@@ -135,6 +135,11 @@ function switchStrategy(p: Policy) {
   if (p.strategy !== 'simple-shuffle') p.weighted = false
   if (p.strategy !== 'latency-based-routing') p.latency_percent = 0
 }
+function addRating(p: Policy) {
+  const ratings = p.cost_plan.channels ??= []
+  const next = board.value?.deployments.find(d => d.ready && !ratings.some(r => r.channel === d.name))
+  if (next) ratings.push({channel: next.name, quality: 0, retry_percent: 0})
+}
 function newGroup(p: Policy) {
   p.groups.push({ name: '', strategy: 'priority', members: [] })
 }
@@ -230,6 +235,27 @@ function newBudget(p: Policy) {
             <label>同组重试次数<input v-model.number="policy.retries" type="number" min="0" max="5" required /></label>
             <label>最短重试间隔（秒）<input v-model.number="policy.retry_after" type="number" min="0" max="60" required /></label>
           </div>
+          <template v-if="policy.strategy === 'cost-based-routing'">
+            <div class="bar subsection">
+              <h2>成本与质量约束</h2>
+              <SButton v-if="editable" size="sm" type="button" variant="outline"
+                :disabled="!board.deployments.some(d => d.ready && !policy?.cost_plan.channels?.some(r => r.channel === d.name))"
+                @click="addRating(policy)">登记渠道评分</SButton>
+            </div>
+            <p>按渠道已同步的合同单价估算本次输入和输出上限的费用，再乘以 1 加预期重试率。优先选择达标且预估费用最低的渠道。无报价的渠道不参与比价。</p>
+            <p>质量分和重试率由管理员根据评测结果登记，未登记时均按 0 处理。提高底线前请确认每个模型都有达标的报价。</p>
+            <div class="fields">
+              <label>质量底线（分）<input type="number" v-model.number="policy.cost_plan.floor" min="0" max="100" required /></label>
+            </div>
+            <div v-for="(rating,index) in policy.cost_plan.channels" :key="index" class="fields rule">
+              <label>评分渠道<select v-model="rating.channel">
+                <option v-for="d in board.deployments.filter(d => d.ready)" :key="d.name" :value="d.name">{{ d.name }} · {{ d.model }}</option>
+              </select></label>
+              <label>质量评分<input type="number" v-model.number="rating.quality" min="0" max="100" required /></label>
+              <label>预期重试率（%）<input type="number" v-model.number="rating.retry_percent" min="0" max="100" required /></label>
+              <SButton v-if="editable" size="sm" type="button" variant="ghost" @click="policy.cost_plan.channels?.splice(index, 1)">移除评分</SButton>
+            </div>
+          </template>
           <div class="actions switches">
             <label><input v-model="policy.sticky" type="checkbox" />会话亲和</label>
             <label><input v-model="policy.weighted" type="checkbox" :disabled="policy.strategy !== 'simple-shuffle'" />加权切换</label>

@@ -6,6 +6,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from gw_contracts.cost_routing import CostPlan
 from gw_contracts.routing import ADVANCED_CACHE, CACHE_PREFIX, cache_params, fingerprint
 from gw_domain.catalog import ModelKind, Provider
 from portal_api.key_rules import KeyRules
@@ -80,6 +81,7 @@ CachePlan = Literal["none", "s3", "gcs", "redis-semantic", "valkey-semantic", "q
 
 
 class RoutingPolicy(Rule):
+    cost_plan: CostPlan = Field(default_factory=CostPlan)
     key_rules: KeyRules = Field(default_factory=KeyRules)
     strategy: Strategy = "simple-shuffle"
     latency_percent: int = Field(default=0, ge=0, le=100, strict=True)
@@ -124,6 +126,18 @@ class RoutingPolicy(Rule):
         }
 
     def check(self, deployments: list[RouteDeployment], *, production: bool = False) -> None:
+        if self.strategy == "cost-based-routing":
+            ratings = {r.channel: r.quality for r in self.cost_plan.channels}
+            if len(ratings) != len(self.cost_plan.channels):
+                raise ValueError("成本策略不能重复登记同一渠道")
+            if set(ratings) - {d.name for d in deployments if d.ready}:
+                raise ValueError("成本策略引用了未同步渠道")
+            for name in {d.model for d in deployments if d.ready}:
+                if not any(
+                    d.model == name and d.ready and ratings.get(d.name, 0) >= self.cost_plan.floor
+                    for d in deployments
+                ):
+                    raise ValueError(f"模型 {name} 没有满足质量底线的渠道")
         if production and any(
             strategy.startswith("usage-based-routing")
             for strategy in (self.strategy, *(g.strategy for g in self.groups))
@@ -200,6 +214,8 @@ class RoutingPolicy(Rule):
             "routing_strategy": self.strategy,
             "routing_strategy_args": {"lowest_latency_buffer": self.latency_percent / 100}
             if self.strategy == "latency-based-routing"
+            else {"gw_cost": self.cost_plan.model_dump(mode="json")}
+            if self.strategy == "cost-based-routing"
             else {},
             "num_retries": self.retries,
             "timeout": self.timeout,

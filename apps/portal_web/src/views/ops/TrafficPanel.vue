@@ -58,6 +58,7 @@ function hint(code: string) {
   return '请核对请求参数、令牌权限和入口策略'
 }
 const percent = (a: number, b: number) => b ? (a * 100 / b).toFixed(2) + '%' : '—'
+const exclusions = { quality: '低于质量底线', failed: '本次已失败', unpriced: '缺少报价', '': '候选' }
 const stage: Record<string, string> = {
   complete: '完成', source_ip: '来源限制', experiment: '实验授权', routing: '路由',
   input: '输入审核', billing: '预扣', upstream: '上游', output: '输出审核',
@@ -137,6 +138,15 @@ async function exportCsv() {
                         :label="r.incident === 'open' ? '标记解决' : r.incident ? '重新打开工单' : '登记异常'"
                         :action="note => incident(r, note)" field="处置说明" size="sm"
                         description="仅记录处置过程，不修改路由。请勿填写密钥或调用内容。" />
+                    </div>
+                    <div v-if="r.cost_decision" class="py-2">
+                      <strong>最近一次最低成本选路 · {{ r.cost_decision.model }}</strong>
+                      <p>质量底线 {{ r.cost_decision.floor }} 分 · 输入估算 {{ r.cost_decision.input_tokens }} Token · 输出估算 {{ r.cost_decision.output_tokens }} Token</p>
+                      <p v-for="candidate in r.cost_decision.candidates" :key="candidate.channel">
+                        <b>{{ candidate.channel }} · {{ candidate.channel === r.cost_decision.chosen ? '选中' : exclusions[candidate.excluded] }}</b>
+                        · 质量 {{ candidate.quality ?? '未登记' }} · 输入 {{ candidate.input_rate ?? '—' }} 元/Token · 输出 {{ candidate.output_rate ?? '—' }} 元/Token
+                        · 重试率 {{ candidate.retry_percent }}% · 预估 {{ candidate.score_micros?.toFixed(3) ?? '—' }} 微元
+                      </p>
                     </div>
                     <p v-if="r.error">{{ r.error }} · {{ hint(r.error) }}</p>
                     <p v-if="!r.steps.length">未收到上游尝试，先检查入口拒绝阶段及采集状态。</p>

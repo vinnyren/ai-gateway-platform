@@ -1,5 +1,6 @@
 """从独立追踪流读取请求和尝试。过滤命中任一尝试时保留同一范围内的完整链。"""
 
+import asyncio
 import csv
 import io
 from typing import Annotated, Literal
@@ -7,14 +8,18 @@ from typing import Annotated, Literal
 import httpx
 from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
+from redis.exceptions import RedisError
 from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import distinct_on
 
+from gw_contracts import valkey
 from gw_contracts.clickhouse import ClickHouse, ClickHouseError
+from gw_contracts.cost_routing import COST_PREFIX, CostDecision
 from portal_api import audit
 from portal_api.api.deps import ActorDep, PrincipalDep, SessionDep, require
 from portal_api.api.insight_routes import InsightFilters, _cell
 from portal_api.auth import STAFF_REALM
+from portal_api.authz import allowed
 from portal_api.models import AuditLog
 
 router = APIRouter(prefix="/api/v1/insights")
@@ -46,6 +51,7 @@ class Attempt(BaseModel):
 
 
 class Chain(BaseModel):
+    cost_decision: CostDecision | None = None
     request_id: str | None = None
     first_byte_ms: int | None = None
     ref: str
@@ -141,7 +147,7 @@ async def _traffic(
 ) -> Traffic:
     if principal.realm != STAFF_REALM:
         raise HTTPException(403, "仅限员工访问")
-    await require(request, session, principal, None, "observability", "read")
+    roles = await require(request, session, principal, None, "observability", "read")
     if (
         not 1 <= (filters.end - filters.start).days <= 31
         or filters.start.year < 1971
@@ -224,6 +230,23 @@ async def _traffic(
                 **row,
             )
         )
+    priced = [chain for chain in chains if chain.request_id]
+    if priced and not export and allowed(request.app.state.enforcer, roles, "price_book", "read"):
+        settings = request.app.state.settings
+        try:
+            async with (
+                asyncio.timeout(0.2),
+                valkey.connect(settings.gateway_valkey_url or settings.valkey_url) as cache,
+            ):
+                snapshots = await cache.mget(
+                    [COST_PREFIX + str(chain.request_id) for chain in priced]
+                )
+                for item, raw in zip(priced, snapshots, strict=True):
+                    if raw:
+                        item.cost_decision = CostDecision.model_validate_json(raw)
+        except (RedisError, TimeoutError, ValueError):
+            # 快照只作为诊断补充，故障时仍可查看原追踪和结算成本。
+            pass
     for quantile in ("p50", "p95", "p99"):
         v = counts[0][quantile]
         counts[0][quantile] = round(v) if v is not None else None

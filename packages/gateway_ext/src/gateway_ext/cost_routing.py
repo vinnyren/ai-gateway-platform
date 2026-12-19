@@ -1,0 +1,129 @@
+"""按已投影的合同单价筛选健康渠道。只缩小 Router 授权后的集合，不补充候选。"""
+
+import asyncio
+import json
+import logging
+import math
+import os
+from dataclasses import dataclass
+from typing import Any
+
+from gateway_ext.billing import _reject
+from gateway_ext.publisher import _shared_client
+from gateway_ext.routing import count_tokens
+from gw_contracts.cost_routing import COST_PREFIX, CostCandidate, CostDecision, CostPlan
+
+logger = logging.getLogger(__name__)
+
+
+def _price(params: dict[str, Any], name: str) -> float | None:
+    value = params.get(name)
+    if isinstance(value, (int, float)) and value >= 0 and math.isfinite(value):
+        return float(value)
+    return None
+
+
+@dataclass
+class CostFilter:
+    plan: CostPlan
+    inputs: int
+    outputs: int
+    selected: str | None = None
+
+    @classmethod
+    def begin(cls, router: Any, data: dict[str, Any], default_output: int) -> "CostFilter | None":
+        if not router:
+            return None
+        settings = router.settings().as_dict()
+        if (
+            not isinstance(settings, dict)
+            or settings.get("routing_strategy") != "cost-based-routing"
+        ):
+            return None
+        args = settings.get("routing_strategy_args") or {}
+        try:
+            plan = CostPlan.model_validate(args.get("gw_cost", {}))
+        except ValueError as exc:
+            raise _reject(503, "routing_unavailable", "成本策略配置异常，请联系管理员") from exc
+        model = data.get("model") or ""
+        inputs = count_tokens(model, messages=data.get("messages")) if data.get("messages") else 0
+        for key in ("system", "tools", "prompt", "instructions", "input", "documents", "query"):
+            if key in data:
+                inputs += count_tokens(
+                    model, text=json.dumps(data[key], ensure_ascii=False, default=str)
+                )
+        outputs = next(
+            (
+                n
+                for k in ("max_tokens", "max_completion_tokens", "max_output_tokens")
+                if type(n := data.get(k)) is int and n > 0
+            ),
+            default_output,
+        )
+        count = data.get("n")
+        return cls(plan, inputs, outputs * (count if type(count) is int else 1))
+
+    def choose(
+        self, model: str, deployments: list[dict[str, Any]], failed: set[str]
+    ) -> CostDecision:
+        ratings = {c.channel: c for c in self.plan.channels}
+        candidates: list[CostCandidate] = []
+        ranking: list[tuple[float, str]] = []
+        for item in deployments:
+            info, params = item["model_info"], item["litellm_params"]
+            channel = str(info["id"])
+            rating = ratings.get(channel)
+            quality = rating.quality if rating else None
+            risk = rating.retry_percent if rating else 0
+            incoming = _price(params, "input_cost_per_token")
+            outgoing = _price(params, "output_cost_per_token")
+            score = None
+            if incoming is not None and (outgoing is not None or self.outputs == 0):
+                score = (
+                    (incoming * self.inputs + (outgoing or 0) * self.outputs)
+                    * 1_000_000
+                    * (1 + risk / 100)
+                )
+            row = CostCandidate(
+                channel=channel,
+                quality=quality,
+                retry_percent=risk,
+                input_rate=incoming,
+                output_rate=outgoing,
+                score_micros=score,
+                excluded="",
+            )
+            if (quality or 0) < self.plan.floor:
+                row.excluded = "quality"
+            elif score is None:
+                row.excluded = "unpriced"
+            else:
+                ranking.append((score, channel))
+            candidates.append(row)
+        if any(channel not in failed for _, channel in ranking):
+            ranking = [(s, c) for s, c in ranking if c not in failed]
+            for row in candidates:
+                if not row.excluded and row.channel in failed:
+                    row.excluded = "failed"
+        self.selected = min(ranking)[1] if ranking else None
+        return CostDecision(
+            model=model,
+            chosen=self.selected,
+            input_tokens=self.inputs,
+            output_tokens=self.outputs,
+            floor=self.plan.floor,
+            candidates=candidates,
+        )
+
+
+async def record(request_id: str, decision: CostDecision) -> None:
+    if not os.environ.get("GATEWAY_VALKEY_URL"):
+        return
+    try:
+        # 最后一次选路的估算只用于排障，写入失败不能改变已算出的选择。
+        async with asyncio.timeout(0.05):
+            await _shared_client().set(
+                COST_PREFIX + request_id, decision.model_dump_json(), ex=86400
+            )
+    except Exception:
+        logger.warning("cost diagnostics unavailable request_id=%s", request_id)

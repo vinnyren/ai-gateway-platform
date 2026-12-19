@@ -72,8 +72,14 @@ class RoutingSimulation(RoutingReport):
 def _candidates(policy: RoutingPolicy, deployments: list[RouteDeployment]) -> dict[str, list[str]]:
     """只推演候选渠道。保留优先级顺序，不预测并发、成本和随机采样的胜出者。"""
     models: dict[str, list[str]] = defaultdict(list)
+    ratings = {row.channel: row.quality for row in policy.cost_plan.channels}
     for deployment in deployments:
         options = models[deployment.model]
+        if (
+            policy.strategy == "cost-based-routing"
+            and ratings.get(deployment.name, 0) < policy.cost_plan.floor
+        ):
+            continue
         if deployment.ready and not deployment.cooldown:
             options.append(deployment.name)
     for group in policy.groups:

@@ -25,6 +25,7 @@ from litellm.integrations.custom_logger import CustomLogger
 from litellm.proxy._types import ProxyException
 
 from gateway_ext import (
+    cost_routing,
     downstream,
     experiment,
     release_routing,
@@ -71,6 +72,9 @@ class GatewayHooks(CustomLogger):
         self.trace: ContextVar[Trace | None] = ContextVar("gateway_trace", default=None)
         self.attempts: ContextVar[AttemptWindow | None] = ContextVar(
             "gateway_attempts", default=None
+        )
+        self.cost: ContextVar[cost_routing.CostFilter | None] = ContextVar(
+            "gateway_cost", default=None
         )
         self.proxy: Any = None
         self.customer_signer: asyncio.Task[None] | None = None
@@ -131,6 +135,7 @@ class GatewayHooks(CustomLogger):
         )
         self.trace.set(trace)
         self.attempts.set(None)
+        self.cost.set(None)
         release_routing.assign(user_api_key_dict)
         stage = "source_ip"
         try:
@@ -146,6 +151,11 @@ class GatewayHooks(CustomLogger):
             self.attempts.set(AttemptWindow.begin(router, data))
             routing_policy.enforce(user_api_key_dict, data, call_type)
             input_only = routing.check_request(router, data, call_type)
+            self.cost.set(
+                cost_routing.CostFilter.begin(
+                    router, data, 0 if input_only else self.reserver.default_max_output_tokens
+                )
+            )
             await routing_capacity.acquire(self.proxy)
             mark_retention(user_api_key_dict, data)
             stage = "input"
@@ -164,6 +174,33 @@ class GatewayHooks(CustomLogger):
         if trace and isinstance(stash, dict) and stash.get("hold_id"):
             trace.identity["hold_id"] = str(stash["hold_id"])
         return data
+
+    async def async_filter_deployments(
+        self,
+        model: str,
+        healthy_deployments: list[dict[str, Any]],
+        messages: Any,
+        request_kwargs: dict[str, object] | None = None,
+        parent_otel_span: Any = None,
+    ) -> list[dict[str, Any]]:
+        cost = self.cost.get()
+        if (
+            not cost
+            or not healthy_deployments
+            or not any(
+                (entry.get("model_info") or {}).get("gw_model_kind")
+                for entry in healthy_deployments
+            )
+        ):
+            return healthy_deployments
+        managed = [
+            d for d in healthy_deployments if (d.get("model_info") or {}).get("gw_model_kind")
+        ]
+        attempts = self.attempts.get()
+        decision = cost.choose(model, managed, attempts.channels if attempts else set())
+        if trace := self.trace.get():
+            await cost_routing.record(trace.identity["request_id"], decision)
+        return [d for d in managed if d["model_info"]["id"] == decision.chosen]
 
     async def async_pre_call_deployment_hook(self, kwargs: dict[str, Any], call_type: Any) -> None:
         if attempts := self.attempts.get():
