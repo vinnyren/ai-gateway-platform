@@ -67,6 +67,14 @@ async def test_router_retries_failure_without_usage_then_fallback(
         )
 
     monkeypatch.setattr(httpx.AsyncClient, "send", send)
+    # Router 会向全局回调集合追加监听器。隔离同一进程内其他用例的异步发布器。
+    for attr in (
+        "success_callback",
+        "failure_callback",
+        "_async_success_callback",
+        "_async_failure_callback",
+    ):
+        monkeypatch.setattr(litellm, attr, [])
     monkeypatch.setattr(litellm, "callbacks", [hooks])
     monkeypatch.setenv("DISABLE_AIOHTTP_TRANSPORT", "true")
     router = Router(

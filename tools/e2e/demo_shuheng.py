@@ -36,13 +36,18 @@ async def populate_shuheng(
         ),
         "PUT",
     )
-    for subject, cap, rpm in ((org, 2500, 120), (member, 500, 25)):
+    for subject, cap, rpm, tag in (
+        (org, 2500, 120, None),
+        (member, 500, 25, None),
+        (org, 900, 60, "support"),
+    ):
         await api(
             base + "/budgets/" + subject,
             "finance",
             dict(
                 operation_id=str(uuid4()),
                 expected_version=0,
+                tag=tag,
                 period="monthly",
                 cap_micros=cap * 1000000,
                 rpm=rpm,

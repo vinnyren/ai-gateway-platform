@@ -162,7 +162,21 @@ async def test_open_requires_onboarding_flag_and_kyc(
         "gw_customer_org_id": org["id"],
         "kind": "customer",
         "price_tier": "standard",
+        "gw_local_traces_only": False,
     }
+    changed = await client.put(
+        "/api/v1/customer-management/" + org["id"],
+        headers=staff["ops"],
+        json={
+            "name": org["name"],
+            "attribution_alias": "crm",
+            "require_attribution": False,
+            "local_traces_only": True,
+            "note": "客户要求退出外部追踪",
+        },
+    )
+    assert changed.status_code == 200, changed.text
+    assert litellm.teams[team_id]["metadata"]["gw_local_traces_only"] is True
     assert (await client.post(open_url, headers=staff["ops"])).status_code == 409
 
 

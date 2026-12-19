@@ -27,7 +27,12 @@ async def test_pinned_router_uses_only_server_assigned_release(
 ) -> None:
     sent = []
     traces: list[RequestTrace] = []
-    hooks = GatewayHooks(trace_publisher=traces.append, reserver=AsyncMock())
+    hooks = GatewayHooks(
+        trace_publisher=traces.append,
+        reserver=AsyncMock(),
+        publisher=AsyncMock(),
+        content_publisher=AsyncMock(),
+    )
 
     async def send(_: Any, request: httpx.Request, **kwargs: Any) -> httpx.Response:
         sent.append(json.loads(request.content)["model"])
@@ -43,6 +48,14 @@ async def test_pinned_router_uses_only_server_assigned_release(
         )
 
     monkeypatch.setattr(httpx.AsyncClient, "send", send)
+    # Router 会向全局回调集合追加监听器。隔离同一进程内其他用例的异步发布器。
+    for attr in (
+        "success_callback",
+        "failure_callback",
+        "_async_success_callback",
+        "_async_failure_callback",
+    ):
+        monkeypatch.setattr(litellm, attr, [])
     monkeypatch.setattr(litellm, "callbacks", [hooks])
     monkeypatch.setenv("DISABLE_AIOHTTP_TRANSPORT", "true")
     monkeypatch.setattr("gateway_ext.release_routing.randbelow", lambda _: sample)
