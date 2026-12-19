@@ -1,5 +1,7 @@
 # 枢衡 v1.9 功能与验收索引
 
+> 本文保留重构基线。更新后的入口、演示角色和待补条件见[逐项核对](../../verification/shuheng-items.md)与[本轮测试记录](../../verification/shuheng-completion.md)。
+
 [交付说明](README.md) · [验证证据](../../verification/shuheng-v19.md) · [原评审基线](../amtoken-v1.5/README.md)
 
 依据 2026-12-20 正文。按域编排 164 项功能，保留 114 项业务子项、23 条流程、43 条验收场景、27 个产品视图和 12 个工程补充视图。文档中的编号用于追溯，不能换算成已交付数量。

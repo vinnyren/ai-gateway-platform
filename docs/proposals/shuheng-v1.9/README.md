@@ -1,5 +1,7 @@
 # 枢衡大模型网关 v1.9 重构交付说明
 
+> 本文保留重构基线。更新后的入口、演示角色和待补条件见[逐项核对](../../verification/shuheng-items.md)与[本轮测试记录](../../verification/shuheng-completion.md)。
+
 2026-12-20 · 本地分支 `codex/shuheng-v19` · 实施起点 `8a6d377`
 
 [打开可筛选的功能清单](review.html) · [业务与验收索引](matrix.md) · [测试报告](../../verification/shuheng-v19.md) · [体验指南](http://localhost:8890/demo)

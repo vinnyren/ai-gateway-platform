@@ -1,5 +1,7 @@
 # 枢衡 v1.9 验证记录
 
+> 本文记录首轮构建。最新结果见[补充实现及测试](shuheng-completion.md)和[逐项核对](shuheng-items.md)。
+
 2026-12-20 · 本地分支 `codex/shuheng-v19` · 应用代码 `f2338e5`
 
 [体验指南](http://localhost:8890/demo) · [重构与升级](../proposals/shuheng-v1.9/README.md) · [业务与验收索引](../proposals/shuheng-v1.9/matrix.md) · [逐控件记录](shuheng-buttons.md) · [逐接口记录](shuheng-api.md)
