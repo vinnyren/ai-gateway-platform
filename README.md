@@ -8,6 +8,7 @@
 - [选型方案 v1.1](docs/大模型API网关运营与内控混合平台选型方案_20261213.md)
 - [领域术语表](CONTEXT.md)：代码与文档统一使用其中的术语
 - [架构决策记录](docs/adr/)
+- [全平台复审与交付验证](docs/verification/delivery.md) · [功能与接口矩阵](docs/verification/api-matrix.md) · [界面规范](DESIGN.md)
 - [净室规格](docs/cleanroom/)：触及计费敏感模块的 PR 必须链接
 - 部署：[白牌实例](docs/deploy/whitelabel.md)、[主干 CD 配置](docs/deploy/cd.md)、[监控与告警](docs/ops/monitoring.md)
 
