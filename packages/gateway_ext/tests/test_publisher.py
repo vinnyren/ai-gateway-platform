@@ -80,14 +80,19 @@ async def test_publish_retries_when_master_refuses_without_replicas(
     """主库 min-replicas-to-write 拒写（NOREPLICAS）时重发，而不是直接丢弃事件。"""
     monkeypatch.setattr(publisher, "REPLICATION_RETRY_DELAYS_S", (0.0,))
     monkeypatch.setattr(publisher, "WAIT_TIMEOUT_MS", 10)
-    client = await _client()
+    # 拒写策略作用于整台服务器。只使用独立启动的故障实例，测试永远不改 CONFIG。
+    url = os.environ.get("VALKEY_FAULT_TEST_URL")
+    if not url:
+        pytest.skip("需要配置无副本且 min-replicas-to-write=1 的独立 Valkey")
+    client = redis.from_url(url)
     stream = f"test_pub_{uuid.uuid4().hex[:8]}"
-    await client.config_set("min-replicas-to-write", 1)
     try:
+        config = await client.config_get("min-replicas-to-write")
+        assert config["min-replicas-to-write"] == "1"
+        with pytest.raises(redis.ResponseError, match="NOREPLICAS"):
+            await client.set(stream, "isolated", ex=5)
         assert await UsagePublisher(client, stream, min_replicas=1).publish(_event()) is False
         assert await client.xlen(stream) == 0
         assert "0/1 replicas acknowledged" in caplog.text
     finally:
-        await client.config_set("min-replicas-to-write", 0)
-        await client.delete(stream)
         await client.aclose()

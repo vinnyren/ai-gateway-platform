@@ -77,12 +77,15 @@ jobs:
       PORTAL_TEST_ADMIN_URL: postgresql://postgres:pw@localhost:5432/postgres
       PORTAL_REQUIRE_DB: "1"
       WORKER_TEST_VALKEY_URL: redis://localhost:6379/15
+      VALKEY_FAULT_TEST_URL: redis://localhost:6381/0
       WORKER_TEST_CLICKHOUSE_URL: http://localhost:8123
       WORKER_REQUIRE_SERVICES: "1"
       TEST_S3_URL: http://localhost:8333
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # 服务容器不能传启动参数，SeaweedFS 需要 server -s3，所以手动起；与 uv sync 并行就绪
+      - name: 启动独立拒写测试实例
+        run: docker run -d --name fault-cache -p 127.0.0.1:6381:6379 valkey/valkey:8 valkey-server --min-replicas-to-write 1
       - name: 启动 SeaweedFS（S3 兼容对象存储，测试用）
         run: |
           cat > "$RUNNER_TEMP/s3.json" <<'JSON'
