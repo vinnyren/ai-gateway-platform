@@ -24,7 +24,7 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure'
   },
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'], ...(process.env.PW_SYSTEM_CHROME ? { channel: 'chrome' } : {}) } }],
   webServer: {
     command: `uv run python ../../tools/e2e/harness.py --port ${port}`,
     url: `${baseURL}/healthz`,

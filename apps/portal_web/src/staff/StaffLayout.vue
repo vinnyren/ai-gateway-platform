@@ -90,7 +90,8 @@ watchEffect(() => {
       </template>
     </nav>
     <div class="flex min-w-0 flex-1 flex-col gap-4">
-      <RouterView />
+      <RouterView v-if="groups.some(g => g.items.some(item => item.path === route.path))" />
+      <SEmpty v-else-if="route.path !== '/' + props.console" title="没有访问此页面的权限" description="请选择左侧菜单中的其他功能，或联系管理员。" />
     </div>
   </div>
 </template>

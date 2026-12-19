@@ -25,7 +25,7 @@ const CAPABILITIES: Record<Capability, string> = {
 const queryClient = useQueryClient()
 const { can } = useStaff()
 const listings = useQuery({ queryKey: ['model-listings'], queryFn: () => unwrap(api.GET('/api/v1/model-listings')) })
-const { content } = useLatestPriceBook()
+const { content } = useLatestPriceBook(() => can('price_book:read'))
 
 interface Row {
   model: string
@@ -100,7 +100,7 @@ const columns = [
     <STable :columns="columns" :data="visible" :row-key="(row: Row) => row.model" :multiple="false">
       <template #model="{ row }">
         <code class="text-sm">{{ row.model }}</code>
-        <STag v-if="!priced(row.model)" class="ml-1" size="xs" color="warning" variant="soft" content="价目表无售价" />
+        <STag v-if="content && can('price_book:read') && !priced(row.model)" class="ml-1" size="xs" color="warning" variant="soft" content="价目表无售价" />
       </template>
       <template #listing="{ row }">
         <div v-if="row.listing" class="flex flex-col text-sm">

@@ -3,7 +3,8 @@
 真实的部分：portal_api（全部路由与中间件）、PostgreSQL（每次新建库并迁移到 head）、Valkey、
 ClickHouse，以及子进程里的 ``python -m portal_worker run``（价目快照与余额下发、结算、用量入库）。
 
-替身只有两处，都在外部系统边界上：
+替身都在外部系统边界上：
+- 对象存储：回单与加密内容只保留在进程内，支付与短信仅使用沙箱和内存渠道。
 - OIDC：/idp/realms/{staff,customer} 下的授权码＋PKCE 提供方，登录页只要求输入用户名。
   员工用户名决定平台角色（见 STAFF_ROLES）；客户 realm 不带角色，与 Keycloak 部署一致。
 - LiteLLM：门户测试共用的内存替身 FakeLiteLLM（team 与 key 记录）。网关一侧的调用由
@@ -56,7 +57,10 @@ from pydantic import BaseModel, SecretStr
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "apps" / "portal_api" / "tests"))
 
+from customer_fixtures import mount_customer_fixtures  # noqa: E402
 from portal_fakes import FakeLiteLLM  # noqa: E402
+from sqlalchemy import text  # noqa: E402
+from staff_fixtures import MemoryObjects, mount_staff_fixtures  # noqa: E402
 
 from gateway_ext import source_ip  # noqa: E402
 from gateway_ext.billing import Reserver  # noqa: E402
@@ -84,6 +88,8 @@ STAFF_ROLES: dict[str, list[str]] = {
     "finance": ["finance"],
     "compliance": ["compliance"],
     "admin": ["platform_admin"],
+    "auditor": ["auditor"],
+    "reviewer": ["compliance"],
 }
 MODEL = "e2e-chat"
 
@@ -425,7 +431,7 @@ async def seed(app: FastAPI, idp: IdP) -> None:
                 json={
                     "content": {
                         "fx_rates": {},
-                        "tiers": {"standard": 1_000_000},
+                        "tiers": {"standard": 1_000_000, "staff_test": 900_000},
                         "models": {MODEL: {"base_cost": rule, "ratio_ppm": 1_500_000}},
                         "channels": {},
                         "exclusive": {},
@@ -528,6 +534,7 @@ async def main() -> int:
             fake = FakeLiteLLM()
             settings = Settings(
                 env="e2e",
+                internal_control_enabled=os.getenv("E2E_WHITE_LABEL") != "1",
                 database_url=database_url,
                 valkey_url=valkey_url,
                 clickhouse_url=clickhouse_url,
@@ -539,10 +546,24 @@ async def main() -> int:
                 kyc_provider="sandbox",
                 kyc_kek=SecretStr(f"k1:{base64.b64encode(secrets.token_bytes(32)).decode()}"),
                 kyc_digest_key=SecretStr(secrets.token_hex(32)),
+                channel_kek=SecretStr(f"k1:{base64.b64encode(secrets.token_bytes(32)).decode()}"),
+                alipay_app_id="",
+                wechat_mchid="",
+                sms_suppliers=SecretStr(""),
+                smtp_host="",
+                audit_anchor_bucket="",
+                content_kek=SecretStr(""),
                 payment_sandbox_secret=SecretStr(secrets.token_hex(16)),
                 job_metrics_interval_s=3600,
             )
-            app = create_app(settings, token_verifier=idp.verifier(), litellm=fake.admin())
+            app = create_app(
+                settings,
+                token_verifier=idp.verifier(),
+                litellm=fake.admin(),
+                vouchers=MemoryObjects(),
+            )
+            mount_staff_fixtures(app, idp.headers)
+            mount_customer_fixtures(app, idp.headers)
             idp.mount(app)
             mount_gateway(app, fake, valkey)
             wrapped = app.router.lifespan_context
@@ -552,6 +573,17 @@ async def main() -> int:
                 # 原 lifespan 建好数据库连接与支付渠道后，种子数据再走真实接口；完成前不接受请求
                 async with wrapped(app) as state:
                     await seed(app, idp)
+                    async with app.state.sessionmaker.begin() as session:
+                        await session.execute(
+                            text("""
+                            INSERT INTO maintenance_run (task,started_at,finished_at,exit_code)
+                            VALUES ('reconcile-ledger',now()-interval '2 minutes',now(),1),
+                                   ('reconcile',now()-interval '1 hour',now()-interval '59 min',0),
+                                   ('experiment-guard',now()-interval '1 minute',now(),0),
+                                   ('shred-content',now()-interval '1 minute',now(),1),
+                                   ('send-email',now()-interval '5 minutes',now(),0)
+                        """)
+                        )
                     logger.info("e2e harness ready on %s", base_url)
                     yield state
 
