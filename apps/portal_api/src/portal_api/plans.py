@@ -153,11 +153,28 @@ async def purchase(
     org_id: uuid.UUID,
     code: str,
     *,
+    purchase_key: str | None = None,
     now: datetime | None = None,
 ) -> tuple[PlanSubscription, Plan]:
     """购买套餐。调用方提交。余额不足 402，组织未开户 409，套餐不存在或已下架 404。"""
     now = now or datetime.now(UTC)
     org = await load_org(session, org_id, lock=True)
+    # 组织锁串行化同号并发请求。已提交的购买即使停售、余额耗尽也可安全重放。
+    if purchase_key is not None:
+        previous = (
+            await session.execute(
+                select(PlanSubscription, Plan)
+                .join(Plan, Plan.id == PlanSubscription.plan_id)
+                .where(
+                    PlanSubscription.customer_org_id == org_id,
+                    PlanSubscription.purchase_key == purchase_key,
+                )
+            )
+        ).one_or_none()
+        if previous is not None:
+            if previous.Plan.code != code:
+                raise HTTPException(status.HTTP_409_CONFLICT, "purchase key used for another plan")
+            return previous.PlanSubscription, previous.Plan
     if org.status != CustomerOrgStatus.ACTIVE:
         raise HTTPException(status.HTTP_409_CONFLICT, f"customer org is {org.status}")
     plan = await by_code(session, code)
@@ -167,6 +184,7 @@ async def purchase(
         id=uuid.uuid4(),
         customer_org_id=org_id,
         plan_id=plan.id,
+        purchase_key=purchase_key,
         price_micros=plan.price_micros,
         starts_at=now,
         expires_at=now + timedelta(days=plan.duration_days),

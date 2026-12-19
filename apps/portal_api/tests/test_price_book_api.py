@@ -159,6 +159,14 @@ async def test_maker_checker_and_permissions(
     r = await client.post("/api/v1/price-books/publish-requests", json=body, headers=ops)
     approval_id = r.json()["id"]
 
+    for headers, decide, cancel in (
+        (ops, False, True),
+        (fin, True, False),
+        (auditor, False, False),
+    ):
+        rows = (await client.get("/api/v1/approvals", headers=headers)).json()
+        assert (rows[0]["can_decide"], rows[0]["can_cancel"]) == (decide, cancel)
+
     # 同一时刻只有一张待审的价目表发布单
     again = await client.post("/api/v1/price-books/publish-requests", json=body, headers=ops)
     assert again.status_code == 409

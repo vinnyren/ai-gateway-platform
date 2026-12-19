@@ -651,11 +651,13 @@ class PlanSubscription(Base):
     __table_args__ = (
         CheckConstraint("expires_at > starts_at", name="plan_subscription_period_valid"),
         Index("ix_plan_subscription_org_expires", "customer_org_id", "expires_at"),
+        UniqueConstraint("customer_org_id", "purchase_key", name="plan_subscription_org_key"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
     customer_org_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("customer_org.id"))
     plan_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("plan.id"))
+    purchase_key: Mapped[str | None] = mapped_column(String(128))
     price_micros: Mapped[int] = mapped_column(BigInteger)
     starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
@@ -687,6 +689,17 @@ class EntitlementBucket(Base):
     window: Mapped[str] = mapped_column(String(20))
 
 
+class PendingVoucher(Base):
+    """上传前独立登记，支付单提交时原子移除；异常中断则由 poll-payments 清理。"""
+
+    __tablename__ = "pending_voucher"
+
+    key: Mapped[str] = mapped_column(String(300), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
+
+
 class PaymentOrder(Base):
     """支付单（方案 5.8、7.3）：线上支付与对公转账共用，状态单向前进（gw_domain.payments）。
 
@@ -708,7 +721,8 @@ class PaymentOrder(Base):
             name="payment_order_status_valid",
         ),
         CheckConstraint(
-            "refunded_micros >= 0 AND refunded_micros <= amount_micros",
+            "refunded_micros >= 0 AND refunded_micros <= "
+            "COALESCE(paid_amount_micros, amount_micros)",
             name="payment_order_refund_bounded",
         ),
         CheckConstraint(
@@ -808,6 +822,8 @@ class RefundOrder(Base):
             name="refund_order_status_valid",
         ),
         Index("ix_refund_order_status", "status", "created_at"),
+        Index("ix_refund_order_completed", "completed_at"),
+        Index("ix_refund_order_retry", "status", "next_attempt_at"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
@@ -823,6 +839,8 @@ class RefundOrder(Base):
     settle_txn_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("ledger_txn.id"))
     approval_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("approval.id"))
     provider_refund_no: Mapped[str | None] = mapped_column(String(128))
+    last_attempted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     note: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False

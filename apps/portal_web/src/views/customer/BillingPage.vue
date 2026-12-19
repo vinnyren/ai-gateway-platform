@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import QRCode from 'qrcode'
 
-import { accessToken, webConfig } from '../../auth'
+import { accessToken, session, webConfig } from '../../auth'
 import { api, errorText, unwrap } from '../../api/client'
 import type { Schemas } from '../../api/client'
 import { useOrg } from '../../composables/org'
@@ -133,9 +133,25 @@ const subscriptions = useQuery({
   queryFn: () => unwrap(api.GET('/api/v1/customer-orgs/{org_id}/plan-subscriptions', { params: path.value })),
   enabled
 })
+// 响应丢失时保留本次购买号，刷新或重试仍取同一份订阅。确认成功后再购买才生成新号。
+function purchasePlan(code: string) {
+  const org = orgId.value
+  if (!org || purchase.isPending.value) return
+  const slot = JSON.stringify(['gw.purchase', session.user?.profile.sub, org, code])
+  const key = sessionStorage.getItem(slot) ?? crypto.randomUUID()
+  sessionStorage.setItem(slot, key)
+  purchase.mutate({ org, code, key, slot })
+}
+
 const purchase = useMutation({
-  mutationFn: (planCode: string) =>
-    unwrap(api.POST('/api/v1/customer-orgs/{org_id}/plan-subscriptions', { params: path.value, body: { plan_code: planCode } })),
+  mutationFn: ({ org, code, key }: { org: string; code: string; key: string; slot: string }) =>
+    unwrap(api.POST('/api/v1/customer-orgs/{org_id}/plan-subscriptions', {
+      params: { path: { org_id: org }, header: { 'Idempotency-Key': key } },
+      body: { plan_code: code }
+    })),
+  onSuccess: (_, { slot, key }) => {
+    if (sessionStorage.getItem(slot) === key) sessionStorage.removeItem(slot)
+  },
   onSettled: refresh
 })
 const statements = useQuery({
@@ -222,6 +238,8 @@ const firstError = computed(() =>
 
     <SCard v-if="(plans.data.value ?? []).length" title="套餐" description="套餐内额度优先抵扣，超出部分按量计费。">
       <div class="flex flex-col gap-3">
+        <SAlert v-if="purchase.isSuccess.value" color="success" :description="`已购买「${purchase.data.value?.plan_name}」。再次购买将创建新订阅。`" />
+        <SAlert v-if="purchase.isError.value" color="warning" description="若购买结果未确认，请在本标签页重试同一套餐，系统将复用原购买号。" />
         <div v-for="p in plans.data.value" :key="p.code" class="flex items-center justify-between gap-4 border-b pb-3 last:border-0">
           <div>
             <div class="font-medium">{{ p.name }}</div>
@@ -230,7 +248,7 @@ const firstError = computed(() =>
           <SPopconfirm
             :title="`从余额扣除 ${formatMicros(p.price_micros)} 购买「${p.name}」？`"
             confirm-text="购买"
-            @confirm="purchase.mutate(p.code)"
+            @confirm="purchasePlan(p.code)"
           >
             <template #trigger><SButton size="sm" variant="outline" :loading="purchase.isPending.value">购买</SButton></template>
           </SPopconfirm>

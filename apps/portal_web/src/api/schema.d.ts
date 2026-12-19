@@ -770,7 +770,10 @@ export interface paths {
         /** List Subscriptions */
         get: operations["list_subscriptions_api_v1_customer_orgs__org_id__plan_subscriptions_get"];
         put?: never;
-        /** Purchase Plan */
+        /**
+         * Purchase Plan
+         * @description 同组织同操作号重放返回原订阅，改用其他套餐返回 409；旧客户端省略时每次独立购买。
+         */
         post: operations["purchase_plan_api_v1_customer_orgs__org_id__plan_subscriptions_post"];
         delete?: never;
         options?: never;
@@ -1753,6 +1756,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/refund-orders/{refund_id}/bank-account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Refund Bank Account
+         * @description 仅允许打款人核对已批准、尚未付出的对公退款，访问入审计，响应不缓存。
+         */
+        get: operations["get_refund_bank_account_api_v1_refund_orders__refund_id__bank_account_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/refund-orders/{refund_id}/complete": {
         parameters: {
             query?: never;
@@ -2229,6 +2252,59 @@ export interface components {
             ok: boolean;
             /** Problems */
             problems: string[];
+        };
+        /** ApprovalItemOut */
+        ApprovalItemOut: {
+            /** Applied At */
+            applied_at: string | null;
+            /**
+             * Can Cancel
+             * @default false
+             */
+            can_cancel: boolean;
+            /**
+             * Can Decide
+             * @default false
+             */
+            can_decide: boolean;
+            /** Checker */
+            checker: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Current */
+            current: {
+                [key: string]: unknown;
+            } | null;
+            /** Decided At */
+            decided_at: string | null;
+            /** Decision Note */
+            decision_note: string | null;
+            /** Department Id */
+            department_id: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Maker */
+            maker: string;
+            /** Payload */
+            payload: {
+                [key: string]: unknown;
+            };
+            /** Reason */
+            reason: string;
+            /** Status */
+            status: string;
+            /** Target Id */
+            target_id: string;
+            /** Target Type */
+            target_type: string;
+            /** Type */
+            type: string;
         };
         /** ApprovalOut */
         ApprovalOut: {
@@ -3823,6 +3899,18 @@ export interface components {
             /** Bank Reference */
             bank_reference: string;
         };
+        /**
+         * RefundBankAccountOut
+         * @description 仅供有打款权限的财务逐单核对。
+         */
+        RefundBankAccountOut: {
+            /** Account Name */
+            account_name: string;
+            /** Account No */
+            account_no: string;
+            /** Bank Name */
+            bank_name: string;
+        };
         /** RefundOut */
         RefundOut: {
             /** Amount Micros */
@@ -4357,7 +4445,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApprovalOut"][];
+                    "application/json": components["schemas"]["ApprovalItemOut"][];
                 };
             };
             /** @description Validation Error */
@@ -5965,7 +6053,9 @@ export interface operations {
     purchase_plan_api_v1_customer_orgs__org_id__plan_subscriptions_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "Idempotency-Key"?: string | null;
+            };
             path: {
                 org_id: string;
             };
@@ -7946,6 +8036,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApprovalOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_refund_bank_account_api_v1_refund_orders__refund_id__bank_account_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                refund_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefundBankAccountOut"];
                 };
             };
             /** @description Validation Error */

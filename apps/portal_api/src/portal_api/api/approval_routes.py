@@ -21,7 +21,7 @@ from portal_api.api.schemas import (
     DecisionIn,
     RejectIn,
 )
-from portal_api.authz import departments_allowing, staff_account
+from portal_api.authz import allowed, departments_allowing, roles_in, staff_account
 from portal_api.budget import DEPARTMENT_BUDGET
 from portal_api.models import Approval, ApprovalStatus, Department
 from portal_api.price_book import PRICE_BOOK_PUBLISH
@@ -73,13 +73,18 @@ _DEPARTMENT_APPROVAL_POINTS = (
 )
 
 
-@router.get("/approvals", response_model=list[ApprovalOut])
+class ApprovalItemOut(ApprovalOut):
+    can_decide: bool = False
+    can_cancel: bool = False
+
+
+@router.get("/approvals", response_model=list[ApprovalItemOut])
 async def list_approvals(
     request: Request,
     session: SessionDep,
     principal: PrincipalDep,
     status_: Annotated[ApprovalStatus | None, Query(alias="status")] = None,
-) -> list[Approval]:
+) -> list[ApprovalItemOut]:
     query = select(Approval).order_by(Approval.created_at.desc()).limit(500)
     if status_ is not None:
         query = query.where(Approval.status == status_)
@@ -101,7 +106,23 @@ async def list_approvals(
         query = query.where(
             or_(Approval.department_id.in_(visible), Approval.maker == principal.subject)
         )
-    return list((await session.scalars(query)).all())
+    # 在列表和抽屉复用审批类型注册表。动作的授权仍由各写接口独立验证。
+    roles: dict[uuid.UUID | None, set[str]] = {}
+    items = []
+    for approval in (await session.scalars(query)).all():
+        item = ApprovalItemOut.model_validate(approval)
+        if approval.status == ApprovalStatus.PENDING:
+            department = approval.department_id
+            if department not in roles:
+                roles[department] = await roles_in(session, principal, department)
+            kind = approvals.kind_of(approval)
+            mine = approval.maker == principal.subject
+            item.can_decide = not mine and allowed(
+                enforcer, roles[department], *kind.decide_permission
+            )
+            item.can_cancel = mine and allowed(enforcer, roles[department], *kind.submit_permission)
+        items.append(item)
+    return items
 
 
 async def _load_for(

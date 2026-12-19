@@ -35,6 +35,7 @@ from portal_api.api.schemas import (
     RedeemIn,
     RedemptionOut,
     ReferenceIn,
+    RefundBankAccountOut,
     RefundOut,
     RefundRequestIn,
     SandboxPayIn,
@@ -46,6 +47,7 @@ from portal_api.payments.approvals import PAYMENT_CREDIT, REFUND_APPROVE
 from portal_api.payments.base import NoticeError, PaymentChannelError, PaymentGateway
 from portal_api.payments.redeem import REDEEM_BATCH_CREATE
 from portal_api.payments.sandbox import SandboxGateway
+from portal_api.payments.vouchers import submit_transfer
 
 logger = logging.getLogger("portal_api.payments")
 router = APIRouter(prefix="/api/v1")
@@ -201,26 +203,9 @@ async def submit_bank_transfer(
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "voucher is not base64") from exc
     if not data or len(data) > request.app.state.settings.voucher_max_bytes:
         raise HTTPException(status.HTTP_413_CONTENT_TOO_LARGE, "voucher is empty or too large")
-    # 先按单日充值上限提前拒绝，免得超限的回单也传进对象存储；下单时还会在锁内再查一次
-    await limits.check_topup(
-        session, actor, org_id, body.amount_micros, Channel.BANK_TRANSFER.value
+    return await submit_transfer(
+        session, actor, org_id, body.amount_micros, body.payer_note, vouchers, data
     )
-    order_id = uuid.uuid4()
-    key = f"{org_id}/{order_id}"
-    await vouchers.put(key, data)
-    order = await service.new_order(
-        session,
-        actor,
-        org_id,
-        Channel.BANK_TRANSFER,
-        body.amount_micros,
-        order_status=OrderStatus.SUBMITTED,
-        voucher_key=key,
-        payer_note=body.payer_note,
-        order_id=order_id,
-    )
-    await session.commit()
-    return order
 
 
 @router.get("/customer-orgs/{org_id}/payment-orders", response_model=list[PaymentOrderOut])
@@ -471,6 +456,27 @@ async def reject_refund(
     refund = await service.reject_refund(session, actor, refund_id, body.note)
     await session.commit()
     return refund
+
+
+@router.get("/refund-orders/{refund_id}/bank-account", response_model=RefundBankAccountOut)
+async def get_refund_bank_account(
+    refund_id: uuid.UUID,
+    request: Request,
+    response: Response,
+    session: SessionDep,
+    principal: PrincipalDep,
+    actor: ActorDep,
+) -> RefundBankAccountOut:
+    """仅允许打款人核对已批准、尚未付出的对公退款，访问入审计，响应不缓存。"""
+    await require(request, session, principal, None, "refund", "complete")
+    refund = await service.approved_bank_refund(session, refund_id)
+    if not refund.bank_account:
+        raise HTTPException(status.HTTP_409_CONFLICT, "missing refund bank account")
+    account = RefundBankAccountOut.model_validate(refund.bank_account)
+    await audit.append(session, actor, "refund.bank_account_read", "refund_order", str(refund.id))
+    await session.commit()
+    response.headers["Cache-Control"] = "no-store"
+    return account
 
 
 @router.post("/refund-orders/{refund_id}/complete", response_model=RefundOut)

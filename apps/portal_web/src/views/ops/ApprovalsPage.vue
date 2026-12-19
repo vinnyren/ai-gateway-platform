@@ -11,7 +11,7 @@ import JsonView from '../../staff/JsonView.vue'
 import { approvalType, staffStatus, statusColor } from '../../staff/labels'
 import { useStaff } from '../../staff/perms'
 
-type Approval = Schemas['ApprovalOut']
+type Approval = Schemas['ApprovalItemOut']
 type Status = Schemas['ApprovalStatus']
 
 const queryClient = useQueryClient()
@@ -92,11 +92,11 @@ const tabs = [
         <div class="flex gap-1">
           <SButton size="sm" variant="ghost" @click="detail = row">详情</SButton>
           <template v-if="row.status === 'pending'">
-            <template v-if="!mine(row)">
+            <template v-if="row.can_decide">
               <ActionDialog label="批准" variant="ghost" color="success" field="审批意见" optional :action="(t: string) => approve(row, t)" />
               <ActionDialog label="驳回" variant="ghost" color="destructive" field="驳回意见" :action="(t: string) => reject(row, t)" />
             </template>
-            <ActionDialog v-else label="撤回" variant="ghost" :field="null" confirm-text="撤回" description="撤回后申请作废，需要时可重新提交。" :action="() => cancel(row)" />
+            <ActionDialog v-else-if="row.can_cancel" label="撤回" variant="ghost" :field="null" confirm-text="撤回" description="撤回后申请作废，需要时可重新提交。" :action="() => cancel(row)" />
           </template>
         </div>
       </template>
@@ -125,11 +125,11 @@ const tabs = [
         <JsonView label="申请内容" :value="detail.payload" />
         <JsonView v-if="detail.current" label="当前值" :value="detail.current" />
         <div v-if="detail.status === 'pending'" class="flex gap-2">
-          <template v-if="!mine(detail)">
+          <template v-if="detail.can_decide">
             <ActionDialog label="批准" color="success" field="审批意见" optional :action="(t: string) => approve(detail as Approval, t)" />
             <ActionDialog label="驳回" color="destructive" field="驳回意见" :action="(t: string) => reject(detail as Approval, t)" />
           </template>
-          <ActionDialog v-else label="撤回" :field="null" confirm-text="撤回" :action="() => cancel(detail as Approval)" />
+          <ActionDialog v-else-if="detail.can_cancel" label="撤回" :field="null" confirm-text="撤回" :action="() => cancel(detail as Approval)" />
         </div>
       </div>
     </SDrawer>

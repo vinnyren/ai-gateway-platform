@@ -13,7 +13,7 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from gw_contracts import ledger_store
@@ -38,6 +38,7 @@ from portal_api.models import (
     CustomerOrgStatus,
     LedgerAccount,
     LedgerEntry,
+    LedgerTxn,
     LedgerTxnKind,
     PaymentOrder,
     RefundOrder,
@@ -83,6 +84,13 @@ def _http(exc: PaymentError) -> HTTPException:
     return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc))
 
 
+def validate_amount(amount_micros: int) -> None:
+    try:
+        check_amount(amount_micros)
+    except PaymentError as exc:
+        raise _http(exc) from exc
+
+
 async def _usable_org(session: AsyncSession, org_id: uuid.UUID, *, lock: bool = False) -> Any:
     org = await load_org(session, org_id, lock=lock, share=not lock)
     if org.status == CustomerOrgStatus.CLOSED:
@@ -105,10 +113,7 @@ async def new_order(
     payer_note: str | None = None,
     order_id: uuid.UUID | None = None,
 ) -> PaymentOrder:
-    try:
-        check_amount(amount_micros)
-    except PaymentError as exc:
-        raise _http(exc) from exc
+    validate_amount(amount_micros)
     await _usable_org(session, org_id, lock=True)  # 锁组织行：单日充值上限按组织累计
     await limits.check_topup(session, actor, org_id, amount_micros, channel.value)
     order = PaymentOrder(
@@ -385,6 +390,16 @@ async def poll_pending(
 # ---- 退款 ----
 
 
+def _received(order: PaymentOrder) -> int:
+    """与 payment_order_refund_bounded 一致，历史单缺少实收时才沿用下单额。"""
+    return order.amount_micros if order.paid_amount_micros is None else order.paid_amount_micros
+
+
+def _check_refund_limit(order: PaymentOrder, amount: int) -> None:
+    if order.refunded_micros + amount > _received(order):
+        raise HTTPException(status.HTTP_409_CONFLICT, "refund exceeds the payment")
+
+
 async def request_refund(
     session: AsyncSession,
     actor: audit.Actor,
@@ -397,10 +412,7 @@ async def request_refund(
     bank_account: dict[str, str] | None = None,
 ) -> RefundOrder:
     """客户申请退款：只退实付余额，金额立即冻结到「退款中」。调用方提交。"""
-    try:
-        check_amount(amount_micros)
-    except PaymentError as exc:
-        raise _http(exc) from exc
+    validate_amount(amount_micros)
     org = await _usable_org(session, org_id, lock=True)
     await limits.check_refund(session, actor, org_id, amount_micros, route.value)
     current = await ledger_store.balances(session, org.id, lock=True)
@@ -425,9 +437,7 @@ async def request_refund(
                 RefundOrder.status == RefundStatus.REQUESTED.value,
             )
         )
-        paid = order.paid_amount_micros or order.amount_micros
-        if order.refunded_micros + int(requested or 0) + amount_micros > paid:
-            raise HTTPException(status.HTTP_409_CONFLICT, "refund exceeds the payment")
+        _check_refund_limit(order, int(requested or 0) + amount_micros)
     elif not bank_account:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "bank_account required")
     refund_id = uuid.uuid4()
@@ -484,6 +494,7 @@ async def approve_refund(
             PaymentOrder, refund.payment_order_id, with_for_update=True, populate_existing=True
         )
         assert order is not None
+        _check_refund_limit(order, refund.amount_micros)
         order.refunded_micros += refund.amount_micros
         clearing = CLEARING[Channel(order.channel)]
     posted = await ledger.post(
@@ -538,16 +549,21 @@ async def reject_refund(
     return refund
 
 
-async def complete_bank_refund(
-    session: AsyncSession, actor: audit.Actor, refund_id: uuid.UUID, reference: str
-) -> RefundOrder:
-    """财务完成对公转账退款后登记银行流水号。"""
+async def approved_bank_refund(session: AsyncSession, refund_id: uuid.UUID) -> RefundOrder:
     refund = await lock_refund(session, refund_id)
     if (
         refund.status != RefundStatus.APPROVED.value
         or refund.route != RefundRoute.BANK_TRANSFER.value
     ):
-        raise HTTPException(status.HTTP_409_CONFLICT, "only approved bank refunds can complete")
+        raise HTTPException(status.HTTP_409_CONFLICT, "approved bank refund required")
+    return refund
+
+
+async def complete_bank_refund(
+    session: AsyncSession, actor: audit.Actor, refund_id: uuid.UUID, reference: str
+) -> RefundOrder:
+    """财务完成对公转账退款后登记银行流水号。"""
+    refund = await approved_bank_refund(session, refund_id)
     before = refund_state(refund)
     refund.status = RefundStatus.REFUNDED.value
     refund.provider_refund_no = reference
@@ -577,11 +593,14 @@ async def execute_refunds(
     gateways: Mapping[Channel, PaymentGateway],
     *,
     limit: int = 100,
+    now: datetime | None = None,
 ) -> RefundRun:
-    """已批准的原路退款调用渠道退款；渠道以退款单 id 为幂等号，重试安全。"""
+    """按首次批准或重试到期时间轮转，渠道以退款单 id 为幂等号。"""
+    now = now or datetime.now(UTC)
     actor = audit.Actor(subject="system:refund", realm="system")
     run = RefundRun()
-    async with sessionmaker() as session:
+    # 先在短事务内领取批次。网络失败、进程中断或渠道未启用时也会让出队首。
+    async with sessionmaker() as session, session.begin():
         rows = (
             await session.execute(
                 select(RefundOrder, PaymentOrder)
@@ -589,14 +608,25 @@ async def execute_refunds(
                 .where(
                     RefundOrder.status == RefundStatus.APPROVED.value,
                     RefundOrder.route == RefundRoute.ORIGINAL.value,
+                    or_(RefundOrder.next_attempt_at.is_(None), RefundOrder.next_attempt_at <= now),
                 )
-                .order_by(RefundOrder.decided_at)
+                .order_by(
+                    func.coalesce(RefundOrder.next_attempt_at, RefundOrder.decided_at),
+                    RefundOrder.id,
+                )
+                .with_for_update(of=RefundOrder, skip_locked=True)
                 .limit(limit)
             )
         ).all()
+        for refund, _ in rows:
+            refund.last_attempted_at = now
+            refund.next_attempt_at = now + timedelta(minutes=2)
     for refund, order in rows:
+        if refund.decided_at and refund.decided_at <= now - timedelta(days=1):
+            logger.warning("refund %s still pending 24h after approval", refund.id)
         gateway = gateways.get(Channel(order.channel))
         if gateway is None:
+            logger.error("refund %s has no enabled gateway for %s", refund.id, order.channel)
             run.failed += 1
             continue
         try:
@@ -604,7 +634,7 @@ async def execute_refunds(
                 order.out_trade_no,
                 refund.id.hex,
                 refund.amount_micros,
-                order.paid_amount_micros or order.amount_micros,
+                _received(order),
             )
         except PaymentChannelError as exc:
             logger.error("refund %s failed: %s", refund.id, exc)
@@ -621,6 +651,7 @@ async def execute_refunds(
             locked.status = RefundStatus.REFUNDED.value
             locked.provider_refund_no = outcome.provider_refund_no
             locked.completed_at = datetime.now(UTC)
+            locked.next_attempt_at = None
             await audit.append(
                 session,
                 actor,
@@ -654,11 +685,18 @@ def _window(day: date) -> tuple[datetime, datetime]:
     return start, start + timedelta(days=1)
 
 
-async def _clearing_amount(session: AsyncSession, txn_id: uuid.UUID, account: Account) -> int:
+async def _clearing_amount(
+    session: AsyncSession, txn_id: uuid.UUID, account: Account, key: str
+) -> int:
     amount = await session.scalar(
         select(func.coalesce(func.sum(LedgerEntry.amount_micros), 0))
         .join(LedgerAccount, LedgerAccount.id == LedgerEntry.account_id)
-        .where(LedgerEntry.txn_id == txn_id, LedgerAccount.code == account.value)
+        .join(LedgerTxn, LedgerTxn.id == LedgerEntry.txn_id)
+        .where(
+            LedgerEntry.txn_id == txn_id,
+            LedgerAccount.code == account.value,
+            LedgerTxn.idempotency_key == key,
+        )
     )
     return int(amount or 0)
 
@@ -702,7 +740,24 @@ async def _reconcile_channel(
         report.differences.append({"channel": channel.value, "kind": kind, "ref": ref, **detail})
 
     payments = {r.out_trade_no: r for r in rows if r.kind is BillKind.PAYMENT}
-    refunds = {r.refund_no: r for r in rows if r.kind is BillKind.REFUND and r.refund_no}
+    refunds: dict[str, BillRow] = {}
+    refund_ids: list[uuid.UUID] = []
+    for row in rows:
+        if row.kind is not BillKind.REFUND:
+            continue
+        report.checked += 1
+        if not row.refund_no:
+            diff("refund_missing_number", row.out_trade_no)
+            continue
+        if row.refund_no in refunds:
+            diff("refund_duplicate", row.refund_no)
+            continue
+        try:
+            refund_ids.append(uuid.UUID(row.refund_no))
+        except ValueError:
+            diff("refund_bill_only", row.refund_no, amount_micros=row.amount_micros)
+            continue
+        refunds[row.refund_no] = row
     clearing = CLEARING[channel]
     async with sessionmaker() as session:
         by_no = {
@@ -720,8 +775,9 @@ async def _reconcile_channel(
                 diff("not_credited", no, status=order.status, amount_micros=row.amount_micros)
             elif order.paid_amount_micros != row.amount_micros:
                 diff("amount_mismatch", no, bill=row.amount_micros, order=order.paid_amount_micros)
-            elif order.ledger_txn_id is not None and (
-                await _clearing_amount(session, order.ledger_txn_id, clearing) != row.amount_micros
+            elif order.ledger_txn_id is None or (
+                await _clearing_amount(session, order.ledger_txn_id, clearing, f"pay:{no}")
+                != row.amount_micros
             ):
                 diff("ledger_mismatch", no)
         credited = list(
@@ -735,37 +791,88 @@ async def _reconcile_channel(
             )
         )
         missing = [o for o in credited if o.out_trade_no not in payments]
-        if missing:  # 前一日 23:59 付款、零点后才回调的单在前一日账单里
+        # 按完成日反查本地单。正向只额外取账单中点名的退款，允许跨零点才确认成功。
+        pairs = await session.execute(
+            select(RefundOrder, PaymentOrder)
+            .join(PaymentOrder, PaymentOrder.id == RefundOrder.payment_order_id)
+            .where(
+                PaymentOrder.channel == channel.value,
+                RefundOrder.route == RefundRoute.ORIGINAL.value,
+                RefundOrder.status.in_([RefundStatus.APPROVED.value, RefundStatus.REFUNDED.value]),
+                or_(
+                    RefundOrder.id.in_(refund_ids),
+                    and_(RefundOrder.completed_at >= start, RefundOrder.completed_at < end),
+                ),
+            )
+        )
+        local = {refund.id.hex: (refund, payment) for refund, payment in pairs}
+        missing_refunds = {
+            no
+            for no, (refund, _) in local.items()
+            if no not in refunds and refund.status == RefundStatus.REFUNDED.value
+        }
+        if missing or missing_refunds:
             try:
                 earlier = await gateway.bill((start - timedelta(days=1)).date())
-            except PaymentChannelError:
+            except PaymentChannelError as exc:
+                diff(
+                    "bill_unavailable",
+                    (start - timedelta(days=1)).date().isoformat(),
+                    detail=str(exc),
+                )
                 earlier = []
             seen = {r.out_trade_no for r in earlier if r.kind is BillKind.PAYMENT}
             for order in missing:
                 if order.out_trade_no not in seen:
                     diff("order_only", order.out_trade_no, amount_micros=order.paid_amount_micros)
-        refund_rows = {
-            r.id.hex: r
-            for r in await session.scalars(
-                select(RefundOrder).where(
-                    RefundOrder.route == RefundRoute.ORIGINAL.value,
-                    RefundOrder.status.in_(
-                        [RefundStatus.APPROVED.value, RefundStatus.REFUNDED.value]
-                    ),
-                )
-            )
-        }
+            # 前一日的退款也要核对原单、实退金额和清算分录，不能只看退款号。
+            for row in earlier:
+                if (
+                    row.kind is BillKind.REFUND
+                    and row.refund_no
+                    and row.refund_no in missing_refunds
+                ):
+                    if row.refund_no in refunds:
+                        diff("refund_duplicate", row.refund_no)
+                    refunds[row.refund_no] = row
+            for no in sorted(missing_refunds - refunds.keys()):
+                diff("refund_order_only", no, amount_micros=local[no][0].amount_micros)
+
         for refund_no, row in refunds.items():
-            report.checked += 1
-            refund = refund_rows.get(refund_no)
-            if refund is None:
+            pair = local.get(refund_no)
+            if pair is None:
                 diff("refund_bill_only", refund_no, amount_micros=row.amount_micros)
-            elif refund.amount_micros != row.amount_micros:
+                continue
+            refund, payment = pair
+            if (
+                payment.status != OrderStatus.CREDITED.value
+                or payment.customer_org_id != refund.customer_org_id
+                or payment.out_trade_no != row.out_trade_no
+                or payment.provider_trade_no != row.provider_trade_no
+            ):
+                diff(
+                    "refund_payment_mismatch",
+                    refund_no,
+                    bill=row.out_trade_no,
+                    order=payment.out_trade_no,
+                )
+            if refund.amount_micros != row.amount_micros:
                 diff(
                     "refund_amount_mismatch",
                     refund_no,
                     bill=row.amount_micros,
                     refund=refund.amount_micros,
                 )
-            elif refund.status != RefundStatus.REFUNDED.value:
+            if refund.status != RefundStatus.REFUNDED.value:
                 diff("refund_not_completed", refund_no)
+            elif not refund.completed_at or not start <= refund.completed_at < end + timedelta(
+                days=1
+            ):
+                diff("refund_date_mismatch", refund_no)
+            if refund.settle_txn_id is None or (
+                await _clearing_amount(
+                    session, refund.settle_txn_id, clearing, f"refund-payout:{refund.id}"
+                )
+                != -refund.amount_micros
+            ):
+                diff("refund_ledger_mismatch", refund_no)

@@ -104,6 +104,7 @@ from portal_api.payments.approvals import (  # noqa: F401  注册审批类型
 )
 from portal_api.payments.gateways import build_gateways
 from portal_api.payments.redeem import REDEEM_BATCH_CREATE  # noqa: F401  注册审批类型
+from portal_api.payments.vouchers import reclaim as reclaim_vouchers
 from portal_api.plans import PLAN_PUBLISH  # noqa: F401  注册审批类型
 from portal_api.price_book import PRICE_BOOK_PUBLISH  # noqa: F401  注册审批类型
 from portal_api.projection import reconcile_pending_tokens, sync_team_models
@@ -297,6 +298,18 @@ async def poll_payments(settings: Settings) -> int:
             close_after_s=settings.payment_close_after_s,
         )
         refunds = await payments.execute_refunds(sessionmaker, gateways)
+        if settings.voucher_bucket and settings.s3_access_key:
+            vouchers = ObjectStore.create(
+                settings.s3_endpoint,
+                settings.voucher_bucket,
+                settings.s3_access_key,
+                settings.s3_secret_key.get_secret_value(),
+                settings.s3_region,
+            )
+            async with sessionmaker() as session, session.begin():
+                removed = await reclaim_vouchers(session, vouchers)
+            if removed:
+                logger.info("poll-payments: reclaimed %d abandoned vouchers", removed)
     finally:
         for gateway in gateways.values():
             await gateway.aclose()

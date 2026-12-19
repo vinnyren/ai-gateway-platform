@@ -155,6 +155,148 @@
         "title": "AnchorReportOut",
         "type": "object"
       },
+      "ApprovalItemOut": {
+        "properties": {
+          "applied_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applied At"
+          },
+          "can_cancel": {
+            "default": false,
+            "title": "Can Cancel",
+            "type": "boolean"
+          },
+          "can_decide": {
+            "default": false,
+            "title": "Can Decide",
+            "type": "boolean"
+          },
+          "checker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checker"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "current": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "decision_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Note"
+          },
+          "department_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Department Id"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "maker": {
+            "title": "Maker",
+            "type": "string"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "title": "Payload",
+            "type": "object"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "target_id": {
+            "title": "Target Id",
+            "type": "string"
+          },
+          "target_type": {
+            "title": "Target Type",
+            "type": "string"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "target_type",
+          "target_id",
+          "department_id",
+          "payload",
+          "current",
+          "reason",
+          "status",
+          "maker",
+          "checker",
+          "decision_note",
+          "created_at",
+          "decided_at",
+          "applied_at"
+        ],
+        "title": "ApprovalItemOut",
+        "type": "object"
+      },
       "ApprovalOut": {
         "properties": {
           "applied_at": {
@@ -4473,6 +4615,30 @@
         "title": "ReferenceIn",
         "type": "object"
       },
+      "RefundBankAccountOut": {
+        "description": "仅供有打款权限的财务逐单核对。",
+        "properties": {
+          "account_name": {
+            "title": "Account Name",
+            "type": "string"
+          },
+          "account_no": {
+            "title": "Account No",
+            "type": "string"
+          },
+          "bank_name": {
+            "title": "Bank Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "account_name",
+          "account_no",
+          "bank_name"
+        ],
+        "title": "RefundBankAccountOut",
+        "type": "object"
+      },
       "RefundOut": {
         "properties": {
           "amount_micros": {
@@ -5958,7 +6124,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/ApprovalOut"
+                    "$ref": "#/components/schemas/ApprovalItemOut"
                   },
                   "title": "Response List Approvals Api V1 Approvals Get",
                   "type": "array"
@@ -8273,6 +8439,7 @@
         "summary": "List Subscriptions"
       },
       "post": {
+        "description": "同组织同操作号重放返回原订阅，改用其他套餐返回 409；旧客户端省略时每次独立购买。",
         "operationId": "purchase_plan_api_v1_customer_orgs__org_id__plan_subscriptions_post",
         "parameters": [
           {
@@ -8283,6 +8450,25 @@
               "format": "uuid",
               "title": "Org Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[!-~]+$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
             }
           }
         ],
@@ -11196,6 +11382,47 @@
           }
         },
         "summary": "Request Refund Approval"
+      }
+    },
+    "/api/v1/refund-orders/{refund_id}/bank-account": {
+      "get": {
+        "description": "仅允许打款人核对已批准、尚未付出的对公退款，访问入审计，响应不缓存。",
+        "operationId": "get_refund_bank_account_api_v1_refund_orders__refund_id__bank_account_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "refund_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Refund Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefundBankAccountOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Refund Bank Account"
       }
     },
     "/api/v1/refund-orders/{refund_id}/complete": {

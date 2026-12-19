@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** 退款：客户申请 → 运营提交审批 → 批准后原路退回或财务转账并登记流水号。 */
+/** 退款：客户申请 → 财务提交审批 → 批准后原路退回或财务转账并登记流水号。 */
 import { computed, ref } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 
@@ -31,6 +31,21 @@ async function reject(r: Refund, note: string) {
 async function complete(r: Refund, bank_reference: string) {
   await unwrap(api.POST('/api/v1/refund-orders/{refund_id}/complete', { ...path(r), body: { bank_reference } }))
   await refresh()
+}
+
+// 仅在主动打开的单笔弹窗中保留收款信息，不写入列表或查询缓存。
+type Verification = { refund: Refund; account?: Schemas['RefundBankAccountOut']; error?: string }
+const verification = ref<Verification | null>(null)
+
+async function verifyAccount(refund: Refund) {
+  verification.value = { refund }
+  const current = verification.value
+  try {
+    const account = await unwrap(api.GET('/api/v1/refund-orders/{refund_id}/bank-account', path(refund)))
+    if (verification.value === current) current.account = account
+  } catch (e) {
+    if (verification.value === current) current.error = errorText(e)
+  }
 }
 
 const columns = [
@@ -94,15 +109,30 @@ const columns = [
               :action="(n: string) => reject(row, n)"
             />
           </template>
-          <ActionDialog
-            v-if="row.status === 'approved' && row.route === 'bank_transfer' && can('refund:complete')"
-            label="登记已转账"
-            variant="ghost"
-            field="银行流水号"
-            :action="(ref: string) => complete(row, ref)"
-          />
+          <template v-if="row.status === 'approved' && row.route === 'bank_transfer' && can('refund:complete')">
+            <SButton size="sm" variant="ghost" @click="verifyAccount(row)">核对收款信息</SButton>
+            <ActionDialog label="登记已转账" variant="ghost" field="银行流水号" :action="(ref: string) => complete(row, ref)" />
+          </template>
         </div>
       </template>
     </STable>
+    <SDialog
+      :open="verification !== null"
+      title="核对收款信息"
+      description="本次查看会记录在审计日志中。请核对退款单号、金额和收款账户后再打款。"
+      @update:open="(open: boolean) => { if (!open) verification = null }"
+    >
+      <div v-if="verification" class="flex flex-col gap-2 text-sm break-all">
+        <p>退款单号　<code>{{ verification.refund.id }}</code></p>
+        <p>退款金额　{{ formatMicros(verification.refund.amount_micros) }}</p>
+        <SAlert v-if="verification.error" color="destructive" :description="verification.error" />
+        <template v-else-if="verification.account">
+          <p>收款户名　{{ verification.account.account_name }}</p>
+          <p>开户银行　{{ verification.account.bank_name }}</p>
+          <p>银行账号　<code>{{ verification.account.account_no }}</code></p>
+        </template>
+        <p v-else>正在读取收款信息…</p>
+      </div>
+    </SDialog>
   </section>
 </template>

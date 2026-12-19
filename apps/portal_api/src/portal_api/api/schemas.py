@@ -463,6 +463,14 @@ class BankAccountIn(BaseModel):
     bank_name: str = Field(min_length=1, max_length=200)
 
 
+class RefundBankAccountOut(BaseModel):
+    """仅供有打款权限的财务逐单核对。"""
+
+    account_name: str
+    account_no: str
+    bank_name: str
+
+
 class RefundRequestIn(BaseModel):
     amount_micros: int = Field(gt=0)
     route: Literal["original", "bank_transfer"]

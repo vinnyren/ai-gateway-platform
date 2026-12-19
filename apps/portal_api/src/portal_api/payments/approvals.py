@@ -126,7 +126,16 @@ async def _refund_snapshot(session: AsyncSession, target_id: str) -> dict[str, A
         raise ApprovalError(404, "refund order not found")
     if refund.status != "requested":
         raise ApprovalError(409, f"refund is {refund.status}")
-    return service.refund_state(refund)
+    snapshot = service.refund_state(refund)
+    if refund.bank_account:
+        account = refund.bank_account
+        number = account["account_no"]
+        snapshot["masked_bank_account"] = {
+            "account_name": account["account_name"][:1] + "***",
+            "account_no": "****" + number[-4 if len(number) > 4 else -2 :],
+            "bank_name": account["bank_name"],
+        }
+    return snapshot
 
 
 async def _approve_refund(
