@@ -103,6 +103,9 @@ def token_snapshot(token: ApiToken) -> dict[str, object]:
     """审计用快照：不含任何密钥材料。"""
     if token.customer_org_id is not None:
         return {
+            "environment": token.environment,
+            "group_name": token.group_name,
+            "temporary": token.temporary,
             "customer_org_id": token.customer_org_id,
             "member_id": token.member_id,
             "alias": token.alias,
@@ -112,6 +115,9 @@ def token_snapshot(token: ApiToken) -> dict[str, object]:
             "status": token.status,
         }
     return {
+        "environment": token.environment,
+        "group_name": token.group_name,
+        "temporary": token.temporary,
         "department_id": token.department_id,
         "employee_id": token.employee_id,
         "project_id": token.project_id,

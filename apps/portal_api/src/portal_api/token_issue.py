@@ -13,7 +13,7 @@ from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from gw_contracts.litellm_admin import LiteLLMAdmin, LiteLLMAdminError
-from portal_api import audit
+from portal_api import audit, rotation
 from portal_api.issue_policy import check_issue_policy
 from portal_api.key_rules import approved_rules
 from portal_api.models import ApiToken, TokenStatus
@@ -44,6 +44,7 @@ async def issue(
     token: ApiToken,
     *,
     daily_fuse_micros: int | None = None,
+    plan: rotation.Rotation | None = None,
 ) -> Issued:
     await check_issue_policy(session, token, actor)
     rules = await approved_rules(session)
@@ -53,14 +54,16 @@ async def issue(
         )
     if rules.pseudonym:
         token.portal_policy = {**(token.portal_policy or {}), "pseudonym": True}
+    limits = rules.limits()
+    if plan:
+        for key, limit in plan.limits.items():
+            limits[key] = min(limits.get(key, limit), limit)
     token.status = TokenStatus.PENDING
     session.add(token)
     await session.commit()
 
     try:
-        issued = await issue_key(
-            litellm, token, daily_fuse_micros=daily_fuse_micros, limits=rules.limits()
-        )
+        issued = await issue_key(litellm, token, daily_fuse_micros=daily_fuse_micros, limits=limits)
     except LiteLLMAdminError as exc:
         # 失败不代表 LiteLLM 没建出 key（如超时）。先按 alias 清理可能的残留，
         # 清理成功才标记 failed；清理也失败则保持 pending，交给对账任务收尾
@@ -85,6 +88,7 @@ async def issue(
         await session.commit()
         raise upstream_error(exc) from exc
 
+    old = await lock_token(session, plan.source) if plan else None
     locked = await lock_token(session, token.id)
     if locked.status != TokenStatus.PENDING:
         final_status = locked.status
@@ -95,6 +99,33 @@ async def issue(
             raise upstream_error(exc) from exc
         raise HTTPException(
             status.HTTP_409_CONFLICT, f"token became {final_status} during issuance"
+        )
+    if old and plan:
+        try:
+            old.expires_at = await rotation.cutoff(litellm, old, plan)
+        except HTTPException as exc:
+            try:
+                await litellm.delete_keys([issued.key_hash])
+                locked.status = TokenStatus.FAILED
+            except LiteLLMAdminError:
+                pass  # pending 保留给对账任务收尾
+            await audit.append(
+                session,
+                actor,
+                "token.rotation_failed",
+                "api_token",
+                str(old.id),
+                after={"candidate": str(locked.id), "status": exc.status_code},
+            )
+            await session.commit()
+            raise
+        await audit.append(
+            session,
+            actor,
+            "token.rotate",
+            "api_token",
+            str(old.id),
+            after={"replacement": str(locked.id), "cutoff": old.expires_at},
         )
     locked.status = TokenStatus.ACTIVE
     locked.litellm_key_hash = issued.key_hash

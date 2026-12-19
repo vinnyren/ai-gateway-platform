@@ -133,6 +133,9 @@ async def reconcile(settings: Settings) -> int:
         )
         still_failing += await reconcile_grants(sessionmaker, litellm)
         from portal_api.identity import monthly_review
+        from portal_api.rotation import retire
+
+        still_failing += await retire(sessionmaker, litellm)
 
         async with sessionmaker() as session, session.begin():
             await monthly_review(session, settings.internal_control_enabled)

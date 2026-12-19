@@ -11,7 +11,8 @@ from sqlalchemy import String, cast, func, select
 
 from gw_contracts.clickhouse import ClickHouseError
 from gw_contracts.litellm_admin import LiteLLMAdminError
-from portal_api import audit
+from gw_domain.catalog import ChannelRuleError, check_token_models
+from portal_api import audit, rotation, token_issue
 from portal_api.api.deps import (
     INTERNAL_CONTROL,
     ActorDep,
@@ -21,11 +22,20 @@ from portal_api.api.deps import (
     require,
     require_org,
 )
-from portal_api.api.schemas import AllowedCidrs
+from portal_api.api.schemas import AllowedCidrs, IssuedTokenOut, TokenOut
 from portal_api.authz import allowed, employee_of, member_of, roles_in, roles_in_org
 from portal_api.identity import GrantReview, grants
 from portal_api.issue_policy import IssuePolicy
-from portal_api.models import AccessReview, ApiToken, Department, TokenStatus, UsageRecord
+from portal_api.models import (
+    AccessReview,
+    ApiToken,
+    CustomerOrg,
+    Department,
+    Employee,
+    Member,
+    TokenStatus,
+    UsageRecord,
+)
 
 router = APIRouter()
 
@@ -100,6 +110,8 @@ class KeyImpact(BaseModel):
     gateway: str
     can_manage: bool
     in_flight: int | None = None
+    previous_id: uuid.UUID | None = None
+    replacement_id: uuid.UUID | None = None
 
 
 async def token_access(
@@ -120,7 +132,11 @@ async def token_access(
         employee = await employee_of(session, principal)
         own = employee is not None and employee.id == token.employee_id
     manage = allowed(enforcer, roles, "token", "manage")
-    if manage or (own and allowed(enforcer, roles, "token", "issue_own")):
+    if manage or (
+        own
+        and allowed(enforcer, roles, "token", "issue_own")
+        and allowed(enforcer, roles, "token", "revoke_own")
+    ):
         return True
     if "auditor" in roles:
         return False
@@ -233,8 +249,20 @@ async def impact(
         },
     )
     await session.commit()
+    replacement = await session.scalar(
+        select(ApiToken.id).where(
+            ApiToken.previous_id == token_id,
+            ApiToken.status.in_([TokenStatus.ACTIVE, TokenStatus.PENDING]),
+        )
+    )
     return KeyImpact(
-        days=days, alerts=alerts, source=source, gateway=gateway, can_manage=can_manage
+        previous_id=token.previous_id,
+        replacement_id=replacement,
+        days=days,
+        alerts=alerts,
+        source=source,
+        gateway=gateway,
+        can_manage=can_manage,
     )
 
 
@@ -376,3 +404,106 @@ async def member_metrics(
     await audit.append(session, actor, "member.metrics", "customer_org", str(org_id))
     await session.commit()
     return result
+
+
+class RotateKey(BaseModel):
+    hours: int = Field(ge=1, le=168)
+    alias: str = Field(min_length=1, max_length=100, pattern=r"\S")
+
+
+@router.post("/tokens/{token_id}/rotate", status_code=201)
+async def rotate_token(
+    token_id: uuid.UUID,
+    body: RotateKey,
+    request: Request,
+    response: Response,
+    session: SessionDep,
+    principal: PrincipalDep,
+    actor: ActorDep,
+    admin: LiteLLMDep,
+) -> IssuedTokenOut:
+    old = await session.get(ApiToken, token_id)
+    if not old:
+        raise HTTPException(404, "token not found")
+    if not await token_access(request, session, principal, old):
+        raise HTTPException(403, "forbidden")
+    shared = {"read": True}
+    experiments = False
+    if old.customer_org_id:
+        org = await session.get(CustomerOrg, old.customer_org_id, with_for_update=shared)
+        member = await session.get(
+            Member, old.member_id, with_for_update=shared, populate_existing=True
+        )
+        if (
+            not org
+            or org.status.value != "active"
+            or not member
+            or member.status.value != "active"
+            or member.customer_org_id != org.id
+        ):
+            raise HTTPException(409, "客户组织或成员不可用")
+    elif old.employee_id:
+        dept = await session.get(
+            Department, old.department_id, with_for_update=shared, populate_existing=True
+        )
+        if dept is None or dept.status.value != "active":
+            raise HTTPException(409, "部门不可用")
+        experiments = dept.experiment_access
+        employee = await session.get(
+            Employee, old.employee_id, with_for_update=shared, populate_existing=True
+        )
+        if (
+            not employee
+            or employee.status.value != "active"
+            or employee.department_id != old.department_id
+        ):
+            raise HTTPException(409, "员工已停用或调岗")
+    else:
+        raise HTTPException(409, "项目服务账号请通过项目管理单独换发")
+    old = await token_issue.lock_token(session, token_id)
+    try:
+        check_token_models(
+            old.models, customer=bool(old.customer_org_id), experiment_access=experiments
+        )
+    except ChannelRuleError as exc:
+        raise HTTPException(409, "原令牌的模型授权已失效") from exc
+    if body.alias == old.alias or await session.scalar(
+        select(ApiToken.id).where(
+            ApiToken.previous_id == old.id,
+            ApiToken.status.in_([TokenStatus.PENDING, TokenStatus.ACTIVE]),
+        )
+    ):
+        raise HTTPException(409, "请换用新名称，并确认尚未发起轮换")
+    if old.previous_id:
+        prev = await session.get(ApiToken, old.previous_id)
+        if (
+            prev
+            and prev.status == TokenStatus.ACTIVE
+            and (not prev.expires_at or prev.expires_at > datetime.now(UTC))
+        ):
+            raise HTTPException(409, "请先完成上一次迁移")
+    fuse = (
+        request.app.state.settings.customer_key_daily_fuse_micros if old.customer_org_id else None
+    )
+    plan = await rotation.prepare(admin, old, body.hours, fuse)
+    candidate = ApiToken(
+        id=uuid.uuid4(),
+        alias=body.alias,
+        department_id=old.department_id,
+        project_id=old.project_id,
+        employee_id=old.employee_id,
+        customer_org_id=old.customer_org_id,
+        member_id=old.member_id,
+        allowed_cidrs=list(old.allowed_cidrs),
+        models=list(old.models),
+        portal_policy=dict(old.portal_policy),
+        expires_at=old.expires_at,
+        previous_id=old.id,
+    )
+    issued = await token_issue.issue(
+        session, admin, actor, candidate, daily_fuse_micros=fuse, plan=plan
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return IssuedTokenOut(
+        **TokenOut.model_validate(issued.token).model_dump(), key=issued.plaintext
+    )

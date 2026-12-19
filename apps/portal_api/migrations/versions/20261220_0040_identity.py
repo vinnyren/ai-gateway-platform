@@ -7,6 +7,8 @@ down_revision = "0038"
 
 
 def upgrade() -> None:
+    op.execute("ALTER TABLE api_token ADD COLUMN previous_id uuid REFERENCES api_token(id)")
+    op.create_index("ix_api_token_previous_id", "api_token", ["previous_id"])
     op.execute("""
         CREATE TABLE portal_session(
           id varchar(64) PRIMARY KEY, realm varchar(24) NOT NULL, subject varchar(255) NOT NULL,
@@ -39,6 +41,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.execute("ALTER TABLE api_token DROP COLUMN previous_id")
     op.execute("""
         DO $$ BEGIN
           IF EXISTS (SELECT 1 FROM portal_session WHERE revoked) THEN

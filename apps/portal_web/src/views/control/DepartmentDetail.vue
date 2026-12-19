@@ -126,6 +126,18 @@ const tokenProject = ref(NONE)
 const tokenModels = ref('')
 const tokenCidrs = ref('')
 const tokenExpiry = ref('0')
+const environment = ref<'test' | 'prod'>('test')
+const groupName = ref('')
+const short = ref(false)
+const minutes = ref(15)
+function resetToken() {
+  alias.value = tokenModels.value = tokenCidrs.value = groupName.value = ''
+  tokenEmployee.value = tokenProject.value = NONE
+  tokenExpiry.value = '0'
+  environment.value = 'test'
+  short.value = false
+  minutes.value = 15
+}
 const issuedKey = ref<string | null>(null)
 async function issueToken() {
   const issued = await unwrap(
@@ -137,7 +149,10 @@ async function issueToken() {
         project_id: tokenProject.value === NONE ? null : tokenProject.value,
         models: tokenModels.value.split(/[\s,，]+/).filter(Boolean),
         allowed_cidrs: parseCidrs(tokenCidrs.value),
-        expires_at: expiresAt(tokenExpiry.value)
+        expires_at: short.value ? null : expiresAt(tokenExpiry.value),
+        environment: environment.value,
+        group_name: groupName.value.trim() || null,
+        ttl_minutes: short.value ? minutes.value : null
       }
     })
   )
@@ -322,9 +337,9 @@ const activeEmployees = computed(() => (employees.data.value ?? []).filter(e => 
           description="费用计入当前部门。令牌绑定持有人，停用员工时一并吊销。指定项目便于核算应用成本。凭据只显示一次。"
           :field="null"
           confirm-text="签发"
-          :ready="alias.trim() !== ''"
+          :ready="!!alias.trim() && (!short || (!!tokenModels.trim() && Number.isInteger(minutes) && minutes >= 1 && minutes <= 60))"
           :action="issueToken"
-          @open="alias = ''; tokenEmployee = NONE; tokenProject = NONE; tokenModels = ''; tokenCidrs = ''; tokenExpiry = '0'"
+          @open="resetToken"
         >
           <label class="flex flex-col gap-1 text-sm">名称<SInput v-model="alias" :maxlength="100" /></label>
           <label v-if="can('token:manage')" class="flex flex-col gap-1 text-sm">
@@ -338,7 +353,16 @@ const activeEmployees = computed(() => (employees.data.value ?? []).filter(e => 
           <p class="text-xs text-muted-foreground">名称用于检索和审计，请勿填写密钥。只填写应用需要的模型及实际出口地址。有效期自签发时起算，到期后网关拒绝调用。</p>
           <label class="flex flex-col gap-1 text-sm">限定模型（逗号分隔，留空继承部门授权）<SInput v-model="tokenModels" /></label>
           <label class="flex flex-col gap-1 text-sm">IP 白名单（IP 或网段，逗号分隔，留空不限）<SInput v-model="tokenCidrs" /></label>
-          <label class="flex flex-col gap-1 text-sm">有效期<SSelect v-model="tokenExpiry" :items="EXPIRY_OPTIONS" /></label>
+          <div class="grid grid-cols-2 gap-2 text-sm">
+            <label>环境<SSelect v-model="environment" :items="[{ label: '测试', value: 'test' }, { label: '生产', value: 'prod' }]" class="w-full" /></label>
+            <label>应用分组（选填）<SInput v-model="groupName" :maxlength="40" /></label>
+          </div>
+          <p class="text-xs text-muted-foreground">环境和分组标识应用，共用所属部门预算。分组可用英文字母、数字、点、下划线和短横线。勾选临时凭证后必须限定具体模型。</p>
+          <SCheckbox v-model="short" label="临时凭证" />
+          <label v-if="short" class="flex flex-col gap-1 text-sm">有效分钟数（1 至 60）
+            <input v-model.number="minutes" type="number" min="1" max="60" class="rounded border bg-card p-2" />
+          </label>
+          <label v-else class="flex flex-col gap-1 text-sm">有效期<SSelect v-model="tokenExpiry" :items="EXPIRY_OPTIONS" /></label>
         </ActionDialog>
       </div>
       <SAlert v-if="tokenError" color="destructive" :description="tokenError" />
@@ -357,6 +381,10 @@ const activeEmployees = computed(() => (employees.data.value ?? []).filter(e => 
         :row-key="(r: Schemas['TokenOut']) => r.id"
         :multiple="false"
       >
+        <template #alias="{ row }">
+          {{ row.alias }}
+          <p class="text-xs text-muted-foreground">{{ row.environment === 'test' ? '测试' : row.environment === 'prod' ? '生产' : '未分类' }} {{ row.group_name }} {{ row.temporary ? '· 临时' : '' }}</p>
+        </template>
         <template #employee_id="{ value }">{{ value ? employeeName.get(String(value)) ?? value : '项目服务账号' }}</template>
         <template #project_id="{ value }">{{ value ? projectName.get(String(value)) ?? value : '—' }}</template>
         <template #status="{ value }">{{ statusLabel(String(value)) }}</template>
@@ -365,7 +393,7 @@ const activeEmployees = computed(() => (employees.data.value ?? []).filter(e => 
         <template #expires_at="{ row }">{{ formatExpiry(row.expires_at) }}</template>
         <template #id="{ row }">
           <KeyImpact :token="row" @done="refresh('dept-tokens')" />
-        <TokenCidrsAction
+          <TokenCidrsAction
             v-if="row.status === 'active' && (can('token:manage') || (can('token:issue_own') && ownToken(row)))"
             :token-id="row.id"
             :alias="row.alias"

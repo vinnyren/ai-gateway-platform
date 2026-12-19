@@ -1,6 +1,7 @@
 """客户组织 API（方案 5.1、7.1）：注册、开户、成员、价格等级、令牌，以及合规持有的开户开关。"""
 
 import uuid
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
 from sqlalchemy import select
@@ -341,7 +342,10 @@ async def issue_token(
         alias=body.alias,
         models=body.models,
         allowed_cidrs=body.allowed_cidrs,
-        expires_at=body.expires_at,
+        expires_at=datetime.now(UTC) + timedelta(minutes=body.ttl_minutes)
+        if body.ttl_minutes
+        else body.expires_at,
+        portal_policy=body.metadata(),
     )
     issued = await token_issue.issue(
         session,

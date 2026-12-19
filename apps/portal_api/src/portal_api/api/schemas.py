@@ -4,7 +4,14 @@ from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
-from gw_domain.catalog import ComplianceLevel, ModelKind, Provider
+from gw_domain.catalog import (
+    EXPERIMENT_GROUP,
+    MODEL_NAME,
+    PUBLIC_GROUP,
+    ComplianceLevel,
+    ModelKind,
+    Provider,
+)
 from gw_domain.identity import SubjectType
 from gw_domain.network import MAX_CIDRS, CidrError, normalize_cidrs
 from gw_domain.points import PointQuote
@@ -100,6 +107,10 @@ ExpiresAt = Annotated[AwareDatetime | None, AfterValidator(_expires_at)]
 class _TokenStatusOut(_Out):
     """令牌到期后网关即拒绝（LiteLLM key 的 expires）；对外把到期的有效令牌显示为 expired。"""
 
+    environment: str | None = None
+    group_name: str | None = None
+    temporary: bool | None = None
+
     status: str
     expires_at: datetime | None = None
 
@@ -115,11 +126,38 @@ class TokenCidrsIn(BaseModel):
     allowed_cidrs: AllowedCidrs
 
 
-class TokenIn(BaseModel):
-    alias: str = Field(min_length=1, max_length=100)
+class TokenOptions(BaseModel):
     models: list[str] = Field(default_factory=list, max_length=50)
-    allowed_cidrs: AllowedCidrs = Field(default_factory=list)
     expires_at: ExpiresAt = None
+    ttl_minutes: int | None = Field(default=None, ge=1, le=60)
+    environment: Literal["test", "prod"] | None = None
+    group_name: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_.-]{1,40}$")
+
+    @model_validator(mode="after")
+    def short_term(self) -> "TokenOptions":
+        if self.ttl_minutes and (self.expires_at or not self.models):
+            raise ValueError("临时凭证须指定模型，不可同时设置普通有效期")
+        reserved = {PUBLIC_GROUP, EXPERIMENT_GROUP, "all-team-models", "all-proxy-models"}
+        if self.ttl_minutes and any(
+            not MODEL_NAME.fullmatch(model) or model.lower() in reserved for model in self.models
+        ):
+            raise ValueError("须指定单个模型 ID，不能包含通配符或模型组")
+        return self
+
+    def metadata(self) -> dict[str, Any]:
+        policy: dict[str, Any] = {}
+        if self.environment:
+            policy["environment"] = self.environment
+        if self.group_name:
+            policy["group_name"] = self.group_name
+        if self.ttl_minutes:
+            policy["temporary"] = "true"
+        return policy
+
+
+class TokenIn(TokenOptions):
+    alias: str = Field(min_length=1, max_length=100)
+    allowed_cidrs: AllowedCidrs = Field(default_factory=list)
     project_id: uuid.UUID | None = None
     # 为空表示给自己签发；给他人签发需要 token:manage
     employee_id: uuid.UUID | None = None
@@ -311,11 +349,9 @@ class PriceTierIn(NoteIn):
     tier: str = Field(min_length=1, max_length=50)
 
 
-class CustomerTokenIn(BaseModel):
+class CustomerTokenIn(TokenOptions):
     alias: str = Field(min_length=1, max_length=100)
-    models: list[str] = Field(default_factory=list, max_length=50)
     allowed_cidrs: AllowedCidrs = Field(default_factory=list)
-    expires_at: ExpiresAt = None
     # 为空表示给自己签发；给其他成员签发需要 token:manage
     member_id: uuid.UUID | None = None
 

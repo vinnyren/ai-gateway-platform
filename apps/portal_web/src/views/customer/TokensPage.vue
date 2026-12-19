@@ -44,21 +44,32 @@ const alias = ref('')
 const cidrs = ref('')
 const models = ref('')
 const expiry = ref('0')
+const environment = ref<'test' | 'prod'>('test')
+const group = ref('')
+const short = ref(false)
+const minutes = ref(15)
 const issuedKey = ref<string | null>(null)
 const issue = useMutation({
-  mutationFn: () =>
-    unwrap(
+  mutationFn: async () => {
+    const issued = await unwrap(
       api.POST('/api/v1/customer-orgs/{org_id}/tokens', {
         params: { path: { org_id: orgId.value as string } },
-        body: { alias: alias.value.trim(), models: models.value.split(/[，,\s]+/).filter(Boolean), allowed_cidrs: parseCidrs(cidrs.value), expires_at: expiresAt(expiry.value) }
+        body: { alias: alias.value.trim(), models: models.value.split(/[，,\s]+/).filter(Boolean), allowed_cidrs: parseCidrs(cidrs.value),
+          expires_at: short.value ? null : expiresAt(expiry.value),
+          ttl_minutes: short.value ? minutes.value : null, environment: environment.value, group_name: group.value.trim() || null }
       })
-    ),
-  onSuccess: issued => {
+    )
+    // 明文只留在一次性展示区，不写入 Query 的 mutation 缓存。
     issuedKey.value = issued.key
+  },
+  onSuccess: () => {
     alias.value = ''
     cidrs.value = ''
     models.value = ''
     expiry.value = '0'
+    short.value = false
+    minutes.value = 15
+    group.value = ''
     void queryClient.invalidateQueries({ queryKey: ['tokens'] })
   }
 })
@@ -125,23 +136,39 @@ async function copyKey() {
           <SInput v-model="cidrs" placeholder="例如：203.0.113.0/24, 2001:db8::/32" class="w-96" />
         </label>
         <label class="flex flex-col gap-1 text-sm">
+          环境
+          <SSelect v-model="environment" :items="[{ label: '测试', value: 'test' }, { label: '生产', value: 'prod' }]" class="w-32" />
+        </label>
+        <label class="flex flex-col gap-1 text-sm">应用分组（选填）
+          <SInput v-model="group" :maxlength="40" placeholder="例如 search-api" />
+        </label>
+        <SCheckbox v-model="short" label="临时凭证" />
+        <label v-if="short" class="flex flex-col gap-1 text-sm">有效分钟数
+          <input class="w-32 rounded border bg-card p-2" v-model.number="minutes" required type="number" min="1" max="60" />
+        </label>
+        <label v-else class="flex flex-col gap-1 text-sm">
           有效期
           <SSelect v-model="expiry" :items="EXPIRY_OPTIONS" class="w-32" />
         </label>
         <SButton
           type="submit"
           :loading="issue.isPending.value"
-          :disabled="!alias.trim() || org.data.value?.status !== 'active'"
+          :disabled="!alias.trim() || (short && !models.trim()) || org.data.value?.status !== 'active'"
         >
           签发
         </SButton>
       </form>
+      <p class="mt-3 text-xs text-muted-foreground">测试和生产应分别签发令牌并单独设置限额，两者仍共用组织资金。分组便于辨认应用，限 40 个英文字母、数字、点、短横线或下划线。临时凭证仅允许指定模型，1 至 60 分钟后失效，可提前吊销。</p>
       <SAlert v-if="issue.isError.value" class="mt-3" color="destructive" :description="errorText(issue.error.value)" />
     </SCard>
 
     <SAlert v-if="revoke.isError.value" color="destructive" :description="errorText(revoke.error.value)" />
     <SAlert v-if="tokens.isError.value" color="destructive" :description="errorText(tokens.error.value)" />
     <STable v-else :columns="columns" :data="tokens.data.value ?? []" :row-key="(row: Token) => row.id" :multiple="false">
+      <template #alias="{ row }">
+        {{ row.alias }}
+        <p class="text-xs text-muted-foreground">{{ row.environment === 'test' ? '测试' : row.environment === 'prod' ? '生产' : '未分类' }} {{ row.group_name }} {{ row.temporary ? '· 临时' : '' }}</p>
+      </template>
       <template #status="{ value }">{{ statusLabel(String(value)) }}</template>
       <template #models="{ row }">{{ row.models.length ? row.models.join('、') : '全部' }}</template>
       <template #limit_daily_micros="{ row }">{{ limits(row) }}</template>

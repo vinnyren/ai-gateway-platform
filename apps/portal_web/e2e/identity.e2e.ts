@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test'
-import { test, button, choose, close, download, login, nav, open, row, runId, submit, tab } from './staff-helpers'
+import { test, button, choose, close, download, login, nav, open, row, runId, seed, submit, tab } from './staff-helpers'
 
 test('签发策略仿真、七日用量、应急回执及复核导出', async ({ page }) => {
   const tag = runId()
@@ -33,6 +33,12 @@ test('签发策略仿真、七日用量、应急回执及复核导出', async ({
   const impact = await open(row(page, alias), '监测与应急', '监测与应急 · ' + alias)
   await expect(impact).toContainText('已投影')
   await expect(impact).toContainText('0 次调用')
+  const rotation = await open(impact, '双钥轮换')
+  await rotation.getByLabel('替换令牌名称').fill('replacement-' + tag)
+  await submit(rotation, undefined, '签发替换令牌')
+  await expect(impact.locator('code')).toHaveText(/^sk-/)
+  await button(impact, '已安全保存').click()
+  await expect(impact).toContainText('替换令牌')
   const emergency = await open(impact, '泄露紧急吊销')
   await expect(button(emergency, '立即吊销')).toBeDisabled()
   await emergency.getByLabel(/输入令牌/).fill(id.slice(-4))
@@ -55,4 +61,24 @@ test('当前设备信任与撤销', async ({ page }) => {
   await expect(panel).toContainText('当前设备 · 可信')
   await button(panel, '撤销信任').click()
   await expect(panel).toContainText('当前设备 · 未确认')
+})
+
+test('测试分组的临时凭证须限定模型', async ({ page, request }) => {
+  const data = await seed(request, 'customer')
+  await page.goto('/admin/my/tokens')
+  await button(page, '登录 / 注册').click()
+  await page.getByLabel('用户名').fill('customer-' + data.tag)
+  await button(page, '登录').click()
+  const alias = 'short-' + data.tag
+  await page.getByLabel('名称', { exact: true }).fill(alias)
+  await page.getByLabel('应用分组').fill('docs')
+  await page.getByRole('checkbox', { name: '临时凭证' }).click()
+  await expect(button(page, '签发')).toBeDisabled()
+  await page.getByLabel('模型白名单').fill('e2e-chat')
+  await page.getByLabel('有效分钟数').fill('10')
+  await button(page, '签发').click()
+  const issued = page.getByRole('dialog', { name: '令牌已签发' })
+  await expect(issued.locator('code')).toHaveText(/^sk-/)
+  await close(issued)
+  await expect(row(page, alias)).toContainText('测试 docs · 临时')
 })

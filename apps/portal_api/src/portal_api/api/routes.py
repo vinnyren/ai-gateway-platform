@@ -1,7 +1,7 @@
 """内控侧门户 API（P1 增量 1）。每个写操作与其审计记录在同一事务内提交。"""
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
 from sqlalchemy import select
@@ -372,7 +372,10 @@ async def issue_token(
         alias=body.alias,
         models=body.models,
         allowed_cidrs=body.allowed_cidrs,
-        expires_at=body.expires_at,
+        expires_at=datetime.now(UTC) + timedelta(minutes=body.ttl_minutes)
+        if body.ttl_minutes
+        else body.expires_at,
+        portal_policy=body.metadata(),
     )
     issued = await token_issue.issue(session, litellm, actor, token)
     response.headers["Cache-Control"] = "no-store"

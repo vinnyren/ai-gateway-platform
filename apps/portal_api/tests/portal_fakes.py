@@ -210,6 +210,9 @@ class FakeLiteLLM:
             case "/key/update":
                 if body["key"] not in self.keys:
                     return httpx.Response(404, json={"detail": "key not found"})
+                if body.get("duration"):
+                    seconds = int(body["duration"].removesuffix("s"))
+                    body["expires"] = (datetime.now(UTC) + timedelta(seconds=seconds)).isoformat()
                 self.keys[body["key"]].update({k: v for k, v in body.items() if k != "key"})
                 return httpx.Response(200, json=self.keys[body["key"]])
             case "/spend/logs":

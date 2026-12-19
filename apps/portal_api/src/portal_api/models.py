@@ -433,6 +433,7 @@ class ApiToken(Timestamped, Base):
     status: Mapped[TokenStatus] = mapped_column(
         Enum(TokenStatus, name="token_status"), default=TokenStatus.PENDING
     )
+    previous_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("api_token.id"), index=True)
     portal_policy: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default="{}")
     litellm_key_hash: Mapped[str | None] = mapped_column(String(128), unique=True)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -444,6 +445,18 @@ class ApiToken(Timestamped, Base):
     limit_total_micros: Mapped[int | None] = mapped_column(BigInteger)
     # 已清理的 usage_record 中本令牌的消费（方案 11.3），累计限额计数要加回
     pruned_spend_micros: Mapped[int] = mapped_column(BigInteger, server_default="0", default=0)
+
+    @property
+    def environment(self) -> str | None:
+        return (self.portal_policy or {}).get("environment")
+
+    @property
+    def group_name(self) -> str | None:
+        return (self.portal_policy or {}).get("group_name")
+
+    @property
+    def temporary(self) -> bool:
+        return (self.portal_policy or {}).get("temporary") == "true"
 
 
 class RoleBinding(Timestamped, Base):
