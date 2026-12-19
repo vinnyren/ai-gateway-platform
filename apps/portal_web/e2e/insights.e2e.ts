@@ -1,0 +1,57 @@
+import { expect } from '@playwright/test'
+import { test, button, choose, close, download, login, open, row, runId, submit, tab } from './staff-helpers'
+
+test('部门令牌调用入库后可按模型、渠道下钻并安全导出', async ({ page, request }) => {
+  const tag = runId()
+  const dept = `观测部-${tag}`
+  const name = `观测员-${tag}`
+  await login(page, 'admin', '/admin/departments')
+  const create = await open(page, '新建部门')
+  await create.getByLabel('部门名称').fill(dept)
+  await submit(create, undefined, '创建')
+  await expect(page.getByRole('heading', { name: dept, exact: true })).toBeVisible()
+  const add = await open(page, '添加员工')
+  await add.getByLabel('账号 ID').fill(`insight-${tag}`)
+  await add.getByLabel('姓名').fill(name)
+  await submit(add, undefined, '添加')
+  await expect(row(page, name)).toBeVisible()
+  await tab(page, '令牌')
+  const issue = await open(page, '签发令牌')
+  await issue.getByLabel('名称').fill(tag)
+  await choose(issue, '持有人', name)
+  await submit(issue, undefined, '签发')
+  const issued = page.getByRole('dialog', { name: '令牌已签发' })
+  const apiKey = (await issued.locator('code').textContent())?.trim()
+  await close(issued)
+  const prompt = `private-${tag}`
+  const response = await request.post('/e2e/call', {
+    data: { api_key: apiKey, prompt, model: 'e2e-chat', prompt_tokens: 16231, completion_tokens: 84 }
+  })
+  await expect(response).toBeOK()
+  const { id } = await response.json()
+  await page.goto('/admin/insights')
+  const recent = page.getByRole('region', { name: '最近调用明细' })
+  await expect(async () => {
+    await page.reload()
+    await expect(row(recent, '16,315').first()).toBeVisible({ timeout: 2_000 })
+  }).toPass({ timeout: 30_000 })
+  const groups = page.getByRole('region', { name: '模型与渠道' })
+  await button(row(groups, 'e2e-chat').filter({ hasText: 'e2e-upstream' }), '查看明细').click()
+  await expect(page.getByLabel('模型', { exact: true })).toHaveValue('e2e-chat')
+  await expect(page.getByLabel('渠道 ID', { exact: true })).toHaveValue('e2e-upstream')
+  await expect(recent).toContainText('成功')
+  for (const secret of [prompt, id, apiKey!]) await expect(recent).not.toContainText(secret)
+  await page.getByLabel('趋势指标').selectOption('tokens')
+  const csv = await download(page, () => button(page, '导出 CSV').click(), /^insights-.*\.csv$/)
+  expect(csv.toString()).toContain('e2e-chat,e2e-upstream')
+  expect(csv.toString()).toContain('合计')
+  for (const secret of [prompt, id, apiKey!]) expect(csv.toString()).not.toContain(secret)
+  await page.setViewportSize({ width: 390, height: 844 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.getByLabel('模型', { exact: true }).fill(`absent-${tag}`)
+  await expect(button(page, '导出 CSV')).toBeDisabled()
+  await button(page, '查询').click()
+  await expect(page.getByText('没有符合条件的计量记录')).toBeVisible()
+  await button(page, '重置').click()
+  await expect(groups).toBeVisible()
+})
