@@ -17,18 +17,22 @@ def upgrade() -> None:
     op.execute("CREATE INDEX maintenance_history_recent ON maintenance_history(task, id DESC)")
     op.execute("""
         INSERT INTO maintenance_history
-            (task, started_at, finished_at, exit_code, last_success_at, differences, difference_micros)
-        SELECT task, started_at, finished_at, exit_code, last_success_at, differences, difference_micros
+            (task, started_at, finished_at, exit_code, last_success_at,
+                differences, difference_micros)
+        SELECT task, started_at, finished_at, exit_code, last_success_at,
+            differences, difference_micros
         FROM maintenance_run""")
     op.execute("""
         CREATE FUNCTION append_maintenance_history() RETURNS trigger LANGUAGE plpgsql AS $$
         BEGIN
           INSERT INTO maintenance_history
-              (task, started_at, finished_at, exit_code, last_success_at, differences, difference_micros)
+              (task, started_at, finished_at, exit_code, last_success_at,
+                differences, difference_micros)
           VALUES (NEW.task, NEW.started_at, NEW.finished_at, NEW.exit_code,
               NEW.last_success_at, NEW.differences, NEW.difference_micros);
           DELETE FROM maintenance_history WHERE task=NEW.task AND id <= (
-             SELECT id FROM maintenance_history WHERE task=NEW.task ORDER BY id DESC OFFSET 200 LIMIT 1
+             SELECT id FROM maintenance_history WHERE task=NEW.task
+             ORDER BY id DESC OFFSET 200 LIMIT 1
           );
           RETURN NEW;
         END $$""")
@@ -42,9 +46,13 @@ def upgrade() -> None:
             requested_at timestamptz NOT NULL DEFAULT now(),
             requested_by text NOT NULL, finished_at timestamptz,
             started_at timestamptz, exit_code integer,
-            CONSTRAINT maintenance_retry_allowlist CHECK (task IN ('reconcile-ledger','reconcile-payments'))
+            CONSTRAINT maintenance_retry_allowlist CHECK (
+                task IN ('reconcile-ledger','reconcile-payments')
+            )
         )""")
-    op.execute("CREATE UNIQUE INDEX one_live_retry ON maintenance_retry(task) WHERE finished_at IS NULL")
+    op.execute(
+        "CREATE UNIQUE INDEX one_live_retry ON maintenance_retry(task) WHERE finished_at IS NULL"
+    )
 
 
 def downgrade() -> None:

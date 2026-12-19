@@ -54,7 +54,7 @@ def _out(channel: Channel) -> ChannelOut:
 def _http(exc: channels.ChannelError | ChannelRuleError) -> HTTPException:
     if isinstance(exc, channels.ChannelError):
         return HTTPException(exc.status, exc.detail)
-    return HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc))
+    return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc))
 
 
 def _box(request: Request) -> channels.SecretBox:
@@ -165,7 +165,7 @@ async def update_channel(
         raise HTTPException(status.HTTP_409_CONFLICT, "archived channels cannot be changed")
     if body.base_url is not None and body.clear_base_url:
         raise HTTPException(
-            status.HTTP_422_UNPROCESSABLE_ENTITY, "base_url and clear_base_url are exclusive"
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "base_url and clear_base_url are exclusive"
         )
     before = channels.state(channel)
     if body.base_url is not None:

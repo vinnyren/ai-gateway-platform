@@ -309,7 +309,7 @@ async def issue_token(
     try:
         check_token_models(body.models, customer=True, experiment_access=False)  # ADR-0018
     except ChannelRuleError as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
     me = await member_of(session, principal)
     for_self = body.member_id is None or (me is not None and body.member_id == me.id)
     if for_self:

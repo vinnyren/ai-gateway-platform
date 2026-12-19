@@ -311,7 +311,7 @@ async def issue_token(
             body.models, customer=False, experiment_access=department.experiment_access
         )
     except ChannelRuleError as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
     me = await employee_of(session, principal)
     for_self = body.employee_id is None or (me is not None and body.employee_id == me.id)
     if for_self:

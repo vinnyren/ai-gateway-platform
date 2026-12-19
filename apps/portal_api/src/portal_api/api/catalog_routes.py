@@ -76,7 +76,7 @@ async def put_listing(
 ) -> ModelListing:
     await require(request, session, principal, None, "catalog", "manage")
     if not 0 < len(model) <= 200:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "invalid model name")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid model name")
     listing = await session.get(ModelListing, model, with_for_update=True)
     before = _listing_state(listing) if listing else None
     if listing is None:
