@@ -100,7 +100,7 @@ async function disable(member_id: string, note: string) {
       </div>
     </header>
     <div v-if="events" class="ds-panel"><CustomerManagementEvents /></div>
-    <div v-else-if="!selected" class="ds-panel">
+    <div v-else-if="!selected" class="ds-panel cm-directory">
       <div class="ds-toolbar">
         <label>客户组织<input v-model.trim="search" type="search" placeholder="搜索名称或组织别名" maxlength="100"/></label>
         <SButton variant="outline" :loading="directory.isFetching.value" @click="directory.refetch()">刷新</SButton>
@@ -246,4 +246,21 @@ x-shuheng-customer-team-id: &lt;可选团队编号&gt;</pre>
 .cm-page .ds-scroll { font-variant-numeric: tabular-nums; }
 .cm-page .ds-scroll td { max-width: 340px; overflow-wrap: anywhere; white-space: normal; }
 .cm-page .ds-actions { min-width: 220px; }
+@media (max-width: 620px) {
+  .cm-directory .ds-toolbar { flex-wrap: nowrap; }
+  .cm-directory .ds-toolbar label { flex:1; min-width:0; }
+  .cm-directory .ds-toolbar input { width:0; flex:1; min-width:0; }
+  .cm-directory table, .cm-directory tbody { display:block; width:100%; min-width:0; }
+  .cm-directory thead { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
+  .cm-directory tr { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; padding:12px 14px; border-top:1px solid hsl(var(--border)); }
+  .cm-directory .ds-scroll td { border:none; padding:3px 0; text-align:left; max-width:none; }
+  .cm-directory td:first-child { font-size:15px; font-weight:600; }
+  .cm-directory td:nth-child(2) { text-align:right; color:var(--ink); }
+  .cm-directory td:nth-child(n+3):nth-child(-n+5) { color:hsl(var(--muted-foreground)); font-size:12px; grid-column:1; }
+  .cm-directory td:nth-child(3)::before { content:'别名　'; }
+  .cm-directory td:nth-child(4)::before { content:'归因　'; }
+  .cm-directory td:nth-child(5)::before { content:'映射　'; }
+  .cm-directory td:last-child { grid-area:3 / 2 / 6 / 3; padding-left:12px; }
+}
+
 </style>

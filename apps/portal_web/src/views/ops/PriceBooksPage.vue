@@ -71,7 +71,7 @@ const columns = [
   { accessorKey: 'published_at', header: '发布时间' },
   { accessorKey: 'maker', header: '申请人' },
   { accessorKey: 'checker', header: '审批人' },
-  { accessorKey: 'approval_id', header: '' }
+  { accessorKey: 'approval_id', header: '操作' }
 ]
 </script>
 
@@ -81,7 +81,7 @@ const columns = [
       <div>
         <h1 class="text-xl font-semibold">价目表</h1>
         <p class="text-sm text-muted-foreground">
-          当前版本 {{ latest ?? '—' }}，价格等级：{{ tiers.join('、') || '—' }}。新版本以 JSON 提交，审批通过后生效。
+          当前版本 {{ latest ?? '—' }} · {{ tiers.join('、') || '暂无价格等级' }}。新价目经财务复核后生效。
         </p>
       </div>
       <ActionDialog
