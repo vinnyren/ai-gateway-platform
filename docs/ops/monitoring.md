@@ -31,6 +31,7 @@ monitoring:
 | `gw_price_snapshot_version` | 网关 | 本副本使用的售价快照版本 |
 | `gw_moderation_checks_total{stage,outcome}` | 网关 | 内容安全送审结果：`pass` / `blocked` / `error` |
 | `gw_moderation_seconds{stage}` | 网关 | 内容安全单次送审耗时（直方图） |
+| `gw_trace_dropped_total` | 网关 | 请求或部署尝试事件构建失败、超过待发布上限或 Valkey 未确认。出现增长时应核对[观测覆盖范围](model-insights.md#请求与部署尝试)，未确认的事件可能已经写入 |
 | `gw_stream_lag{stream}`、`gw_stream_pending{stream}` | worker | 消费组未读、已读未确认的消息数，每 15 秒采样。`content_events` 的积压即内容归档积压 |
 | `gw_stream_written_total`、`gw_stream_dead_letters_total`、`gw_stream_failures_total` | worker | 写入条数、死信条数、消费循环失败次数（按流） |
 | `gw_settlement_delay_seconds` | worker | 客户组织调用发生到结算入账的耗时（直方图） |

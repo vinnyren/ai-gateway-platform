@@ -3,6 +3,7 @@
 在 config.yaml 中以 `litellm_settings.callbacks: gateway_ext.hooks.proxy_handler_instance` 挂载。
 已实现：
 - 客户组织预扣（gateway_ext.billing）：额度不足、未开户、模型未上架、计费熔断时拒绝
+- 入口请求与逐次部署尝试的独立终态事件（gateway_ext.trace）
 - 结算事件（部门与客户组织令牌，经 Valkey Stream 发往 portal_worker）
 - 内容留存：正文入队，worker 加密写入对象存储；部门可经审批关闭（gateway_ext.content）
 - 内部实验模型硬过滤（gateway_ext.experiment，ADR-0018）：客户组织令牌请求 exp/ 模型一律拒绝
@@ -11,7 +12,10 @@
 - 来源 IP 白名单（gateway_ext.source_ip，方案 5.17）：令牌绑定的网段之外的调用方最先拒绝
 """
 
+import asyncio
 import logging
+from collections.abc import Callable, Mapping
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from functools import partial
 from typing import Any
@@ -24,9 +28,11 @@ from gateway_ext.billing import BILLING_FIELD, Reserver
 from gateway_ext.content import MAX_BYTES, build_content_record, mark_retention
 from gateway_ext.moderation import CONTENT_FILTER, ModerationGate
 from gateway_ext.publisher import ContentPublisher, UsagePublisher
+from gateway_ext.trace import Trace, TracePublisher, failure_code
 from gateway_ext.usage import build_usage_event, token_principal
 from gw_contracts import metrics
 from gw_contracts.events import ContentRecord, UsageEvent, UsageSource, UsageTokens
+from gw_contracts.request_trace import RequestTrace
 
 logger = logging.getLogger("gateway_ext.hooks")
 
@@ -41,6 +47,7 @@ class GatewayHooks(CustomLogger):
         content_publisher: ContentPublisher | None = None,
         reserver: Reserver | None = None,
         moderation: ModerationGate | None = None,
+        trace_publisher: Callable[[RequestTrace], None] | None = None,
     ) -> None:
         super().__init__()
         self.publisher = publisher or UsagePublisher()
@@ -48,6 +55,8 @@ class GatewayHooks(CustomLogger):
         self.reserver = reserver or Reserver()
         self.moderation = moderation or ModerationGate()
 
+        self.trace_publisher = trace_publisher
+        self.trace: ContextVar[Trace | None] = ContextVar("gateway_trace", default=None)
         self.proxy: Any = None
 
     async def async_setup_proxy(self) -> APIRouter:
@@ -57,6 +66,10 @@ class GatewayHooks(CustomLogger):
 
         self.proxy = proxy_server
         return routing.rank_aliases(rerank)
+
+    async def async_close_proxy(self) -> None:
+        if isinstance(self.trace_publisher, TracePublisher):
+            await self.trace_publisher.drain()
 
     async def _emit(self, kwargs: dict[str, Any]) -> None:
         event = build_usage_event(kwargs)
@@ -75,28 +88,119 @@ class GatewayHooks(CustomLogger):
         data: dict[str, Any],
         call_type: str,
     ) -> dict[str, Any]:
-        source_ip.check(user_api_key_dict, data)  # 最先：来源 IP 不在令牌白名单内直接拒绝
-        experiment.check(user_api_key_dict, data)  # 被拒的请求不审核、不预扣
-        router = self.proxy.llm_router if self.proxy else None
-        input_only = routing.check_request(router, data, call_type)
-        mark_retention(user_api_key_dict, data)
-        await self.moderation.check_input(user_api_key_dict, data)  # 先审核：被拒的请求不预扣
-        await self.reserver.reserve(user_api_key_dict, data, input_only=input_only)
+        trace = (
+            Trace.begin(self.trace_publisher, user_api_key_dict, data)
+            if self.trace_publisher
+            else None
+        )
+        self.trace.set(trace)
+        stage = "source_ip"
+        try:
+            source_ip.check(user_api_key_dict, data)
+            stage = "experiment"
+            experiment.check(user_api_key_dict, data)
+            stage = "routing"
+            router = self.proxy.llm_router if self.proxy else None
+            input_only = routing.check_request(router, data, call_type)
+            mark_retention(user_api_key_dict, data)
+            stage = "input"
+            await self.moderation.check_input(user_api_key_dict, data)
+            stage = "billing"
+            await self.reserver.reserve(user_api_key_dict, data, input_only=input_only)
+        except (Exception, asyncio.CancelledError) as exc:
+            if trace:
+                trace.finish(stage, failure_code(exc))
+            raise
+        metadata = data.get("metadata")
+        stash = metadata.get(BILLING_FIELD) if isinstance(metadata, dict) else None
+        if trace and isinstance(stash, dict) and stash.get("hold_id"):
+            trace.identity["hold_id"] = str(stash["hold_id"])
         return data
+
+    async def async_pre_call_deployment_hook(self, kwargs: dict[str, Any], call_type: Any) -> None:
+        if trace := self.trace.get():
+            trace.deploy(kwargs)
+
+    async def async_post_call_failure_deployment_hook(
+        self,
+        request_data: Mapping[str, object],
+        exception: Exception,
+        call_type: Any,
+        fallback_depth: int | None = None,
+    ) -> None:
+        if trace := self.trace.get():
+            trace.end_attempt(failure_code(exception))
+
+    async def async_post_call_success_deployment_hook(
+        self, request_data: dict[str, Any], response: Any, call_type: Any
+    ) -> None:
+        if trace := self.trace.get():
+            trace.end_attempt()
+
+    async def async_post_call_failure_hook(
+        self,
+        request_data: dict[str, Any],
+        original_exception: Exception,
+        user_api_key_dict: Any,
+        traceback_str: str | None = None,
+    ) -> None:
+        if trace := self.trace.get():
+            trace.finish("upstream" if trace.last else "routing", failure_code(original_exception))
+        elif self.trace_publisher and request_data.get("model"):
+            trace = Trace.begin(self.trace_publisher, user_api_key_dict, request_data)
+            if trace:
+                self.trace.set(trace)
+                trace.finish("admission", failure_code(original_exception))
 
     async def async_post_call_streaming_iterator_hook(
         self, user_api_key_dict: Any, response: Any, request_data: dict[str, Any]
     ) -> Any:
+        trace = self.trace.get()
+        if trace:
+            trace.check_cache(request_data, response)
+
+        async def upstream() -> Any:
+            async for chunk in response:
+                if trace:
+                    trace.upstream_chunk()
+                yield chunk
+            if trace:
+                trace.end_attempt()
+
         truncated = partial(self._truncated, user_api_key_dict, request_data)
-        async for chunk in self.moderation.stream(
-            user_api_key_dict, response, request_data, truncated
-        ):
-            yield chunk
+        try:
+            async for chunk in self.moderation.stream(
+                user_api_key_dict, upstream(), request_data, truncated
+            ):
+                if trace:
+                    trace.released_chunk()
+                    if _filtered(chunk):
+                        trace.finish("output", CONTENT_FILTER)
+                yield chunk
+        except (Exception, asyncio.CancelledError, GeneratorExit) as exc:
+            if trace:
+                trace.finish("stream", failure_code(exc))
+            raise
+        if trace:
+            trace.finish("complete")
 
     async def async_post_call_success_hook(
         self, data: dict[str, Any], user_api_key_dict: Any, response: Any
     ) -> Any:
-        await self.moderation.check_output(user_api_key_dict, data, response)
+        trace = self.trace.get()
+        if trace:
+            trace.check_cache(data, response)
+        try:
+            await self.moderation.check_output(user_api_key_dict, data, response)
+        except (Exception, asyncio.CancelledError) as exc:
+            if trace:
+                trace.finish("output", failure_code(exc))
+            raise
+        if trace:
+            if _filtered(response):
+                trace.finish("output", CONTENT_FILTER)
+            else:
+                trace.finish("complete")
         return response
 
     async def _truncated(
@@ -190,4 +294,11 @@ class GatewayHooks(CustomLogger):
         await self._emit(kwargs)
 
 
-proxy_handler_instance = GatewayHooks()
+def _filtered(response: Any) -> bool:
+    return any(
+        getattr(choice, "finish_reason", None) == CONTENT_FILTER
+        for choice in getattr(response, "choices", None) or ()
+    )
+
+
+proxy_handler_instance = GatewayHooks(trace_publisher=TracePublisher())

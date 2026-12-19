@@ -38,6 +38,7 @@ from portal_worker.content_sink import ContentSink
 from portal_worker.rollup import rollup, run_periodic
 from portal_worker.settings import WorkerSettings
 from portal_worker.settlement import Settler
+from portal_worker.trace_sink import TraceSink
 from portal_worker.usage_archive import archive_usage
 from portal_worker.usage_sink import UsageSink
 
@@ -79,7 +80,7 @@ async def run(settings: WorkerSettings, stop: asyncio.Event | None = None) -> No
     if litellm is None:
         logger.warning("WORKER_LITELLM_BASE_URL not set: expired holds are released, not recovered")
     try:
-        sinks: list[UsageSink | ContentSink | moderation_sink.ModerationSink] = [
+        sinks: list[UsageSink | TraceSink | ContentSink | moderation_sink.ModerationSink] = [
             UsageSink(
                 valkey,
                 ch,
@@ -87,6 +88,7 @@ async def run(settings: WorkerSettings, stop: asyncio.Event | None = None) -> No
                 batch_size=settings.batch_size,
                 **common,
             ),
+            TraceSink(valkey, ch, batch_size=settings.batch_size, **common),
             moderation_sink.ModerationSink(valkey, engine, **common),
         ]
         if settings.content_archive:

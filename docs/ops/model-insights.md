@@ -4,12 +4,24 @@
 
 ## 如何读数
 
-- 数据来自 ClickHouse 在线表 `usage_event FINAL`，覆盖客户组织与内部部门，按原结算键去重。事件从 Valkey 异步入库，最近请求可能稍后才出现。归档后的月份不在查询范围内。
-- 成功率以生成计量事件的调用为分母。带用量的失败或断连请求会计入，鉴权失败、预扣拦截等没有计量事件的请求不会计入。全网关错误率另看[服务监控](monitoring.md)。
+- 计费次数与金额来自 ClickHouse 在线表 `usage_event FINAL`，覆盖客户组织与内部部门，按原结算键去重。事件从 Valkey 异步入库，最近请求可能稍后才出现。归档后的月份不在查询范围内。
+- 计量成功率以生成计量事件的调用为分母。带用量的失败或断连请求会计入，鉴权失败、预扣拦截等没有计量事件的请求不会计入。全网关错误率另看[服务监控](monitoring.md)。
 - 成功的 embedding、rerank 及其异步调用即使没有 Token 数也会送入结算。实际金额由价目表决定。回调丢失时，SpendLogs 须有对应调用类型及明确成功状态，才能恢复零 Token 的按次费用。
 - 输入、输出、缓存读、缓存写、推理五类 Token 互不重叠。渠道成本按整数微元累计，前端与 CSV 换算成元。客户售价、套餐消耗及财务结算查对应账单。
-- 耗时来自 LiteLLM 回调的结束时间减开始时间。流式首包取首个响应分块时间减开始时间，无法区分首包和结束时间时不计入。它不是终端显示首字的耗时。P95 使用各组实际样本计算的近似分位数。无样本不计作 0 毫秒。
+- 计量明细耗时来自 LiteLLM 回调的结束时间减开始时间。流式首包取首个响应分块时间减开始时间，无法区分首包和结束时间时不计入。它不是终端显示首字的耗时。P95 使用各组实际样本计算的近似分位数。无样本不计作 0 毫秒。
 - 调用摘要取调用号 SHA-256 的前 16 位十六进制字符，用于比对。调用号可能重复，摘要不作为交易唯一标识。追账请参阅[用量明细留存与升级](usage-retention.md)。
+
+## 请求与部署尝试
+
+网关将终态写入独立的 Valkey 流 `request_traces`。worker 成功写入 ClickHouse 后确认并删除流消息。查询 `request_trace FINAL` 按事件标识去重。表按事件发生时间设置 6 个月 TTL，ClickHouse 后台合并时清理。历史计量记录无法补出重试和拒绝，不据此回填。
+
+- `kind=request` 表示一次门户令牌请求，按网关生成的 `request_id` 分组。`sequence` 为部署尝试总数，入口拒绝或完整命中缓存可为 0。业务成功率以请求为分母。
+- `kind=attempt` 表示 LiteLLM Router 的一次部署尝试，包含无用量失败。每次都有独立 `attempt_id`，`sequence` 从 1 起。首次部署、同模型组重试、跨组回退分别标记为 `upstream`、`retry`、`fallback`。`model` 保存入口别名，`target_model` 保存本次目标组，`upstream_version` 保存部署配置中的模型名。同一次部署内供应商 SDK 的 HTTP 重发无法单独计数。
+- 已识别主体的早期拒绝记作 `admission`，耗时为空。其他拒绝按来源 IP、实验模型限制、路由、输入审核、预扣分别记作 `source_ip`、`experiment`、`routing`、`input`、`billing`。没有门户主体的鉴权失败、探针和未进入回调的请求不在此范围，查代理或入口监控。
+- 流式部署首包从选择部署算到网关读到首块。请求首包从入口钩子算到审核后放行首块。核查失败时区分 `content_filter`、`client_disconnected`、`timeout` 与上游 HTTP 错误。不要将审核截断或客户端断连视为渠道故障。
+- 成本核对时限定主体和授权范围。客户组织用 `hold_id` 核对，`call_id` 可重复。不得把同一笔费用重复归入每次重试。
+
+观测异步写入，不参与预扣或结算。单个网关进程最多保留 4,096 个待发布任务。进程崩溃、超过此限、Valkey 故障或流裁剪都可能造成缺样。检查 `gw_trace_dropped_total` 和 `stream="request_traces"` 的积压、死信与消费失败指标。完成影子告警、恢复和回退演练之前，仅用这些结果排查故障，保持人工切流。
 
 ## 权限与接口
 
@@ -28,6 +40,6 @@
 
 ## 升级和核查
 
-1. 升级前先暂停分区归档。用新版 worker 执行 `python -m portal_worker migrate-clickhouse`。确认 0011、0012 已应用，`usage_event` 和 `usage_event_archiving` 同时具有 `duration_ms`、`first_byte_ms`、`cost_reported` 三列。
+1. 升级前先暂停分区归档。用新版 worker 执行 `python -m portal_worker migrate-clickhouse`。确认 0016 已创建 `request_trace`，0011、0012 已应用，`usage_event` 和 `usage_event_archiving` 同时具有 `duration_ms`、`first_byte_ms`、`cost_reported` 三列。
 2. 更新 worker、网关插件和门户后恢复归档。历史耗时保持空值。历史成本为零且缺少上游成本记录时，按未报告处理。新记录能区分已定价的零成本和缺报成本。
 3. 用测试环境分别发起流式、非流式和无用量的成功按次请求。对照请求时间、Token 和渠道成本，确认非流式调用不产生首包样本。检查审计日志，并验证无权限用户的两个接口均返回 403。

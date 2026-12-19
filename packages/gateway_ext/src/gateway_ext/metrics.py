@@ -52,3 +52,9 @@ for _stage in Stage:
     MODERATION_SECONDS.labels(_stage.value)
     for _outcome in ("pass", "blocked", "error"):
         MODERATION.labels(_stage.value, _outcome)
+
+
+TRACE_DROPPED = Counter(
+    "gw_trace_dropped_total",
+    "入口请求或部署尝试事件构建失败、待发布队列已满或 Valkey 未确认的次数",
+)
