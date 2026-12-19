@@ -4,7 +4,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
-from gw_domain.catalog import ComplianceLevel, Provider
+from gw_domain.catalog import ComplianceLevel, ModelKind, Provider
 from gw_domain.identity import SubjectType
 from gw_domain.network import MAX_CIDRS, CidrError, normalize_cidrs
 from portal_api.models import DataScope
@@ -642,7 +642,7 @@ class WebConfigOut(BaseModel):
     internal_control_enabled: bool  # 白牌实例为 false：前端不显示内控后台
 
 
-Capability = Literal["chat", "vision", "tools", "reasoning", "json", "embedding", "audio"]
+Capability = Literal["chat", "vision", "tools", "reasoning", "json", "embedding", "audio", "rerank"]
 
 
 class ModelListingIn(BaseModel):
@@ -650,7 +650,7 @@ class ModelListingIn(BaseModel):
     vendor: str = Field(min_length=1, max_length=100)
     description: str = Field(default="", max_length=2000)
     context_tokens: int | None = Field(default=None, gt=0)
-    capabilities: list[Capability] = Field(default_factory=list, max_length=7)
+    capabilities: list[Capability] = Field(default_factory=list, max_length=8)
     hidden: bool = False
     sort_order: int = 0
 
@@ -690,6 +690,9 @@ class SellPriceOut(BaseModel):
 
 
 class MarketplaceModelOut(BaseModel):
+    model_kind: ModelKind | None
+    dimensions: int | None
+    max_documents: int | None
     model: str
     display_name: str
     vendor: str | None
@@ -799,7 +802,19 @@ class KycRevealOut(BaseModel):
 # ---- 渠道（cleanroom/channels.md） ----
 
 
-class ChannelIn(BaseModel):
+class ChannelLimits(BaseModel):
+    rpm: int | None = Field(default=None, ge=1, le=10_000_000, strict=True)
+    tpm: int | None = Field(default=None, ge=1, le=2_000_000_000, strict=True)
+    timeout_seconds: int | None = Field(default=None, ge=1, le=600, strict=True)
+    max_retries: int | None = Field(default=None, ge=0, le=5, strict=True)
+    context_tokens: int | None = Field(default=None, ge=1, le=10_000_000, strict=True)
+    dimensions: int | None = Field(default=None, ge=1, le=65536, strict=True)
+    max_documents: int | None = Field(default=None, ge=1, le=10000, strict=True)
+
+
+class ChannelIn(ChannelLimits):
+    model_config = ConfigDict(extra="forbid")
+    model_kind: ModelKind = ModelKind.LARGE_CHAT
     name: str = Field(min_length=2, max_length=63)
     model: str = Field(min_length=1, max_length=128)
     compliance_level: ComplianceLevel
@@ -812,8 +827,10 @@ class ChannelIn(BaseModel):
     priority: int = Field(default=0, ge=0, le=100)
 
 
-class ChannelPatch(BaseModel):
-    """name、model、compliance_level、provider 不可改（ADR-0018），要换就新建渠道。"""
+class ChannelPatch(ChannelLimits):
+    """名称、对外模型、模型类型、合规等级与供应商不可改。限制项传 null 清除。"""
+
+    model_config = ConfigDict(extra="forbid")
 
     upstream_model: str | None = Field(default=None, min_length=1, max_length=200)
     base_url: str | None = Field(default=None, max_length=500)
@@ -829,6 +846,14 @@ class ChannelSecretIn(BaseModel):
 
 
 class ChannelOut(_Out):
+    model_kind: ModelKind
+    rpm: int | None
+    tpm: int | None
+    timeout_seconds: int | None
+    max_retries: int | None
+    context_tokens: int | None
+    dimensions: int | None
+    max_documents: int | None
     id: uuid.UUID
     name: str
     model: str

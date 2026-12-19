@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { Icon } from '@iconify/vue'
 import { RouterLink } from 'vue-router'
 import { session } from '../auth'
+import { kindLabels, modelPath } from '../modelKinds'
 import { estimate } from '../estimate'
 import { useQuery } from '@tanstack/vue-query'
 
@@ -20,6 +21,7 @@ const CAPABILITIES: Record<string, string> = {
   reasoning: '深度思考',
   json: '结构化输出',
   embedding: '向量',
+  rerank: '重排',
   audio: '语音'
 }
 
@@ -90,7 +92,7 @@ function reset() {
   vendor.value = '全部'
 }
 const quoted = computed(() =>
-  models.value.map((m) => ({ m, amount: estimate(m.price, inputs.value, outputs.value) }))
+  models.value.map((m) => ({ m, amount: estimate(m.price, inputs.value, m.capabilities.some(c => ['embedding', 'rerank'].includes(c)) ? 0 : outputs.value) }))
 )
 </script>
 
@@ -221,8 +223,11 @@ const quoted = computed(() =>
           <button type="button" class="copy" :title="'复制模型名 ' + m.model" @click="copy(m.model)">
             模型 ID · {{ m.model }} <Icon icon="lucide:copy" />
           </button>
+          <small v-if="m.model_kind">{{ kindLabels[m.model_kind] }} · {{ modelPath(m.model_kind) }}</small>
           <p v-if="m.description">{{ m.description }}</p>
           <div class="flex flex-wrap gap-2">
+            <STag v-if="m.dimensions" size="sm" variant="outline" :content="m.dimensions + ' 维'" />
+            <STag v-if="m.max_documents" size="sm" variant="outline" :content="'最多 ' + m.max_documents + ' 篇文档'" />
             <STag v-if="m.exclusive" color="primary" size="sm" content="专属价" />
             <STag v-for="c in m.capabilities" :key="c" size="sm" variant="soft" :content="CAPABILITIES[c] ?? c" />
             <STag

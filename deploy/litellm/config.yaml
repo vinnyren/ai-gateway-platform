@@ -10,6 +10,8 @@ model_list:
     model_info:
       access_groups: ["gw-public"]
 
+router_settings:
+  enable_pre_call_checks: true
 litellm_settings:
   # 部门硬预算超限返回 429（LiteLLM 新版默认 422；客户端按 429 退避，方案 5.4）
   budget_exceeded_status_code: 429

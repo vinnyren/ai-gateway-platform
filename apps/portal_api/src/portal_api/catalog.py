@@ -5,12 +5,12 @@
 
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from gw_domain.price_book import PriceBook, rule_to_spec
 from portal_api.api.schemas import MarketplaceModelOut, MarketplaceOut, SellPriceOut
-from portal_api.models import ModelListing
+from portal_api.models import Channel, ChannelStatus, ModelListing
 from portal_api.price_book import latest
 
 
@@ -23,6 +23,19 @@ async def marketplace(
         return MarketplaceOut(price_version=None, price_tier=tier, models=[])
     book = PriceBook.parse(row.content)
     listings = {item.model: item for item in await session.scalars(select(ModelListing))}
+    # 仅公开接口参数，避免读取密钥、渠道地址等内部字段。同一组的上限取最小值。
+    query = (
+        select(
+            Channel.model,
+            Channel.model_kind,
+            func.min(Channel.context_tokens).label("context_tokens"),
+            func.min(Channel.dimensions).label("dimensions"),
+            func.min(Channel.max_documents).label("max_documents"),
+        )
+        .where(Channel.status == ChannelStatus.ACTIVE)
+        .group_by(Channel.model, Channel.model_kind)
+    )
+    groups = {r.model: r for r in await session.execute(query)}
     org = str(org_id) if org_id is not None else None
     exclusive = book.exclusive.get(org, {}) if org is not None else {}
     entries: list[tuple[int, str, MarketplaceModelOut]] = []
@@ -33,6 +46,18 @@ async def marketplace(
         rule = book.sell_rule(model, tier, org)
         if rule is None:
             continue
+        group = groups.get(model)
+        caps = list(listing.capabilities) if listing else []
+        context = listing.context_tokens if listing else None
+        if group is not None:
+            mode = group.model_kind.mode
+            if mode == "chat":
+                caps = list(
+                    dict.fromkeys(["chat", *(c for c in caps if c not in ("rerank", "embedding"))])
+                )
+            else:
+                caps = [mode]
+            context = group.context_tokens or context
         spec = rule_to_spec(rule)
         spec.pop("currency")
         entries.append(
@@ -44,8 +69,11 @@ async def marketplace(
                     display_name=listing.display_name if listing else model,
                     vendor=listing.vendor if listing else None,
                     description=listing.description if listing else "",
-                    context_tokens=listing.context_tokens if listing else None,
-                    capabilities=list(listing.capabilities) if listing else [],
+                    model_kind=group.model_kind if group else None,
+                    dimensions=group.dimensions if group else None,
+                    max_documents=group.max_documents if group else None,
+                    context_tokens=context,
+                    capabilities=caps,
                     price=SellPriceOut.model_validate(spec),
                     exclusive=model in exclusive,
                 ),

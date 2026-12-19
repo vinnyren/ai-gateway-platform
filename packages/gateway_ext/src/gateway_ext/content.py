@@ -63,6 +63,14 @@ def build_content_record(
         return None
 
     end_time = payload.get("endTime")
+    request = payload.get("messages")
+    if payload.get("call_type") in ("rerank", "arerank") and "documents" in kwargs:
+        # 1.113.3 的 messages 仅含 query。按白名单补齐候选文档，禁止写入凭证或头。
+        request = {
+            key: kwargs[key]
+            for key in ("query", "documents", "top_n", "instruction")
+            if key in kwargs
+        }
     record = ContentRecord(
         call_id=str(kwargs.get("litellm_call_id") or payload["id"]),
         principal_kind=kind,
@@ -77,7 +85,7 @@ def build_content_record(
             if isinstance(end_time, int | float)
             else datetime.now(UTC)
         ),
-        request=payload.get("messages"),
+        request=request,
         response=payload.get("response") or None,
         error=payload.get("error_str"),
     )

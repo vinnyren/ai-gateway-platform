@@ -11,15 +11,15 @@
 - 来源 IP 白名单（gateway_ext.source_ip，方案 5.17）：令牌绑定的网段之外的调用方最先拒绝
 """
 
-import json
 import logging
 from datetime import UTC, datetime
 from functools import partial
 from typing import Any
 
+from fastapi import APIRouter
 from litellm.integrations.custom_logger import CustomLogger
 
-from gateway_ext import experiment, source_ip
+from gateway_ext import experiment, routing, source_ip
 from gateway_ext.billing import BILLING_FIELD, Reserver
 from gateway_ext.content import MAX_BYTES, build_content_record, mark_retention
 from gateway_ext.moderation import CONTENT_FILTER, ModerationGate
@@ -27,25 +27,11 @@ from gateway_ext.publisher import ContentPublisher, UsagePublisher
 from gateway_ext.usage import build_usage_event, token_principal
 from gw_contracts import metrics
 from gw_contracts.events import ContentRecord, UsageEvent, UsageSource, UsageTokens
-from gw_domain.moderation import estimate_tokens
 
 logger = logging.getLogger("gateway_ext.hooks")
 
 # LiteLLM 导入本模块即挂载回调：此时开启指标端口（GW_METRICS_PORT，未设置则不开）
 metrics.serve()
-
-
-def _count_tokens(model: str, *, messages: Any = None, text: str | None = None) -> int:
-    """LiteLLM 本地分词器计数；失败时按字符粗估（宁多勿少）。"""
-    try:
-        import litellm
-
-        if messages is not None:
-            return int(litellm.token_counter(model=model, messages=messages))
-        return int(litellm.token_counter(model=model, text=text or ""))
-    except Exception:
-        raw = text if messages is None else json.dumps(messages, ensure_ascii=False, default=str)
-        return estimate_tokens(raw or "")
 
 
 class GatewayHooks(CustomLogger):
@@ -61,6 +47,16 @@ class GatewayHooks(CustomLogger):
         self.content_publisher = content_publisher or ContentPublisher()
         self.reserver = reserver or Reserver()
         self.moderation = moderation or ModerationGate()
+
+        self.proxy: Any = None
+
+    async def async_setup_proxy(self) -> APIRouter:
+        # 仅完整代理镜像安装了原生端点的依赖。这里复用其鉴权、分发、回调和异常处理。
+        from litellm.proxy import proxy_server
+        from litellm.proxy.rerank_endpoints.endpoints import rerank
+
+        self.proxy = proxy_server
+        return routing.rank_aliases(rerank)
 
     async def _emit(self, kwargs: dict[str, Any]) -> None:
         event = build_usage_event(kwargs)
@@ -81,9 +77,14 @@ class GatewayHooks(CustomLogger):
     ) -> dict[str, Any]:
         source_ip.check(user_api_key_dict, data)  # 最先：来源 IP 不在令牌白名单内直接拒绝
         experiment.check(user_api_key_dict, data)  # 被拒的请求不审核、不预扣
+        router = self.proxy.llm_router if self.proxy else None
+        input_only = routing.check_request(router, data, call_type)
         mark_retention(user_api_key_dict, data)
         await self.moderation.check_input(user_api_key_dict, data)  # 先审核：被拒的请求不预扣
-        await self.reserver.reserve(user_api_key_dict, data)
+        if input_only:
+            await self.reserver.reserve(user_api_key_dict, data, input_only=True)
+        else:
+            await self.reserver.reserve(user_api_key_dict, data)
         return data
 
     async def async_post_call_streaming_iterator_hook(
@@ -127,8 +128,10 @@ class GatewayHooks(CustomLogger):
         now = datetime.now(UTC)
         try:
             usage = UsageTokens(
-                input_tokens=_count_tokens(model, messages=request_data.get("messages") or []),
-                output_tokens=_count_tokens(model, text=output),
+                input_tokens=routing.count_tokens(
+                    model, messages=request_data.get("messages") or []
+                ),
+                output_tokens=routing.count_tokens(model, text=output),
             )
             version = stash.get("price_version")
             await self.publisher.publish(

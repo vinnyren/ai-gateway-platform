@@ -105,17 +105,21 @@ class Reserver:
             self._lag_checked = now
         return self._lag_ok
 
-    async def reserve(self, user_api_key_dict: Any, data: dict[str, Any]) -> None:
+    async def reserve(
+        self, user_api_key_dict: Any, data: dict[str, Any], *, input_only: bool = False
+    ) -> None:
         """客户组织令牌预扣；其他令牌直接返回。预扣失败时抛 ProxyException。"""
         try:
-            outcome = await self._reserve(user_api_key_dict, data)
+            outcome = await self._reserve(user_api_key_dict, data, input_only=input_only)
         except ProxyException as exc:
             RESERVE.labels(str(exc.type)).inc()
             raise
         if outcome is not None:
             RESERVE.labels(outcome).inc()
 
-    async def _reserve(self, user_api_key_dict: Any, data: dict[str, Any]) -> str | None:
+    async def _reserve(
+        self, user_api_key_dict: Any, data: dict[str, Any], *, input_only: bool
+    ) -> str | None:
         """返回放行结果（ok / plan）；不是客户组织令牌时返回 None。"""
         for field in _METADATA_FIELDS:
             metadata = data.get(field)
@@ -147,7 +151,7 @@ class Reserver:
         if rule is None:
             raise _reject(404, "model_not_found", f"模型 {model} 未上架")
 
-        prompt_bytes, max_output = _prompt_bytes(data), self._max_output(data)
+        prompt_bytes, max_output = _prompt_bytes(data), 0 if input_only else self._max_output(data)
         amount = reserve_amount(rule, prompt_bytes, max_output)
         hold_id = uuid.uuid4().hex
         request = HoldRequest(
@@ -208,7 +212,21 @@ class Reserver:
 
 def _prompt_bytes(data: dict[str, Any]) -> int:
     """输入上界：请求正文（messages / input / prompt 等）序列化后的 UTF-8 字节数。"""
-    body = {k: data[k] for k in ("messages", "input", "prompt", "system", "tools") if k in data}
+    body = {
+        k: data[k]
+        for k in (
+            "messages",
+            "input",
+            "prompt",
+            "system",
+            "tools",
+            "query",
+            "documents",
+            "instruction",
+            "instructions",
+        )
+        if k in data
+    }
     return len(json.dumps(body, ensure_ascii=False, default=str).encode())
 
 

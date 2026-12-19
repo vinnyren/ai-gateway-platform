@@ -19,6 +19,7 @@ const CAPABILITIES: Record<Capability, string> = {
   reasoning: '深度思考',
   json: '结构化输出',
   embedding: '向量',
+  rerank: '重排',
   audio: '语音'
 }
 
@@ -59,7 +60,10 @@ function prepare(row: Row) {
   })
 }
 function toggleCap(c: Capability, on: boolean | 'indeterminate') {
-  form.capabilities = on === true ? [...form.capabilities, c] : form.capabilities.filter(x => x !== c)
+  const retrieval = (value: Capability) => value === 'embedding' || value === 'rerank'
+  if (on !== true) form.capabilities = form.capabilities.filter(x => x !== c)
+  else if (retrieval(c)) form.capabilities = [c]
+  else form.capabilities = [...form.capabilities.filter(x => !retrieval(x)), c]
 }
 async function save(row: Row) {
   await unwrap(
@@ -135,6 +139,7 @@ const columns = [
             <label class="flex flex-col gap-1 text-sm">厂商<SInput v-model="form.vendor" :maxlength="100" /></label>
             <label class="flex flex-col gap-1 text-sm">简介<STextarea v-model="form.description" :maxlength="2000" :autosize="{ minRows: 2, maxRows: 6 }" /></label>
             <label class="flex flex-col gap-1 text-sm">上下文长度（token）<SInputNumber v-model="form.context_tokens" :min="1" /></label>
+            <p class="text-xs text-muted-foreground">向量和重排需单独上架。模型已有启用渠道时，广场优先展示渠道的接口类型与调用上限。</p>
             <div class="flex flex-wrap gap-3 text-sm">
               <SCheckbox
                 v-for="(label, c) in CAPABILITIES"

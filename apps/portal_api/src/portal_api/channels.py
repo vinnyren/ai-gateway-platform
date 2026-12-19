@@ -17,16 +17,18 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from cryptography.exceptions import InvalidTag
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from gw_contracts.clickhouse import ClickHouse
 from gw_contracts.content_archive import ContentArchiveError, KeyRing
 from gw_contracts.litellm_admin import Deployment, LiteLLMAdmin, LiteLLMAdminError
 from gw_domain.catalog import (
+    ChannelRuleError,
     ComplianceLevel,
     Provider,
     access_group,
+    check_protocol,
     litellm_cost_fields,
     litellm_model,
 )
@@ -80,7 +82,13 @@ def check_base_url(url: str | None, level: ComplianceLevel, *, prod: bool) -> No
     """生产环境的外部渠道只能走 https；内部实验渠道指向集群内服务（CLIProxyAPI），允许 http。"""
     if url is None:
         return
-    parts = urlsplit(url)
+    try:
+        parts = urlsplit(url)
+        _ = parts.port
+    except ValueError as exc:
+        raise ChannelError(422, "上游地址格式错误") from exc
+    if parts.query or parts.fragment or any(c.isspace() for c in url):
+        raise ChannelError(422, "上游地址不能包含空白、查询参数或片段")
     if parts.scheme not in ("https", "http") or not parts.hostname:
         raise ChannelError(422, "base_url must be an absolute http(s) URL")
     if parts.username or parts.password:
@@ -89,11 +97,47 @@ def check_base_url(url: str | None, level: ComplianceLevel, *, prod: bool) -> No
         raise ChannelError(422, "base_url must use https")
 
 
+async def validate_route(session: AsyncSession, channel: Channel) -> None:
+    """同名部署共享调用协议和向量维度。按模型名串行，覆盖并发创建首条渠道的情况。"""
+    if channel.status is ChannelStatus.ARCHIVED:
+        return
+    check_protocol(
+        channel.model_kind,
+        channel.provider,
+        channel.base_url,
+        channel.dimensions,
+        channel.max_documents,
+    )
+    with session.no_autoflush:
+        await session.execute(select(func.pg_advisory_xact_lock(func.hashtext(channel.model))))
+        peer = await session.scalar(
+            select(Channel.id)
+            .where(
+                Channel.model == channel.model,
+                Channel.id != channel.id,
+                Channel.status != ChannelStatus.ARCHIVED,
+                (Channel.model_kind != channel.model_kind)
+                | Channel.dimensions.is_distinct_from(channel.dimensions),
+            )
+            .limit(1)
+        )
+    if peer is not None:
+        raise ChannelRuleError("同一对外模型名的非归档渠道必须使用相同的模型类型和向量维度")
+
+
 def state(channel: Channel) -> dict[str, Any]:
     """审计与接口用的快照：不含任何凭证材料。"""
     return {
         "name": channel.name,
         "model": channel.model,
+        "model_kind": channel.model_kind.value,
+        "rpm": channel.rpm,
+        "tpm": channel.tpm,
+        "timeout_seconds": channel.timeout_seconds,
+        "max_retries": channel.max_retries,
+        "context_tokens": channel.context_tokens,
+        "dimensions": channel.dimensions,
+        "max_documents": channel.max_documents,
         "compliance_level": channel.compliance_level.value,
         "provider": channel.provider.value,
         "upstream_model": channel.upstream_model,
@@ -112,6 +156,14 @@ def desired_deployment(channel: Channel, secret: str | None, cost: PriceRule | N
         # LiteLLM 的 order 从 1 起、小者优先；门户 priority 从 0 起
         "order": channel.priority + 1,
     }
+    for key, value in {
+        "rpm": channel.rpm,
+        "tpm": channel.tpm,
+        "timeout": channel.timeout_seconds,
+        "max_retries": channel.max_retries,
+    }.items():
+        if value is not None:
+            params[key] = value
     if secret is not None:
         params["api_key"] = secret
     if channel.base_url is not None:
@@ -126,6 +178,18 @@ def desired_deployment(channel: Channel, secret: str | None, cost: PriceRule | N
             # 按合规等级写死（ADR-0018），没有任何输入能改变它
             "access_groups": [access_group(channel.compliance_level)],
             COMPLIANCE_FIELD: channel.compliance_level.value,
+            "mode": channel.model_kind.mode,
+            "gw_model_kind": channel.model_kind.value,
+            # 不传空值。清除旧值时投影器删除重建，避免 /model/update 的合并语义。
+            **{
+                key: limit
+                for key, limit in {
+                    "gw_context_tokens": channel.context_tokens,
+                    "gw_dimensions": channel.dimensions,
+                    "gw_max_documents": channel.max_documents,
+                }.items()
+                if limit is not None
+            },
         },
     )
 
@@ -158,7 +222,12 @@ async def project(
                 await admin.ensure_deployment(desired_deployment(channel, secret, cost))
             else:
                 await admin.delete_deployment(channel.name)
-        except (LiteLLMAdminError, ChannelError) as exc:
+        except LiteLLMAdminError as exc:
+            # LiteLLM 校验错误可能回显整个部署（含密钥）。不保存、回传上游响应体。
+            reason = f"HTTP {exc.status}" if exc.status else "连接失败"
+            channel.projection_error = f"LiteLLM 渠道同步失败（{reason}），请检查配置与网关日志"
+            return channel.projection_error
+        except ChannelError as exc:
             channel.projection_error = str(exc)[:1000]
             return channel.projection_error
         channel.projected_at = datetime.now(UTC)

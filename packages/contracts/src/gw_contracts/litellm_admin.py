@@ -47,6 +47,10 @@ def hash_key(plaintext: str) -> str:
 _CLEARABLE_PARAMS = frozenset(
     {
         "api_base",
+        "rpm",
+        "tpm",
+        "timeout",
+        "max_retries",
         "input_cost_per_token",
         "output_cost_per_token",
         "cache_read_input_token_cost",
@@ -251,7 +255,12 @@ class LiteLLMAdmin:
         if current is not None:
             params = current.get("litellm_params") or {}
             stale = {k for k in _CLEARABLE_PARAMS if params.get(k) is not None}
-            if stale - set(desired.litellm_params):
+            info = current.get("model_info") or {}
+            clear_info = any(
+                info.get(k) is not None and k not in desired.model_info
+                for k in ("gw_context_tokens", "gw_dimensions", "gw_max_documents")
+            )
+            if clear_info or stale - set(desired.litellm_params):
                 await self.delete_deployment(desired.model_id)
                 current = None
         if current is None:

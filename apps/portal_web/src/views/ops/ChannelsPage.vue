@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** 渠道：上游供应商账号与路由权重（ADR-0018）。名称、模型、合规等级、供应商建后不可改。 */
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 
 import { api, errorText, unwrap } from '../../api/client'
@@ -8,6 +8,8 @@ import type { Schemas } from '../../api/client'
 import { formatTime } from '../../format'
 import ActionDialog from '../../staff/ActionDialog.vue'
 import { staffStatus, statusColor } from '../../staff/labels'
+import { customBase, exampleRequest, kindLabels, limits, modelPath, providers } from '../../modelKinds'
+import ChannelLimits from './ChannelLimits.vue'
 import { plans } from './probe'
 import { useStaff } from '../../staff/perms'
 
@@ -15,16 +17,31 @@ type Channel = Schemas['ChannelOut']
 type Provider = Schemas['Provider']
 type Level = Schemas['ComplianceLevel']
 
-const PROVIDERS: Provider[] = ['openai', 'anthropic', 'gemini', 'vertex_ai', 'bedrock', 'deepseek', 'dashscope', 'volcengine', 'zai', 'moonshot', 'openai_compatible']
+type Kind = Schemas['ModelKind']
+const kinds = Object.entries(kindLabels).map(([value, label]) => ({ value, label }))
+const kind = ref<Kind | ''>('')
+const sample = ref<Channel | null>(null)
+const copied = ref('')
+async function copyRequest(c: Channel) {
+  try {
+    await navigator.clipboard.writeText(exampleRequest(c))
+    copied.value = '已复制'
+  } catch {
+    copied.value = '请手动复制命令'
+  }
+}
 const LEVELS: Record<Level, string> = { official: '官方 API', domestic_subscription: '国内订阅', internal_experiment: '内部实验' }
 
 const queryClient = useQueryClient()
 const { can } = useStaff()
 const channels = useQuery({ queryKey: ['channels'], queryFn: () => unwrap(api.GET('/api/v1/channels')) })
-const refresh = () => queryClient.invalidateQueries({ queryKey: ['channels'] })
+const refresh = () => Promise.all(['channels', 'marketplace'].map(key =>
+  queryClient.invalidateQueries({ queryKey: [key] })
+))
 const filter = ref('')
 const rows = computed(() =>
-  (channels.data.value ?? []).filter(c => !filter.value.trim() || c.name.includes(filter.value.trim()) || c.model.includes(filter.value.trim()))
+  (channels.data.value ?? []).filter(c => !kind.value || c.model_kind === kind.value)
+    .filter(c => !filter.value.trim() || c.name.includes(filter.value.trim()) || c.model.includes(filter.value.trim()))
 )
 
 const health = ref<Record<string, Schemas['ChannelHealthOut'] | string>>({})
@@ -51,6 +68,8 @@ const levelItems = computed(() =>
 const create = reactive({
   name: '',
   model: '',
+  model_kind: 'large_chat' as Kind,
+  limits: limits(),
   provider: 'openai' as Provider,
   compliance_level: 'official' as Level,
   upstream_model: '',
@@ -59,8 +78,18 @@ const create = reactive({
   weight: 1 as number | null,
   priority: 0 as number | null
 })
+watch(() => create.model_kind, value => {
+  const allowed = providers(value)
+  if (!allowed.includes(create.provider)) create.provider = allowed[0]
+  create.limits.dimensions = null
+  create.limits.max_documents = null
+})
+watch(() => create.provider, provider => {
+  if (!['openai', 'openai_compatible'].includes(provider)) create.limits.dimensions = null
+})
 function preset(plan: typeof plans[number]) {
   Object.assign(create, {
+    limits: limits(), model_kind: plan.name === 'ernie-light' ? 'small_chat' : 'large_chat',
     name: plan.name, model: 'exp/' + plan.name, provider: 'openai_compatible', secret: '',
     compliance_level: 'internal_experiment', upstream_model: plan.model,
     base_url: plan.platform === 'ARK'
@@ -74,6 +103,8 @@ async function createChannel() {
       body: {
         name: create.name.trim(),
         model: create.model.trim(),
+        model_kind: create.model_kind,
+        ...create.limits,
         provider: create.provider,
         compliance_level: create.compliance_level,
         upstream_model: create.upstream_model.trim(),
@@ -88,9 +119,9 @@ async function createChannel() {
   await refresh()
 }
 
-const edit = reactive({ upstream_model: '', base_url: '', weight: 1 as number | null, priority: 0 as number | null })
+const edit = reactive({ limits: limits(), upstream_model: '', base_url: '', weight: 1 as number | null, priority: 0 as number | null })
 function prepare(c: Channel) {
-  Object.assign(edit, { upstream_model: c.upstream_model, base_url: c.base_url ?? '', weight: c.weight, priority: c.priority })
+  Object.assign(edit, { limits: limits(c), upstream_model: c.upstream_model, base_url: c.base_url ?? '', weight: c.weight, priority: c.priority })
 }
 async function patch(c: Channel, body: Partial<Schemas['ChannelPatch']>) {
   await unwrap(api.PATCH('/api/v1/channels/{channel_id}', { params: { path: { channel_id: c.id } }, body: { clear_base_url: false, ...body } }))
@@ -99,6 +130,7 @@ async function patch(c: Channel, body: Partial<Schemas['ChannelPatch']>) {
 const saveEdit = (c: Channel, note: string) =>
   patch(c, {
     upstream_model: edit.upstream_model.trim(),
+    ...edit.limits,
     weight: edit.weight,
     priority: edit.priority,
     ...(edit.base_url.trim() ? { base_url: edit.base_url.trim() } : { clear_base_url: c.base_url !== null }),
@@ -135,8 +167,8 @@ const columns = [
         variant="solid"
         :field="null"
         confirm-text="创建"
-        description="名称、对外模型名、供应商、合规等级创建后不可修改。"
-        :ready="create.name.trim().length >= 2 && create.model.trim() !== '' && create.upstream_model.trim() !== ''"
+        description="名称、对外模型名、模型类型、供应商和合规等级创建后不可修改。"
+        :ready="create.name.trim().length >= 2 && create.model.trim() !== '' && create.upstream_model.trim() !== '' && (!customBase(create.provider) || !!create.base_url.trim())"
         @open="create.secret = ''"
         :action="createChannel"
       >
@@ -147,23 +179,44 @@ const columns = [
         <div class="grid grid-cols-2 gap-3">
           <label class="flex flex-col gap-1 text-sm">名称<SInput v-model="create.name" :maxlength="63" /></label>
           <label class="flex flex-col gap-1 text-sm">对外模型名<SInput v-model="create.model" :maxlength="128" /></label>
-          <label class="flex flex-col gap-1 text-sm">供应商<SSelect v-model="create.provider" :items="PROVIDERS.map(p => ({ label: p, value: p }))" /></label>
+          <label class="flex flex-col gap-1 text-sm">模型类型<SSelect v-model="create.model_kind" :items="kinds" /></label>
+          <div class="self-center text-sm">
+            <span>请求接口</span>
+            <code class="block">{{ modelPath(create.model_kind) }}</code>
+          </div>
+          <label class="flex flex-col gap-1 text-sm">供应商<SSelect v-model="create.provider" :items="providers(create.model_kind).map(p => ({ label: p, value: p }))" /></label>
           <label class="flex flex-col gap-1 text-sm">合规等级<SSelect v-model="create.compliance_level" :items="levelItems" /></label>
           <label class="flex flex-col gap-1 text-sm">上游模型名<SInput v-model="create.upstream_model" :maxlength="200" /></label>
-          <label class="flex flex-col gap-1 text-sm">Base URL（选填）<SInput v-model="create.base_url" :maxlength="500" /></label>
+          <label class="flex flex-col gap-1 text-sm">Base URL（{{ customBase(create.provider) ? '必填' : '选填' }}）<SInput v-model="create.base_url" :maxlength="500" /></label>
           <label class="flex flex-col gap-1 text-sm">权重<SInputNumber v-model="create.weight" :min="1" :max="1000" /></label>
           <label class="flex flex-col gap-1 text-sm">优先级<SInputNumber v-model="create.priority" :min="0" :max="100" /></label>
         </div>
+        <ChannelLimits v-model="create.limits" :kind="create.model_kind" :provider="create.provider" />
         <label class="flex flex-col gap-1 text-sm">API 密钥（选填，可稍后设置）<SInput v-model="create.secret" type="password" autocomplete="off" /></label>
       </ActionDialog>
     </div>
-    <SInput v-model="filter" placeholder="按名称或模型筛选" class="w-64" aria-label="筛选" clearable />
+    <div class="flex flex-wrap gap-2">
+      <SInput v-model="filter" placeholder="按名称或模型筛选" class="w-64" aria-label="筛选" clearable />
+      <SSelect v-model="kind" aria-label="模型类型" :items="[{ label: '全部类型', value: '' }, ...kinds]" class="w-40" />
+    </div>
+    <SDialog :open="!!sample" title="调用示例" @update:open="(v: boolean) => { if (!v) sample = null }">
+      <div v-if="sample" class="flex flex-col gap-3 text-sm">
+        <p>{{ kindLabels[sample.model_kind] }} · {{ sample.model }}</p>
+        <p>将 GATEWAY_URL 设为网关根地址（不含 /v1），GATEWAY_TOKEN 设为授权令牌。执行命令会产生真实调用，渠道按权重选择。</p>
+        <p v-if="sample.model_kind === 'rerank'">重排也支持 /v1/rank。仅提交文本数组。</p>
+        <pre class="max-w-2xl whitespace-pre-wrap break-all">{{ exampleRequest(sample) }}</pre>
+        <SButton size="sm" @click="copyRequest(sample)">{{ copied || '复制命令' }}</SButton>
+      </div>
+    </SDialog>
     <SAlert v-if="channels.isError.value" color="destructive" :description="errorText(channels.error.value)" />
     <STable :columns="columns" :data="rows" :row-key="(row: Channel) => row.id" :multiple="false">
       <template #name="{ row }">
         <div class="flex flex-col">
           <span>{{ row.name }} <STag size="xs" variant="outline" :content="LEVELS[row.compliance_level as Level] ?? row.compliance_level" /></span>
           <span class="text-xs text-muted-foreground">对外 {{ row.model }}</span>
+          <span class="text-xs">{{ kindLabels[row.model_kind as Kind] }} · {{ modelPath(row.model_kind) }}</span>
+          <span v-if="row.dimensions" class="text-xs">{{ row.dimensions }} 维</span>
+          <span v-if="row.max_documents" class="text-xs">最多 {{ row.max_documents }} 篇文档</span>
         </div>
       </template>
       <template #provider="{ row }">
@@ -173,7 +226,12 @@ const columns = [
           <span v-if="!row.has_secret" class="text-xs text-warning">未设置密钥</span>
         </div>
       </template>
-      <template #weight="{ row }">{{ row.weight }} / {{ row.priority }}</template>
+      <template #weight="{ row }">
+        {{ row.weight }} / {{ row.priority }}
+        <div v-if="row.rpm || row.tpm" class="text-xs text-muted-foreground">{{ row.rpm ?? '默认' }} RPM · {{ row.tpm ?? '默认' }} TPM</div>
+        <div v-if="row.timeout_seconds || row.max_retries != null" class="text-xs text-muted-foreground">超时 {{ row.timeout_seconds ? row.timeout_seconds + ' 秒' : '默认' }} · 重试 {{ row.max_retries ?? '默认' }}</div>
+        <div v-if="row.context_tokens" class="text-xs text-muted-foreground">上下文 {{ row.context_tokens }} token</div>
+      </template>
       <template #status="{ row }">
         <STag size="sm" variant="soft" :color="statusColor(row.status)" :content="staffStatus(row.status)" />
         <div v-if="health[row.id]" class="text-xs">
@@ -191,20 +249,23 @@ const columns = [
       <template #id="{ row }">
         <div class="flex flex-wrap gap-1">
           <SButton size="sm" variant="ghost" @click="checkHealth(row)">健康</SButton>
+          <SButton v-if="row.status === 'active'" size="sm" variant="ghost" @click="sample = row; copied = ''">调用示例</SButton>
           <template v-if="manageable(row) && row.status !== 'archived'">
             <ActionDialog
               label="编辑"
               variant="ghost"
               field="备注"
               optional
-              :ready="edit.upstream_model.trim() !== ''"
+              :ready="edit.upstream_model.trim() !== '' && (!customBase(row.provider) || !!edit.base_url.trim())"
               :action="(n: string) => saveEdit(row, n)"
               @open="prepare(row)"
             >
+              <p class="text-sm">{{ row.model }} · {{ kindLabels[row.model_kind as Kind] }} · {{ row.provider }}</p>
               <label class="flex flex-col gap-1 text-sm">上游模型名<SInput v-model="edit.upstream_model" :maxlength="200" /></label>
-              <label class="flex flex-col gap-1 text-sm">Base URL（留空则清除）<SInput v-model="edit.base_url" :maxlength="500" /></label>
+              <label class="flex flex-col gap-1 text-sm">Base URL（{{ customBase(row.provider) ? '必填' : '留空则清除' }}）<SInput v-model="edit.base_url" :maxlength="500" /></label>
               <label class="flex flex-col gap-1 text-sm">权重<SInputNumber v-model="edit.weight" :min="1" :max="1000" /></label>
               <label class="flex flex-col gap-1 text-sm">优先级<SInputNumber v-model="edit.priority" :min="0" :max="100" /></label>
+              <ChannelLimits v-model="edit.limits" :kind="row.model_kind" :provider="row.provider" />
             </ActionDialog>
             <ActionDialog
               label="设置密钥"

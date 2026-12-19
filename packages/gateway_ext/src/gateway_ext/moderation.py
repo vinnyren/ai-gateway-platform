@@ -80,7 +80,16 @@ def request_text(data: dict[str, Any]) -> str:
                 if field in value:
                     collect(value[field])
 
-    for field in ("messages", "prompt", "input", "system"):
+    for field in (
+        "messages",
+        "prompt",
+        "input",
+        "system",
+        "query",
+        "documents",
+        "instruction",
+        "instructions",
+    ):
         if field in data:
             collect(data[field])
     return "\n".join(parts)

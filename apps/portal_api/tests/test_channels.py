@@ -155,6 +155,8 @@ async def test_create_projects_deployment_without_echoing_secret(
         "id": "ds-official",
         "access_groups": ["gw-public"],
         "gw_compliance_level": "official",
+        "mode": "chat",
+        "gw_model_kind": "large_chat",
     }
 
     # 库里只有密文；审计快照只记「已设置」
@@ -466,3 +468,94 @@ async def test_experiment_guard(
     assert len(logs) == 1 and after is not None
     violations = after["violations"]
     assert isinstance(violations, list) and len(violations) == 3
+
+
+@pytest.mark.parametrize(
+    ("kind", "provider", "mode", "extra"),
+    [
+        ("small_chat", "deepseek", "chat", {}),
+        ("embedding", "openai_compatible", "embedding", {"dimensions": 1024}),
+        ("rerank", "hosted_vllm", "rerank", {"max_documents": 32}),
+    ],
+)
+async def test_protocol_limits_and_marketplace(
+    client: httpx.AsyncClient,
+    litellm: FakeLiteLLM,
+    staff: dict[str, dict[str, str]],
+    kind: str,
+    provider: str,
+    mode: str,
+    extra: dict[str, int],
+) -> None:
+    endpoint = "/api/v1/channels"
+    body = _official(
+        model_kind=kind,
+        provider=provider,
+        base_url="https://service.invalid/v1",
+        rpm=240,
+        tpm=120000,
+        max_retries=0,
+        timeout_seconds=45,
+        context_tokens=8192,
+        **extra,
+    )
+    r = await client.post(endpoint, json=body, headers=staff["ops"])
+    assert r.status_code == 201, r.text
+    assert r.json()["model_kind"] == kind and SECRET not in r.text
+    projected = litellm.deployments[body["name"]]
+    params = projected["litellm_params"]
+    assert (params["rpm"], params["tpm"], params["timeout"], params["max_retries"]) == (
+        240,
+        120000,
+        45,
+        0,
+    )
+    info = projected["model_info"]
+    assert (info["mode"], info["gw_model_kind"], info["gw_context_tokens"]) == (mode, kind, 8192)
+    for key, value in extra.items():
+        assert info["gw_" + key] == value
+    await _publish(client, staff, _book(None))
+    market = await client.get("/api/v1/marketplace")
+    model = market.json()["models"][0]
+    assert model["model_kind"] == kind and model["capabilities"] == [mode]
+    assert model["context_tokens"] == 8192 and "service.invalid" not in market.text
+    url = endpoint + "/" + r.json()["id"]
+    updated = await client.patch(
+        url, json={"max_retries": None, "context_tokens": None}, headers=staff["ops"]
+    )
+    assert updated.status_code == 200 and updated.json()["rpm"] == 240
+    assert litellm.deployment_calls[-2:] == ["/model/delete", "/model/new"]
+    current = litellm.deployments[body["name"]]
+    assert "max_retries" not in current["litellm_params"]
+    assert "gw_context_tokens" not in current["model_info"]
+    assert (
+        await client.patch(url, json={"model_kind": "large_chat"}, headers=staff["ops"])
+    ).status_code == 422
+
+
+async def test_channel_alias_and_protocol_guardrails(
+    client: httpx.AsyncClient, staff: dict[str, dict[str, str]]
+) -> None:
+    endpoint = "/api/v1/channels"
+    ops = staff["ops"]
+    body = _official(provider="openai", model_kind="embedding", dimensions=768)
+    r = await client.post(endpoint, json=body, headers=ops)
+    assert r.status_code == 201
+    for invalid in (
+        _official(name="chat-peer"),
+        body | {"name": "bad-peer", "dimensions": 1536},
+        _official(model="other", name="rr", provider="openai", model_kind="rerank"),
+        _official(model="other", name="no-base", provider="openai_compatible"),
+        _official(model="other", name="bad-limits", max_documents=10),
+        _official(model="other", name="bad-rpm", rpm=0),
+        _official(model="other", name="bad-retries", max_retries=-1),
+        _official(model="other", name="bad-timeout", timeout_seconds=True),
+    ):
+        denied = await client.post(endpoint, json=invalid, headers=ops)
+        assert denied.status_code == 422, denied.text
+    assert (
+        await client.post(endpoint, json=body | {"name": "good-peer"}, headers=ops)
+    ).status_code == 201
+    url = endpoint + "/" + r.json()["id"]
+    for patch in ({"dimensions": None}, {"max_documents": 12}):
+        assert (await client.patch(url, json=patch, headers=ops)).status_code == 422

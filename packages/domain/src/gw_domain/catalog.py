@@ -29,9 +29,22 @@ class ComplianceLevel(StrEnum):
     INTERNAL_EXPERIMENT = "internal_experiment"
 
 
+class ModelKind(StrEnum):
+    LARGE_CHAT = "large_chat"
+    SMALL_CHAT = "small_chat"
+    EMBEDDING = "embedding"
+    RERANK = "rerank"
+
+    @property
+    def mode(self) -> str:
+        return "chat" if self in (self.LARGE_CHAT, self.SMALL_CHAT) else self.value
+
+
 class Provider(StrEnum):
     """上游类型；值即 LiteLLM 的 provider 前缀（openai_compatible 除外）。"""
 
+    COHERE = "cohere"
+    HOSTED_VLLM = "hosted_vllm"
     OPENAI = "openai"
     ANTHROPIC = "anthropic"
     GEMINI = "gemini"
@@ -111,3 +124,40 @@ def litellm_cost_fields(rule: PriceRule) -> dict[str, float]:
     if base.reasoning is not None:
         fields["output_cost_per_reasoning_token"] = _per_token(base.reasoning)
     return fields
+
+
+def check_protocol(
+    kind: ModelKind,
+    provider: Provider,
+    base_url: str | None,
+    dimensions: int | None,
+    max_documents: int | None,
+) -> None:
+    if provider in (Provider.OPENAI_COMPATIBLE, Provider.HOSTED_VLLM) and not base_url:
+        raise ChannelRuleError("自定义上游必须填写 Base URL")
+    if kind is ModelKind.RERANK and provider not in (
+        Provider.COHERE,
+        Provider.HOSTED_VLLM,
+        Provider.DASHSCOPE,
+        Provider.VERTEX_AI,
+    ):
+        raise ChannelRuleError("重排仅支持 Cohere、vLLM、DashScope 和 Vertex AI")
+    if kind is ModelKind.EMBEDDING and provider not in (
+        Provider.OPENAI,
+        Provider.OPENAI_COMPATIBLE,
+        Provider.GEMINI,
+        Provider.VERTEX_AI,
+        Provider.BEDROCK,
+        Provider.DASHSCOPE,
+        Provider.COHERE,
+    ):
+        raise ChannelRuleError("该供应商不支持向量接口，可改用 OpenAI 兼容协议")
+    if kind.mode == "chat" and provider in (Provider.COHERE, Provider.HOSTED_VLLM):
+        raise ChannelRuleError("该渠道的供应商仅开放检索模型")
+    if dimensions is not None and (
+        kind is not ModelKind.EMBEDDING
+        or provider not in (Provider.OPENAI, Provider.OPENAI_COMPATIBLE)
+    ):
+        raise ChannelRuleError("自定义维度仅适用于支持 dimensions 的 OpenAI 及兼容向量模型")
+    if max_documents is not None and kind is not ModelKind.RERANK:
+        raise ChannelRuleError("文档数上限仅适用于重排模型")

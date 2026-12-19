@@ -34,7 +34,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-from gw_domain.catalog import ComplianceLevel, Provider
+from gw_domain.catalog import ComplianceLevel, ModelKind, Provider
 from gw_domain.identity import SubjectType
 from gw_sms import mask_phone
 
@@ -1016,6 +1016,32 @@ class Channel(Base):
 
     __tablename__ = "channel"
     __table_args__ = (
+        CheckConstraint(
+            "model_kind IN ('large_chat', 'small_chat', 'embedding', 'rerank')",
+            name="channel_model_kind",
+        ),
+        CheckConstraint("rpm IS NULL OR (rpm BETWEEN 1 AND 10000000)", name="channel_rpm_range"),
+        CheckConstraint("tpm IS NULL OR (tpm BETWEEN 1 AND 2000000000)", name="channel_tpm_range"),
+        CheckConstraint(
+            "timeout_seconds IS NULL OR (timeout_seconds BETWEEN 1 AND 600)",
+            name="channel_timeout_seconds_range",
+        ),
+        CheckConstraint(
+            "max_retries IS NULL OR (max_retries BETWEEN 0 AND 5)", name="channel_max_retries_range"
+        ),
+        CheckConstraint(
+            "context_tokens IS NULL OR (context_tokens BETWEEN 1 AND 10000000)",
+            name="channel_context_tokens_range",
+        ),
+        CheckConstraint(
+            "dimensions IS NULL OR (model_kind = 'embedding' AND dimensions BETWEEN 1 AND 65536)",
+            name="channel_dimensions_range",
+        ),
+        CheckConstraint(
+            "max_documents IS NULL OR (model_kind = 'rerank' AND max_documents BETWEEN 1 "
+            "AND 10000)",
+            name="channel_max_documents_range",
+        ),
         CheckConstraint("weight BETWEEN 1 AND 1000", name="channel_weight_range"),
         CheckConstraint("priority BETWEEN 0 AND 100", name="channel_priority_range"),
         CheckConstraint(
@@ -1037,6 +1063,18 @@ class Channel(Base):
     provider: Mapped[Provider] = mapped_column(
         Enum(Provider, name="channel_provider", values_callable=_values)
     )
+    model_kind: Mapped[ModelKind] = mapped_column(
+        Enum(ModelKind, native_enum=False, length=16, values_callable=_values),
+        server_default="large_chat",
+        default=ModelKind.LARGE_CHAT,
+    )
+    rpm: Mapped[int | None] = mapped_column()
+    tpm: Mapped[int | None] = mapped_column()
+    timeout_seconds: Mapped[int | None] = mapped_column()
+    max_retries: Mapped[int | None] = mapped_column()
+    context_tokens: Mapped[int | None] = mapped_column()
+    dimensions: Mapped[int | None] = mapped_column()
+    max_documents: Mapped[int | None] = mapped_column()
     upstream_model: Mapped[str] = mapped_column(String(200))
     base_url: Mapped[str | None] = mapped_column(String(500))
     secret_kek: Mapped[str | None] = mapped_column(String(64))

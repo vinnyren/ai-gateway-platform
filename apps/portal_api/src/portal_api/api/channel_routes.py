@@ -19,6 +19,7 @@ from portal_api.api.deps import ActorDep, LiteLLMDep, PrincipalDep, SessionDep, 
 from portal_api.api.schemas import (
     ChannelHealthOut,
     ChannelIn,
+    ChannelLimits,
     ChannelOut,
     ChannelPatch,
     ChannelSecretIn,
@@ -33,16 +34,7 @@ router = APIRouter(prefix="/api/v1")
 def _out(channel: Channel) -> ChannelOut:
     return ChannelOut(
         id=channel.id,
-        name=channel.name,
-        model=channel.model,
-        compliance_level=channel.compliance_level.value,
-        provider=channel.provider.value,
-        upstream_model=channel.upstream_model,
-        base_url=channel.base_url,
-        has_secret=channel.secret_sealed is not None,
-        weight=channel.weight,
-        priority=channel.priority,
-        status=channel.status.value,
+        **channels.state(channel),
         projected_at=channel.projected_at,
         projection_error=channel.projection_error,
         created_by=channel.created_by,
@@ -124,6 +116,8 @@ async def create_channel(
         id=uuid.uuid4(),
         name=body.name,
         model=body.model,
+        model_kind=body.model_kind,
+        **body.model_dump(include=set(ChannelLimits.model_fields)),
         compliance_level=body.compliance_level,
         provider=body.provider,
         upstream_model=body.upstream_model,
@@ -133,6 +127,10 @@ async def create_channel(
         status=ChannelStatus.ACTIVE,
         created_by=actor.subject,
     )
+    try:
+        await channels.validate_route(session, channel)
+    except ChannelRuleError as exc:
+        raise _http(exc) from exc
     if body.secret is not None:
         channel.secret_kek, channel.secret_sealed = _box(request).seal(channel.id, body.secret)
     session.add(channel)
@@ -188,6 +186,13 @@ async def update_channel(
         channel.priority = body.priority
     if body.status is not None:
         channel.status = ChannelStatus(body.status)
+    for name in body.model_fields_set.intersection(ChannelLimits.model_fields):
+        setattr(channel, name, getattr(body, name))
+    if channel.status is not ChannelStatus.DISABLED or body.model_fields_set - {"status", "note"}:
+        try:
+            await channels.validate_route(session, channel)
+        except ChannelRuleError as exc:
+            raise _http(exc) from exc
     after = channels.state(channel)
     if after == before:
         return _out(channel)
