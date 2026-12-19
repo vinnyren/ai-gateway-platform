@@ -1,0 +1,235 @@
+"""客户工作台的目录、账单与审计视图。金额单位始终为整数微元。"""
+
+import csv
+import io
+from datetime import datetime
+from typing import Annotated, Literal
+from uuid import UUID
+
+from fastapi import HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select, text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from gw_contracts.customer_management import Isolation
+from gw_contracts.downstream import IDENTIFIER_PATTERN, CustomerDelivery
+from portal_api.models import CustomerBudgetVersion, CustomerOrg, Member, MemberRole, MemberStatus
+
+Alias = Annotated[str, Field(max_length=100, pattern=IDENTIFIER_PATTERN)]
+Name = Annotated[str, Field(min_length=1, max_length=100)]
+Subject = Annotated[str, Field(min_length=1, max_length=255)]
+Period = Literal["daily", "monthly"]
+
+
+class ManagementNote(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+    note: str = Field(min_length=1, max_length=2000)
+
+
+class OrganizationEdit(ManagementNote):
+    name: Name
+    attribution_alias: Alias
+    require_attribution: bool
+
+
+class OrganizationCreate(OrganizationEdit):
+    admin_subject: Subject
+    admin_name: Name
+    admin_alias: Alias
+
+
+class GroupEdit(ManagementNote):
+    name: Name
+    code: Alias
+
+
+class ManagedMemberEdit(ManagementNote):
+    display_name: Name
+    attribution_alias: Alias
+    customer_team_id: UUID | None = None
+    role: MemberRole
+
+
+class ManagedMemberCreate(ManagedMemberEdit):
+    idp_subject: Subject
+
+
+class BudgetEdit(ManagementNote):
+    operation_id: UUID
+    expected_version: int = Field(ge=0)
+    period: Period
+    cap_micros: int | None = Field(gt=0, le=9_000_000_000_000_000)
+    rpm: int | None = Field(gt=0, le=1_000_000_000)
+    tpm: int | None = Field(gt=0, le=1_000_000_000)
+    webhook: bool
+    reset: bool = False
+
+
+class ManagedOrganization(BaseModel):
+    id: UUID
+    name: str
+    status: str
+    kyc_status: str
+    attribution_alias: str | None
+    require_attribution: bool
+    litellm_team_id: str | None
+
+
+class ManagedMember(BaseModel):
+    id: UUID
+    display_name: str
+    attribution_alias: str | None
+    customer_team_id: UUID | None
+    role: MemberRole
+    status: MemberStatus
+    keys: int
+
+
+class ManagedGroup(BaseModel):
+    id: UUID
+    code: str
+    name: str
+
+
+class BudgetRevision(BaseModel):
+    subject_id: UUID
+    version: int
+    period: Period
+    cap_micros: int | None
+    rpm: int | None
+    tpm: int | None
+    webhook: bool
+    effective_at: datetime
+    reset_at: datetime | None
+
+
+class ManagementAudit(BaseModel):
+    actor: str
+    action: str
+    occurred_at: datetime
+    note: str | None
+
+
+class ManagementDetail(BaseModel):
+    org: ManagedOrganization
+    members: list[ManagedMember]
+    teams: list[ManagedGroup]
+    versions: list[BudgetRevision]
+    history: list[ManagementAudit]
+
+
+class ManagementEvents(BaseModel):
+    signer_online: bool
+    pending: int
+    isolation: list[Isolation]
+    deliveries: list[CustomerDelivery]
+
+
+class CustomerUsageLine(BaseModel):
+    member_id: UUID | None
+    name: str
+    model: str
+    org_version: int
+    member_version: int
+    price_version: int | None
+    calls: int
+    tokens: int
+    bill_micros: int
+    cost_micros: int | None
+    missing_cost: int
+
+
+async def get_member(session: AsyncSession, org: CustomerOrg, member_id: UUID) -> Member:
+    member = await session.get(Member, member_id, with_for_update=True)
+    if not member or member.customer_org_id != org.id:
+        raise HTTPException(404, "成员不属于本组织")
+    return member
+
+
+async def protect_admin(session: AsyncSession, member: Member) -> None:
+    if member.role == MemberRole.ORG_ADMIN and member.status == MemberStatus.ACTIVE:
+        another = await session.scalar(
+            select(Member.id).where(
+                Member.customer_org_id == member.customer_org_id,
+                Member.id != member.id,
+                Member.role == MemberRole.ORG_ADMIN,
+                Member.status == MemberStatus.ACTIVE,
+            )
+        )
+        if not another:
+            raise HTTPException(409, "请先指定另一位在职组织管理员")
+
+
+def revision(row: CustomerBudgetVersion) -> BudgetRevision:
+    return BudgetRevision.model_validate(row, from_attributes=True)
+
+
+# 按原预扣时刻关联两级预算版本。迟到回调、重置以及成员名变更不会移动计费边界。
+_USAGE = text("""
+    SELECT k.member_id, coalesce(m.display_name, '未匹配成员') AS name, u.model,
+        coalesce(o.version, 0) AS org_version, coalesce(b.version, 0) AS member_version,
+        u.price_version, count(*) AS calls,
+        sum(coalesce((u.usage->>'input_tokens')::bigint, 0)
+            + coalesce((u.usage->>'output_tokens')::bigint, 0)) AS tokens,
+        sum(u.bill_micros) AS bill_micros, sum(u.cost_micros) AS cost_micros,
+        count(*) FILTER (WHERE u.cost_micros IS NULL) AS missing_cost
+    FROM usage_record u
+    LEFT JOIN api_token k ON k.id::text=u.token_id AND k.customer_org_id=u.customer_org_id
+    LEFT JOIN member m ON m.id=k.member_id AND m.customer_org_id=u.customer_org_id
+    LEFT JOIN LATERAL (
+        SELECT version FROM customer_budget_version
+        WHERE customer_org_id=u.customer_org_id AND subject_id=u.customer_org_id
+          AND effective_at <= coalesce(u.budget_at, u.occurred_at)
+        ORDER BY version DESC LIMIT 1
+    ) o ON true
+    LEFT JOIN LATERAL (
+        SELECT version FROM customer_budget_version
+        WHERE customer_org_id=u.customer_org_id AND subject_id=k.member_id
+          AND effective_at <= coalesce(u.budget_at, u.occurred_at)
+        ORDER BY version DESC LIMIT 1
+    ) b ON true
+    WHERE u.customer_org_id=:org
+      AND coalesce(u.budget_at, u.occurred_at) >= CAST(:start AS date) AT TIME ZONE 'Asia/Shanghai'
+      AND coalesce(u.budget_at, u.occurred_at) < CAST(:stop AS date) AT TIME ZONE 'Asia/Shanghai'
+    GROUP BY 1, 2, 3, 4, 5, 6 ORDER BY 2, 1, 3, 4, 5, 6
+""")
+
+
+async def customer_usage(
+    session: AsyncSession, org_id: UUID, month: str
+) -> list[CustomerUsageLine]:
+    try:
+        start = datetime.strptime(month, "%Y-%m").date()
+        stop = start.replace(year=start.year + start.month // 12, month=start.month % 12 + 1)
+    except ValueError as exc:
+        raise HTTPException(422, "月份应为 YYYY-MM") from exc
+    rows = await session.execute(_USAGE, {"org": org_id, "start": start, "stop": stop})
+    return [CustomerUsageLine.model_validate(r) for r in rows.mappings()]
+
+
+def usage_csv(rows: list[CustomerUsageLine]) -> str:
+    data = io.StringIO()
+    writer = csv.writer(data)
+    writer.writerow(
+        [
+            "成员编号",
+            "成员",
+            "模型",
+            "组织预算版本",
+            "成员预算版本",
+            "价目版本",
+            "请求",
+            "输入及输出 Token",
+            "费用（微元）",
+            "已知成本（微元）",
+            "成本缺失请求",
+        ]
+    )
+    for row in rows:
+        writer.writerow(
+            [
+                "'" + v if isinstance(v, str) and v.lstrip().startswith(("=", "-", "+", "@")) else v
+                for v in row.model_dump().values()
+            ]
+        )
+    return "\ufeff" + data.getvalue()

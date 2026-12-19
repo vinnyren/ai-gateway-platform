@@ -205,7 +205,8 @@ class Settler:
             )  # 预扣记在套餐桶上：按桶的计量单位记用量，不从余额扣
             plan_units = actual_units(plan_unit, list_micros=bill, usage=usage)
             bill = 0
-        spend_day = billing_date(from_ms(basis.created_ms) if basis else event.occurred_at)
+        budget_at = from_ms(basis.created_ms) if basis else event.occurred_at
+        spend_day = billing_date(budget_at)
         txn_id = None
         if bill > 0:
             posted = await ledger_store.consume(
@@ -223,10 +224,11 @@ class Settler:
                 "INSERT INTO usage_record (settle_key, call_id, hold_id, customer_org_id,"
                 " token_id, model, channel_id, usage, usage_source, succeeded, price_version,"
                 " price_tier, unpriced, bill_micros, cost_micros, response_cost_micros,"
-                " ledger_txn_id, plan_bucket_id, plan_field, plan_units, spend_day, occurred_at)"
+                " ledger_txn_id, plan_bucket_id, plan_field, plan_units, spend_day,"
+                " occurred_at, budget_at)"
                 " VALUES (:key, :call, :hold, :org, :token, :model, :channel,"
                 " CAST(:usage AS jsonb), :source, :ok, :version, :tier, :unpriced, :bill, :cost,"
-                " :response_cost, :txn, :bucket, :field, :units, :day, :at)"
+                " :response_cost, :txn, :bucket, :field, :units, :day, :at, :budget_at)"
             ),
             {
                 "key": key,
@@ -250,6 +252,7 @@ class Settler:
                 "field": field,
                 "units": plan_units,
                 "day": spend_day,
+                "budget_at": budget_at,
                 "at": event.occurred_at,
             },
         )

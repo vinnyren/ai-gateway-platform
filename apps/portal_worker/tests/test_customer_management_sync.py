@@ -1,0 +1,107 @@
+"""TC-CUS-02 实际 PostgreSQL 与 Valkey 的预算、迟到结算、周期切换。"""
+
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from uuid import UUID, uuid4
+
+import redis.asyncio as redis
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
+from worker_billing import T0, _event, _org, _publish_book, _token
+
+from gw_contracts.billing_state import HoldRequest, ReserveResult
+from gw_contracts.customer_management import (
+    AUTH_PREFIX,
+    ISOLATION,
+    PENDING,
+    PortalBudgetEvent,
+    PortalIdentity,
+)
+from portal_worker.billing_sync import BillingSync
+from portal_worker.settlement import Settler
+
+
+async def test_multi_key_member_budget_remains_correct_after_resync(
+    portal_db: AsyncEngine, valkey: "redis.Redis"
+) -> None:
+    await _publish_book(portal_db, 1, 1_000_000, T0)
+    org = await _org(portal_db, paid=100_000)
+    token = await _token(portal_db, org)
+    another = str(uuid4())
+    now = datetime.now(UTC).replace(hour=3, minute=10, second=0, microsecond=0)
+    if now > datetime.now(UTC):
+        now -= timedelta(days=1)
+    sync = BillingSync(portal_db, valkey, None)
+    async with portal_db.begin() as conn:
+        await conn.execute(
+            text("UPDATE customer_org SET attribution_alias='acme', require_attribution=true")
+        )
+        member = str(await conn.scalar(text("SELECT member_id FROM api_token")))
+        await conn.execute(
+            text("""INSERT INTO api_token
+            (id, customer_org_id, member_id, alias, models, status, litellm_key_hash)
+            SELECT :id, customer_org_id, member_id, 'b', '{}', 'ACTIVE', :h FROM api_token"""),
+            {"id": UUID(another), "h": f"hash-{another}"},
+        )
+
+    async def budget(target: str, version: int, cap: int, at: datetime) -> None:
+        async with portal_db.begin() as conn:
+            await conn.execute(
+                text("""INSERT INTO customer_budget_version
+              (customer_org_id,subject_id,version,period,cap_micros,webhook,reset_at,effective_at,operation_id)
+              VALUES (:o,:s,:v,'daily',:cap,true,:at,:at,:op)"""),
+                {
+                    "o": UUID(org),
+                    "s": UUID(target),
+                    "v": version,
+                    "cap": cap,
+                    "at": at,
+                    "op": uuid4(),
+                },
+            )
+
+    await budget(member, 1, 2_000, now - timedelta(seconds=2))
+    await budget(org, 1, 5_000, now - timedelta(seconds=2))
+    await sync.resync_all(now)
+    identity = PortalIdentity.model_validate_json(
+        await valkey.get(AUTH_PREFIX + f"hash-{token}") or b""
+    )
+    assert identity.alias == "acme" and identity.member == member
+    request = HoldRequest(
+        uuid4().hex, org, "call", token, 1, "standard", 2_000, 600, member_id=member
+    )
+
+    def ms(n: int) -> int:
+        return int(now.timestamp() * 1000) + n * 1000
+
+    assert await sync.state.reserve(request, ms(0)) == ReserveResult.UNATTRIBUTED
+    assert org.encode() in (await valkey.lindex(ISOLATION, 0) or b"")
+    request = replace(request, attributed=True)
+    assert await sync.state.reserve(request, ms(0)) == ReserveResult.OK
+    second = replace(request, token_id=another, hold_id=uuid4().hex)
+    assert await sync.state.reserve(second, ms(0)) == ReserveResult.CUSTOMER_BUDGET
+    await sync.resync_all(now)
+    assert await sync.state.reserve(second, ms(0)) == ReserveResult.CUSTOMER_BUDGET
+    events = [
+        v for v in await valkey.zrange(PENDING, 0, -1) if isinstance(v, bytes) and org.encode() in v
+    ]
+    assert len(events) == 1 and PortalBudgetEvent.model_validate_json(events[0]).entity_id == member
+    await budget(member, 2, 4_000, now + timedelta(seconds=1))
+    await sync.resync_all(now + timedelta(seconds=2))
+    assert await sync.state.reserve(second, ms(2)) == ReserveResult.OK
+    settler = Settler(portal_db, valkey)
+    event = _event(org, request.hold_id, token_id=token, occurred_at=now + timedelta(seconds=3))
+    assert await settler.settle(event) == await settler.settle(event)
+    await sync.resync_all(now + timedelta(seconds=3))
+    third = replace(request, hold_id=uuid4().hex)
+    assert await sync.state.reserve(third, ms(3)) == ReserveResult.CUSTOMER_BUDGET  # 组织
+    assert await sync.state.reserve(replace(third, amount_micros=1_000), ms(3)) == ReserveResult.OK
+    await sync.state.release(org, third.hold_id)
+    await sync.state.release(org, second.hold_id)
+    assert (
+        await sync.state.reserve(replace(third, amount_micros=4_000), ms(86400)) == ReserveResult.OK
+    )
+    await sync.state.release(org, third.hold_id)
+    for v in await valkey.zrange(PENDING, 0, -1):
+        if isinstance(v, bytes) and org.encode() in v:
+            await valkey.zrem(PENDING, v)

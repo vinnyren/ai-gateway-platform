@@ -40,6 +40,7 @@ from gw_contracts.events import (
 )
 from gw_contracts.litellm_admin import LiteLLMAdmin
 from gw_domain.plans import Window, spend_fields, window_fields
+from portal_worker.customer_management import project_customers
 
 logger = logging.getLogger("portal_worker.billing_sync")
 
@@ -186,6 +187,7 @@ class BillingSync:
                     )
                 )
                 quotas = await _quotas(conn_ro, now)
+                customers = await project_customers(conn_ro, now)
         finally:
             await conn_ro.close()
         for row in rows:
@@ -207,6 +209,7 @@ class BillingSync:
                 plan_usage=q.plan_usage,
                 token_limits=q.token_limits,
                 token_spend=q.token_spend,
+                customer=customers.get(org),
             )
         return len(rows)
 

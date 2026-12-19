@@ -1,0 +1,73 @@
+"""与余额一起从同一 PG 快照投影门户客户身份与两级预算。"""
+
+from collections import defaultdict
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncConnection
+
+from gw_domain.plans import spend_fields
+
+_KEYS = text("""
+    SELECT o.id AS org, o.attribution_alias AS alias, o.require_attribution AS strict,
+        m.id AS member, m.attribution_alias AS member_alias, g.code AS team,
+        k.id AS token, k.litellm_key_hash AS digest
+    FROM customer_org o
+    LEFT JOIN member m ON m.customer_org_id = o.id AND m.status = 'active'
+    LEFT JOIN customer_team g ON g.id = m.customer_team_id
+    LEFT JOIN api_token k ON k.member_id = m.id AND k.customer_org_id = o.id
+        AND k.status = 'ACTIVE' AND (k.expires_at IS NULL OR k.expires_at > :now)
+    WHERE o.attribution_alias IS NOT NULL
+""")
+
+_RULES = text("""
+    WITH rules AS (
+        SELECT DISTINCT ON (customer_org_id, subject_id) *,
+            date_trunc(CASE period WHEN 'daily' THEN 'day' ELSE 'month' END,
+                CAST(:now AS timestamptz), 'Asia/Shanghai') AS period_start
+        FROM customer_budget_version
+        ORDER BY customer_org_id, subject_id, version DESC
+    )
+    SELECT r.*, COALESCE(spent.total, 0) AS spent FROM rules r
+    LEFT JOIN LATERAL (
+        SELECT SUM(u.bill_micros) AS total
+        FROM usage_record u
+        LEFT JOIN api_token k ON k.id::text = u.token_id AND k.customer_org_id = r.customer_org_id
+        WHERE u.customer_org_id = r.customer_org_id
+          AND (r.subject_id = r.customer_org_id OR k.member_id = r.subject_id)
+          AND coalesce(u.budget_at, u.occurred_at) >= greatest(r.period_start, r.reset_at)
+    ) spent ON true
+""")
+
+
+async def project_customers(conn: AsyncConnection, now: datetime) -> dict[str, dict[str, Any]]:
+    out: dict[str, dict[str, Any]] = defaultdict(
+        lambda: {"managed": True, "strict": False, "keys": {}, "rules": {}}
+    )
+    for k in await conn.execute(_KEYS, {"now": now}):
+        config = out[str(k.org)]
+        config["strict"] = k.strict
+        if k.digest:
+            config["keys"][k.digest] = {
+                "org": str(k.org),
+                "member": str(k.member),
+                "token": str(k.token),
+                "alias": k.alias,
+                "member_alias": k.member_alias or str(k.member),
+                "team": k.team,
+            }
+    day, month, _ = spend_fields(now)
+    for r in await conn.execute(_RULES, {"now": now}):
+        out[str(r.customer_org_id)]["rules"][str(r.subject_id)] = {
+            "period": r.period,
+            "version": r.version,
+            "cap": r.cap_micros or 0,
+            "rpm": r.rpm or 0,
+            "tpm": r.tpm or 0,
+            "webhook": r.webhook,
+            "field": day if r.period == "daily" else month,
+            "spent": int(r.spent),
+            "reset": int(r.reset_at.timestamp() * 1000) if r.reset_at else 0,
+        }
+    return out

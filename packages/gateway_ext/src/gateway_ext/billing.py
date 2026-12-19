@@ -28,6 +28,7 @@ from litellm.proxy._types import ProxyException
 from gateway_ext.metrics import BILLING_CIRCUIT_OPEN, PRICE_SNAPSHOT_VERSION, RESERVE
 from gateway_ext.publisher import _shared_client
 from gw_contracts.billing_state import BillingState, HoldRequest, ReserveResult, billing_lag
+from gw_contracts.customer_management import attribution
 from gw_contracts.events import CUSTOMER_ORG_FIELD, USAGE_STREAM, Reservation
 from gw_contracts.price_snapshot import PriceSnapshot, current_version, load
 from gw_domain.billing import reserve_amount, snapshot_rule
@@ -173,6 +174,8 @@ class Reserver:
             org_id=org_id,
             call_id=str(data.get("litellm_call_id") or ""),
             token_id=token_id,
+            member_id=str(key_meta.get("member_id") or ""),
+            attributed=attribution.get() is not None,
             price_version=snapshot.version,
             tier=tier,
             amount_micros=amount,
@@ -194,6 +197,12 @@ class Reserver:
             raise _reject(503, "billing_unavailable", "计费系统暂不可用") from exc
         if result is ReserveResult.INSUFFICIENT:
             raise _reject(402, "insufficient_quota", "余额不足")
+        if result is ReserveResult.CUSTOMER_BUDGET:
+            raise _reject(402, "customer_budget_exceeded", "组织或成员的可用预算不足")
+        if result is ReserveResult.CUSTOMER_RATE:
+            raise _reject(429, "customer_rate_exceeded", "已达到组织或成员的每分钟速率限制")
+        if result is ReserveResult.UNATTRIBUTED:
+            raise _reject(403, "customer_unattributed", "客户归因信息缺失，已隔离")
         if result is ReserveResult.TOKEN_LIMIT:
             raise _reject(402, "token_limit_exceeded", "已达令牌的消费限额")
         if result in (ReserveResult.INACTIVE, ReserveResult.NO_ACCOUNT):

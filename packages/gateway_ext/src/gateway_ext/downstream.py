@@ -1,4 +1,4 @@
-"""仅允许登记的应用令牌携带客户头。在 LiteLLM 鉴权自动创建客户之前执行。"""
+"""门户令牌在网关完成归因并移除客户头，仅实验令牌进入 LiteLLM 客户层。"""
 
 import asyncio
 import hashlib
@@ -6,6 +6,7 @@ import hmac
 import logging
 import os
 import re
+import time
 from contextvars import ContextVar
 from datetime import UTC, datetime
 from typing import Any
@@ -18,6 +19,16 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from gateway_ext.billing import _reject
 from gateway_ext.publisher import _shared_client
+from gw_contracts.customer_management import (
+    AUTH_PREFIX,
+    ISOLATION,
+    PENDING,
+    RECEIPTS,
+    Isolation,
+    PortalBudgetEvent,
+    PortalIdentity,
+    attribution,
+)
 from gw_contracts.downstream import (
     ACCESS_KEY,
     DELIVERIES,
@@ -26,12 +37,15 @@ from gw_contracts.downstream import (
     CustomerAccess,
     CustomerDelivery,
 )
+from gw_contracts.events import CUSTOMER_ORG_FIELD
 from gw_contracts.litellm_admin import hash_key
 
 _ORG = "x-litellm-customer-org-alias"
 _MEMBER = "x-litellm-customer-member-id"
 _TEAM = "x-litellm-customer-team-id"
 _IDENTITY = (_ORG, _MEMBER, _TEAM)
+_PLATFORM = tuple(h.replace("x-litellm-", "x-shuheng-") for h in _IDENTITY)
+_HEADERS = (*_IDENTITY, *_PLATFORM)
 _logger = logging.getLogger(__name__)
 _identity: ContextVar[tuple[CustomerAccess, str, str, str | None] | None] = ContextVar(
     "downstream_identity", default=None
@@ -49,7 +63,7 @@ class CustomerGate:
             await self.app(scope, receive, send)
             return
         headers = Headers(scope=scope)
-        if not any(h in headers for h in _IDENTITY):
+        if not any(h in headers for h in _HEADERS):
             await self.app(scope, receive, send)
             return
         if scope["type"] == "websocket":
@@ -61,6 +75,16 @@ class CustomerGate:
             await JSONResponse({"detail": "客户身份校验暂不可用"}, status_code=503)(
                 scope, receive, send
             )
+            return
+        if isinstance(identity, PortalIdentity):
+            clean = [
+                (k, v) for k, v in scope["headers"] if k.decode("latin-1").lower() not in _HEADERS
+            ]
+            ctx = attribution.set(identity)
+            try:
+                await self.app({**scope, "headers": clean}, receive, send)
+            finally:
+                attribution.reset(ctx)
             return
         if identity is None:
             await JSONResponse({"detail": "应用令牌或客户标识无效"}, status_code=403)(
@@ -74,8 +98,13 @@ class CustomerGate:
             _identity.reset(token)
 
     @staticmethod
-    async def authorize(headers: Headers) -> tuple[CustomerAccess, str, str, str | None] | None:
-        if any(len(headers.getlist(h)) > 1 for h in (*_IDENTITY, "authorization")):
+    async def authorize(
+        headers: Headers,
+    ) -> tuple[CustomerAccess, str, str, str | None] | PortalIdentity | None:
+        platform = any(h in headers for h in _PLATFORM)
+        if platform and any(h in headers for h in _IDENTITY):
+            return None
+        if any(len(headers.getlist(h)) > 1 for h in (*_HEADERS, "authorization")):
             return None
         if any(
             h in headers
@@ -88,27 +117,58 @@ class CustomerGate:
             )
         ):
             return None
-        org, member = headers.get(_ORG, ""), headers.get(_MEMBER, "")
-        team = headers.get(_TEAM)
-        if any(
+        first, second, third = _PLATFORM if platform else _IDENTITY
+        org, member = headers.get(first, ""), headers.get(second, "")
+        team = headers.get(third)
+        invalid = any(
             not re.fullmatch(IDENTIFIER_PATTERN, value)
             for value in (org, member, team)
             if value is not None
-        ):
-            return None
+        )
         scheme, _, key = headers.get("authorization", "").partition(" ")
         if scheme.lower() != "bearer" or not key.startswith("sk-"):
             return None
+        digest = hash_key(key)
         async with asyncio.timeout(1):
-            raw = await _shared_client().get(ACCESS_KEY)
-        if not raw:
+            client = _shared_client()
+            raw = await client.get(ACCESS_KEY)
+            access = CustomerAccess.model_validate_json(raw) if raw else CustomerAccess()
+            if access.token_id and hmac.compare_digest(access.key_hash, digest):
+                if invalid or platform or (access.org_alias and org != access.org_alias):
+                    return None
+                return access, org, member, team
+            raw = await client.get(AUTH_PREFIX + digest)
+            try:
+                mapped = PortalIdentity.model_validate_json(raw) if raw else None
+            except ValueError:
+                mapped = None
+            if (
+                mapped
+                and not invalid
+                and mapped.alias == org
+                and mapped.member_alias == member
+                and (team is None or team == mapped.team)
+            ):
+                return mapped
+            # 绝不记录原始请求头、密钥、哈希或未验证的客户标识。
+            event = Isolation(
+                at=int(time.time() * 1000),
+                reason=(
+                    "unknown_key"
+                    if not mapped
+                    else "missing_headers"
+                    if not org or not member
+                    else "invalid_headers"
+                    if invalid
+                    else "identity_mismatch"
+                ),
+                org=mapped.org if mapped else None,
+                member=mapped.member if mapped else None,
+            )
+            await client.lpush(ISOLATION, event.model_dump_json())
+            await client.ltrim(ISOLATION, 0, 999)
+            await client.expire(ISOLATION, 30 * 86400)
             return None
-        access = CustomerAccess.model_validate_json(raw)
-        if not access.token_id or not hmac.compare_digest(access.key_hash, hash_key(key)):
-            return None
-        if access.org_alias and org != access.org_alias:
-            return None
-        return access, org, member, team
 
 
 def is_customer_call() -> bool:
@@ -117,6 +177,17 @@ def is_customer_call() -> bool:
 
 def check_customer(auth: Any) -> None:
     """二次比对 LiteLLM 解析的实际身份。严格模式下容量不足时拒绝未完整记账的推理。"""
+    mapped = attribution.get()
+    if mapped:
+        metadata = getattr(auth, "metadata", None) or {}
+        if (
+            metadata.get("kind") != "customer"
+            or metadata.get("token_id") != mapped.token
+            or metadata.get(CUSTOMER_ORG_FIELD) != mapped.org
+            or metadata.get("member_id") != mapped.member
+            or getattr(auth, "team_id", None) != f"org-{mapped.org}"
+        ):
+            raise _reject(403, "invalid_customer", "实际令牌或团队与客户归属不一致")
     identity = _identity.get()
     resolved = getattr(auth, "customer_hierarchy", None)
     if identity is None:
@@ -159,9 +230,11 @@ async def announce_signer() -> None:
         if webhook_config():
             try:
                 await _shared_client().set(READY_KEY, "1", ex=90)
+                if await dispatch_portal_event():
+                    continue
             except Exception:
                 _logger.warning("customer webhook status unavailable")
-        await asyncio.sleep(30)
+        await asyncio.sleep(3)
 
 
 async def budget_event(event: Any) -> None:
@@ -179,6 +252,11 @@ async def budget_event(event: Any) -> None:
         status="unconfigured",
         attempts=0,
     )
+    await _deliver(event, result, DELIVERIES)
+
+
+async def _deliver(event: Any, result: CustomerDelivery, receipts: str) -> None:
+    client = _shared_client()
     if config := webhook_config():
         url, secret = config
         payload = event.model_dump_json().encode()
@@ -207,7 +285,35 @@ async def budget_event(event: Any) -> None:
                 except (httpx.HTTPError, TimeoutError):
                     result.http_status = None
     async with client.pipeline() as pipe:
-        pipe.lpush(DELIVERIES, result.model_dump_json())
-        pipe.ltrim(DELIVERIES, 0, 99)
-        pipe.expire(DELIVERIES, 30 * 86400)
+        pipe.lpush(receipts, result.model_dump_json())
+        pipe.ltrim(receipts, 0, 99)
+        pipe.expire(receipts, 30 * 86400)
         await pipe.execute()
+
+
+# 领取一个事件，网关宕机时 60 秒后由其他实例重试，重复请求用同一幂等键。
+_CLAIM = """
+local item = redis.call('ZRANGEBYSCORE', KEYS[1], '-inf', ARGV[1], 'LIMIT', 0, 1)[1]
+if item then redis.call('ZADD', KEYS[1], ARGV[2], item) end
+return item
+"""
+
+
+async def dispatch_portal_event() -> bool:
+    client = _shared_client()
+    now = int(time.time() * 1000)
+    data = await client.eval(_CLAIM, 1, PENDING, now, now + 60000)
+    if not data:
+        return False
+    event = PortalBudgetEvent.model_validate_json(data)
+    receipt = CustomerDelivery(
+        at=datetime.now(UTC),
+        event=event.event,
+        scope=event.scope,
+        entity_id=event.entity_id,
+        status="unconfigured",
+        attempts=0,
+    )
+    await _deliver(event, receipt, RECEIPTS)
+    await client.zrem(PENDING, data)
+    return True

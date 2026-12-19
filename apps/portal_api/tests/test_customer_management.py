@@ -1,0 +1,169 @@
+import csv
+import io
+from datetime import UTC, datetime, timedelta
+from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
+
+import httpx
+from portal_fakes import FakeIdP, FakeLiteLLM, sign_checklist
+from sqlalchemy import update
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from portal_api.models import CustomerOrg, KycStatus, UsageRecord
+
+ROOT = "/api/v1/customer-management"
+NOTE = {"note": "接入测试"}
+
+
+def create(index: int) -> dict[str, object]:
+    return dict(
+        name=f"客户{index}",
+        attribution_alias=f"customer-{index}",
+        require_attribution=True,
+        admin_subject=f"owner-{index}",
+        admin_alias="owner",
+        admin_name="管理员",
+        **NOTE,
+    )
+
+
+async def test_hierarchy_has_no_five_entity_limit(
+    client: httpx.AsyncClient,
+    idp: FakeIdP,
+    litellm: FakeLiteLLM,
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    ops = idp.headers("ops", ["operations"])
+    admin = idp.headers("admin", ["platform_admin"])
+    finance = idp.headers("finance", ["finance"])
+    compliance = idp.headers("compliance", ["compliance"])
+    assert (await client.get(ROOT, headers=idp.customer_headers("owner-0"))).status_code == 403
+    assert (await client.post(ROOT, json=create(1), headers=finance)).status_code == 403
+    await sign_checklist(client, compliance)
+    r = await client.put("/api/v1/onboarding", json={"enabled": True, **NOTE}, headers=compliance)
+    assert r.is_success
+    ids = []
+    for i in range(6):
+        r = await client.post(ROOT, headers=ops, json=create(i))
+        assert r.status_code == 201, r.text
+        org_id = r.json()["id"]
+        ids.append(org_id)
+        url = f"/api/v1/customer-orgs/{org_id}/open"
+        if not i:
+            assert (await client.post(url, headers=ops)).status_code == 409
+        async with sessionmaker() as session, session.begin():
+            await session.execute(
+                update(CustomerOrg)
+                .where(CustomerOrg.id == UUID(org_id))
+                .values(kyc_status=KycStatus.VERIFIED)
+            )
+        assert (await client.post(url, headers=ops)).is_success
+        assert litellm.teams[f"org-{org_id}"]["metadata"]["gw_customer_org_id"] == org_id
+    assert len((await client.get(ROOT, headers=finance)).json()) == 6
+    url = f"{ROOT}/{ids[-1]}"
+    for i in range(6):
+        r = await client.post(
+            url + "/teams", headers=ops, json={"name": f"组{i}", "code": f"t{i}", **NOTE}
+        )
+        assert r.status_code == 204, r.text
+    detail = (await client.get(url, headers=ops)).json()
+    assert len(detail["teams"]) == 6
+    for i, team in enumerate(detail["teams"]):
+        body = {
+            "display_name": f"成员{i}",
+            "attribution_alias": f"m{i}",
+            "role": "org_member",
+            "idp_subject": f"member-{i}",
+            "customer_team_id": team["id"],
+            **NOTE,
+        }
+        assert (await client.post(url + "/members", headers=ops, json=body)).status_code == 403
+        r = await client.post(url + "/members", headers=admin, json=body)
+        assert r.status_code == 204, r.text
+    assert (
+        await client.post(f"{ROOT}/{ids[0]}/members", headers=admin, json=body)
+    ).status_code == 404
+    detail = (await client.get(url, headers=admin)).json()
+    assert len(detail["members"]) == 7
+    owner, first = detail["members"][:2]
+    assert (
+        await client.post(url + f"/members/{owner['id']}/disable", headers=admin, json=NOTE)
+    ).status_code == 409
+    r = await client.post(
+        f"/api/v1/customer-orgs/{ids[-1]}/tokens",
+        headers=idp.customer_headers("member-0"),
+        json={"alias": "test"},
+    )
+    assert r.status_code == 201, r.text
+    assert next(iter(litellm.keys.values()))["metadata"]["member_id"] == first["id"]
+    assert (
+        await client.post(url + f"/members/{first['id']}/disable", headers=admin, json=NOTE)
+    ).is_success
+    assert not litellm.keys
+    assert (await client.post(url + "/close", headers=admin, json=NOTE)).is_success
+    assert (await client.get(url, headers=finance)).json()["org"]["status"] == "closed"
+    assert (await client.post(url + "/members", headers=admin, json=body)).status_code == 409
+
+
+async def test_budget_rbac_idempotent_reset_and_versioned_export(
+    client: httpx.AsyncClient, idp: FakeIdP, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    ops = idp.headers("ops", ["operations"])
+    fin = idp.headers("finance", ["finance"])
+    org = (await client.post(ROOT, headers=ops, json=create(9))).json()
+    url = f"{ROOT}/{org['id']}"
+    endpoint = f"{url}/budgets/{org['id']}"
+    body = {
+        "expected_version": 0,
+        "period": "monthly",
+        "rpm": 10,
+        "tpm": None,
+        "cap_micros": 1000,
+        "webhook": True,
+        "operation_id": str(uuid4()),
+        **NOTE,
+    }
+    assert (await client.put(endpoint, json=body, headers=ops)).status_code == 403
+    assert (await client.put(endpoint, json=body, headers=fin)).is_success
+    assert (
+        await client.put(endpoint, json=body | {"operation_id": str(uuid4())}, headers=fin)
+    ).status_code == 409
+    body.update(operation_id=str(uuid4()), expected_version=1, reset=True)
+    first = await client.put(endpoint, json=body, headers=fin)
+    assert first.is_success and first.json()["version"] == 2
+    assert (await client.put(endpoint, json=body, headers=fin)).json() == first.json()
+    assert (
+        await client.put(endpoint, json=body | {"cap_micros": 500}, headers=fin)
+    ).status_code == 409
+    detail = (await client.get(url, headers=ops)).json()
+    assert len(detail["versions"]) == 2
+    assert sum(h["action"].endswith(".reset") for h in detail["history"]) == 1
+    at = datetime.fromisoformat(first.json()["effective_at"]).astimezone(UTC)
+    async with sessionmaker() as session, session.begin():
+        for i, when in enumerate([at - timedelta(milliseconds=1), at]):
+            session.add(
+                UsageRecord(
+                    settle_key=f"r{i}",
+                    call_id=str(i),
+                    customer_org_id=UUID(org["id"]),
+                    token_id="legacy",
+                    model="=test",
+                    channel_id="test",
+                    usage={"input_tokens": 10},
+                    usage_source="real",
+                    succeeded=True,
+                    price_version=1,
+                    price_tier="standard",
+                    bill_micros=100,
+                    cost_micros=20,
+                    occurred_at=at,
+                    budget_at=when,
+                )
+            )
+    month = at.astimezone(ZoneInfo("Asia/Shanghai")).strftime("%Y-%m")
+    rows = (await client.get(url + "/usage", params={"month": month}, headers=fin)).json()
+    assert sum(r["bill_micros"] for r in rows) == 200
+    assert rows[-1]["org_version"] == 2 and rows[0]["org_version"] < 2
+    export = await client.get(url + "/usage.csv", params={"month": month}, headers=fin)
+    data = list(csv.reader(io.StringIO(export.text)))
+    assert len(data) == 3 and data[1][2] == "'=test" and data[2][8] == "100"

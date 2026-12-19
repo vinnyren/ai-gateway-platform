@@ -20,6 +20,7 @@ from sqlalchemy import (
     DateTime,
     Enum,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     LargeBinary,
@@ -175,6 +176,8 @@ class CustomerOrg(Timestamped, Base):
         Enum(BillingMode, name="billing_mode", values_callable=lambda e: [m.value for m in e]),
         default=BillingMode.PREPAID,
     )
+    attribution_alias: Mapped[str | None] = mapped_column(String(100), unique=True)
+    require_attribution: Mapped[bool] = mapped_column(Boolean, server_default=false())
     # 价格等级名，须存在于当前价目表的 tiers 中；投影为 team metadata.price_tier
     price_tier: Mapped[str] = mapped_column(String(50), default="standard")
     # 授信额度：余额可透支到的下限（微元）；预付费为 0，只能经审批修改（方案 5.9）
@@ -205,6 +208,41 @@ class CustomerOrg(Timestamped, Base):
         return mask_phone(self.contact_phone) if self.contact_phone else None
 
 
+class CustomerTeam(Base):
+    """门户可选团队。LiteLLM 的顶层 Team 仍对应客户组织。"""
+
+    __tablename__ = "customer_team"
+    __table_args__ = (
+        UniqueConstraint("customer_org_id", "code"),
+        UniqueConstraint("customer_org_id", "id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    customer_org_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("customer_org.id"))
+    code: Mapped[str] = mapped_column(String(100))
+    name: Mapped[str] = mapped_column(String(100))
+
+
+class CustomerBudgetVersion(Base):
+    """以组织或成员 UUID 为主体。只追加版本，期中重置保留旧账单边界。"""
+
+    __tablename__ = "customer_budget_version"
+
+    customer_org_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("customer_org.id"), primary_key=True
+    )
+    subject_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    version: Mapped[int] = mapped_column(primary_key=True)
+    period: Mapped[str] = mapped_column(String(10))
+    cap_micros: Mapped[int | None] = mapped_column(BigInteger)
+    rpm: Mapped[int | None]
+    tpm: Mapped[int | None]
+    webhook: Mapped[bool]
+    reset_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    effective_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    operation_id: Mapped[uuid.UUID] = mapped_column(unique=True)
+
+
 class MemberRole(enum.StrEnum):
     ORG_ADMIN = "org_admin"
     ORG_MEMBER = "org_member"
@@ -219,6 +257,15 @@ class Member(Timestamped, Base):
     """客户组织的成员，身份来自 customer realm。一个 customer realm 账号只属于一个客户组织。"""
 
     __tablename__ = "member"
+    __table_args__ = (
+        UniqueConstraint("customer_org_id", "attribution_alias"),
+        ForeignKeyConstraint(
+            ["customer_org_id", "customer_team_id"],
+            ["customer_team.customer_org_id", "customer_team.id"],
+        ),
+    )
+    attribution_alias: Mapped[str | None] = mapped_column(String(100))
+    customer_team_id: Mapped[uuid.UUID | None]
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
     customer_org_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("customer_org.id"), index=True)
@@ -614,6 +661,7 @@ class UsageRecord(Base):
     plan_bucket_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("entitlement_bucket.id"))
     plan_field: Mapped[str | None] = mapped_column(String(20))
     plan_units: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
+    budget_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     spend_day: Mapped[date | None] = mapped_column(Date)  # 令牌限额计数所属的自然日（北京时间）
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(

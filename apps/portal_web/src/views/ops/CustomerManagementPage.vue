@@ -1,0 +1,234 @@
+<script setup lang="ts">
+import { computed, ref, watch } from 'vue'
+import { useQuery } from '@tanstack/vue-query'
+import { api, errorText, send, unwrap, type Schemas } from '../../api/client'
+import { formatMicros, formatTime, statusLabel } from '../../format'
+import ActionDialog from '../../staff/ActionDialog.vue'
+import { useStaff } from '../../staff/perms'
+import CustomerBudgetDialog from './CustomerBudgetDialog.vue'
+import CustomerEditor from './CustomerEditor.vue'
+import CustomerManagementEvents from './CustomerManagementEvents.vue'
+import CustomerUsageReport from './CustomerUsageReport.vue'
+import './downstream.css'
+
+const { can } = useStaff()
+const readable = computed(() => can('customer_org:read'))
+const manage = computed(() => can('customer_org:open'))
+const admin = computed(() => manage.value && can('member:manage'))
+const finance = computed(() => can('credit:approve'))
+const selected = ref('')
+const search = ref('')
+const page = ref(1)
+const events = ref(false)
+const tabs = computed(() => ['成员', '团队', '预算版本', ...(can('ledger:read') ? ['用量与成本'] : []), '操作记录'])
+const tab = ref('成员')
+const message = ref('')
+const directory = useQuery({
+  queryKey: ['customer-management', search, page],
+  queryFn: () => unwrap(api.GET('/api/v1/customer-management', {
+    params: { query: { search: search.value, page: page.value } }
+  })),
+  enabled: () => readable.value && !selected.value && !events.value,
+  retry: false
+})
+const detail = useQuery({
+  queryKey: ['customer-management-detail', selected],
+  queryFn: () => unwrap(api.GET('/api/v1/customer-management/{org_id}', {
+    params: { path: { org_id: selected.value } }
+  })),
+  enabled: () => readable.value && !!selected.value,
+  retry: false
+})
+const data = detail.data
+const rows = directory.data
+const org = computed(() => data.value?.org)
+const active = computed(() => org.value?.status !== 'closed')
+const path = computed(() => ({ org_id: selected.value }))
+const current = (id: string) => data.value?.versions.find(v => v.subject_id === id)
+const money = (v?: Schemas['BudgetRevision']) => v?.cap_micros
+  ? formatMicros(v.cap_micros) + (v.period === 'daily' ? ' / 日' : ' / 月') : '不限'
+const subject = (id: string) => id === selected.value ? org.value?.name :
+  data.value?.members.find(m => m.id === id)?.display_name ?? id
+const team = (id: string | null) => data.value?.teams.find(t => t.id === id)?.name ?? '未分组'
+const actions: Record<string,string> = {
+  create: '新建组织', edit: '编辑组织', close: '关闭组织', member: '保存成员', disable: '停用成员',
+  team: '保存团队', remove_team: '删除团队', budget: '分配预算', reset: '期中重置', export: '导出报表'
+}
+watch(search, () => { page.value = 1 })
+function show(id = '') {
+  selected.value = id
+  tab.value = '成员'
+  events.value = false
+  message.value = ''
+}
+async function changed(id?: string) {
+  if (id && selected.value !== id) show(id)
+  else await detail.refetch()
+  message.value = '变更已保存。归因与预算设置将在下一轮计费同步后生效。'
+}
+async function openOrg() {
+  await unwrap(api.POST('/api/v1/customer-orgs/{org_id}/open', { params: { path: path.value } }))
+}
+async function closeOrg(note: string) {
+  await send(api.POST('/api/v1/customer-management/{org_id}/close', { params: { path: path.value }, body: { note } }))
+}
+async function removeTeam(team_id: string, note: string) {
+  await send(api.POST('/api/v1/customer-management/{org_id}/teams/{team_id}/remove', {
+    params: { path: { ...path.value, team_id } }, body: { note }
+  }))
+}
+async function disable(member_id: string, note: string) {
+  await send(api.POST('/api/v1/customer-management/{org_id}/members/{member_id}/disable', {
+    params: { path: { ...path.value, member_id } }, body: { note }
+  }))
+}
+</script>
+
+<template>
+  <section v-if="readable" class="ds-page cm-page">
+    <header class="ds-toolbar">
+      <div><h1>客户管理</h1><p>按组织与成员归集调用，管理团队、消费预算和速率。</p></div>
+      <div class="ds-filters">
+        <SButton v-if="selected || events" variant="outline" @click="show()">返回组织列表</SButton>
+        <template v-else>
+          <SButton variant="outline" @click="events = true">隔离与通知</SButton>
+          <CustomerEditor v-if="manage" kind="组织" @saved="changed" />
+        </template>
+      </div>
+    </header>
+    <div v-if="events" class="ds-panel"><CustomerManagementEvents /></div>
+    <div v-else-if="!selected" class="ds-panel">
+      <div class="ds-toolbar">
+        <label>客户组织<input v-model.trim="search" type="search" placeholder="搜索名称或组织别名" maxlength="100"/></label>
+        <SButton variant="outline" :loading="directory.isFetching.value" @click="directory.refetch()">刷新</SButton>
+      </div>
+      <SAlert v-if="directory.error.value" color="destructive" :description="errorText(directory.error.value)"/>
+      <div v-else-if="rows?.length" class="ds-scroll">
+        <table>
+          <thead><tr><th>组织名称</th><th>状态</th><th>组织别名</th><th>归因方式</th><th>引擎 Team</th><th>操作</th></tr></thead>
+          <tbody><tr v-for="o in rows" :key="o.id">
+            <td><button class="ds-link" @click="show(o.id)">{{ o.name }}</button></td>
+            <td>{{ statusLabel(o.status) }}</td><td><code>{{ o.attribution_alias || '未配置' }}</code></td>
+            <td>{{ o.require_attribution ? '强制校验归因头' : '令牌持有人' }}</td>
+            <td>{{ o.litellm_team_id ? '已映射' : '待开户' }}</td><td><SButton size="sm" variant="ghost" @click="show(o.id)">查看详情</SButton></td>
+          </tr></tbody>
+        </table>
+      </div>
+      <p v-else class="ds-empty">{{ directory.isFetching.value ? '正在读取客户组织…' : search ? '未找到匹配的组织，请修改搜索条件。' : '暂无组织，开户前请先登记客户。' }}</p>
+      <div class="ds-pager">
+        <SButton variant="outline" size="sm" :disabled="page === 1" @click="page--">上一页</SButton>
+        第 {{ page }} 页
+        <SButton variant="outline" size="sm" :disabled="rows?.length !== 50" @click="page++">下一页</SButton>
+      </div>
+    </div>
+    <SAlert v-else-if="detail.error.value" color="destructive" :description="errorText(detail.error.value)"/>
+    <template v-else-if="data && org">
+      <p v-if="message" role="status" class="ds-ok">{{ message }}</p>
+      <div class="ds-panel">
+        <div class="ds-toolbar">
+          <div><h2>{{ org.name }} <span class="ds-tag">{{ statusLabel(org.status) }}</span></h2>
+            <small>{{ org.attribution_alias || '未配置别名' }} · {{ org.require_attribution ? '强制归因' : '按令牌归因' }}</small>
+          </div>
+          <div class="ds-filters">
+            <SButton size="sm" variant="outline" :loading="detail.isFetching.value" @click="detail.refetch()">刷新</SButton>
+            <ActionDialog v-if="manage && org.status === 'pending' && org.kyc_status === 'verified'" label="开户"
+              :description="org.name + ' 开户后，成员即可签发令牌。请确认合规开关已打开。'"
+              :field="null" confirm-text="开户" :action="openOrg" @done="changed()"/>
+            <CustomerEditor v-if="active && manage" kind="组织" :detail="data" @saved="changed"/>
+            <ActionDialog v-if="active && admin" label="关闭组织" variant="ghost" color="destructive"
+              :description="org.name + ' 将永久关闭，全部令牌会被吊销，历史账单和审计记录保留。'"
+              :action="closeOrg" @done="changed()"/>
+          </div>
+        </div>
+        <div class="ds-toolbar">
+          <div><small>组织预算</small><h2>{{ money(current(selected)) }}</h2></div>
+          <div class="ds-filters" v-if="active && finance">
+            <CustomerBudgetDialog :org-id="selected" :subject="selected" :name="org.name" :current="current(selected)" @saved="changed()"/>
+          </div>
+        </div>
+        <p class="ds-tip" v-if="org.status === 'pending'">实名与合规审核完成后，前往 <RouterLink class="ds-link" to="/admin/customer-orgs">客户组织</RouterLink> 开户并建立引擎 Team。</p>
+        <details class="ds-guide">
+          <summary>查看归因头与引擎映射</summary>
+          <p>引擎 Team <code>{{ org.litellm_team_id || '尚未建立' }}</code>。同一成员的全部有效 Key 共用一份成员预算，同时受组织预算约束。</p>
+          <pre>x-shuheng-customer-org-alias: {{ org.attribution_alias || '&lt;组织别名&gt;' }}
+x-shuheng-customer-member-id: &lt;成员标识&gt;
+x-shuheng-customer-team-id: &lt;可选团队编号&gt;</pre>
+          <p>兼容 x-litellm-customer-org-alias、x-litellm-customer-member-id 和 x-litellm-customer-team-id。整组使用同一前缀。归因信息必须与令牌持有人相符。</p>
+        </details>
+      </div>
+      <div class="ds-panel">
+        <div class="ds-tabs"><button v-for="t in tabs" :key="t" :aria-pressed="tab === t" @click="tab=t">{{ t }}</button></div>
+        <template v-if="tab === '成员'">
+          <div class="ds-toolbar"><h2>成员 · {{ data.members.length }}</h2>
+            <CustomerEditor v-if="active && admin" kind="成员" :detail="data" @saved="changed"/>
+          </div>
+          <div v-if="data.members.length" class="ds-scroll"><table>
+            <thead><tr><th>名称 / 成员标识</th><th>角色</th><th>团队</th><th>有效 Key</th><th>预算</th><th>状态</th><th v-if="active && (admin || finance)">操作</th></tr></thead>
+            <tbody><tr v-for="m of data.members" :key="m.id">
+              <td>{{ m.display_name }}<br/><code>{{ m.attribution_alias || m.id }}</code></td>
+              <td>{{ statusLabel(m.role) }}</td><td>{{ team(m.customer_team_id) }}</td>
+              <td>{{ m.keys }}</td><td>{{ money(current(m.id)) }}</td><td>{{ statusLabel(m.status) }}</td>
+              <td v-if="active && (admin || finance)">
+                <div v-if="m.status==='active'" class="ds-actions">
+                  <CustomerBudgetDialog v-if="finance" :org-id="selected" :subject="m.id" :name="m.display_name" :current="current(m.id)" @saved="changed()"/>
+                  <CustomerEditor v-if="admin" kind="成员" :member="m" :detail="data" @saved="changed"/>
+                  <ActionDialog v-if="admin" label="停用成员" :description="m.display_name + ' 将失去访问权限，名下全部令牌会被吊销。'"
+                    color="destructive" variant="ghost" :action="note => disable(m.id, note)" @done="changed()"/>
+                </div>
+              </td>
+            </tr></tbody>
+          </table></div>
+          <p v-else class="ds-empty">暂无成员，请先添加客户账号。</p>
+        </template>
+        <template v-else-if="tab === '团队'">
+          <div class="ds-toolbar"><h2>团队 · {{ data.teams.length }}</h2>
+            <CustomerEditor v-if="active && manage" kind="团队" :detail="data" @saved="changed"/>
+          </div>
+          <div v-if="data.teams.length" class="ds-scroll"><table>
+            <thead><tr><th>团队名称</th><th>团队编号</th><th>成员数</th><th v-if="active && manage">操作</th></tr></thead>
+            <tbody><tr v-for="t of data.teams" :key="t.id">
+              <td>{{ t.name }}</td><td>{{ t.code }}</td><td>{{ data.members.filter(m => m.customer_team_id===t.id).length }}</td>
+              <td v-if="active && manage"><CustomerEditor kind="团队" :team="t" :detail="data" @saved="changed"/>
+                <ActionDialog label="删除团队" color="destructive" variant="ghost" :description="'将删除空团队 ' + t.name"
+                  :action="note => removeTeam(t.id, note)" @done="changed()"/></td>
+            </tr></tbody>
+          </table></div>
+          <p v-else class="ds-empty">尚未分组。可先新建团队，再编辑成员的团队归属。</p>
+        </template>
+        <template v-else-if="tab === '预算版本'">
+          <div v-if="data.versions.length" class="ds-scroll"><table>
+            <thead><tr><th>生效时间</th><th>对象</th><th>版本</th><th>预算</th><th>RPM / TPM</th><th>Webhook</th><th>期中重置时间</th></tr></thead>
+            <tbody><tr v-for="v of data.versions" :key="v.subject_id+v.version">
+              <td>{{ formatTime(v.effective_at) }}</td><td>{{ v.subject_id===selected ? '组织' : '成员' }} · {{ subject(v.subject_id) }}</td>
+              <td>V{{ v.version }}</td><td>{{ money(v) }}</td><td>{{ v.rpm ?? '不限' }} / {{ v.tpm ?? '不限' }}</td>
+              <td>{{ v.webhook ? '已开启' : '已关闭' }}</td><td>{{ formatTime(v.reset_at) }}</td>
+            </tr></tbody>
+          </table></div>
+          <p v-else class="ds-empty">尚未分配预算。财务人员可在组织或成员处设置上限。</p>
+        </template>
+        <CustomerUsageReport v-else-if="tab === '用量与成本' && can('ledger:read')" :org-id="selected"/>
+        <template v-else>
+          <div v-if="data.history.length" class="ds-scroll"><table>
+            <thead><tr><th>时间</th><th>操作人</th><th>操作</th><th>原因</th></tr></thead>
+            <tbody><tr v-for="(v,i) of data.history" :key="i">
+              <td>{{ formatTime(v.occurred_at) }}</td><td>{{ v.actor }}</td><td>{{ actions[v.action.split('.').pop()!] ?? v.action }}</td><td>{{ v.note }}</td>
+            </tr></tbody>
+          </table></div>
+          <p v-else class="ds-empty">暂无客户管理变更记录</p>
+        </template>
+      </div>
+    </template>
+    <p v-else class="ds-empty">正在读取组织详情…</p>
+  </section>
+</template>
+
+<style scoped>
+.cm-page h2 { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+.cm-page summary { cursor: pointer; color: var(--ink); }
+.cm-page .ds-guide { border-top: 1px solid hsl(var(--border)); padding: 12px 20px; }
+.cm-page .ds-guide[open] > * + * { margin-top: 8px; }
+.cm-page .ds-toolbar > div { min-width: 0; overflow-wrap: anywhere; }
+.cm-page .ds-scroll { font-variant-numeric: tabular-nums; }
+.cm-page .ds-scroll td { max-width: 340px; overflow-wrap: anywhere; white-space: normal; }
+.cm-page .ds-actions { min-width: 220px; }
+</style>
