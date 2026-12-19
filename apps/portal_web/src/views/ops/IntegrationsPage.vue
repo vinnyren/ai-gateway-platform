@@ -78,9 +78,9 @@ const links = computed(() => [
       <SAlert v-if="services.isError.value" color="destructive" :description="errorText(services.error.value)" />
     </SCard>
     <template v-if="info">
-      <SCard title="渠道健康判定" description="只统计带计量记录的调用。该规则仅影响渠道页的健康提示，不会自动停用渠道或改变网关路由。">
+      <SCard title="渠道健康判定" description="优先统计上游尝试。缺少追踪时使用历史计量记录，低于门槛显示样本不足。规则只用于提示，不会自动切流。">
         <div class="flex flex-wrap gap-3 items-center">
-          <p>近 {{ info.health.window_minutes }} 分钟至少 {{ info.health.min_calls }} 次计量，失败率达到 {{ info.health.error_percent }}% 时提示异常。</p>
+          <p>近 {{ info.health.window_minutes }} 分钟至少 {{ info.health.min_calls }} 个样本，失败率达到 {{ info.health.error_percent }}% 时提示异常。</p>
           <SButton v-if="can('integration:manage') && !draft" size="sm" variant="outline" @click="edit">修改规则</SButton>
         </div>
         <p v-if="confirmed" role="status" class="mt-2 text-emerald-700">规则已保存，下次检查生效</p>

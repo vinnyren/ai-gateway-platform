@@ -32,6 +32,7 @@ const STATUSES: Record<string, string> = {
   healthy: '正常',
   degraded: '异常',
   idle: '无调用',
+  insufficient: '样本不足',
   requested: '待审批',
   completed: '已完成',
   frozen: '冻结',

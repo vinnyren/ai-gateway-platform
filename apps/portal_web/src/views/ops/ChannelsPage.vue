@@ -238,7 +238,8 @@ const columns = [
           <template v-if="typeof health[row.id] === 'string'">{{ health[row.id] }}</template>
           <template v-else>
             {{ staffStatus((health[row.id] as Schemas['ChannelHealthOut']).status) }}：近 {{ (health[row.id] as Schemas['ChannelHealthOut']).window_minutes }} 分钟
-            {{ (health[row.id] as Schemas['ChannelHealthOut']).calls }} 次，失败 {{ (health[row.id] as Schemas['ChannelHealthOut']).failed }}
+            {{ (health[row.id] as Schemas['ChannelHealthOut']).calls }} 次，失败 {{ (health[row.id] as Schemas['ChannelHealthOut']).failed }} 次
+            <div class="text-muted-foreground">{{ (health[row.id] as Schemas['ChannelHealthOut']).source === 'attempts' ? '上游尝试' : '仅计量样本' }} · 至少 {{ (health[row.id] as Schemas['ChannelHealthOut']).min_calls }} 次</div>
           </template>
         </div>
       </template>

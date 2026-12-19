@@ -279,6 +279,30 @@ async def _seed(
 
 
 def mount_staff_fixtures(app: FastAPI, headers: Headers) -> None:
+    @app.post("/e2e/staff/unmetered/{channel}", include_in_schema=False)
+    async def unmetered(channel: str) -> None:
+        from datetime import UTC, datetime
+        from uuid import uuid4
+
+        await app.state.clickhouse.insert(
+            "request_trace",
+            [
+                dict(
+                    kind="attempt",
+                    request_id=str(uuid4()),
+                    attempt_id=str(uuid4()),
+                    channel_id=channel,
+                    model="health-fixture",
+                    succeeded=False,
+                    sequence=1,
+                    stage="upstream",
+                    error_code="timeout",
+                    occurred_at=datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
+                )
+                for _ in range(9)
+            ],
+        )
+
     @app.post("/e2e/staff/fixtures/{kind}", include_in_schema=False)
     async def fixtures(kind: Kind) -> dict[str, str]:
         async with httpx.AsyncClient(

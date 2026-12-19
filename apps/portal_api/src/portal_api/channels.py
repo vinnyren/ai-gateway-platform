@@ -13,7 +13,7 @@
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlsplit
 
 from cryptography.exceptions import InvalidTag
@@ -264,38 +264,62 @@ async def project_all(
 
 @dataclass(frozen=True, slots=True)
 class Health:
-    status: str  # idle / healthy / degraded
+    status: Literal["idle", "insufficient", "healthy", "degraded"]
     calls: int
     failed: int
     window_minutes: int
+    min_calls: int
+    source: Literal["attempts", "metered"]
 
 
 async def health(
     ch: ClickHouse, name: str, now: datetime | None = None, *, policy: HealthPolicy | None = None
 ) -> Health:
-    """指定时间窗内该渠道的计量与失败数（只读，自动摘除由 LiteLLM 冷却负责）。"""
+    """优先使用渠道尝试。历史计量样本单独标注，两个口径不能混加。"""
     policy = policy or HealthPolicy()
-    now = now or datetime.now(UTC)
-    rows = await ch.query(
-        # FINAL：用量事件至少一次投递，未合并的重复行不能重复计数
-        "SELECT count() AS calls, countIf(NOT succeeded) AS failed FROM usage_event FINAL"
-        " WHERE channel_id = {name:String} AND occurred_at >= {since:DateTime64(3, 'UTC')}",
-        {
-            "name": name,
-            "since": (now - timedelta(minutes=policy.window_minutes)).strftime(
-                "%Y-%m-%d %H:%M:%S.%f"
-            )[:-3],
-        },
+    now = (now or datetime.now(UTC)).astimezone(UTC)
+    params = {
+        "name": name,
+        "since": (now - timedelta(minutes=policy.window_minutes)).strftime("%Y-%m-%d %H:%M:%S.%f")[
+            :-3
+        ],
+        "until": now.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
+    }
+    window = (
+        " WHERE channel_id = {name:String}"
+        " AND occurred_at >= {since:DateTime64(3, 'UTC')}"
+        " AND occurred_at <= {until:DateTime64(3, 'UTC')}"
     )
+    count = "SELECT count() AS calls, countIf(NOT succeeded) AS failed FROM "
+    rows = await ch.query(
+        count
+        + "request_trace FINAL"
+        + window
+        + " AND kind = 'attempt' AND error_code NOT IN ('content_filter','client_disconnected')",
+        params,
+    )
+    attempts = bool(rows and int(rows[0]["calls"]))
+    if not attempts:
+        rows = await ch.query(count + "usage_event FINAL" + window, params)
     calls = int(rows[0]["calls"]) if rows else 0
     failed = int(rows[0]["failed"]) if rows else 0
-    if calls == 0:
+    status: Literal["idle", "insufficient", "degraded", "healthy"]
+    if not calls:
         status = "idle"
-    elif calls >= policy.min_calls and failed * 100 >= policy.error_percent * calls:
+    elif calls < policy.min_calls:
+        status = "insufficient"
+    elif failed * 100 >= policy.error_percent * calls:
         status = "degraded"
     else:
         status = "healthy"
-    return Health(status, calls, failed, policy.window_minutes)
+    return Health(
+        status,
+        calls,
+        failed,
+        policy.window_minutes,
+        policy.min_calls,
+        "attempts" if attempts else "metered",
+    )
 
 
 def provider_of(value: str) -> Provider:

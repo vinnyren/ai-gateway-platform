@@ -357,6 +357,37 @@ def mount_gateway(app: FastAPI, litellm: FakeLiteLLM, valkey: redis.Redis) -> No
         )
         if event is None or not await publisher.publish(event):
             return _error(500, "e2e_publish_failed", "结算事件写入失败")
+        trace = dict(
+            principal_kind=event.principal_kind.value,
+            principal_id=event.principal_id,
+            request_id=str(uuid.uuid4()),
+            call_id=call_id,
+            model=event.model,
+            target_model=event.model,
+            channel_id=event.channel_id,
+            occurred_at=datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
+            sequence=2,
+            succeeded=True,
+            duration_ms=82,
+            upstream_version="test-1",
+        )
+        await request.app.state.clickhouse.insert(
+            "request_trace",
+            [
+                trace
+                | dict(
+                    kind="attempt",
+                    attempt_id="1",
+                    stage="upstream",
+                    sequence=1,
+                    channel_id="primary-test",
+                    succeeded=False,
+                    error_code="429",
+                ),
+                trace | dict(kind="attempt", attempt_id="2", stage="fallback"),
+                trace | dict(kind="request", stage="complete"),
+            ],
+        )
         return JSONResponse(
             {
                 "id": call_id,

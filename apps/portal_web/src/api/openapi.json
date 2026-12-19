@@ -510,6 +510,61 @@
         "title": "ApprovalStatus",
         "type": "string"
       },
+      "Attempt": {
+        "properties": {
+          "channel": {
+            "title": "Channel",
+            "type": "string"
+          },
+          "duration": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "sequence": {
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sequence",
+          "channel",
+          "target",
+          "version",
+          "stage",
+          "error",
+          "ok",
+          "duration"
+        ],
+        "title": "Attempt",
+        "type": "object"
+      },
       "AuditEventOut": {
         "properties": {
           "action": {
@@ -906,6 +961,64 @@
         "title": "CatalogMenuOut",
         "type": "object"
       },
+      "Chain": {
+        "properties": {
+          "at_ms": {
+            "title": "At Ms",
+            "type": "integer"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "ok": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ok"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "scope": {
+            "title": "Scope",
+            "type": "string"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/Attempt"
+            },
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ref",
+          "model",
+          "at_ms",
+          "stage",
+          "error",
+          "ok",
+          "scope",
+          "steps"
+        ],
+        "title": "Chain",
+        "type": "object"
+      },
       "ChainReportOut": {
         "properties": {
           "anchors": {
@@ -961,13 +1074,26 @@
             "title": "Failed",
             "type": "integer"
           },
+          "min_calls": {
+            "title": "Min Calls",
+            "type": "integer"
+          },
           "name": {
             "title": "Name",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "attempts",
+              "metered"
+            ],
+            "title": "Source",
             "type": "string"
           },
           "status": {
             "enum": [
               "idle",
+              "insufficient",
               "healthy",
               "degraded"
             ],
@@ -982,6 +1108,8 @@
         "required": [
           "name",
           "status",
+          "min_calls",
+          "source",
           "calls",
           "failed",
           "window_minutes"
@@ -7722,6 +7850,64 @@
         "title": "TokenOut",
         "type": "object"
       },
+      "Traffic": {
+        "properties": {
+          "attempt_ok": {
+            "title": "Attempt Ok",
+            "type": "integer"
+          },
+          "attempts": {
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "recent": {
+            "items": {
+              "$ref": "#/components/schemas/Chain"
+            },
+            "title": "Recent",
+            "type": "array"
+          },
+          "recovered": {
+            "title": "Recovered",
+            "type": "integer"
+          },
+          "rejected": {
+            "title": "Rejected",
+            "type": "integer"
+          },
+          "request_ok": {
+            "title": "Request Ok",
+            "type": "integer"
+          },
+          "requests": {
+            "title": "Requests",
+            "type": "integer"
+          },
+          "updated_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated Ms"
+          }
+        },
+        "required": [
+          "requests",
+          "request_ok",
+          "attempts",
+          "attempt_ok",
+          "rejected",
+          "recovered",
+          "updated_ms",
+          "recent"
+        ],
+        "title": "Traffic",
+        "type": "object"
+      },
       "UsageIn": {
         "properties": {
           "cache_read_tokens": {
@@ -12418,6 +12604,220 @@
           }
         },
         "summary": "Export Model Insights"
+      }
+    },
+    "/api/v1/insights/traffic": {
+      "get": {
+        "operationId": "traffic_api_v1_insights_traffic_get",
+        "parameters": [
+          {
+            "description": "报表时区起始日（含）",
+            "in": "query",
+            "name": "start",
+            "required": true,
+            "schema": {
+              "description": "报表时区起始日（含）",
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            }
+          },
+          {
+            "description": "结束日（不含），最多 31 天",
+            "in": "query",
+            "name": "end",
+            "required": true,
+            "schema": {
+              "description": "结束日（不含），最多 31 天",
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "model",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Model"
+            }
+          },
+          {
+            "in": "query",
+            "name": "channel_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Channel Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "department",
+                    "customer_org"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Scope"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Traffic"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Traffic"
+      }
+    },
+    "/api/v1/insights/traffic.csv": {
+      "get": {
+        "operationId": "export_traffic_api_v1_insights_traffic_csv_get",
+        "parameters": [
+          {
+            "description": "报表时区起始日（含）",
+            "in": "query",
+            "name": "start",
+            "required": true,
+            "schema": {
+              "description": "报表时区起始日（含）",
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            }
+          },
+          {
+            "description": "结束日（不含），最多 31 天",
+            "in": "query",
+            "name": "end",
+            "required": true,
+            "schema": {
+              "description": "结束日（不含），最多 31 天",
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "model",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Model"
+            }
+          },
+          {
+            "in": "query",
+            "name": "channel_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 256,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Channel Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "scope",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "department",
+                    "customer_org"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Scope"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Traffic"
       }
     },
     "/api/v1/integrations": {

@@ -874,7 +874,9 @@ class ChannelOut(_Out):
 
 class ChannelHealthOut(BaseModel):
     name: str
-    status: Literal["idle", "healthy", "degraded"]
+    status: Literal["idle", "insufficient", "healthy", "degraded"]
+    min_calls: int
+    source: Literal["attempts", "metered"]
     calls: int
     failed: int
     window_minutes: int

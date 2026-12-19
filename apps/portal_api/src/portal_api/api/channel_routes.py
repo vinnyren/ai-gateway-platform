@@ -256,7 +256,9 @@ async def channel_health(
     h = await channels.health(ch, channel.name, policy=await channels.health_policy(session))
     return ChannelHealthOut(
         name=channel.name,
-        status=h.status,  # type: ignore[arg-type]
+        status=h.status,
+        min_calls=h.min_calls,
+        source=h.source,
         calls=h.calls,
         failed=h.failed,
         window_minutes=h.window_minutes,

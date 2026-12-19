@@ -1372,6 +1372,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/insights/traffic": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Traffic */
+        get: operations["traffic_api_v1_insights_traffic_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/insights/traffic.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export Traffic */
+        get: operations["export_traffic_api_v1_insights_traffic_csv_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/integrations": {
         parameters: {
             query?: never;
@@ -2658,6 +2692,25 @@ export interface components {
          * @enum {string}
          */
         ApprovalStatus: "pending" | "approved" | "applied" | "rejected" | "cancelled";
+        /** Attempt */
+        Attempt: {
+            /** Channel */
+            channel: string;
+            /** Duration */
+            duration: number | null;
+            /** Error */
+            error: string;
+            /** Ok */
+            ok: boolean;
+            /** Sequence */
+            sequence: number;
+            /** Stage */
+            stage: string;
+            /** Target */
+            target: string;
+            /** Version */
+            version: string;
+        };
         /** AuditEventOut */
         AuditEventOut: {
             /** Action */
@@ -2800,6 +2853,25 @@ export interface components {
             /** Points */
             points: components["schemas"]["PointOut"][];
         };
+        /** Chain */
+        Chain: {
+            /** At Ms */
+            at_ms: number;
+            /** Error */
+            error: string;
+            /** Model */
+            model: string;
+            /** Ok */
+            ok: boolean | null;
+            /** Ref */
+            ref: string;
+            /** Scope */
+            scope: string;
+            /** Stage */
+            stage: string;
+            /** Steps */
+            steps: components["schemas"]["Attempt"][];
+        };
         /** ChainReportOut */
         ChainReportOut: {
             anchors?: components["schemas"]["AnchorReportOut"] | null;
@@ -2818,13 +2890,20 @@ export interface components {
             calls: number;
             /** Failed */
             failed: number;
+            /** Min Calls */
+            min_calls: number;
             /** Name */
             name: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "attempts" | "metered";
             /**
              * Status
              * @enum {string}
              */
-            status: "idle" | "healthy" | "degraded";
+            status: "idle" | "insufficient" | "healthy" | "degraded";
             /** Window Minutes */
             window_minutes: number;
         };
@@ -5300,6 +5379,25 @@ export interface components {
             revoked_at: string | null;
             /** Status */
             status: string;
+        };
+        /** Traffic */
+        Traffic: {
+            /** Attempt Ok */
+            attempt_ok: number;
+            /** Attempts */
+            attempts: number;
+            /** Recent */
+            recent: components["schemas"]["Chain"][];
+            /** Recovered */
+            recovered: number;
+            /** Rejected */
+            rejected: number;
+            /** Request Ok */
+            request_ok: number;
+            /** Requests */
+            requests: number;
+            /** Updated Ms */
+            updated_ms: number | null;
         };
         /** UsageIn */
         UsageIn: {
@@ -8348,6 +8446,80 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    traffic_api_v1_insights_traffic_get: {
+        parameters: {
+            query: {
+                /** @description 报表时区起始日（含） */
+                start: string;
+                /** @description 结束日（不含），最多 31 天 */
+                end: string;
+                model?: string | null;
+                channel_id?: string | null;
+                scope?: ("department" | "customer_org") | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Traffic"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_traffic_api_v1_insights_traffic_csv_get: {
+        parameters: {
+            query: {
+                /** @description 报表时区起始日（含） */
+                start: string;
+                /** @description 结束日（不含），最多 31 天 */
+                end: string;
+                model?: string | null;
+                channel_id?: string | null;
+                scope?: ("department" | "customer_org") | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
             };
             /** @description Validation Error */
             422: {

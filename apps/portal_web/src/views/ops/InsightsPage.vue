@@ -7,6 +7,8 @@ import type { Schemas } from '../../api/client'
 import { formatMicros, formatTime, formatTokens } from '../../format'
 import { useStaff } from '../../staff/perms'
 
+import TrafficPanel from './TrafficPanel.vue'
+
 type Metrics = Schemas['InsightMetrics']
 type Group = Schemas['InsightRow']
 
@@ -122,7 +124,7 @@ function selectDay(day: string) {
       <div>
         <h1>模型用量观测</h1>
         <p class="text-muted-foreground">
-          统计客户组织与内部部门的在线计量记录。成功率不含未生成计量事件的请求。
+          入口请求按最终结果统计，每次上游重试单列。下方费用和趋势仅含已计量调用。
         </p>
       </div>
       <SButton variant="outline" :loading="exporting" :disabled="!total?.calls || dirty || report.isFetching.value" @click="exportCsv">导出 CSV</SButton>
@@ -142,6 +144,7 @@ function selectDay(day: string) {
     </form>
     <p v-if="invalid" role="alert" class="text-destructive">请选择连续 1 至 31 天，起止日期均计入。</p>
     <p v-else-if="dirty" role="status" class="text-warning">筛选条件已修改，点击查询后更新结果。</p>
+    <TrafficPanel v-if="permitted" :filters="query" :dirty="dirty" :revision="report.dataUpdatedAt.value" />
     <SAlert v-if="exportError" color="destructive" :description="exportError" />
     <SAlert v-if="report.isError.value" color="destructive" :description="errorText(report.error.value)" />
     <p v-else-if="report.isLoading.value" role="status">正在汇总用量…</p>

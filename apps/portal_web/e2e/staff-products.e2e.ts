@@ -129,7 +129,7 @@ test('套餐经撤回、驳回、发布后下架，显示已下架开关有效',
   await expect(plan).toHaveCount(0)
 })
 
-test('渠道创建、筛选、编辑、写入凭证、健康、停启与归档', async ({ page, colleague }) => {
+test('渠道创建、筛选、编辑、写入凭证、健康、停启与归档', async ({ page, colleague, request }) => {
   const name = `staff-${runId()}`
   await login(page, 'ops', '/admin/approvals')
   await nav(page, '/admin/channels')
@@ -176,6 +176,16 @@ test('渠道创建、筛选、编辑、写入凭证、健康、停启与归档',
   expect(latest.ok()).toBeTruthy()
   expect(await latest.text()).not.toContain('synthetic-e2e-placeholder')
   await expect(channel).toContainText('无调用')
+  await expect(await request.post(`/e2e/staff/unmetered/${name}`)).toBeOK()
+  await button(channel, '健康').click()
+  await expect(channel).toContainText('样本不足')
+  await expect(channel).toContainText('失败 9 次')
+  await expect(channel).toContainText('上游尝试')
+  await expect(channel).toContainText('至少 10 次')
+  await expect(await request.post(`/e2e/staff/unmetered/${name}`)).toBeOK()
+  await button(channel, '健康').click()
+  await expect(channel).toContainText('异常')
+  await expect(channel).toContainText('失败 18 次')
   await submit(await open(channel, '停用'), name)
   await expect(channel).toContainText('已停用')
   await submit(await open(channel, '启用'), name)

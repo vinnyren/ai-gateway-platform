@@ -35,6 +35,7 @@ from portal_api.api import (
     run_routes,
     sms_routes,
     staff_routes,
+    traffic_routes,
 )
 from portal_api.api.routes import router
 from portal_api.audit_anchor import AnchorStore, anchor_store
@@ -197,6 +198,7 @@ def create_app(
     app.include_router(router)
     app.include_router(run_routes.router)
     app.include_router(insight_routes.router)
+    app.include_router(traffic_routes.router)
     app.include_router(integration_routes.router)
     app.include_router(governance_routes.router)
     app.include_router(approval_routes.router)
