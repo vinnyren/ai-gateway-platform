@@ -325,7 +325,9 @@ class CallIn(BaseModel):
     completion_tokens: int = 300
 
 
-def mount_gateway(app: FastAPI, litellm: FakeLiteLLM, valkey: redis.Redis) -> None:
+def mount_gateway(
+    app: FastAPI, litellm: FakeLiteLLM, valkey: redis.Redis, *, fixtures: bool = True
+) -> None:
     """``POST /e2e/call``：模拟一次经网关的调用（LiteLLM 鉴权 → 预扣 → 上游 → 结算事件）。"""
     reserver = Reserver(valkey, refresh_s=0)
     publisher = UsagePublisher(valkey, min_replicas=0)
@@ -333,15 +335,24 @@ def mount_gateway(app: FastAPI, litellm: FakeLiteLLM, valkey: redis.Redis) -> No
     app.include_router(batches.endpoints(valkey))
     app.include_router(agent_bridge.endpoints())
 
+    async def published() -> set[str]:
+        from gw_domain.price_book import DEFAULT_TIER
+        from portal_api import catalog
+
+        async with app.state.sessionmaker() as db:
+            board = await catalog.marketplace(db, DEFAULT_TIER)
+            return {model.model for model in board.models}
+
     @app.get("/v1/models", include_in_schema=False)
     async def batch_models(request: Request) -> JSONResponse:
         key = request.headers.get("authorization", "").removeprefix("Bearer ")
         if hash_key(key) not in litellm.keys:
             return _error(401, "invalid_api_key", "令牌无效或已吊销")
-        return JSONResponse({"data": [{"id": MODEL}]})
+        data = [{"id": model} for model in sorted(await published())]
+        return JSONResponse({"object": "list", "data": data, "simulated": True})
 
     @app.post("/v1/chat/completions", include_in_schema=False)
-    async def batch_chat(request: Request) -> JSONResponse:
+    async def batch_chat(request: Request) -> Response:
         try:
             payload = await request.json()
             model = payload["model"]
@@ -370,6 +381,32 @@ def mount_gateway(app: FastAPI, litellm: FakeLiteLLM, valkey: redis.Redis) -> No
                 )
                 if model.startswith(("exp/", "probe/")) or private:
                     return _error(403, "internal_only", "个人套餐不能通过公开接口使用")
+        if not fixtures:
+            if (
+                hash_key(request.headers.get("authorization", "").removeprefix("Bearer "))
+                not in litellm.keys
+            ):
+                return _error(401, "invalid_api_key", "令牌无效或已吊销")
+            if model not in await published():
+                return _error(404, "model_not_found", "未找到已上架的公开模型")
+            from sqlalchemy import select
+
+            from portal_api.models import Channel, ChannelStatus
+
+            async with app.state.sessionmaker() as db:
+                urls = list(
+                    await db.scalars(
+                        select(Channel.base_url).where(
+                            Channel.model == model, Channel.status == ChannelStatus.ACTIVE
+                        )
+                    )
+                )
+            if not urls or not all(
+                u and (urlsplit(u).hostname or "").endswith(".invalid") for u in urls
+            ):
+                return _error(
+                    503, "gateway_not_connected", "该渠道需连接真实推理网关，未模拟调用或计费"
+                )
         await asyncio.sleep(0.15)
         result = await call(
             CallIn(
@@ -381,10 +418,26 @@ def mount_gateway(app: FastAPI, litellm: FakeLiteLLM, valkey: redis.Redis) -> No
             ),
             request,
         )
-        result.headers["x-request-id"] = uuid.uuid4().hex
-        return result
+        if result.status_code != 200:
+            return result
+        reply = json.loads(bytes(result.body))
+        headers = {"x-request-id": reply["id"], "x-gateway-simulated": "true"}
+        reply["simulated"] = True
+        if not fixtures:
+            reply["choices"][0]["message"]["content"] = "本地模拟响应，未请求模型服务。"
+        if payload.get("stream") is True:
+            data = {"id": reply["id"], "model": model, "object": "chat.completion.chunk"}
+            chunks = [
+                data | {"choices": [{"index": 0, "delta": reply["choices"][0]["message"]}]},
+                data | {"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]},
+                data | {"choices": [], "usage": reply["usage"]},
+            ]
+            stream = "".join("data: " + json.dumps(chunk) + "\n\n" for chunk in chunks)
+            return Response(
+                stream + "data: [DONE]\n\n", media_type="text/event-stream", headers=headers
+            )
+        return JSONResponse(reply, headers=headers)
 
-    @app.post("/e2e/call", include_in_schema=False)
     async def call(body: CallIn, request: Request) -> JSONResponse:
         key = litellm.keys.get(hash_key(body.api_key))
         if key is None:
@@ -471,6 +524,9 @@ def mount_gateway(app: FastAPI, litellm: FakeLiteLLM, valkey: redis.Redis) -> No
                 "usage": usage | {"total_tokens": sum(usage.values())},
             }
         )
+
+    if fixtures:
+        app.post("/e2e/call", include_in_schema=False)(call)
 
 
 def _error(code: int, kind: str, message: str) -> JSONResponse:
@@ -613,6 +669,24 @@ def worker_env(
     }
 
 
+def local_secret(root: Path | None, filename: str) -> bytes:
+    if not root:
+        return secrets.token_bytes(32)
+    location = root / filename
+    if not location.exists():
+        if filename == "encryption.key" and (root / "initialized").exists():
+            raise RuntimeError("缺少原演示密钥，请恢复备份")
+        with location.open("xb") as fp:
+            location.chmod(0o600)
+            fp.write(secrets.token_bytes(32))
+    if location.is_symlink() or location.stat().st_mode & 0o077:
+        raise PermissionError("本机密钥必须为私有文件")
+    value = location.read_bytes()
+    if len(value) != 32:
+        raise RuntimeError("本机密钥损坏")
+    return value
+
+
 async def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--port", type=int, default=int(os.environ.get("E2E_PORT", "8790")))
@@ -628,18 +702,14 @@ async def main() -> int:
     # never model IDs, credentials, employee grants, prices or routes.
     folder = os.getenv("E2E_DATA_DIR")
     root = Path(folder) if folder else None
+    empty = os.getenv("E2E_EMPTY") == "1"
     store = ""
     kek = secrets.token_bytes(32)
     if root:
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
         if root.is_symlink() or root.stat().st_uid != os.getuid() or root.stat().st_mode & 0o077:
             raise PermissionError("演示数据库目录须为当前用户私有")
-        keyfile = root / "encryption.key"
-        if not keyfile.exists():
-            with keyfile.open("xb") as fp:
-                keyfile.chmod(0o600)
-                fp.write(kek)
-        kek = keyfile.read_bytes()
+        kek = local_secret(root, "encryption.key")
         store = hashlib.sha256(str(root.resolve()).encode()).hexdigest()[:12]
     ch_db = f"e2e_{store or uuid.uuid4().hex[:8]}"
     base_url = f"http://localhost:{args.port}"
@@ -662,27 +732,29 @@ async def main() -> int:
                 fake: FakeLiteLLM = ReviewLab()
             else:
                 fake = FakeLiteLLM()
-            fake.profiles = {
-                "s3": {"store": "example-objects"},
-                "gcs": {"store": "example-gcs"},
-                "redis-semantic": {"store": "example-index", "model": "index-vector"},
-                "valkey-semantic": {"store": "example-index", "model": "index-vector"},
-                "qdrant-semantic": {
-                    "store": "example-index",
-                    "model": "index-vector",
-                    "dimensions": 1024,
-                },
-            }
+            if not root and not empty:
+                fake.profiles = {
+                    "s3": {"store": "example-objects"},
+                    "gcs": {"store": "example-gcs"},
+                    "redis-semantic": {"store": "example-index", "model": "index-vector"},
+                    "valkey-semantic": {"store": "example-index", "model": "index-vector"},
+                    "qdrant-semantic": {
+                        "store": "example-index",
+                        "model": "index-vector",
+                        "dimensions": 1024,
+                    },
+                }
             settings = Settings(
                 # Archived probe runs have a different principal and no live channel.
                 probe_receipts_file=(
                     ""
-                    if root or os.getenv("E2E_WHITE_LABEL") == "1"
+                    if root or empty or os.getenv("E2E_WHITE_LABEL") == "1"
                     else str(ROOT / "docs/verification/model-1214-live.jsonl")
                 ),
                 env="e2e",
+                subscription_bases=[] if root or empty else ["https://subscription.invalid/v1"],
                 gateway_targets={}
-                if root
+                if root or empty
                 else {
                     name: "https://demo.invalid/" + name
                     for name in (
@@ -693,7 +765,9 @@ async def main() -> int:
                         "guard.mask",
                     )
                 },
-                ledger_drill_file=str(ROOT / "docs/verification/ledger-restore.json"),
+                ledger_drill_file=""
+                if root or empty
+                else str(ROOT / "docs/verification/ledger-restore.json"),
                 recovery_issuer=idp.issuer("recovery") if os.getenv("E2E_RECOVERY") == "1" else "",
                 recovery_accounts={
                     _subject("recovery", name): _subject("staff", name)
@@ -709,10 +783,10 @@ async def main() -> int:
                 oidc_issuer=idp.issuer("staff"),
                 oidc_customer_issuer=idp.issuer("customer"),
                 web_client_id=CLIENT_ID,
-                public_gateway_url=f"{base_url}/v1",
+                public_gateway_url="" if empty else f"{base_url}/v1",
                 kyc_provider="sandbox",
-                kyc_kek=SecretStr(f"k1:{base64.b64encode(secrets.token_bytes(32)).decode()}"),
-                kyc_digest_key=SecretStr(secrets.token_hex(32)),
+                kyc_kek=SecretStr(f"k1:{base64.b64encode(local_secret(root, 'kyc.key')).decode()}"),
+                kyc_digest_key=SecretStr(local_secret(root, "digest.key").hex()),
                 channel_kek=SecretStr(f"k1:{base64.b64encode(kek).decode()}"),
                 personal_origin=base_url if root else "",
                 personal_opencode=os.getenv("E2E_OPENCODE", "") if root else "",
@@ -722,7 +796,7 @@ async def main() -> int:
                 smtp_host="",
                 audit_anchor_bucket="",
                 content_kek=SecretStr(""),
-                payment_sandbox_secret=SecretStr(secrets.token_hex(16)),
+                payment_sandbox_secret=SecretStr(local_secret(root, "sandbox.key").hex()),
                 job_metrics_interval_s=3600,
             )
             app = create_app(
@@ -731,75 +805,74 @@ async def main() -> int:
                 litellm=fake.admin(),
                 vouchers=MemoryObjects(),
             )
-            from portal_api.scaling import ScalingView
+            if not root and not empty:
+                from portal_api.scaling import ScalingView
 
-            app.state.demo_scaling = ScalingView(
-                status="模拟扩容中",
-                name="本地演示",
-                minimum=3,
-                maximum=30,
-                current=3,
-                desired=5,
-                current_cpu=90,
-                target_cpu=60,
-                conditions=["模拟数据，不连接实际集群"],
-            )
+                app.state.demo_scaling = ScalingView(
+                    status="模拟扩容中",
+                    name="本地演示",
+                    minimum=3,
+                    maximum=30,
+                    current=3,
+                    desired=5,
+                    current_cpu=90,
+                    target_cpu=60,
+                    conditions=["模拟数据，不连接实际集群"],
+                )
 
-            @app.post("/e2e/downstream/sample")
-            async def downstream_sample() -> dict[str, bool]:
-                # 仅测试台模拟已就绪的回调服务，不发任何外部通知。
-                await valkey.set(READY_KEY, "1", ex=180)
-                for index in range(51):
-                    uid = f"batch-user-{index:02}"
-                    fake.downstream.legacy[uid] = {
-                        "user_id": uid,
-                        "alias": uid,
-                        "blocked": False,
-                        "spend": index,
-                    }
-                return {"ready": True}
+                @app.post("/e2e/downstream/sample")
+                async def downstream_sample() -> dict[str, bool]:
+                    # 仅测试台模拟已就绪的回调服务，不发任何外部通知。
+                    await valkey.set(READY_KEY, "1", ex=180)
+                    for index in range(51):
+                        uid = f"batch-user-{index:02}"
+                        fake.downstream.legacy[uid] = {
+                            "user_id": uid,
+                            "alias": uid,
+                            "blocked": False,
+                            "spend": index,
+                        }
+                    return {"ready": True}
 
-            if os.getenv("E2E_DELIVERY") == "1":
-                from delivery_fixtures import mount_delivery_fixture
+                if os.getenv("E2E_DELIVERY") == "1":
+                    from delivery_fixtures import mount_delivery_fixture
 
-                mount_delivery_fixture(app)
-            if os.getenv("E2E_REVIEW_PORT") and isinstance(fake, ReviewLab):
-                fake.mount(app, valkey)
-            mount_release_upstream(app, fake)
-            mount_staff_fixtures(app, idp.headers)
-            mount_catalog_fixture(app, idp.headers)
-            mount_customer_fixtures(app, idp.headers)
+                    mount_delivery_fixture(app)
+                if os.getenv("E2E_REVIEW_PORT") and isinstance(fake, ReviewLab):
+                    fake.mount(app, valkey)
+                mount_release_upstream(app, fake)
+                mount_staff_fixtures(app, idp.headers)
+                mount_catalog_fixture(app, idp.headers)
+                mount_customer_fixtures(app, idp.headers)
             idp.mount(app)
-            mount_gateway(app, fake, valkey)
+            mount_gateway(app, fake, valkey, fixtures=not root and not empty)
             wrapped = app.router.lifespan_context
 
             @contextlib.asynccontextmanager
             async def lifespan(app: FastAPI) -> AsyncIterator[Any]:
                 # 原 lifespan 建好数据库连接与支付渠道后，种子数据再走真实接口；完成前不接受请求
                 async with wrapped(app) as state:
-                    if root and (root / "initialized").exists():
-                        from demo_persistence import resume
+                    if root:
+                        from demo_persistence import resume, save
+                        from demo_tasks import background
 
-                        await resume(app, fake, root, kek)
-                        logger.info("Restored local demo on %s", base_url)
+                        if (root / "initialized").exists():
+                            await resume(app, fake, root, kek)
+                            logger.info("Restored local demo on %s", base_url)
+                        else:
+                            save(app, fake, root, kek)
+                            logger.info("Empty installation on %s", base_url)
                         try:
-                            yield state
+                            async with background(app):
+                                yield state
                         finally:
-                            from demo_persistence import save
-
                             save(app, fake, root, kek)
                         return
-                    if os.getenv("E2E_EMPTY") == "1":
-                        # New-install acceptance. No price books, tasks, demo models or identities
-                        # are written here. Accounts are registered on first interactive sign-in.
+                    if empty:
                         logger.info("Empty installation on %s", base_url)
                         yield state
                         return
                     await seed(app, idp)
-                    if root:
-                        from demo_persistence import save
-
-                        save(app, fake, root, kek)
                     if (
                         not root
                         and not settings.recovery_issuer
@@ -828,11 +901,7 @@ async def main() -> int:
                         """)
                         )
                     logger.info("e2e harness ready on %s", base_url)
-                    try:
-                        yield state
-                    finally:
-                        if root:
-                            save(app, fake, root, kek)
+                    yield state
 
             app.router.lifespan_context = lifespan
             mount_spa(app, args.dist)  # 兜底路由，必须最后注册

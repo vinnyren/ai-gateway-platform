@@ -67,6 +67,8 @@ class BusinessSummary(BaseModel):
     unused_plan_micros: int
     unallocated_micros: int
     lifetime: Lifetime
+    point_debit_micros: int
+    point_return_micros: int
 
 
 async def register(session: AsyncSession, actor: audit.Actor, body: ExpenseInput) -> Expense:
@@ -219,6 +221,17 @@ async def summary(
         .mappings()
         .one()
     )
+    point_debit, point_return = (
+        await session.execute(
+            text("""
+        SELECT coalesce(sum(greatest(f.micros,0)),0),coalesce(sum(greatest(-f.micros,0)),0)
+          FROM point_payment p JOIN point_funds f USING(org,key)
+          JOIN ledger_txn t ON t.id=p.ledger_txn_id AND t.customer_org_id=p.org
+          WHERE t.created_at>=:since AND t.created_at<:until
+    """),
+            args,
+        )
+    ).one()
     expenses = [
         Expense.model_validate(e)
         for e in (
@@ -248,6 +261,8 @@ async def summary(
         channels=rows,
         expenses=expenses,
         lifetime=lifetime,
+        point_debit_micros=int(point_debit),
+        point_return_micros=int(point_return),
         unused_plan_micros=total_plan - sum(row.amortized_micros for row in rows),
         unallocated_micros=unallocated,
     )

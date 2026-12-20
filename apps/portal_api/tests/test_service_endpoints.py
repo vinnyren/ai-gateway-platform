@@ -28,6 +28,37 @@ async def test_review_registry_and_live_consumers(
     async with _client(settings, sessionmaker, idp, litellm) as http:
         assert (await http.get(BASE, headers=unprivileged)).status_code == 403
         assert (await http.get(BASE, headers=manager)).json() == []
+        assert (await http.get("/api/v1/supplier-endpoints", headers=manager)).json() == []
+        for path in ("coding/v3", "tokenplan/personal", "BASE/v1", "base/v1/chat"):
+            if path == "BASE/v1":
+                from portal_api.release_models import ProviderConnection
+
+                async with sessionmaker.begin() as db:
+                    db.add(
+                        ProviderConnection(
+                            id=uuid.uuid4(),
+                            personal_owner="test",
+                            name="separate",
+                            provider="openai_compatible",
+                            base_url="https://models.example.org/base/v1",
+                            compliance_level="internal_experiment",
+                            secret_kek="unused",
+                            secret_sealed=b"test",
+                        )
+                    )
+            personal_url = "https://models.example.org/" + path
+            response = await http.post(
+                BASE,
+                headers=manager,
+                json=dict(
+                    kind="subscription", name="example", url=personal_url, note="核验个人隔离"
+                ),
+            )
+            assert response.status_code in (409, 422), response.text
+            response = await http.post(
+                "/api/v1/channels", headers=manager, json=_official(base_url=personal_url)
+            )
+            assert response.status_code in (409, 422), response.text
         url = "https://models.example.org/v1"
         create = await http.post("/api/v1/channels", json=_official(base_url=url), headers=manager)
         assert create.status_code == 201, create.text

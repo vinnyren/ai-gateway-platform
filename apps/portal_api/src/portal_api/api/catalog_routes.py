@@ -36,6 +36,7 @@ async def web_config(request: Request) -> WebConfigOut:
         staff_issuer=settings.oidc_issuer,
         recovery_issuer=settings.recovery_issuer or None,
         customer_issuer=settings.oidc_customer_issuer or None,
+        gateway_simulated=settings.env == "e2e",
         gateway_base_url=settings.public_gateway_url or None,
         internal_control_enabled=settings.internal_control_enabled,
         payment_channels=sorted(str(c) for c in getattr(request.app.state, "payment_gateways", {})),

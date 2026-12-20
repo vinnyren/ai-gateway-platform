@@ -184,11 +184,13 @@ async def create_channel(
         channels.check_base_url(body.base_url, body.compliance_level, prod=prod)
     except (ChannelRuleError, channels.ChannelError) as exc:
         raise _http(exc) from exc
-    supplier.check_track(
+    await supplier.check_track(
+        session,
         body.compliance_level,
         body.base_url,
         body.secret,
         await service_endpoints.configured(session, request.app.state.settings),
+        personal=body.personal_connection_id is not None,
     )
     channel = Channel(
         id=uuid.uuid4(),
@@ -295,7 +297,8 @@ async def update_channel(
             and request.app.state.settings.env == "prod"
         ):
             raise HTTPException(409, "已配置凭证的生产渠道不能变更端点，请新建独立渠道")
-        supplier.check_track(
+        await supplier.check_track(
+            session,
             channel.compliance_level,
             channel.base_url,
             None,
@@ -356,7 +359,8 @@ async def rotate_secret(
         raise HTTPException(409, "请通过共享连接轮换密钥")
     if body.expires_at is not None and body.expires_at <= datetime.now(UTC):
         raise HTTPException(422, "渠道凭据到期时间必须在将来")
-    supplier.check_track(
+    await supplier.check_track(
+        session,
         channel.compliance_level,
         channel.base_url,
         body.secret,

@@ -12,7 +12,7 @@ const kinds: Record<Kind, string> = {
   trial: '渠道试跑与健康探测',
   supplier: '余额、报价与容量采集',
   probe: '验真题面采集',
-  subscription: '订阅渠道地址',
+  subscription: '企业订阅渠道地址',
   mcp: 'MCP 服务',
   agent: 'A2A 智能体',
   guard: '审核护栏',

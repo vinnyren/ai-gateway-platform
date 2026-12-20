@@ -15,7 +15,7 @@ from portal_api import audit, personal_endpoint
 from portal_api.api.deps import ActorDep, PrincipalDep, SessionDep, require
 from portal_api.api.gateway_routes import access
 from portal_api.models import Channel, ChannelStatus
-from portal_api.service_endpoints import BOUND, Kind
+from portal_api.service_endpoints import BOUND, Kind, require_scope
 
 router = APIRouter(prefix="/api/v1/gateway/endpoints")
 
@@ -68,6 +68,7 @@ async def _validate(
             raise HTTPException(422, "请选择未归档的非实验渠道")
         if body.kind == "trial" and (c.base_url or "").rstrip("/") != body.url:
             raise HTTPException(409, "试跑地址必须与当前渠道完全一致")
+        await require_scope(db, body.url, personal=False)
         return c.name
     if body.channel_id or not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_.-]{0,59}", body.name):
         raise HTTPException(422, "引用名称以英文字母开头，仅允许字母、数字、点、短横线与下划线")
@@ -75,6 +76,7 @@ async def _validate(
         await require(request, db, principal, None, "channel", "manage")
     if f"{body.kind}.{body.name}" in request.app.state.settings.gateway_targets:
         raise HTTPException(409, "该引用已由部署管理，请使用新名称")
+    await require_scope(db, body.url, personal=False)
     return body.name
 
 

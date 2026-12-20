@@ -319,11 +319,13 @@ async def create_connection(
         provider = channel.provider.value
         level = channel.compliance_level
     key = uuid.uuid4()
-    supplier.check_track(
+    await supplier.check_track(
+        session,
         level,
         base_url,
         _secret(body.secret),
         await service_endpoints.configured(session, request.app.state.settings),
+        personal=owner is not None,
     )
     kek, sealed = _box(request).seal(key, _secret(body.secret))
     if body.expires_at and body.expires_at <= datetime.now(UTC):
@@ -388,11 +390,13 @@ async def rotate(
     secret = _secret(body.secret)
     if body.expires_at and body.expires_at <= datetime.now(UTC):
         raise HTTPException(422, "凭证有效期必须晚于当前时间")
-    supplier.check_track(
+    await supplier.check_track(
+        session,
         connection.compliance_level,
         connection.base_url,
         secret,
         await service_endpoints.configured(session, request.app.state.settings),
+        personal=connection.personal_owner is not None,
     )
     connection.secret_kek, connection.secret_sealed = box.seal(connection.id, secret)
     connection.expires_at = body.expires_at

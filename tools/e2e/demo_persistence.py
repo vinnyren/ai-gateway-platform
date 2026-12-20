@@ -44,5 +44,3 @@ async def resume(app: Any, fake: Any, root: Path, key: bytes) -> None:
     fake.resources.docs = data["resources"]
     vars(fake.downstream).update(data["downstream"])
     app.state.demo_target = data["target"]
-    if hasattr(app.state, "resume_background"):
-        await app.state.resume_background(app)

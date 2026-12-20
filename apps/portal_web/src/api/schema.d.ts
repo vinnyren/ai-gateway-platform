@@ -6546,6 +6546,10 @@ export interface components {
             lifetime: components["schemas"]["Lifetime"];
             /** Period */
             period: string;
+            /** Point Debit Micros */
+            point_debit_micros: number;
+            /** Point Return Micros */
+            point_return_micros: number;
             /** Previous */
             previous: number;
             /** Retained */
@@ -15985,6 +15989,11 @@ export interface components {
             customer_issuer: string | null;
             /** Gateway Base Url */
             gateway_base_url: string | null;
+            /**
+             * Gateway Simulated
+             * @default false
+             */
+            gateway_simulated: boolean;
             /** Internal Control Enabled */
             internal_control_enabled: boolean;
             /** Payment Channels */

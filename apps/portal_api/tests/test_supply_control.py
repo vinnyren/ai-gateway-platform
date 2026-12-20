@@ -38,7 +38,7 @@ async def test_track_admission_price_and_weight(
         mismatch = await client.post(
             "/api/v1/channels",
             headers=admin,
-            json=_official(base_url=sorted(supplier.PLAN_BASES)[0]),
+            json=_official(base_url="https://models.example.org/coding/v1"),
         )
         assert mismatch.status_code == 422
         created = await client.post(

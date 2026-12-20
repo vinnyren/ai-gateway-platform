@@ -2577,6 +2577,14 @@
             "title": "Period",
             "type": "string"
           },
+          "point_debit_micros": {
+            "title": "Point Debit Micros",
+            "type": "integer"
+          },
+          "point_return_micros": {
+            "title": "Point Return Micros",
+            "type": "integer"
+          },
           "previous": {
             "title": "Previous",
             "type": "integer"
@@ -2615,7 +2623,9 @@
           "expenses",
           "unused_plan_micros",
           "unallocated_micros",
-          "lifetime"
+          "lifetime",
+          "point_debit_micros",
+          "point_return_micros"
         ],
         "title": "BusinessSummary",
         "type": "object"
@@ -28854,6 +28864,11 @@
               }
             ],
             "title": "Gateway Base Url"
+          },
+          "gateway_simulated": {
+            "default": false,
+            "title": "Gateway Simulated",
+            "type": "boolean"
           },
           "internal_control_enabled": {
             "title": "Internal Control Enabled",

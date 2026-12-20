@@ -81,6 +81,7 @@ const label={calls:'按调用次数',revenue:'按收入占比'}
         <div v-for="metric in metrics" :key="metric.label"><dt>{{metric.label}}</dt><dd>{{metric.value}}</dd></div>
       </dl>
       <p>截至 {{formatTime(board.until)}} · 活跃 {{board.active}} 家 · 前月 {{board.previous}} 家 · 连续使用 {{board.retained}} 家 · 留存率 {{board.previous?(board.retained*100/board.previous).toFixed(1)+'%':'暂无基数'}}</p>
+      <p>点点实付余额本期净收 {{ value(board.point_debit_micros - board.point_return_micros) }} · 扣款 {{ value(board.point_debit_micros) }} · 退回 {{ value(board.point_return_micros) }}。按入账时间统计，不含模拟收付，单列以避免和使用估值重复计入渠道收入。</p>
       <p>已实现收入型客户终身价值（LTV）{{board.lifetime.customers ? value(board.lifetime.average_micros) : '暂无数据'}}
         <span v-if="board.lifetime.customers"> · 自 {{formatTime(board.lifetime.first_at)}} 起，账本累计服务收入 {{value(board.lifetime.total_micros)}}，产生收入的客户 {{board.lifetime.customers}} 家。</span>
       </p>

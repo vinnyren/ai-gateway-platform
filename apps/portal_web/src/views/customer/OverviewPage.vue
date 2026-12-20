@@ -99,6 +99,9 @@ const byModel = computed(() => {
     </div>
 
     <SAlert v-if="balance.isError.value" color="destructive" :description="errorText(balance.error.value)" />
+    <p v-if="config.data.value?.gateway_simulated && endpoint" role="note" class="rounded border bg-muted p-3 text-sm">
+      本地公开网关仅供演练。示例渠道的回复、用量和费用均为模拟数据。真实渠道请连接已部署的推理网关。
+    </p>
     <DeveloperGuide v-if="orgId" :key="orgId" :market="market.data.value" :activity="activity.data.value"
       :gateway="endpoint" :copied="copied" :market-error="market.isError.value ? errorText(market.error.value) : undefined"
       @refresh="activity.refetch()" />

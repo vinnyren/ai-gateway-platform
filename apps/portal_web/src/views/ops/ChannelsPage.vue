@@ -125,7 +125,7 @@ const create = reactive({
 const trackError=computed(()=>{
   const url=create.base_url.trim().replace(/\/+$/,'')
   const plan=planBases.data.value?.includes(url)
-  if(create.compliance_level==='domestic_subscription' && !plan) return '套餐端点未登记，将走按量计费。请选择已登记的套餐地址。'
+  if(create.compliance_level==='domestic_subscription' && !plan) return '套餐端点未登记，将走按量计费。请在 Gateway 管理登记并复核企业套餐地址。个人套餐请用新增个人渠道。'
   if(create.compliance_level==='official' && (plan || create.secret.startsWith('sk-sp-'))) return '按量渠道不能使用套餐端点或套餐凭证。'
   return ''
 })
@@ -255,7 +255,7 @@ const columns = [
       <form v-if="editPlan&&config" class="grid gap-4 text-sm" @submit.prevent="applyProvider">
         <b>{{config.models[editPlan].provider}} · 仅内部使用</b>
         <code class="break-all">{{config.channels[editPlan].endpoint}}</code>
-        <p>凭证由本机钥匙串管理。设置仅影响此行对应的模型，停用后相关请求将被拦截。</p>
+        <p>凭证由共享连接加密保存，轮换请到内部渠道连接。设置仅影响此行对应的模型，停用后相关请求将被拦截。</p>
         <label>每分钟请求上限<input class="border rounded p-2 block w-full" type="number" v-model.number="form.rpm" min="1" max="6" required></label>
         <label>超时秒数<input class="border rounded p-2 block w-full" type="number" v-model.number="form.timeout" min="10" max="120" required></label>
         <label class="flex gap-2"><input type="checkbox" v-model="form.enabled">启用渠道</label>

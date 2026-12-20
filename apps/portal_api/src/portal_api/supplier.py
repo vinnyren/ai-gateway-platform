@@ -24,37 +24,36 @@ from portal_api.probes import service
 from portal_api.release_models import ReleaseBinding
 from portal_api.settings import Settings
 
-PLAN_BASES = {
-    "https://ark.cn-beijing.volces.com/api/coding/v3",
-    "https://qianfan.baidubce.com/v2/coding",
-    "https://qianfan.baidubce.com/v2/tokenplan/personal",
-    "https://open.bigmodel.cn/api/coding/paas/v4",
-    "https://coding.dashscope.aliyuncs.com/v1",
-    "https://api.kimi.com/coding/v1",
-}
-
 
 def plan_bases(settings: Settings) -> set[str]:
-    return PLAN_BASES | {
-        u.rstrip("/") for u in settings.subscription_bases if u.startswith("https://")
+    return {
+        u.rstrip("/")
+        for u in settings.subscription_bases
+        if u.startswith("https://") and not service_endpoints.personal_path(u)
     }
 
 
-def check_track(level: str, base: str | None, secret: str | None, settings: Settings) -> None:
+async def check_track(
+    session: AsyncSession,
+    level: str,
+    base: str | None,
+    secret: str | None,
+    settings: Settings,
+    *,
+    personal: bool = False,
+) -> None:
     endpoint = (base or "").rstrip("/")
+    if endpoint:
+        await service_endpoints.require_scope(session, endpoint, personal=personal)
     plans = plan_bases(settings)
     split = urlsplit(endpoint)
     classified = endpoint in plans
+    if personal and classified:
+        raise HTTPException(409, "企业订阅与个人套餐必须使用独立地址")
     plan_secret = bool(secret and secret.startswith("sk-sp-"))
     if level == ComplianceLevel.DOMESTIC_SUBSCRIPTION and not classified:
         raise HTTPException(422, "套餐端点未登记，将走按量计费。请选择已登记的套餐地址")
-    if level == ComplianceLevel.OFFICIAL and (
-        classified
-        or plan_secret
-        or "/coding" in split.path.lower()
-        or "/tokenplan" in split.path.lower()
-        or (split.hostname or "").startswith("coding.")
-    ):
+    if level == ComplianceLevel.OFFICIAL and (classified or plan_secret):
         raise HTTPException(422, "按量渠道不可配置套餐端点或套餐凭证")
     if (
         classified

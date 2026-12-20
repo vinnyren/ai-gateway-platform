@@ -463,6 +463,12 @@ async def test_balance_offer_atomic_replay_refund_and_no_sandbox_conversion(
         assert await db.scalar(text("SELECT count(ledger_txn_id) FROM point_payment")) == 2
         check = await point_store.reconcile(db, org, datetime.now(UTC))
         assert not check.discrepancies and check.funds_micros == 0
+    summary = (
+        await client.get(
+            "/api/v1/partners/business", headers=idp.headers("fin-report", ["finance"])
+        )
+    ).json()
+    assert summary["point_debit_micros"] == summary["point_return_micros"] == 3000000
     refill = url.removesuffix("point-subscriptions") + "point-wallet/refill"
     rule = dict(
         version=1, enabled=True, threshold=10000, amount=100, daily=100, revision=0, funded=True
