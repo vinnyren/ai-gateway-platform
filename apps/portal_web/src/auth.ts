@@ -102,7 +102,6 @@ export async function logout(): Promise<void> {
   const realm = session.realm
   session.user = null
   session.realm = null
-  window.sessionStorage.removeItem('lab-owner')
   window.sessionStorage.removeItem(REALM_KEY)
   if (realm) await (await manager(realm)).signoutRedirect()
 }

@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { api, unwrap, type Schemas } from '../../api/client'
 import { accessToken } from '../../auth'
 import { formatTime, formatTokens } from '../../format'
 import { useStaff } from '../../staff/perms'
+import {usePlans,paths} from './personal/usePlans'
+import {when,reason} from './personal/api'
 import LensReplay from './LensReplay.vue'
 import LensLabPanel from './LensLabPanel.vue'
 import LensReviewPanel from './LensReviewPanel.vue'
@@ -14,6 +16,8 @@ const { can } = useStaff()
 const read = computed(()=>can('observability:read'))
 const manage = computed(()=>can('integration:manage'))
 const route = useRoute()
+const router=useRouter()
+const {records}=usePlans()
 const sections = ['追踪与步骤','信号与调查','提示词与评测'] as const
 const tab = ref<typeof sections[number]>('追踪与步骤')
 const { busy, error, notice, run } = useLensAction()
@@ -23,6 +27,14 @@ const applied = ref(defaults())
 const offset = ref(0)
 const traces = ref<Schemas['LensTrace'][]>([])
 const steps = ref<Schemas['LensSpan'][]>([])
+const activeTrace = computed(() => steps.value[0]?.trace_id)
+const receipt = computed(() => records.value.find(r => r.id === activeTrace.value || r.link === activeTrace.value))
+function inspectPlan(e: Event) {
+  const id = (e.target as HTMLSelectElement).value
+  if (id && id === route.query.trace) openEvidence(id)
+  else if (!id && !route.query.trace) reset()
+  else void router.push({ path:'/admin/lens', query:id ? {trace:id} : {} })
+}
 const tree = computed(()=>timeline(steps.value))
 const category = ref<Schemas['LensSignal']['category']>('error')
 const focus = ref('')
@@ -60,18 +72,32 @@ async function inspect(trace_id:string,span_id=''){
 function openEvidence(trace_id:string,span_id=''){
   void run(()=>inspect(trace_id,span_id))
 }
-watch(()=>[read.value,route.query.trace,route.query.span] as const,([ok,trace,span])=>{
-  if(!ok) return
-  void run(async()=>{
-    if (typeof trace==='string' && /^[a-f0-9]{32}$/.test(trace)) {
-      filter.value={...defaults(),q:trace}
-      await inspect(trace,typeof span==='string'?span:'')
-      await load({...filter.value})
+// A deep link may change while the list or the previous trace is loading.
+// Keep only the latest selection and load it once the current action completes.
+watch([read, () => route.query.trace, () => route.query.span], ([ok, trace, span], _, onCleanup) => {
+  if (!ok) return
+  const show = () => run(async () => {
+    if (typeof trace === 'string' && /^[a-f0-9]{32}$/.test(trace)) {
+      filter.value = { ...defaults(), q: trace }
+      await inspect(trace, typeof span === 'string' ? span : '')
+      await load({ ...filter.value })
     } else {
+      steps.value = []
+      filter.value = defaults()
       await load()
     }
   })
-},{immediate:true})
+  if (!busy.value) void show()
+  else {
+    const stop = watch(busy, pending => {
+      if (!pending) {
+        stop()
+        void show()
+      }
+    })
+    onCleanup(stop)
+  }
+}, { immediate: true })
 function flag(){
   const s=selected.value
   if(!s) return
@@ -114,6 +140,18 @@ function upload(){
     </nav>
     <template v-if="read && tab==='追踪与步骤'">
       <div class="work-panel box">
+        <div class="line" v-if="records.length">
+          <label class="grow">个人套餐调用
+            <select :value="receipt?.id||''" @change="inspectPlan">
+              <option value="">选择调用，查看完整追踪</option>
+              <option v-for="r in records.filter(x=>x.link)" :key="r.id" :value="r.id">{{when(r.start)}} · {{r.model}} · {{reason(r)}}</option>
+            </select>
+          </label>
+          <template v-if="receipt">
+            <RouterLink :to="paths.usage(receipt.alias,receipt.id)">用量与计费明细</RouterLink>
+            <RouterLink :to="'/admin/lens?trace='+(activeTrace===receipt.id?receipt.link:receipt.id)">{{activeTrace===receipt.id?'网关请求':'完整链路'}}</RouterLink>
+          </template>
+        </div>
         <form class="line" @submit.prevent="search()">
           <label>时间范围<select v-model="filter.hours"><option v-for="n in [1,24,168,336]" :key="n" :value="n">近 {{ n>=24 ? n/24+' 天' : '1 小时' }}</option></select></label>
           <label>模型<input v-model.trim="filter.model" maxlength="256" placeholder="全部模型" /></label>

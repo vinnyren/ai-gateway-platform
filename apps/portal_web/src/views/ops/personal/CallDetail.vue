@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { channels, elapsed, money, reason, steps, when, type Receipt } from './api'
-defineProps<{ item: Receipt; reply: string; busy: boolean }>()
+defineProps<{ item: Receipt; manage: boolean; busy: boolean }>()
 defineEmits<{ sync: [] }>()
 </script>
 <template>
-  <article class="work-panel pad" data-testid="live-detail">
+  <article class="bill" data-testid="live-detail">
     <div class="row between">
       <h2>调用明细</h2>
       <b :class="item.error ? 'bad' : 'good'">{{ reason(item) }}</b>
@@ -14,8 +14,7 @@ defineEmits<{ sync: [] }>()
       {{ item.action === 'test' ? '渠道试调' : 'Playground' }} · 配置 v{{ item.revision }}
     </p>
     <code>{{ item.route }} → {{ item.model }} · {{ item.verified ? '上游版本匹配' : '版本未确认' }}</code>
-    <pre v-if="reply">{{ reply }}</pre>
-    <p v-else-if="item.end && !item.error" class="hint">历史记录不保留问题与回答正文。</p>
+
     <div class="stats">
       <div>
         总用量<b>{{
@@ -57,10 +56,10 @@ defineEmits<{ sync: [] }>()
         <RouterLink :to="'/admin/lens?trace=' + item.id">完整链路 ↗</RouterLink>
         <RouterLink :to="'/admin/lens?trace=' + item.link">网关请求 ↗</RouterLink>
       </div>
-      <button v-else-if="item.end" :disabled="busy" @click="$emit('sync')">重新同步索引</button>
+      <button v-else-if="item.end && manage" :disabled="busy" @click="$emit('sync')">重新同步索引</button>
     </div>
     <p class="hint">
-      调用号 live-{{ item.id }}<br />上游 {{ item.reference || '未返回编号' }} · HTTP {{ item.http || '—' }} ·
+      请求号 {{ item.id }}<br />上游 {{ item.reference || '未返回编号' }} · HTTP {{ item.http || '—' }} ·
       输出上限 {{ item.limit }} · 超时 {{ item.timeout }} 秒
     </p>
     <div v-for="s in item.steps" :key="s.name" class="step-line">
@@ -78,3 +77,74 @@ defineEmits<{ sync: [] }>()
     <small>上游推理包含在 OpenCode 会话中。时长按实际起止计算。</small>
   </article>
 </template>
+
+<style scoped>
+.bill {
+  display: grid;
+  gap: 12px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.bill h2,
+.bill h3 {
+  font-weight: 600;
+}
+.row,
+.formula {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.between,
+.formula {
+  justify-content: space-between;
+}
+.stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+  background: hsl(var(--muted));
+  padding: 12px;
+  border-radius: 8px;
+}
+.stats b {
+  display: block;
+}
+.hint,
+small {
+  font-size: 13px;
+  color: hsl(var(--muted-foreground));
+}
+.good,
+a {
+  color: hsl(var(--primary));
+  font-weight: 600;
+}
+.bad {
+  color: hsl(var(--destructive));
+}
+.step-line {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 106px minmax(0, 1fr) 82px;
+  font-size: 13px;
+  gap: 6px;
+}
+.step-line div {
+  height: 7px;
+  position: relative;
+  background: hsl(var(--muted));
+}
+.step-line i {
+  position: absolute;
+  min-width: 2px;
+  background: hsl(var(--primary));
+  height: 7px;
+  border-radius: 5px;
+}
+.step-line span:last-child {
+  text-align: right;
+}
+</style>

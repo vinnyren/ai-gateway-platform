@@ -4,7 +4,6 @@ import { RouterLink } from 'vue-router'
 
 defineProps<{ to: string; label: string }>()
 const icons: Record<string, string> = {
-  'runtime?lab=1': 'lucide:terminal',
   gateway: 'lucide:waypoints',
   'key-policies': 'lucide:key-round',
   intelligence: 'lucide:radar',
@@ -49,7 +48,7 @@ const icons: Record<string, string> = {
 </script>
 
 <template>
-  <RouterLink :to="to" class="section-link" :exact-active-class="to.includes('?lab=1') !== ($route.query.lab==='1') ? '' : undefined">
+  <RouterLink :to="to" class="section-link">
     <Icon :icon="icons[to.split('/').at(-1) ?? ''] ?? 'lucide:circle'" />
     {{ label }}<slot />
   </RouterLink>

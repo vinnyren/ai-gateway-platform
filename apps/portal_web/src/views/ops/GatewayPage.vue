@@ -5,6 +5,8 @@ import { useQuery } from '@tanstack/vue-query'
 import { api, unwrap, errorText, type Schemas } from '../../api/client'
 import { formatTime } from '../../format'
 import { useStaff } from '../../staff/perms'
+import PlaygroundPanel from '../customer/PlaygroundPanel.vue'
+import {usePlans} from './personal/usePlans'
 import ManagementApi from './ManagementApi.vue'
 import ProtocolPanel from './ProtocolPanel.vue'
 import ActionDialog from '../../staff/ActionDialog.vue'
@@ -14,6 +16,13 @@ type Entry = Schemas['ResourceOut']
 type Kind = Spec['family']
 const { can } = useStaff()
 const route = useRoute()
+const {config:personalPlans,options:planTargets,invoke:canRun,error:planError}=usePlans()
+const play=ref('')
+watch([planTargets, () => route.query.play], ([list, target], [, previous]) => {
+  if (target === previous && list.some(o => o.id === play.value)) return
+  if (typeof target === 'string') play.value = list.some(o => o.id === target) ? target : ''
+  else play.value = list[0]?.id ?? ''
+}, { immediate: true })
 const canWrite = computed(() => can('integration:manage'))
 const groups: Record<Kind, string> = {
   guard: '内容护栏',
@@ -226,7 +235,7 @@ async function verify() {
         <h1>Gateway 管理</h1>
         <p>
           LiteLLM {{ inventory.data.value?.version || '—' }} ·
-          {{ board?.sample ? '隔离演示，使用模拟资源' : '当前代理' }}
+          {{ board?.sample ? (personalPlans ? '演示资源 · 个人套餐调用实连' : '隔离演示，使用模拟资源') : '当前代理' }}
         </p>
       </div>
       <SButton
@@ -236,6 +245,14 @@ async function verify() {
         >刷新网关</SButton
       >
     </div>
+    <section v-if="personalPlans && canRun" class="work-panel p-4 grid gap-3 min-w-0" aria-label="Playground">
+      <div class="spread"><h2 class="text-lg font-semibold">Playground</h2>
+        <RouterLink class="text-primary" to="/admin/routing">路由设置 ↗</RouterLink>
+      </div>
+      <p>个人套餐 · 仅限本人编程使用。通过本机 OpenCode 发起真实请求，消耗个人额度。模型回复只在当前页面显示。</p>
+      <PlaygroundPanel personal v-model="play" :models="[]" :gateway="null" :initial="{temperature:0,max_tokens:1024}"/>
+    </section>
+    <p v-if="planError" role="alert">{{planError}}</p>
     <div class="stats">
       <article
         v-for="[label, k] in [

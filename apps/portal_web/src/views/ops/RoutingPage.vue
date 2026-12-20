@@ -2,6 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import ActionDialog from '../../staff/ActionDialog.vue'
 import HierarchyLimits from './HierarchyLimits.vue'
+import RouteBindings from './personal/RouteBindings.vue'
 import RoutingSimulation from './RoutingSimulation.vue'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { RouterLink } from 'vue-router'
@@ -197,6 +198,7 @@ function newBudget(p: Policy) {
         <SButton v-if="can('integration:manage') && board && !draft" :disabled="query.isFetching.value" @click="edit()">编辑策略</SButton>
       </div>
     </header>
+    <RouteBindings/>
     <SAlert v-if="query.isError.value" color="destructive" :description="errorText(query.error.value)" />
     <template v-if="board && policy">
       <section class="work-panel status" aria-label="网关核验">

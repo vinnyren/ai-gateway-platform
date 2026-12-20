@@ -5,6 +5,8 @@ import type { Schemas } from '../../api/client'
 import { useOrg } from '../../composables/org'
 import { estimate } from '../../estimate'
 import { formatMicros } from '../../format'
+import {usePlans,paths} from '../ops/personal/usePlans'
+import {channels,reason,money,elapsed,type Receipt} from '../ops/personal/api'
 import { chatBody, issueFor, readChat, retryDelay, type Params } from '../../playground'
 
 type Model = Schemas['MarketplaceModelOut']
@@ -14,6 +16,7 @@ type Run = {
   id?: string; issue?: ReturnType<typeof issueFor>
 }
 const props = defineProps<{
+  personal?:boolean
   models: Model[]
   gateway: string | null
   version?: number | null
@@ -24,7 +27,20 @@ const selected = defineModel<string>({ required: true })
 const { org, isAdmin } = useOrg()
 const compare = ref(false)
 const other = ref('')
-const prompt = ref('请用一句话介绍你自己。')
+const prompt = ref(props.personal?'请用 Python 写一个保持原顺序的列表去重函数。':'请用一句话介绍你自己。')
+const {options,config,usable,busy,run,records,state,error:planError}=usePlans()
+const target=computed(()=>options.value.find(o=>o.id===selected.value))
+const answer=ref('')
+const current=ref<Receipt>()
+const receipt=computed(()=>current.value??records.value.find(r=>r.route===selected.value&&r.model===target.value?.model))
+watch(selected,()=>{answer.value='';current.value=undefined})
+async function sendPersonal(){
+ if (!usable.value || !target.value || !props.personal || !prompt.value.trim())return
+ answer.value=''
+ const result=await run('play',selected.value,prompt.value.trim())
+ current.value=result?.row
+ answer.value=result?.reply??''
+}
 const temperature = ref(props.initial.temperature)
 const maximum = ref(props.initial.max_tokens)
 const credential = ref<HTMLInputElement>()
@@ -161,7 +177,21 @@ async function copyId(id: string) {
 <template>
   <div class="grid min-w-0 gap-4 text-sm lg:grid-cols-[17rem_minmax(0,1fr)]">
     <div class="grid gap-2">
-      <fieldset class="grid min-w-0 gap-2" :disabled="running">
+      <fieldset class="grid min-w-0 gap-2" :disabled="running || (personal && busy)">
+        <template v-if="personal">
+          <label>调用路由<select class="block w-full rounded border bg-card p-2" v-model="selected">
+            <option disabled value="">请选择可用路由</option>
+            <option v-for="o in options" :key="o.id" :value="o.id">{{o.title}} · {{o.id}}</option>
+          </select></label>
+          <div v-if="target && config" class="rounded bg-muted p-3 break-all">
+            <b>{{channels[target.provider]}}</b>
+            <p>{{target.model}}</p>
+            <p>输出上限 {{target.limit}} Token · 超时 {{config.channels[target.provider].timeout}} 秒</p>
+          </div>
+          <p v-else>未选中可用路由，请核对渠道、上架状态及路由目标。</p>
+          <p v-if="state&&!state.ready" role="alert">部门实验权限、员工或计量令牌已停用。</p>
+        </template>
+        <template v-else>
         <label>对话模型
           <select v-model="selected" class="block w-full rounded border bg-card p-2">
             <option v-for="m in models" :key="m.model" :value="m.model">{{ m.model }}</option>
@@ -184,10 +214,12 @@ async function copyId(id: string) {
           <input v-model.number="maximum" class="block w-full rounded border bg-card p-2" type="number" min="1" max="4096" />
         </label>
         <p class="text-xs text-muted-foreground">1 至 4096，控制生成长度和成本，仍受模型上下文和输出上限约束。</p>
+        </template>
         <label>提问
-          <textarea v-model="prompt" class="block w-full rounded border bg-card p-2" rows="3" maxlength="8000" />
+          <textarea v-model="prompt" class="block w-full rounded border bg-card p-2" :rows="personal?5:3" :maxlength="personal?4000:8000" />
         </label>
         <p class="text-xs text-muted-foreground">只发送本次提问。请勿输入个人信息、凭据或机密内容。</p>
+        <template v-if="!personal">
         <label>本次调用令牌
           <input ref="credential" class="block w-full rounded border bg-card p-2" type="password" placeholder="仅输入 API Key" autocomplete="off" spellcheck="false" />
         </label>
@@ -198,12 +230,29 @@ async function copyId(id: string) {
           {{ m.model }} · 输出到上限时约 {{ cost(m, inputGuess, maximum) }}
         </p>
         <SCheckbox :key="selectedModels.length" v-model="consent" :disabled="running" :label="'我确认发送 ' + selectedModels.length + ' 次可能计费的请求'" />
+        </template>
       </fieldset>
-      <SButton v-if="running" variant="outline" @click="stop">停止生成</SButton>
+      <SButton v-if="personal" :loading="busy" :disabled="!target||!usable||!prompt.trim()" @click="sendPersonal">发送真实请求</SButton>
+      <SButton v-else-if="running" variant="outline" @click="stop">停止生成</SButton>
       <SButton v-else :disabled="!ready" @click="send">{{ countdown ? '请等待 ' + countdown + ' 秒' : '运行测试' }}</SButton>
       <p role="status">{{ feedback }}</p>
     </div>
-    <div class="min-w-0 space-y-3">
+    <div v-if="personal" class="min-w-0 rounded border p-4 space-y-3" aria-live="polite">
+      <p v-if="busy">正在请求 {{target?.model}}，请勿重复提交。</p>
+      <p v-else-if="planError" class="text-destructive">{{planError}}</p>
+      <template v-if="receipt && !busy">
+        <b>{{answer?'本次回复':'最近调用'}} · {{receipt.model}} · {{reason(receipt)}}</b>
+        <pre v-if="answer" class="whitespace-pre-wrap break-words p-3 bg-muted rounded max-h-80 overflow-auto">{{answer}}</pre>
+        <p>输入 {{receipt.prompt??'—'}} / 输出 {{receipt.completion??'—'}} Token · {{elapsed(receipt)}}</p>
+        <p>内部估算 {{money(receipt.amount)}} · 客户扣款 ¥0.00</p>
+        <div class="flex flex-wrap gap-4 text-primary">
+          <RouterLink :to="paths.usage(receipt.alias,receipt.id)">用量与计费明细</RouterLink>
+          <RouterLink v-if="receipt.link" :to="'/admin/lens?trace='+receipt.id">完整链路</RouterLink>
+        </div>
+      </template>
+      <p v-else-if="!busy">选择路由并发送编程问题。响应、用量及链路会显示在此处。</p>
+    </div>
+    <div v-else class="min-w-0 space-y-3">
       <div v-if="!results.length" class="rounded border border-dashed p-5">
         <strong>等待首次对话</strong>
         <p class="mt-2">选择模型并输入令牌，确认计费后运行。流式回答、首字延迟和费用会显示在这里。</p>

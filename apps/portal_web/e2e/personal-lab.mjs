@@ -1,200 +1,310 @@
-// Run on the owner's demo only. No snapshots of cookies, headers, session state or prompt bodies.
+// Run on the local demo. Requests that use the subscription need an explicit --send flag.
 import { chromium, expect } from '@playwright/test'
-import { homedir } from 'node:os'
-import { pathToFileURL } from 'node:url'
 import { join } from 'node:path'
-
 const baseURL = 'http://localhost:8890'
-const shortcut = pathToFileURL(
-  join(homedir(), '.local/share/ai-gateway-platform/unified/打开内部 Playground.html')
-)
 const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || 'chrome' })
-const page = await browser.newPage({ baseURL, viewport: { width: 1440, height: 1000 } })
-const btn = (name, parent = page) => parent.getByRole('button', { name, exact: true })
-const tab = (name) => btn(name, page.locator('.live nav')).click()
-const wait = (path) =>
-  page.waitForResponse((r) => r.url() === baseURL + '/demo/internal' + path, { timeout: 150000 })
-const snap = async (name) => {
-  if (!process.env.LAB_SHOTS) return
-  if (!name.startsWith('mobile')) await page.evaluate(() => scrollTo(0, 0))
-  await page.screenshot({
-    path: join(process.env.LAB_SHOTS, name + '.png'),
-    fullPage: !name.startsWith('mobile')
-  })
+const btn = (name, parent) => parent.getByRole('button', { name, exact: true })
+const path = '/api/v1/personal-plans'
+const api = (p, auth, url, method = 'GET', data) =>
+  p.request.fetch(baseURL + url, { method, headers: { authorization: auth, origin: baseURL }, data })
+async function login(name) {
+  const p = await browser.newPage({ baseURL, viewport: { width: 1490, height: 950 } })
+  p.setDefaultTimeout(9000)
+  await p.goto('/admin')
+  await btn(name === 'demo' ? '登录 / 注册' : '员工登录', p).click()
+  const me = p.waitForRequest((r) => r.url() === baseURL + '/api/v1/me' && !!r.headers().authorization)
+  await p.locator('button[value="' + name + '"]').click()
+  const req = await me
+  await req.response()
+  return { p, auth: req.headers().authorization }
 }
-async function login(p, username) {
-  await p.goto(shortcut.href)
-  await p.waitForURL((url) => url.origin === baseURL)
-  await btn(username === 'demo' ? '登录 / 注册' : '员工登录', p).click()
-  await p.locator('button[value="' + username + '"]').click()
-}
-async function save(button) {
-  const res = wait('/configure')
-  await btn(button).click()
-  const r = await res
-  expect(r.status()).toBe(200)
-  await page.getByText('保存成功', { exact: false }).waitFor()
-  return r.json()
-}
-async function navigateBack() {
-  const response = wait('')
-  await page.goBack()
-  expect((await response).status()).toBe(200)
-  await page.locator('.live form').waitFor()
-}
-
-async function denied(username) {
-  const user = await browser.newPage({ baseURL })
-  user.setDefaultTimeout(8000)
-  const menus = user.waitForRequest(
-    (r) => r.url() === baseURL + '/api/v1/console/menus' && !!r.headers().authorization
-  )
-  await login(user, username)
-  const request = await menus
-  await expect(user.locator('.live')).toHaveCount(0)
-  // Even a holder of this browser tab must have the internal admin role.
-  const status = await user.evaluate(async (auth) => {
-    const token = sessionStorage.getItem('lab-owner')
-    if (!token) return 0
-    const resp = await fetch('/demo/internal', { headers: { 'X-Lab-Owner': token, Authorization: auth } })
-    return resp.status
-  }, request.headers().authorization)
-  expect(status).toBe(403)
-  await user.close()
-}
-try {
-  page.setDefaultTimeout(10000)
-  await denied('demo')
-  await denied('ops')
-  const first = wait('')
-  await login(page, 'admin')
-  const r = await first
-  expect(r.status()).toBe(200)
-  const initial = await r.json()
-  expect(initial.busy).toBe(false)
-  expect(initial.ready).toBe(true)
-  const headers = { Authorization: r.request().headers().authorization }
-  expect((await page.request.get(baseURL + '/demo/internal', { headers })).status()).toBe(403)
-  const publicCall = (data) =>
-    page.request.post(baseURL + '/v1/chat/completions', {
-      headers: { Authorization: 'Bearer demo-invalid' },
-      data
-    })
-  expect((await publicCall({ model: 'exp/ark-1214' })).status()).toBe(400)
-  for (const model of ['exp/ark-1214', 'glm-5.3', 'probe/ernie-light']) {
-    expect((await publicCall({ model, messages: [{ role: 'user', content: 'demo' }] })).status()).toBe(403)
+const main = async () => {
+  const { p, auth } = await login('admin')
+  const snapshot = async () => {
+    const res = await api(p, auth, path)
+    expect(res.status()).toBe(200)
+    return res.json()
   }
+  const start = await snapshot()
+  expect(start.ready).toBe(true)
   expect(
-    Object.values(initial.config.models)
+    Object.values(start.config.models)
       .map((m) => m.model)
       .sort()
   ).toEqual(['deepseek-v4-1-flash-1214', 'ernie-5.5-flash-preview', 'ernie-light-dt-1.0', 'glm-5.3'])
-  await expect(page.getByLabel('调用路由').locator('option:enabled')).toHaveCount(4)
-  expect(await page.evaluate(() => location.hash === '' && !!sessionStorage.getItem('lab-owner'))).toBe(true)
-  // Explicit opt-in for real programming requests. Never submit them in CI.
-  if (process.argv.includes('--send-four') && !process.env.CI) {
-    for (const [route, mapping] of Object.entries(initial.config.routes)) {
-      await page.getByLabel('调用路由').selectOption(route)
-      await page
-        .locator('.live textarea')
-        .fill('请只输出一行能返回整数平方的 Python 函数代码，函数名 square。不要运行命令。')
-      const response = wait('/run')
-      await btn('发送真实请求').click()
-      const { row, reply } = await (await response).json()
-      expect(row.error).toBe('')
-      expect(row.model).toBe(initial.config.models[mapping.alias].model)
-      expect(reply.includes('square')).toBe(true)
-      await expect(page.locator('.live pre')).toContainText('square')
-    }
+  const visit = async (slug) => {
+    await p.goto('/admin/' + slug)
+    await p.locator('.workspace-body h1').first().waitFor()
   }
-  const refreshed = wait('')
-  await btn('刷新记录').click()
-  const { history } = await (await refreshed).json()
-  await page.locator('.live tbody tr').first().waitFor()
-  await snap('playground')
-  for (const [alias, model] of Object.entries(initial.config.models)) {
-    const plays = history.filter((row) => row.alias === alias && !row.error && row.action === 'play')
-    expect(plays.length).toBeGreaterThan(0)
-    expect(history.some((row) => row.alias === alias && row.action === 'test' && !row.error)).toBe(true)
-    expect(plays[0].model).toBe(model.model)
+  const snap = async (name) => {
+    if (!process.env.LAB_SHOTS) return
+    await p.waitForLoadState('networkidle')
+    await p.evaluate(() =>
+      Promise.all(
+        document
+          .getAnimations()
+          .filter((a) => a.effect?.getTiming().iterations !== Infinity)
+          .map((a) => a.finished.catch(() => {}))
+      )
+    )
+    await p.screenshot({ path: join(process.env.LAB_SHOTS, name + '.png') })
   }
-  for (const [i, row] of history.entries()) {
-    expect(row.link).toMatch(/^[a-f0-9]{32}$/)
-    while (i >= (await page.locator('.live tbody tr').count())) await btn('加载更多').click()
-    await btn('查看明细', page.locator('.live tbody tr').nth(i)).click()
-    const detail = page.getByTestId('live-detail')
-    await expect(detail).toContainText(row.id)
-    if (!row.error) {
-      expect(row.verified).toBe(true)
-      expect(row.http).toBe(200)
-      expect(row.amount).toBe(Math.ceil((row.prompt * row.inputRate + row.completion * row.outputRate) / 1e6))
-      await expect(detail).toContainText('¥' + (row.amount / 1e6).toFixed(6))
+  const row = (text) => p.getByRole('row').filter({ hasText: text }).first()
+  const post = async (name, container = p, suffix = '/configure') => {
+    const response = p.waitForResponse((r) => r.url() === baseURL + path + suffix, { timeout: 145000 })
+    await btn(name, container).click()
+    const result = await response
+    expect(result.status()).toBe(200)
+    const value = await result.json()
+    if (suffix === '/configure') await expect(p.getByRole('dialog')).toHaveCount(0)
+    return value
+  }
+  const issues = []
+  p.on('pageerror', (e) => issues.push(e.name))
+  for (const name of ['demo', 'ops', 'admin2']) {
+    const other = await login(name)
+    expect((await api(other.p, other.auth, path)).status()).toBe(403)
+    const day = new Date().toISOString().slice(0, 10)
+    const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10)
+    for (const route of ['/api/v1/insights', '/api/v1/insights/traffic']) {
+      expect(
+        (
+          await api(other.p, other.auth, route + '?personal_only=true&start=' + day + '&end=' + tomorrow)
+        ).status()
+      ).toBe(403)
     }
-    for (const [text, id, count] of [
-      ['完整链路', row.id, row.steps.length + 1],
-      ['网关请求', row.link, row.steps.some((s) => s.name === 'supplier') ? 2 : 1]
-    ]) {
-      await detail.getByRole('link', { name: new RegExp(text) }).click()
-      const timeline = page.getByRole('region', { name: '步骤时间线' })
-      await expect(timeline).toContainText(id)
-      await expect(timeline.locator('button.step')).toHaveCount(count)
-      for (const step of await timeline.locator('button.step').all()) {
-        await step.click()
-        await expect(step).toHaveAttribute('aria-pressed', 'true')
+    const call = { action: 'play', id: '0'.repeat(32), target: 'exp/ark-1214', prompt: '1+1', revision: 0 }
+    expect((await api(other.p, other.auth, path + '/run', 'POST', call)).status()).toBe(403)
+    if (name === 'admin2' && process.argv.includes('--lifecycle')) {
+      const users = await (await api(p, auth, '/api/v1/staff/accounts?q=admin2')).json()
+      const id = users.items.find((a) => a.username === 'admin2').id
+      const roles = '/api/v1/staff/roles'
+      const add = await api(p, auth, roles, 'POST', {
+        code: 'check_' + Date.now(),
+        name: '临时只读验收',
+        permissions: ['personal_plan:read'],
+        data_scope: 'all'
+      })
+      expect(add.status()).toBe(201)
+      const record = roles + '/' + (await add.json()).id
+      try {
+        const member = { account_ids: [id] }
+        expect((await api(p, auth, record + '/members', 'POST', member)).ok()).toBe(true)
+        expect((await api(other.p, other.auth, path)).status()).toBe(200)
+        expect((await api(other.p, other.auth, path + '/run', 'POST', call)).status()).toBe(403)
+        expect((await api(other.p, other.auth, path + '/sync', 'POST', {})).status()).toBe(403)
+        await other.p.goto('/admin/channels')
+        await other.p.getByText('仅个人套餐', { exact: true }).waitFor()
+        await expect(btn('真实试调', other.p)).toHaveCount(0)
+        expect((await api(p, auth, record + '/members/remove', 'POST', member)).ok()).toBe(true)
+        expect((await api(other.p, other.auth, path)).status()).toBe(403)
+      } finally {
+        expect((await api(p, auth, record, 'DELETE')).ok()).toBe(true)
       }
-      if (i === 0) await snap(count > 2 ? 'trace' : 'gateway')
-      await navigateBack()
-      if (id === row.id) {
-        while (i >= (await page.locator('.live tbody tr').count())) await btn('加载更多').click()
-        await btn('查看明细', page.locator('.live tbody tr').nth(i)).click()
-      }
     }
+    await other.p.close()
   }
-  await page.getByLabel('按实测模型筛选').selectOption('ark-1214')
-  expect(await page.locator('.live tbody tr').count()).toBe(
-    Math.min(10, history.filter((r) => r.alias === 'ark-1214').length)
-  )
-  await page.getByLabel('按实测模型筛选').selectOption('')
-  await tab('渠道配置')
+  await visit('system/roles')
+  await btn('编辑', row('个人套餐管理')).click()
+  const roleDialog = p.getByRole('dialog')
+  for (const label of [
+    '查看内部个人套餐配置与明细',
+    '配置个人渠道、模型与路由',
+    '使用个人套餐试调与 Playground'
+  ]) {
+    const control = roleDialog.getByText(label, { exact: true })
+    await control.scrollIntoViewIfNeeded()
+    await expect(control).toBeVisible()
+  }
+  await snap('roles')
+  await p.keyboard.press('Escape')
+  console.log('PASS role isolation')
+  for (const name of ['exp/ark-1214', 'probe/ernie-light', 'glm-5.3']) {
+    expect(
+      (
+        await api(p, auth, '/v1/chat/completions', 'POST', {
+          model: name,
+          messages: [{ role: 'user', content: 'demo' }]
+        })
+      ).status()
+    ).toBe(403)
+  }
+  await visit('channels')
+  await p.getByLabel('仅个人套餐').check()
+  const deep = 'deepseek-v4-1-flash-1214'
+  await expect(btn('真实试调', p)).toHaveCount(4)
   await snap('channels')
-  // Run only before handing out the dedicated demo. Save the original values after each check.
   if (process.argv.includes('--lifecycle')) {
-    await page.getByLabel('启用渠道').uncheck()
-    expect((await save('保存渠道')).channels.ARK.enabled).toBe(false)
-    await expect(btn('真实试调').first()).toBeDisabled()
-    await page.getByLabel('启用渠道').check()
-    await save('保存渠道')
-    await btn('上架设置').first().click()
-    await page.getByLabel('内部上架').uncheck()
-    expect((await save('保存上架设置')).models['ark-1214'].listed).toBe(false)
-    await page.getByLabel('内部上架').check()
-    await save('保存上架设置')
-    await snap('listing')
-    await tab('路由设置')
-    const firstRoute = Object.keys(initial.config.routes)[0]
-    const orig = initial.config.routes[firstRoute]
-    const second = Object.keys(initial.config.models).find((a) => a !== orig.alias)
-    await page.getByLabel('目标模型').selectOption(second)
-    expect((await save('保存路由')).routes[firstRoute].alias).toBe(second)
-    await page.getByLabel('目标模型').selectOption(orig.alias)
-    await page.getByLabel('启用路由').uncheck()
-    expect((await save('保存路由')).routes[firstRoute].enabled).toBe(false)
-    await page.getByLabel('启用路由').check()
-    const saved = await save('保存路由')
-    expect(saved.routes).toEqual(initial.config.routes)
-    expect(saved.models).toEqual(initial.config.models)
-    expect(saved.channels).toEqual(initial.config.channels)
-    await snap('route')
-    await btn('在 Playground 打开').click()
-  } else await tab('Playground')
-  await page.setViewportSize({ width: 390, height: 844 })
-  await page.locator('.live textarea').waitFor()
-  await page.evaluate(() => window.scrollTo(0, 0))
-  await snap('mobile')
-  await page.getByTestId('live-detail').scrollIntoViewIfNeeded()
-  await snap('mobile-detail')
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  console.log('PASS', history.length, 'records,', history.length * 2, 'traces')
+    for (const enabled of [false, true]) {
+      await btn('编辑', row(deep)).click()
+      await p.getByLabel('启用渠道').setChecked(enabled)
+      const saved = await post('保存渠道')
+      expect(saved.channels.ARK.enabled).toBe(enabled)
+      if (!enabled) await expect(btn('真实试调', row(deep))).toBeDisabled()
+    }
+  }
+  if (process.argv.includes('--probe') && !process.env.CI) {
+    const result = await post('真实试调', row(deep), '/run')
+    expect(result.row.error).toBe('')
+    expect(result.row.model).toBe(deep)
+    expect(result.row.verified).toBe(true)
+  }
+  await row(deep).getByRole('link', { name: '模型上架' }).click()
+  await p.getByLabel('内部上架').waitFor()
+  await snap('editor')
+  if (process.argv.includes('--lifecycle')) {
+    await p.getByLabel('内部上架').uncheck()
+    expect((await post('保存上架设置')).models['ark-1214'].listed).toBe(false)
+    await btn('配置上架', row(deep)).click()
+    await p.getByLabel('内部上架').check()
+    expect((await post('保存上架设置')).models['ark-1214'].listed).toBe(true)
+  } else await p.keyboard.press('Escape')
+  await p.getByRole('button', { name: /内部个人套餐/ }).click()
+  await snap('catalog')
+  await row(deep).getByRole('link', { name: '路由设置' }).click()
+  const dest = 'exp/ark-1214'
+  await btn('编辑路由', row(dest)).waitFor()
+  if (process.argv.includes('--lifecycle')) {
+    for (const [alias, on] of [
+      ['ark-glm', true],
+      ['ark-1214', false],
+      ['ark-1214', true]
+    ]) {
+      await btn('编辑路由', row(dest)).click()
+      await p.getByRole('dialog').getByRole('combobox').selectOption(alias)
+      await p.getByLabel('启用路由').setChecked(on)
+      const saved = await post('保存路由')
+      expect(saved.routes[dest]).toEqual({ enabled: on, alias })
+    }
+    const current = await snapshot()
+    expect(current.config.routes).toEqual(start.config.routes)
+    expect(current.config.channels).toEqual(start.config.channels)
+    for (const [alias, m] of Object.entries(current.config.models))
+      expect(m.listed).toBe(start.config.models[alias].listed)
+  }
+  await snap('routing')
+  await row(dest).getByRole('link', { name: 'Playground' }).click()
+  const play = p.getByRole('region', { name: 'Playground' })
+  const selector = play.getByLabel('调用路由')
+  await expect(selector).toHaveValue(dest)
+  for (const [id, binding] of Object.entries(start.config.routes)) {
+    await selector.selectOption(id)
+    const m = start.config.models[binding.alias].model
+    await expect(play).toContainText(m)
+    if (
+      !process.env.CI &&
+      (process.argv.includes('--send-four') ||
+        (process.argv.includes('--send') && ['ark-1214', 'ernie-preview'].includes(binding.alias)))
+    ) {
+      await play
+        .getByLabel('提问')
+        .fill('只输出一行 Python 代码，定义函数 double(n) 返回两倍的 n。不要执行。')
+      const { row: r, reply } = await post('发送真实请求', play, '/run')
+      expect(r.model).toBe(m)
+      expect(r.error).toBe('')
+      expect(r.verified).toBe(true)
+      expect(reply.includes('double')).toBe(true)
+      await expect(play.locator('pre')).toContainText('double')
+      await snap(binding.alias)
+      console.log('PASS', r.model, r.prompt, r.completion, r.amount)
+    }
+  }
+  await selector.selectOption(dest)
+  await play.getByRole('link', { name: '用量与计费明细' }).click()
+  const detail = p.getByTestId('live-detail')
+  await expect(detail).toContainText(deep)
+  await snap('billing')
+  await detail.getByRole('link', { name: /完整链路/ }).click()
+  await expect(p.locator('button.step')).toHaveCount(6)
+  await snap('lens')
+  await p.getByRole('link', { name: '网关请求', exact: true }).click()
+  await expect(p.locator('button.step')).toHaveCount(2)
+  await p.getByRole('link', { name: '用量与计费明细', exact: true }).click()
+  await expect(detail).toContainText(deep)
+  await p.keyboard.press('Escape')
+  await p.getByLabel('统计范围').selectOption('personal')
+  const result = await snapshot()
+  const calls = result.history.filter((r) => !!r.tokens)
+  const total = calls.reduce((sum, r) => sum + r.amount, 0)
+  await expect(p.getByText('¥' + (total / 1e6).toFixed(6), { exact: true }).first()).toBeVisible()
+  const traffic = p.getByRole('region', { name: '请求与尝试' })
+  await expect(btn('查看请求链', traffic)).toBeEnabled()
+  await snap('insights')
+  for (const r of result.history) {
+    await p.getByLabel('逐笔核算').selectOption(r.id)
+    await expect(detail).toContainText(r.id)
+    await expect(detail).toContainText(r.model)
+    if (r.tokens) {
+      expect(r.amount).toBe(Math.ceil((r.prompt * r.inputRate + r.completion * r.outputRate) / 1e6))
+      await expect(detail).toContainText('¥' + (r.amount / 1e6).toFixed(6))
+    }
+    for (const [id, n] of [
+      [r.id, r.steps.length + 1],
+      [r.link, 2]
+    ]) {
+      const trace = await (await api(p, auth, '/api/v1/lens/traces/' + id)).json()
+      expect(trace.length).toBe(n)
+    }
+    await p.keyboard.press('Escape')
+  }
+  await visit('insights?metric=tokens')
+  await expect(p.getByLabel('统计范围')).toHaveValue('personal')
+  await btn('查看请求链', traffic).click()
+  const newest = result.history[0]
+  await traffic.getByLabel('请求号', { exact: true }).fill(newest.id)
+  await btn('筛选请求', traffic).click()
+  const receiptLink = traffic.getByRole('link', { name: '计费明细', exact: true })
+  await expect(receiptLink).toHaveCount(1)
+  await snap('traffic')
+  await receiptLink.click()
+  await expect(detail).toContainText(newest.id)
+  await p.keyboard.press('Escape')
+  await expect(detail).toHaveCount(0)
+  // Exercise rapid selection before Lens has finished its initial list request.
+  let release
+  const pending = new Promise((resolve) => {
+    release = resolve
+  })
+  await p.route(
+    '**/api/v1/lens/traces?*',
+    async (route) => {
+      await pending
+      await route.continue()
+    },
+    { times: 1 }
+  )
+  const choose = p.getByLabel('个人套餐调用')
+  try {
+    await visit('lens')
+    for (const entry of result.history.slice(0, 4).reverse()) await choose.selectOption(entry.id)
+  } finally {
+    release()
+  }
+  await expect(p.getByRole('region', { name: '步骤时间线' })).toContainText(newest.id)
+  await expect(p.locator('button.step')).toHaveCount(newest.steps.length + 1)
+  await choose.selectOption('')
+  await expect(p.locator('button.step')).toHaveCount(0)
+  await p.setViewportSize({ width: 390, height: 844 })
+  for (const name of ['channels', 'catalog', 'routing', 'gateway', 'insights', 'lens']) {
+    await visit(name)
+    await p.waitForLoadState('networkidle')
+    await snap('mobile-' + name)
+    expect(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name).toBe(true)
+  }
+  expect(issues).toEqual([])
+  console.log(
+    'PASS',
+    result.history.length,
+    'receipts,',
+    result.history.length * 2,
+    'trace views,',
+    calls.length,
+    'metered, amount micros',
+    total
+  )
+}
+try {
+  await main()
 } finally {
   await browser.close()
 }

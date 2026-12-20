@@ -8,6 +8,9 @@ import { api, errorText, unwrap } from '../../api/client'
 import type { Schemas } from '../../api/client'
 import { formatTime } from '../../format'
 import ActionDialog from '../../staff/ActionDialog.vue'
+import {usePlans,paths} from './personal/usePlans'
+import {channels,available} from './personal/api'
+import ModelEditor from './personal/ModelEditor.vue'
 import BundleReport from './BundleReport.vue'
 import ProductEditor from './ProductEditor.vue'
 import { useStaff } from '../../staff/perms'
@@ -34,6 +37,16 @@ const desk=useQuery({queryKey:['product-desk'],queryFn:()=>unwrap(api.GET('/api/
 const route=useRoute()
 const selected=ref('')
 watch(()=>route.query.model, model=>{selected.value=typeof model==='string'?model:''},{immediate:true})
+const {config,manage,busy,error,message,save:savePlan,refresh:refreshPlans,options}=usePlans()
+const privateModels=computed(()=>Object.entries(config.value?.models??{}).map(([alias,item])=>({
+  model:'exp/'+alias,alias,item,ready:available(config.value!,alias),vendor:channels[item.provider]
+})))
+const focused=computed(()=>privateModels.value.find(r=>r.model===selected.value))
+const opened=computed(()=>focused.value?.alias??'')
+async function updatePlan(data:object,revision:number){
+  if(await savePlan(data,revision)) selected.value=''
+}
+const destination=(alias:string)=>options.value.find(o=>o.alias===alias)?.id
 const stage=ref('all')
 type Row=Schemas['ProductLine']&{listing:Listing|null}
 const rows=computed<Row[]>(()=> (desk.data.value?.lines??[]).map(line=>({...line,listing:listings.data.value?.find(m=>m.model===line.model)??null})))
@@ -43,10 +56,11 @@ function state(row:Row) {
   return labels[row.status] || (row.legacy && !row.listing?.hidden?'存量展示':row.listing?.hidden?'已隐藏':'未上架')
 }
 const stats=computed(()=>[
-  {id:'all',title:'全部商品',count:rows.value.length},
-  {id:'active',title:'目录在架',count:rows.value.filter(live).length},
+  {id:'all',title:'全部商品',count:rows.value.length+privateModels.value.length},
+  ...(config.value?[{id:'personal',title:'内部个人套餐',count:privateModels.value.length}]:[]),
+  {id:'active',title:'目录在架',count:rows.value.filter(live).length+privateModels.value.filter(r=>r.item.listed).length},
   {id:'review',title:'待复核',count:rows.value.filter(r=>r.status==='review').length},
-  {id:'blocked',title:'待补配置',count:rows.value.filter(blocked).length}
+  {id:'blocked',title:'待补配置',count:rows.value.filter(blocked).length+privateModels.value.filter(r=>!r.item.checked).length}
 ])
 const live=(r:Row)=>!!((r.live && r.live.audience!=='preview') || (r.legacy&&!r.listing?.hidden))
 const blocked=(r:Row)=>!r.feeds?.length || !!r.feeds?.some(f=>f.status!=='ready') || r.price_in==null || !!r.problems?.length || !!r.live_problems?.length
@@ -100,19 +114,29 @@ async function save(row: Row) {
   await queryClient.invalidateQueries({ queryKey: ['model-listings'] })
 }
 const filter=ref('')
-const visible=computed(()=>rows.value.filter(r=>(stage.value==='all'||(stage.value==='active'?live(r):stage.value==='blocked'?blocked(r):r.status===stage.value)) &&
+const commercial=computed(()=>rows.value.filter(r=>(stage.value==='all'||(stage.value==='active'?live(r):stage.value==='blocked'?blocked(r):r.status===stage.value)) &&
   [r.model,r.listing?.display_name,r.listing?.vendor,r.draft?.listing.display_name,r.live?.listing.display_name].some(x=>x?.toLowerCase().includes(filter.value.trim().toLowerCase()))))
+const visible=computed(()=>[
+ ...privateModels.value.filter(r=>stage.value==='all'||stage.value==='personal'||(stage.value==='active'&&r.item.listed)||(stage.value==='blocked'&&!r.item.checked))
+   .filter(r=>[r.model,r.item.title,r.item.model,r.vendor].some(x=>x.toLowerCase().includes(filter.value.trim().toLowerCase()))),
+ ...commercial.value
+])
 const columns=[{accessorKey:'model',header:'模型 / 商品'},{accessorKey:'listing',header:'展示资料'},{accessorKey:'price_in',header:'供给与计价'},{accessorKey:'status',header:'状态与操作'}]
 </script>
 <template>
 <section class="flex flex-col gap-4">
   <header>
     <h1 class="text-xl font-semibold">模型上架</h1>
-    <p class="text-sm text-muted-foreground">先配置渠道与价目，再定义商品。保存资料不会发布新商品。复核通过后按组织范围展示，隐藏和下架均不吊销已有令牌。</p>
+    <p class="text-sm text-muted-foreground"><span v-if="config">个人套餐上架后仅供授权员工使用。</span>公开商品先配置渠道与价目，再定义商品。保存资料不会发布新商品。复核通过后按组织范围展示，隐藏和下架均不吊销已有令牌。</p>
   </header>
   <SAlert v-if="desk.error.value || listings.error.value" color="destructive" :description="errorText(desk.error.value || listings.error.value)"/>
   <ProductEditor v-if="current && desk.data.value" :key="current.model" :line="current" :material="current.listing??undefined" :desk="desk.data.value" @back="selected=''" @changed="updated"/>
   <template v-else>
+    <SDialog :open="!!focused" title="配置上架" @update:open="(v:boolean)=>{if(!v)selected=''}">
+      <ModelEditor v-if="config&&opened" :key="opened" :config="config" :alias="opened" :disabled="!manage" :busy="busy" @save="updatePlan"/>
+      <p v-if="error" role="alert" class="text-destructive">{{error}}</p>
+    </SDialog>
+    <p v-if="!focused&&(error||message)" role="status">{{error||message}}</p>
     <div class="catalog-stats ds-panel">
       <button v-for="s in stats" :key="s.id" :aria-pressed="stage===s.id" @click="stage=s.id">{{s.title}} <strong>{{s.count}}</strong></button>
     </div>
@@ -122,18 +146,20 @@ const columns=[{accessorKey:'model',header:'模型 / 商品'},{accessorKey:'list
         <span class="text-sm">当前价目 v{{desk.data.value?.version??'—'}}</span>
         <RouterLink v-if="can('channel:read')" class="text-primary" to="/admin/channels">接入渠道 ↗</RouterLink>
         <RouterLink v-if="can('price_book:read')" class="text-primary" to="/admin/price-books">设置售价 ↗</RouterLink>
-        <SButton variant="outline" :loading="desk.isFetching.value" @click="desk.refetch(); listings.refetch()">刷新目录</SButton>
+        <SButton variant="outline" :loading="desk.isFetching.value" @click="desk.refetch(); listings.refetch(); if(config)refreshPlans()">刷新目录</SButton>
       </div>
-      <p v-if="visible.some(r=>r.legacy)" class="text-sm text-muted-foreground">
+      <p v-if="commercial.some(r=>r.legacy)" class="text-sm text-muted-foreground">
         存量展示沿用升级前的目录。编辑资料会直接更新存量展示。选择「配置上架」并完成复核后，后续发布统一走版本审核。
       </p>
       <p v-if="!visible.length && !desk.isFetching.value" class="ds-empty">没有符合条件的商品。接入新渠道或新增价目后，候选模型会显示在这里。</p>
-      <STable v-else :columns="columns" :data="visible" :row-key="(r:Row)=>r.model" :multiple="false">
+      <STable v-else :columns="columns" :data="visible" :row-key="(r:{model:string})=>r.model" :multiple="false">
         <template #model="{row}"><code>{{row.model}}</code>
-          <small class="block text-muted-foreground">{{(row.draft??row.live)?.kind==='plan'?'套餐':(row.draft??row.live)?.kind==='bundle'?'组合模型':'单模型'}} · 修订 {{row.revision}}</small>
+          <small v-if="row.item" class="block text-primary">个人套餐 · 仅内部</small>
+          <small v-else class="block text-muted-foreground">{{(row.draft??row.live)?.kind==='plan'?'套餐':(row.draft??row.live)?.kind==='bundle'?'组合模型':'单模型'}} · 修订 {{row.revision}}</small>
         </template>
         <template #listing="{row}">
-          <div v-if="row.live||row.draft">{{(row.draft??row.live)?.listing.display_name}} · {{(row.draft??row.live)?.listing.vendor}}
+          <div v-if="row.item">{{row.item.title}}<small class="block">{{row.vendor}}<template v-if="row.item.model!==row.item.title"> · {{row.item.model}}</template></small></div>
+          <div v-else-if="row.live||row.draft">{{(row.draft??row.live)?.listing.display_name}} · {{(row.draft??row.live)?.listing.vendor}}
             <small class="block">{{row.status==='retired'?'历史':row.draft?'待发布':'生效'}} {{row.draft?.version||row.live?.version}} · {{formatTime(row.updated_at)}}</small>
             <small v-if="row.draft && row.live" class="block">线上仍为 {{row.live.version}}</small>
           </div>
@@ -143,11 +169,21 @@ const columns=[{accessorKey:'model',header:'模型 / 商品'},{accessorKey:'list
           <span v-else class="text-muted-foreground">未维护</span>
         </template>
         <template #price_in="{row}">
-          <span>{{row.price_in==null?'缺少售价':'已有标准价'}} · {{row.feeds?.length??0}} 渠道</span>
+          <div v-if="row.item">¥{{row.item.inputRate/1e6}} / ¥{{row.item.outputRate/1e6}} 每百万 Token
+            <small class="block">输入 / 输出参考价 · 上限 {{row.item.limit}}</small>
+          </div>
+          <template v-else><span>{{row.price_in==null?'缺少售价':'已有标准价'}} · {{row.feeds?.length??0}} 渠道</span>
           <small class="block" :class="{'text-warning':blocked(row)}">{{row.problems?.[0]||row.live_problems?.[0]||row.feeds?.find((f:Schemas['Feed'])=>f.status!=='ready')?.reason || (row.feeds?.length?'试跑与回读通过':'待接入渠道')}}</small>
+          </template>
         </template>
         <template #status="{row}">
-          <div class="flex flex-wrap items-center gap-2">
+          <div v-if="row.item" class="flex flex-wrap items-center gap-2">
+            <STag size="sm" variant="soft" :color="row.ready?'success':'secondary'" :content="row.ready?'已上架':row.item.listed?'渠道停用':'未上架'"/>
+            <SButton size="sm" variant="outline" @click="selected=row.model;message=''">{{manage?'配置上架':'查看配置'}}</SButton>
+            <RouterLink v-if="can('integration:read')" :to="paths.route(row.alias)" class="text-primary">路由设置</RouterLink>
+            <RouterLink v-if="destination(row.alias)&&can('integration:read')" :to="paths.play(destination(row.alias)!)" class="text-primary">Playground</RouterLink>
+          </div>
+          <div v-else class="flex flex-wrap items-center gap-2">
             <STag size="sm" variant="soft" :color="live(row)?'success':'secondary'" :content="state(row)"/>
             <SButton size="sm" variant="outline" @click="selected=row.model">{{!can('catalog:manage')?'查看配置':row.status==='review'?'查看复核':'配置上架'}}</SButton>
           <ActionDialog
@@ -192,7 +228,7 @@ const columns=[{accessorKey:'model',header:'模型 / 商品'},{accessorKey:'list
 .catalog-toolbar{justify-content:flex-start;gap:12px 18px;font-size:14px}
 .catalog-toolbar span{margin-right:auto;color:hsl(var(--muted-foreground))}
 .catalog-toolbar a:hover{text-decoration:underline}
-.catalog-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));overflow:hidden}
+.catalog-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(138px,1fr));overflow:hidden}
 .catalog-stats button{display:flex;justify-content:space-between;align-items:center;padding:15px 20px;font-size:14px;cursor:pointer;border-bottom:2px solid transparent;gap:10px}
 .catalog-stats button[aria-pressed=true]{color:hsl(var(--primary));background:#f2faf9;border-color:currentColor}
 strong{font-size:21px;font-variant-numeric:tabular-nums}

@@ -22,6 +22,7 @@ export type Config = {
 type Interval = { start: number; end: number }
 export type Receipt = Interval & {
   id: string
+  callRef?: string
   action: 'test' | 'play'
   route: string
   model: string
@@ -77,20 +78,18 @@ export const steps: Record<string, string> = {
   meter: '用量核算'
 }
 export async function request<T>(path = '', data?: object): Promise<T> {
-  const resp = await fetch('/demo/internal' + path, {
+  const resp = await fetch('/api/v1/personal-plans' + path, {
     method: data ? 'POST' : 'GET',
     cache: 'no-store',
     redirect: 'error',
     headers: {
       Authorization: 'Bearer ' + accessToken(),
-      'X-Lab-Owner': sessionStorage.getItem('lab-owner') || '',
       'Content-Type': 'application/json'
     },
     body: data ? JSON.stringify(data) : undefined
   })
   const result = await resp.json()
   if (!resp.ok) {
-    if (resp.status === 403) sessionStorage.removeItem('lab-owner')
     throw new Error(typeof result.detail === 'string' ? result.detail : '请检查填写的参数')
   }
   return result

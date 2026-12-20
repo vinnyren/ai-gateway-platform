@@ -3,12 +3,15 @@ import { ref, computed, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { api, unwrap, errorText, download } from '../../api/client'
 import { formatMicros, formatTime } from '../../format'
+import {usePlans,paths} from './personal/usePlans'
 import ActionDialog from '../../staff/ActionDialog.vue'
 import { useStaff } from '../../staff/perms'
 import type { Schemas } from '../../api/client'
 
+const {records}=usePlans()
+const linked=computed(()=>new Map(records.value.filter(r=>r.link).map(r=>[r.link,r])))
 const props = defineProps<{
-  filters: { start: string; end: string; model?: string; channel_id?: string }
+  filters: { start: string; end: string; model?: string; channel_id?: string;personal_only?:boolean }
   revision: number
   dirty: boolean
 }>()
@@ -69,7 +72,7 @@ watch(query, () => { active.value = ''; failure.value = '' })
 watch(() => props.revision, (now, prev) => { if (now && prev) void traces.refetch() })
 async function exportCsv() {
   const params = new URLSearchParams()
-  for (const [key, value] of Object.entries(query.value)) if (value) params.set(key, value)
+  for (const [key, value] of Object.entries(query.value)) if (value) params.set(key, String(value))
   saving.value = true
   failure.value = ''
   try { await download(`/api/v1/insights/traffic.csv?${params}`, 'traffic.csv') }
@@ -119,7 +122,12 @@ async function exportCsv() {
             <tbody>
               <template v-for="r in data.recent" :key="r.ref">
                 <tr>
-                  <td><code>{{ r.ref.slice(0, 12) }}</code></td><td>{{ formatTime(new Date(r.at_ms).toISOString()) }}</td>
+                  <td><code>{{ r.ref.slice(0, 12) }}</code>
+                    <div v-if="linked.has(r.ref)" class="grid text-primary">
+                      <RouterLink :to="'/admin/lens?trace='+linked.get(r.ref)!.id">完整链路</RouterLink>
+                      <RouterLink :to="paths.usage(linked.get(r.ref)!.alias,linked.get(r.ref)!.id)">计费明细</RouterLink>
+                    </div>
+                  </td><td>{{ formatTime(new Date(r.at_ms).toISOString()) }}</td>
                   <td>{{ r.model || '未匹配' }}</td><td>{{ r.scope === 'department' ? '部门' : r.scope === 'customer_org' ? '客户' : '未归属' }}</td>
                   <td :class="{ 'text-destructive': r.ok === false }">{{ r.ok == null ? '未收到最终结果' : r.ok ? '成功' : '失败' }} {{ stage[r.stage] || r.stage }} {{ r.error }}</td>
                   <td>{{ r.cost_micros == null ? '未唯一匹配' : formatMicros(r.cost_micros) }}</td>

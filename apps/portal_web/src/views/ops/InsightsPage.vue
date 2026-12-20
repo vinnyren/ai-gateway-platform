@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useQuery } from '@tanstack/vue-query'
 
 import { api, download, errorText, unwrap } from '../../api/client'
@@ -8,26 +8,67 @@ import type { Schemas } from '../../api/client'
 import { formatMicros, formatTime, formatTokens } from '../../format'
 import { useStaff } from '../../staff/perms'
 
+import CallDetail from './personal/CallDetail.vue'
+import {usePlans} from './personal/usePlans'
+import {when,reason} from './personal/api'
 import TrafficPanel from './TrafficPanel.vue'
 
 type Metrics = Schemas['InsightMetrics']
 type Group = Schemas['InsightRow']
 
 const { can } = useStaff()
+const {config,records,manage,busy,sync,refresh,error:personalError}=usePlans()
+const pageRoute=useRoute()
+const router=useRouter()
+const focus=ref(typeof pageRoute.query.call==='string'?pageRoute.query.call:'')
+const receipt=computed(()=>records.value.find(r=>r.id===focus.value))
+const indexed=computed(()=>new Map(records.value.filter(r=>r.callRef).map(r=>[r.callRef!,r])))
+const titleOf=(id:string)=>config.value?.models[id.replace(/^live-/,'')]?.model
+
 const permitted = computed(() => can('observability:read'))
 const dayMs = 86_400_000
 const shift = (day: string, n: number) => new Date(Date.parse(day) + dayMs * n).toISOString().slice(0, 10)
 function defaults() {
   const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date())
-  return { start: shift(today, -6), last: today, model: '', channel_id: '' }
+  return { start: shift(today, -6), last: today, model: '', channel_id: '', personal:false }
 }
 const { day, metric: initialMetric } = useRoute().query
 const draft = ref(defaults())
+if (typeof pageRoute.query.channel==='string' && pageRoute.query.channel.startsWith('live-')){
+ draft.value.channel_id=pageRoute.query.channel
+ draft.value.personal=true
+ draft.value.start=shift(draft.value.last,-13)
+}
 if (typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day) && Number.isFinite(Date.parse(day)) &&
     day === shift(day, 0) && day >= draft.value.start && day <= draft.value.last) {
   draft.value = { ...draft.value, start: day, last: day }
 }
 const applied = ref({ ...draft.value })
+let scopeInitialized = false
+watch(config, value => {
+  if (!value || scopeInitialized) return
+  scopeInitialized = true
+  if (!pageRoute.query.channel && !day && pageRoute.query.scope !== 'all') {
+    draft.value.personal = true
+    draft.value.start = shift(draft.value.last, -13)
+    applied.value = { ...draft.value }
+  }
+}, { immediate: true })
+watch(() => pageRoute.query.call, id => {
+  focus.value = typeof id === 'string' ? id : ''
+})
+watch(() => pageRoute.query.channel, channel => {
+  if (typeof channel === 'string' && channel.startsWith('live-')) {
+    const range = defaults()
+    draft.value = { ...range, personal:true, channel_id:channel, start:shift(range.last,-13) }
+    search()
+  }
+})
+function closeReceipt(open: boolean) {
+  if (open) return
+  focus.value = ''
+  if (pageRoute.query.call) void router.replace({ query:{...pageRoute.query, call:undefined} })
+}
 const dirty = computed(() => JSON.stringify(draft.value) !== JSON.stringify(applied.value))
 const invalid = computed(() => {
   const span = Date.parse(draft.value.last) - Date.parse(draft.value.start)
@@ -36,7 +77,8 @@ const invalid = computed(() => {
 // 用户选择的最后一天也计入统计，接口使用左闭右开区间。
 const query = computed(() => {
   const { start, last, model, channel_id } = applied.value
-  return { start, end: shift(last, 1), model: model || undefined, channel_id: channel_id || undefined }
+  return { start, end: shift(last, 1), model: model || undefined, channel_id: channel_id || undefined,
+   personal_only:applied.value.personal||undefined }
 })
 const report = useQuery({
   queryKey: ['model-insights', query],
@@ -59,10 +101,22 @@ const exportError = ref('')
 
 function search() {
   if (!permitted.value || invalid.value) return
+  if(config.value) void refresh()
   page.value = 1
   exportError.value = ''
   if (dirty.value) applied.value = { ...draft.value }
   else void report.refetch()
+}
+const scope=computed(()=>draft.value.personal?(draft.value.channel_id||'personal'):'all')
+const filteredCalls=computed(()=>records.value.filter(row=>{
+ const f=applied.value
+ const date=new Date((row.end??row.start)/1e6+8*3600*1000).toISOString().slice(0,10)
+ return date>=f.start&&date<=f.last&&(!f.model||row.route===f.model)&&(!f.channel_id||'live-'+row.alias===f.channel_id)
+}))
+function setScope(event:Event){
+ const value=(event.target as HTMLSelectElement).value
+ draft.value={...draft.value,personal:value!=='all',model:'',channel_id:value.startsWith('live-')?value:''}
+ search()
 }
 function reset() {
   draft.value = defaults()
@@ -82,7 +136,7 @@ watch(report.isFetching, pending => {
 }, { flush: 'post' })
 async function exportCsv() {
   const params = new URLSearchParams()
-  for (const [key, value] of Object.entries(query.value)) if (value != null) params.set(key, value)
+  for (const [key, value] of Object.entries(query.value)) if (value != null) params.set(key, String(value))
   exporting.value = true
   exportError.value = ''
   try {
@@ -139,6 +193,26 @@ function selectDay(day: string) {
       <SButton variant="outline" :loading="exporting" :disabled="!total?.calls || dirty || report.isFetching.value" @click="exportCsv">导出 CSV</SButton>
     </header>
 
+    <div v-if="config" class="plan-scope flex flex-wrap items-center gap-3">
+      <label>统计范围
+        <select :value="scope" class="border rounded bg-card p-2" @change="setScope">
+          <option value="all">全部用量（含演示）</option>
+          <option value="personal">个人套餐 · 全部模型</option>
+          <option v-for="(m,alias) in config.models" :key="alias" :value="'live-'+alias">{{m.model}}</option>
+        </select>
+      </label>
+      <label>逐笔核算
+        <select aria-label="逐笔核算" class="border rounded bg-card p-2 max-w-full" v-model="focus">
+          <option value="">选择调用记录（{{filteredCalls.length}}）</option>
+          <option v-for="r in filteredCalls" :key="r.id" :value="r.id">{{when(r.start)}} · {{r.model}} · {{reason(r)}}</option>
+        </select>
+      </label>
+      <p class="text-muted-foreground">个人套餐明细保留 14 天，费用按内部参考价估算，客户不扣款。失败记录也可查看链路。</p>
+    </div>
+    <p v-if="personalError" role="alert">{{personalError}}</p>
+    <SDialog :open="!!receipt" title="用量与计费明细" @update:open="closeReceipt">
+      <CallDetail v-if="receipt" :item="receipt" :busy="busy" :manage="manage" @sync="sync"/>
+    </SDialog>
     <form class="filters" @submit.prevent="search">
       <label>开始日期<input v-model="draft.start" required type="date" /></label>
       <label>结束日期<input v-model="draft.last" required type="date" /></label>
@@ -231,7 +305,7 @@ function selectDay(day: string) {
             </tr></thead>
             <tbody>
               <tr v-for="r in visibleRows" :key="JSON.stringify([r.model, r.channel_id])">
-                <td><strong>{{ r.model || '未上报模型' }}</strong><code>{{ r.channel_id || '未上报渠道' }}</code></td>
+                <td><strong>{{titleOf(r.channel_id) || r.model || '未上报模型'}}</strong><small v-if="titleOf(r.channel_id)"> · {{r.model}}</small><code>{{ r.channel_id || '未上报渠道' }}</code></td>
                 <td>{{ number(r.calls) }} / <span :class="{ 'text-destructive': r.failed_calls }">{{ number(r.failed_calls) }}</span></td>
                 <td>{{ successRate(r) }}</td>
                 <td>{{ formatTokens(tokens(r)) }}</td>
@@ -261,12 +335,14 @@ function selectDay(day: string) {
             </tr></thead>
             <tbody>
               <tr v-for="(call, index) in data.recent" :key="index">
-                <td>{{ formatTime(call.occurred_at) }}<code>{{ call.call_ref }}</code></td>
-                <td><strong>{{ call.model || '未上报模型' }}</strong><code>{{ call.channel_id || '未上报渠道' }}</code></td>
+                <td>{{ formatTime(call.occurred_at) }}<code>{{ call.call_ref }}</code>
+                  <SButton v-if="indexed.has(call.call_ref)" size="sm" variant="outline" @click="focus=indexed.get(call.call_ref)!.id">计费明细</SButton>
+                </td>
+                <td><strong>{{titleOf(call.channel_id)||call.model||'未上报模型'}}</strong><small v-if="titleOf(call.channel_id)"> · {{call.model}}</small><code>{{ call.channel_id || '未上报渠道' }}</code></td>
                 <td :class="call.succeeded ? 'text-success' : 'text-destructive'">{{ call.succeeded ? '成功' : '失败' }}</td>
                 <td>{{ number(call.total_tokens) }}</td>
                 <td>{{ call.cost_micros == null ? '未上报' : formatMicros(call.cost_micros) }}</td>
-                <td>{{ latency(call.duration_ms) }}</td><td>{{ latency(call.first_byte_ms) }}</td>
+                <td>{{ latency(call.duration_ms) }} <RouterLink v-if="indexed.get(call.call_ref)?.link" class="text-primary" :to="'/admin/lens?trace='+indexed.get(call.call_ref)!.id">完整链路</RouterLink></td><td>{{ latency(call.first_byte_ms) }}</td>
               </tr>
             </tbody>
           </table>
@@ -278,6 +354,9 @@ function selectDay(day: string) {
 
 <style scoped>
 h2 { font-size: 16px; font-weight: 600; scroll-margin-top: calc(var(--bar) + 18px); }
+.plan-scope label { display:grid; gap:6px; min-width:0; max-width:100%; font-size:13px }
+.plan-scope select { min-width:0; max-width:100%; width:100% }
+@media (max-width:740px) { .plan-scope label { width:100% } }
 .filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; gap: 12px; align-items: end; }
 .filters label { display: grid; gap: 6px; font-size: 13px; }
 .filters input, select { background: white; border: 1px solid hsl(var(--input)); border-radius: 7px; padding: 0 9px; height: 36px; min-width: 0; font-size: 14px; }
