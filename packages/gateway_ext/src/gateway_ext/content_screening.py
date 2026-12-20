@@ -1,14 +1,21 @@
 """外部内容审核按部署白名单调用。客户端无法指定目标，命中不存正文。"""
 
+import asyncio
 import os
+import time
 from typing import Any
 from urllib.parse import urlparse
 
 import httpx
+from prometheus_client import Counter
 from pydantic import BaseModel, StrictBool
 
 from gw_contracts.content_policy import KEY, ContentPolicy, PublishedContent
 from gw_contracts.moderation import ModerationResult, ModerationUnavailable, Stage
+
+REMOTE_CHECKS = Counter(
+    "gw_content_review_total", "外审调用结果（不含管理探测）", ["stage", "outcome"]
+)
 
 
 class ServiceResult(BaseModel):
@@ -18,8 +25,10 @@ class ServiceResult(BaseModel):
 async def screen_remote(value: str, stage: Stage) -> bool:
     url = os.getenv("GATEWAY_CONTENT_REVIEW_URL", "")
     parts = urlparse(url)
-    if parts.scheme != "https" and not (
-        parts.scheme == "http" and parts.hostname in {"localhost", "127.0.0.1", "::1"}
+    strict = os.getenv("GATEWAY_REQUIRE_CONTENT_POLICY", "").lower() in ("true", "on", "1")
+    if parts.scheme != "https" and (
+        strict
+        or not (parts.scheme == "http" and parts.hostname in {"localhost", "127.0.0.1", "::1"})
     ):
         raise ValueError("未配置可用的内容审核服务")
     token = os.getenv("GATEWAY_CONTENT_REVIEW_TOKEN")
@@ -30,6 +39,16 @@ async def screen_remote(value: str, stage: Stage) -> bool:
         )
         response.raise_for_status()
         return ServiceResult.model_validate(response.json()).blocked
+
+
+async def probe() -> dict[str, int]:
+    """管理探测永远使用固定无敏感内容的试样，禁止接收客户端传入的文本和地址。"""
+    start = time.monotonic()
+    async with asyncio.timeout(3):
+        results = await asyncio.gather(*(screen_remote("今天是晴天。", stage) for stage in Stage))
+    if any(results):
+        raise ModerationUnavailable("常规试样误拦截")
+    return {"elapsed_ms": round(1000 * (time.monotonic() - start))}
 
 
 async def snapshot(client: Any) -> ContentPolicy:
@@ -52,14 +71,18 @@ async def screen(policy: ContentPolicy, value: str, stage: Stage) -> ModerationR
     external = False
     if policy.service:
         try:
-            external = await screen_remote(value, stage)
+            async with asyncio.timeout(3):
+                external = await screen_remote(value, stage)
+            REMOTE_CHECKS.labels(stage.value, "blocked" if external else "pass").inc()
         except Exception as exc:
+            REMOTE_CHECKS.labels(stage.value, "error").inc()
             if policy.unavailable == "block":
                 raise ModerationUnavailable("内容审核服务异常") from exc
             if not labels:
                 return ModerationResult(
                     blocked=False, labels=("外部服务降级",), provider="guard:log"
                 )
+            labels.append("外部服务降级")
         if external:
             labels.append("外部审核")
     if not labels:
@@ -96,6 +119,7 @@ TEXT_FIELDS = {
     "instructions",
     "text",
     "content",
+    "reasoning_content",
     "tool_calls",
     "function_call",
     "arguments",

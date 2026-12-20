@@ -14,7 +14,7 @@ from litellm.router_api import ChangeSet
 from litellm.router_utils.pre_call_checks.deployment_affinity_check import DeploymentAffinityCheck
 from litellm.types.utils import BudgetConfig, PriorityReservationSettings
 
-from gateway_ext import admission, circuit, harness, routing_capacity, traffic
+from gateway_ext import admission, cache_flights, circuit, harness, routing_capacity, traffic
 from gateway_ext.billing import _reject
 from gateway_ext.metrics import BILLING_CIRCUIT_OPEN
 from gateway_ext.usage import token_principal
@@ -118,6 +118,8 @@ def enforce(auth: Any, data: dict[str, Any], call_type: str) -> None:
         or not isinstance(messages[0], dict)
         or messages[0].get("role") != "user"
         or not isinstance(messages[0].get("content"), str)
+        or not messages[0]["content"].strip()
+        or set(messages[0]) != {"role", "content"}
         or any(
             data.get(k)
             for k in ("tools", "functions", "stream", "extra_body", "previous_response_id")
@@ -256,6 +258,7 @@ async def runtime(router: Any, proxy: Any = None) -> dict[str, Any]:
         "harness": harness.summary(),
         "waiting": int(next(iter(admission.QUEUE.collect())).samples[0].value),
         "semantic_opt_ins": len(consent),
+        "semantic_metrics": vars(cache_flights.metrics).copy(),
         "semantic_consent_revision": fingerprint(consent),
         "billing_circuit_open": bool(next(iter(BILLING_CIRCUIT_OPEN.collect())).samples[0].value),
         "fields": {k: fingerprint(values[k]) for k in RUNTIME_FIELDS if k in values},
@@ -290,13 +293,26 @@ async def runtime(router: Any, proxy: Any = None) -> dict[str, Any]:
 def endpoints(proxy: Any, *, dynamic_type: type[Any] | None = None) -> APIRouter:
     routes = APIRouter()
 
-    @routes.get("/gw/routing/runtime", include_in_schema=False)
-    async def status(request: Request) -> dict[str, Any]:
+    def require_admin(request: Request) -> None:
         # 管理平面与 LiteLLMAdmin 使用同一服务凭据；普通代理令牌不能读运行状态。
         master = os.environ.get("LITELLM_MASTER_KEY")
         auth = request.headers.get("authorization", "")
         if not master or not hmac.compare_digest(auth.encode(), f"Bearer {master}".encode()):
             raise HTTPException(403, "forbidden")
+
+    @routes.post("/gw/moderation/probe", include_in_schema=False)
+    async def moderation_probe(request: Request) -> dict[str, int]:
+        from gateway_ext.content_screening import probe
+
+        require_admin(request)
+        try:
+            return await probe()
+        except Exception:
+            raise HTTPException(503, "外审探测未通过") from None
+
+    @routes.get("/gw/routing/runtime", include_in_schema=False)
+    async def status(request: Request) -> dict[str, Any]:
+        require_admin(request)
         if proxy.llm_router is None:
             raise HTTPException(503, "router unavailable")
         result = await runtime(proxy.llm_router, proxy)

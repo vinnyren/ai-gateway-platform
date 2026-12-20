@@ -151,3 +151,19 @@ def test_full_response_cache_prices_input_once() -> None:
         TokenPrices(input=10_000_000, output=20_000_000, cache_read=1_000_000), per_request=5
     )
     assert compute_amount(rule, Usage(**cached.usage.model_dump())) == 55
+
+
+def test_semantic_cache_hit_uses_current_question_not_original_prompt() -> None:
+    from gateway_ext.billing import BILLING_FIELD
+
+    for hit in (True, False):
+        data = _kwargs(cache_hit=hit)
+        data["litellm_params"] = {"metadata": {BILLING_FIELD: {"semantic_tokens": 12}}}
+        event = build_usage_event(data)
+        assert event
+        if hit:
+            assert event.usage.cache_read_tokens == 12 and event.usage.output_tokens == 0
+            assert event.usage_source == UsageSource.ESTIMATED and event.response_cost == 0
+        else:
+            assert event.usage.input_tokens == 30 and event.usage.output_tokens == 93
+            assert event.usage_source == UsageSource.UPSTREAM

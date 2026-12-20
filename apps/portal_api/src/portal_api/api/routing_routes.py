@@ -137,7 +137,15 @@ class HarnessSummary(BaseModel):
     tokens: int = Field(ge=0)
 
 
+class SemanticMetrics(BaseModel):
+    queries: int = Field(ge=0)
+    hits: int = Field(ge=0)
+    waited: int = Field(ge=0)
+    timed_out: int = Field(ge=0)
+
+
 class RoutingBoard(BaseModel):
+    semantic_metrics: SemanticMetrics | None
     harness: list[HarnessSummary] | None
     affinity_shared: bool | None
     affinity_ttl: int | None
@@ -465,7 +473,12 @@ async def _board(
     if isinstance(rows := observed.runtime.get("harness"), list):
         with contextlib.suppress(ValidationError):
             harness = [HarnessSummary.model_validate(item) for item in rows]
+    semantic = None
+    if isinstance(metrics := observed.runtime.get("semantic_metrics"), dict):
+        with contextlib.suppress(ValidationError):
+            semantic = SemanticMetrics.model_validate(metrics)
     return RoutingBoard(
+        semantic_metrics=semantic,
         harness=harness,
         affinity_shared=observed.runtime.get("affinity_shared"),
         affinity_ttl=_count(observed.runtime.get("affinity_ttl")),

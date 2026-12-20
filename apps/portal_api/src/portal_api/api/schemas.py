@@ -15,7 +15,7 @@ from gw_domain.catalog import (
 from gw_domain.identity import SubjectType
 from gw_domain.network import MAX_CIDRS, CidrError, normalize_cidrs
 from gw_domain.points import PointQuote
-from portal_api.models import DataScope
+from portal_api.models import ApprovalStatus, DataScope
 from portal_api.price_book import PriceWindow
 
 
@@ -632,6 +632,7 @@ class ModerationSettingsOut(BaseModel):
 
 
 class ModerationEventOut(_Out):
+    appeal: ApprovalStatus | None = None
     event_id: str
     call_id: str
     customer_org_id: uuid.UUID

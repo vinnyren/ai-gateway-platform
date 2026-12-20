@@ -609,7 +609,12 @@ async def main() -> int:
         worker = await asyncio.create_subprocess_exec(*worker_cmd, "run", env=env)
         try:
             idp = IdP(base_url)
-            fake = FakeLiteLLM()
+            if os.getenv("E2E_REVIEW_PORT"):
+                from review_lab import ReviewLab
+
+                fake: FakeLiteLLM = ReviewLab()
+            else:
+                fake = FakeLiteLLM()
             fake.profiles = {
                 "s3": {"store": "example-objects"},
                 "gcs": {"store": "example-gcs"},
@@ -692,6 +697,8 @@ async def main() -> int:
                 from delivery_fixtures import mount_delivery_fixture
 
                 mount_delivery_fixture(app)
+            if os.getenv("E2E_REVIEW_PORT") and isinstance(fake, ReviewLab):
+                fake.mount(app, valkey)
             mount_release_upstream(app, fake)
             mount_staff_fixtures(app, idp.headers)
             mount_catalog_fixture(app, idp.headers)

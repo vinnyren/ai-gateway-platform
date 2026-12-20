@@ -15,6 +15,7 @@ const APPROVAL_TYPES: Record<string, string> = {
   overdue_waiver: '逾期宽限',
   lens_export:'追踪证据导出',
   lens_guard: '智能观测护栏',
+  moderation_appeal: '内容误判申诉',
   org_unfreeze: '违规解冻'
 }
 

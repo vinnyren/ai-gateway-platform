@@ -21,8 +21,8 @@ from gw_contracts.content_policy import (
     PublishedContent,
     publish_content,
 )
-from portal_api import approvals, audit, behavior, governance
-from portal_api.api.deps import ActorDep, PrincipalDep, SessionDep, require, require_org
+from portal_api import approvals, audit, behavior, gateway_resources, governance
+from portal_api.api.deps import ActorDep, LiteLLMDep, PrincipalDep, SessionDep, require, require_org
 from portal_api.api.schemas import (
     ApprovalOut,
     CustomerOrgOut,
@@ -44,7 +44,7 @@ from portal_api.models import (
     ModerationEvent,
     ModerationTerm,
 )
-from portal_api.moderation import ORG_UNFREEZE, freeze, set_threshold, threshold
+from portal_api.moderation import APPEAL, ORG_UNFREEZE, Appeal, freeze, set_threshold, threshold
 
 router = APIRouter(prefix="/api/v1", tags=["moderation"])
 
@@ -149,9 +149,9 @@ async def list_events(
     principal: PrincipalDep,
     customer_org_id: uuid.UUID | None = None,
     since: datetime | None = None,
-) -> list[ModerationEvent]:
+) -> list[ModerationEventOut]:
     await require(request, session, principal, None, "moderation", "read")
-    return list(await session.scalars(_events(customer_org_id, since)))
+    return await _reviewed(session, _events(customer_org_id, since))
 
 
 @router.get("/customer-orgs/{org_id}/moderation-events", response_model=list[ModerationEventOut])
@@ -161,10 +161,59 @@ async def list_org_events(
     session: SessionDep,
     principal: PrincipalDep,
     since: datetime | None = None,
-) -> list[ModerationEvent]:
+) -> list[ModerationEventOut]:
     await load_org(session, org_id)
     await require_org(request, session, principal, org_id, "moderation", "read_own")
-    return list(await session.scalars(_events(org_id, since)))
+    return await _reviewed(session, _events(org_id, since))
+
+
+async def _reviewed(
+    session: SessionDep, query: Select[ModerationEvent]
+) -> list[ModerationEventOut]:
+    records = list(await session.scalars(query))
+    decisions = await session.execute(
+        select(Approval.target_id, Approval.status).where(
+            Approval.type == APPEAL.type,
+            Approval.target_id.in_([row.event_id for row in records]),
+        )
+    )
+    states = {target: status for target, status in decisions}
+    return [
+        ModerationEventOut.model_validate(row).model_copy(
+            update={"appeal": states.get(row.event_id)}
+        )
+        for row in records
+    ]
+
+
+@router.post("/customer-orgs/{org_id}/moderation-events/{event_id}/appeal", status_code=204)
+async def appeal(
+    org_id: uuid.UUID,
+    event_id: str,
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    actor: ActorDep,
+) -> None:
+    await require_org(request, session, principal, org_id, *APPEAL.submit_permission)
+    event = await session.scalar(
+        select(ModerationEvent)
+        .where(ModerationEvent.event_id == event_id, ModerationEvent.customer_org_id == org_id)
+        .with_for_update()
+    )
+    if not event:
+        raise HTTPException(404, "审核事件不存在")
+    if await session.scalar(
+        select(Approval.id).where(Approval.type == APPEAL.type, Approval.target_id == event_id)
+    ):
+        raise HTTPException(409, "此事件已提交申诉，请查看复核状态")
+    try:
+        await approvals.submit(
+            session, actor, APPEAL, event_id, Appeal(), "内容误判复核 · " + event.call_id
+        )
+    except approvals.ApprovalError as exc:
+        raise HTTPException(exc.code, str(exc)) from exc
+    await session.commit()
 
 
 @router.post("/customer-orgs/{org_id}/freeze", response_model=CustomerOrgOut)
@@ -226,6 +275,7 @@ class ScreeningTest(BaseModel):
 
 
 class ScreeningPreview(BaseModel):
+    review_ms: int | None
     labels: list[str]
     masked: str
     historical_matches: int
@@ -282,6 +332,7 @@ async def screening_state(
 @router.post("/moderation/policy/trial")
 async def screening_trial(
     body: ScreeningTest,
+    admin: LiteLLMDep,
     request: Request,
     session: SessionDep,
     principal: PrincipalDep,
@@ -292,9 +343,22 @@ async def screening_trial(
     await require(request, session, principal, None, "moderation", "configure")
     if not body.sample.strip():
         raise HTTPException(422, "请输入脱敏试样")
+    policy = body.policy
+    review_ms = None
+    if policy.service:
+        if policy.inbound == policy.outbound == "off":
+            raise HTTPException(422, "请至少启用一个检测方向")
+        try:
+            probe = await gateway_resources.remote_call(admin, "POST", "/gw/moderation/probe")
+            review_ms = probe.get("elapsed_ms") if isinstance(probe, dict) else None
+            if type(review_ms) is not int or review_ms < 0:
+                raise ValueError
+        except (HTTPException, ValueError):
+            raise HTTPException(
+                409, "外审双向探测未通过，请检查网关服务登记、连通性和常规试样是否被误拦截"
+            ) from None
     await governance.lock(session, RESOURCE)
     active = await governance.latest_event(session, RESOURCE, "active")
-    policy = body.policy
     signals = [PATTERNS[k][0] for k in policy.detectors]
     directions = [
         s for s, m in (("input", policy.inbound), ("output", policy.outbound)) if m != "off"
@@ -322,11 +386,13 @@ async def screening_trial(
             "version": active.id if active else 0,
             "policy": policy.model_dump(mode="json"),
             "matches": matches,
+            "review_ms": review_ms,
             "total": total,
         },
     )
     await session.commit()
     return ScreeningPreview(
+        review_ms=review_ms,
         labels=policy.labels(body.sample),
         masked=policy.mask(body.sample),
         historical_matches=matches,
@@ -354,6 +420,7 @@ async def screening_release(
         or trial.realm != actor.realm
         or not trial.after
         or trial.occurred_at < datetime.now(UTC) - timedelta(minutes=30)
+        or (policy.service and type(trial.after.get("review_ms")) is not int)
         or trial.after.get("version") != body.previous
         or trial.after.get("policy") != policy.model_dump(mode="json")
     ):

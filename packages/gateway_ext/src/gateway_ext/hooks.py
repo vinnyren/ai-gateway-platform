@@ -29,6 +29,7 @@ from gateway_ext import (
     admission,
     agent_bridge,
     batches,
+    cache_flights,
     cost_routing,
     downstream,
     experiment,
@@ -242,6 +243,8 @@ class GatewayHooks(CustomLogger):
             await self.moderation.check_input(user_api_key_dict, data)
             if passthrough and pass_input != data.get("input"):
                 raise _reject(400, "content_policy_violation", "透传正文需要脱敏，请处理后重新提交")
+            if context:
+                await cache_flights.join(context, data)
             stage = "billing"
             await self.reserver.reserve(user_api_key_dict, data, input_only=input_only)
             if (
@@ -262,6 +265,8 @@ class GatewayHooks(CustomLogger):
             raise
         metadata = data.get("metadata")
         stash = metadata.get(BILLING_FIELD) if isinstance(metadata, dict) else None
+        if context and context.cache_flight and isinstance(stash, dict):
+            cache_flights.stamp_input(data, stash)
         if trace and isinstance(stash, dict) and stash.get("hold_id"):
             trace.identity["hold_id"] = str(stash["hold_id"])
         if call_type in GOOGLE_TEXT:

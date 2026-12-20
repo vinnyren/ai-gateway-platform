@@ -269,3 +269,67 @@ async def test_session_affinity_shared_between_routers(monkeypatch: pytest.Monke
     assert await second.async_filter_deployments("chat", choices[:1], None, kwargs) == choices[:1]
     kwargs["metadata"]["user_api_key_hash"] = "trusted-two"
     assert await second.async_filter_deployments("chat", choices, None, kwargs) == choices
+
+
+async def test_semantic_requests_wait_only_for_the_same_scope_and_prompt(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+
+    from gateway_ext import cache_flights
+    from gateway_ext.http_contract import RequestContext, current
+
+    cache = SimpleNamespace(type=LiteLLMCacheType.QDRANT_SEMANTIC)
+    monkeypatch.setattr(litellm, "cache", cache)
+    monkeypatch.setattr(cache_flights, "metrics", cache_flights.Metrics())
+    monkeypatch.setattr(cache_flights, "_active", {})
+
+    def question(scope: str, prompt: str) -> dict[str, Any]:
+        return {
+            "cache": {"use-cache": True, "namespace": scope},
+            "messages": [{"role": "user", "content": prompt}],
+        }
+
+    leader = RequestContext()
+    token = current.set(leader)
+    await cache_flights.join(leader, question("a", "same"))
+    assert leader.cache_flight
+    for scope, text in [("b", "same"), ("a", "different")]:
+        request = RequestContext()
+        await cache_flights.join(request, question(scope, text))
+        assert request.cache_flight and request.cache_flight.key
+        request.cache_flight.finish(False)
+    assert cache_flights.metrics.waited == 0
+    same = question("a", "same")
+    waiter = asyncio.create_task(cache_flights.join(RequestContext(), same))
+    await asyncio.sleep(0)
+    assert not waiter.done()
+    monkeypatch.setattr(litellm, "cache", None)
+    leader.cache_flight.finish(False)
+    current.reset(token)
+    await waiter
+    assert cache_flights.metrics.waited == 1
+    assert not same["cache"]["use-cache"]
+    assert not cache_flights._active
+
+
+async def test_semantic_wait_timeout_does_not_pretend_to_hit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from gateway_ext import cache_flights
+    from gateway_ext.http_contract import RequestContext
+
+    monkeypatch.setattr(litellm, "cache", SimpleNamespace(type="qdrant-semantic"))
+    monkeypatch.setattr(cache_flights, "_WAIT_SECONDS", 0.001)
+    monkeypatch.setattr(cache_flights, "metrics", cache_flights.Metrics())
+    monkeypatch.setattr(cache_flights, "_active", {})
+    data = {"cache": {"use-cache": True, "namespace": "lab"}, "messages": [MESSAGE]}
+    leader = RequestContext()
+    waiter = RequestContext()
+    await cache_flights.join(leader, data)
+    await cache_flights.join(waiter, data)
+    assert leader.cache_flight and waiter.cache_flight
+    waiter.cache_flight.finish(False)
+    assert cache_flights.metrics.timed_out == 1 and cache_flights.metrics.hits == 0
+    leader.cache_flight.finish(False)
+    assert not cache_flights._active

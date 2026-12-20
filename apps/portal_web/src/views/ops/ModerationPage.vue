@@ -79,7 +79,9 @@ const removeTerm = useMutation({
           { accessorKey: 'stage', header: '阶段' },
           { accessorKey: 'labels', header: '命中' },
           { accessorKey: 'model', header: '模型' },
-          { accessorKey: 'provider', header: '审核方' }
+          { accessorKey: 'provider', header: '处置' },
+          { accessorKey: 'call_id', header: '调用 ID' },
+          { accessorKey: 'appeal', header: '申诉' }
         ]"
         :data="events.data.value ?? []"
         :row-key="(r: Schemas['ModerationEventOut']) => r.event_id"
@@ -88,6 +90,7 @@ const removeTerm = useMutation({
         <template #occurred_at="{ value }">{{ formatTime(value as string) }}</template>
         <template #customer_org_id="{ value }"><code class="text-xs">{{ value }}</code></template>
         <template #stage="{ value }">{{ value === 'input' ? '输入' : '输出' }}</template>
+        <template #appeal="{ value }">{{ ({pending:'待复核',approved:'通过',applied:'通过',rejected:'驳回',cancelled:'撤回'} as Record<string,string>)[String(value)] || '—' }}</template>
         <template #provider="{ value }">{{ ({'guard:whole':'整体替换','guard:mask':'命中替换','guard:log':'观察放行','guard:block':'规则拦截'} as Record<string,string>)[String(value)] || value }}</template>
         <template #labels="{ value }">{{ (value as string[]).join('、') }}</template>
       </STable>

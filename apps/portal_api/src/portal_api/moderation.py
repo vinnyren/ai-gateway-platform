@@ -17,12 +17,18 @@ from typing import Any
 
 from fastapi import HTTPException, status
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from portal_api import audit, notifications, platform_settings
 from portal_api.approvals import ApprovalError, ApprovalKind, register
-from portal_api.models import Approval, CustomerOrg, CustomerOrgStatus, ModerationEvent
+from portal_api.models import (
+    Approval,
+    ApprovalStatus,
+    CustomerOrg,
+    CustomerOrgStatus,
+    ModerationEvent,
+)
 
 logger = logging.getLogger("portal_api.moderation")
 
@@ -52,14 +58,26 @@ async def set_threshold(session: AsyncSession, actor: audit.Actor, value: int, n
     )
 
 
+def _counted() -> tuple[ColumnElement[bool], ColumnElement[bool]]:
+    # 保留命中和复核证据，申诉通过后只从冻结计数排除，不改动账单或直接解冻。
+    cleared = select(Approval.target_id).where(
+        Approval.type == APPEAL.type,
+        Approval.status.in_([ApprovalStatus.APPROVED, ApprovalStatus.APPLIED]),
+    )
+    return (
+        ModerationEvent.provider.notin_(["guard:log", "guard:mask", "guard:whole"]),
+        ModerationEvent.event_id.notin_(cleared),
+    )
+
+
 async def recent_hits(session: AsyncSession, org: CustomerOrg, now: datetime) -> int:
     since = now - WINDOW
     if org.moderation_cleared_at is not None and org.moderation_cleared_at > since:
         since = org.moderation_cleared_at
-    count = await session.scalar(
+    count: int | None = await session.scalar(
         select(func.count()).where(
             ModerationEvent.customer_org_id == org.id,
-            ModerationEvent.provider.notin_(["guard:log", "guard:mask", "guard:whole"]),
+            *_counted(),
             ModerationEvent.occurred_at > since,
         )
     )
@@ -105,7 +123,7 @@ async def moderation_guard(
             await session.scalars(
                 select(ModerationEvent.customer_org_id)
                 .where(
-                    ModerationEvent.provider.notin_(["guard:log", "guard:mask", "guard:whole"]),
+                    *_counted(),
                     ModerationEvent.occurred_at > now - WINDOW,
                 )
                 .group_by(ModerationEvent.customer_org_id)
@@ -189,6 +207,49 @@ ORG_UNFREEZE = register(
         decide_permission=("moderation", "unfreeze_approve"),
         snapshot=_snapshot,
         apply=_apply,
+        project=_noop,
+        department_of=lambda _target: None,
+    )
+)
+
+
+class Appeal(BaseModel):
+    exclude_from_freeze: bool = True
+
+
+async def _appeal_snapshot(session: AsyncSession, target_id: str) -> dict[str, Any]:
+    event = await session.get(ModerationEvent, target_id)
+    if not event:
+        raise ApprovalError(404, "审核事件不存在")
+    return {
+        "organization": str(event.customer_org_id),
+        "call_id": event.call_id,
+        "stage": event.stage,
+        "model": event.model,
+        "labels": event.labels,
+        "provider": event.provider,
+        "occurred_at": event.occurred_at.isoformat(),
+    }
+
+
+async def _resolve_appeal(
+    session: AsyncSession, approval: Approval, payload: BaseModel
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    before = await _appeal_snapshot(session, approval.target_id)
+    if before != approval.current:
+        raise ApprovalError(409, "审核事件已变更，请重新核对")
+    return before, {**before, **payload.model_dump()}
+
+
+APPEAL = register(
+    ApprovalKind(
+        type="moderation_appeal",
+        target_type="moderation_event",
+        payload_model=Appeal,
+        submit_permission=("moderation", "appeal"),
+        decide_permission=("moderation", "unfreeze_approve"),
+        snapshot=_appeal_snapshot,
+        apply=_resolve_appeal,
         project=_noop,
         department_of=lambda _target: None,
     )

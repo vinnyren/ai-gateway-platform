@@ -91,6 +91,8 @@ def request_text(data: dict[str, Any]) -> str:
         ):
             for field in (
                 "content",
+                "reasoning_content",
+                "output",
                 "text",
                 "tool_calls",
                 "function_call",
@@ -235,11 +237,13 @@ class ModerationGate:
                     else:
                         await self._record(key, data, Stage.INPUT, extra)
                         if policy.inbound == "mask":
-                            data.update(
-                                screening.replace_text(
-                                    data, policy, extra.provider == "guard:whole"
-                                )
+                            redacted = screening.replace_text(
+                                data, policy, extra.provider == "guard:whole"
                             )
+                            # 字段间换行可能组成完整指令。零散替换未消除命中时隐藏整段。
+                            if policy.labels(request_text(redacted)):
+                                redacted = screening.replace_text(data, policy, whole=True)
+                            data.update(redacted)
         except ModerationUnavailable as exc:
             raise _reject(
                 503, "moderation_unavailable", "内容安全服务暂不可用，请稍后重试"

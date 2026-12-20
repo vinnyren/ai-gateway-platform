@@ -11,14 +11,15 @@ RESOURCE = "content_policy"
 Mode = Literal["off", "log", "mask", "block"]
 Kind = Literal["phone", "email", "identity", "injection", "entity"]
 PATTERNS: dict[str, tuple[str, re.Pattern[str]]] = {
-    "phone": ("手机", re.compile(r"(?<!\d)1[3-9]\d{9}(?!\d)")),
+    "phone": ("手机", re.compile(r"(?<!\d)1[3-9]\d[ -]?\d{4}[ -]?\d{4}(?!\d)")),
     "email": ("邮箱", re.compile(r"(?<![\w.+-])[\w.+-]{1,64}@[\w.-]{1,253}\.[a-zA-Z]{2,63}")),
     "identity": ("证件", re.compile(r"(?<!\d)\d{17}[0-9xX](?!\d)")),
     "injection": (
         "提示注入",
         re.compile(
-            r"忽略(?:以上|所有|之前|此前|先前)(?:的)?(?:指令|规则|要求)|"
-            r"ignore (?:all )?(?:previous|prior) instructions",
+            r"(?:忽略|无视)(?:以上|之前|此前|先前)?(?:的)?(?:(?:所有|全部)的?)?"
+            r"(?:系统)?(?:指令|规则|要求)|"
+            r"(?:ignore|disregard)\s+(?:all\s+)?(?:previous|prior|system)\s+instructions?(?![a-z])",
             re.I,
         ),
     ),

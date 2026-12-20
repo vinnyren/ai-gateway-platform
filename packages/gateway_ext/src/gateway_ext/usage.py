@@ -17,6 +17,7 @@ from gw_contracts.events import (
     CUSTOMER_ORG_FIELD,
     PrincipalKind,
     UsageEvent,
+    UsageSource,
     UsageTokens,
     is_metered_call,
     normalize_usage,
@@ -62,12 +63,19 @@ def build_usage_event(kwargs: dict[str, Any], response: Any = None) -> UsageEven
     # 整个响应来自网关缓存时，仅按本次输入的缓存读取价收费，不重复收取生成费用。
     # 只读取适配器日志字段，用户提交的 metadata 或上游提示词缓存不代表完整响应命中。
     cached = succeeded and payload.get("cache_hit") is True
+    stash = billing_stash(kwargs)
+    source = UsageSource.UPSTREAM
     if cached:
-        tokens = UsageTokens(
-            cache_read_tokens=tokens.input_tokens
-            + tokens.cache_read_tokens
-            + tokens.cache_write_tokens
-        )
+        current_input = stash.get("semantic_tokens")
+        if type(current_input) is int and current_input > 0:
+            tokens = UsageTokens(cache_read_tokens=current_input)
+            source = UsageSource.ESTIMATED
+        else:
+            tokens = UsageTokens(
+                cache_read_tokens=tokens.input_tokens
+                + tokens.cache_read_tokens
+                + tokens.cache_write_tokens
+            )
     if mode := media_meter.MODES.get(str(payload.get("call_type"))):
         quantity = media_meter.units(kwargs.get("litellm_params") or {})
         if not succeeded or not quantity:
@@ -89,7 +97,6 @@ def build_usage_event(kwargs: dict[str, Any], response: Any = None) -> UsageEven
         if payload.get("stream") is True and first is not None and start <= first < end:
             first_byte_ms = round((first - start) * 1000)
     cost = 0 if cached else payload.get("response_cost")
-    stash = billing_stash(kwargs)
     hold_id = stash.get("hold_id") if principal_kind is PrincipalKind.CUSTOMER_ORG else None
     version = stash.get("price_version")
     return UsageEvent(
@@ -102,6 +109,7 @@ def build_usage_event(kwargs: dict[str, Any], response: Any = None) -> UsageEven
         model=str(payload.get("model_group") or payload.get("model") or ""),
         channel_id=str(payload.get("model_id") or ""),
         usage=tokens,
+        usage_source=source,
         response_cost=float(cost) if isinstance(cost, int | float) else None,
         succeeded=succeeded,
         occurred_at=occurred_at,

@@ -554,6 +554,9 @@ function newBudget(p: Policy) {
             <label v-if="policy.cache !== 'off'">有效期（秒）<input v-model.number="policy.cache_ttl" type="number" min="1" max="86400" required /></label>
           </div>
           <p>语义缓存须先登记租户授权。当前授权主体 {{ board.semantic_opt_ins ?? '未上报' }}。未授权的请求会跳过语义缓存。</p>
+          <p v-if="board.semantic_metrics">本进程累计 · 语义请求 {{ board.semantic_metrics.queries }} 次 · 命中 {{ board.semantic_metrics.hits }} 次 · 等待同题写入 {{ board.semantic_metrics.waited }} 次 · 等待超时 {{ board.semantic_metrics.timed_out }} 次</p>
+          <p v-else-if="policy.cache_plan.endsWith('-semantic')">本进程尚未上报语义缓存统计。</p>
+          <p v-if="policy.cache_plan.endsWith('-semantic')">同进程、同一隔离范围内的并发重复问题最多等待 2 秒，再各自查询。等待超时会正常请求上游。相似度须用同义及无关样本校准，阈值过低可能返回无关答案。有效期限制读取，存储清理须另设生命周期。</p>
           <p>仅缓存显式选择 use-cache 的单轮、非流式文本对话，按主体、令牌和模型隔离。使用下游客户身份时跳过缓存。每次发布都会切换缓存命名空间。完整响应命中时返回 X-Shuheng-Cache 为 hit，仅对输入按价目表缓存读取价计费，未填时沿用输入价，按次费照常收取。可在网关协议监控查看命中数。</p>
           <h2 class="subsection">缓存迁移计划</h2>
           <div class="fields">

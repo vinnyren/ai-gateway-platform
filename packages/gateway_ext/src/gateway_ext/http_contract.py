@@ -18,6 +18,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from gateway_ext import traffic
 from gateway_ext.billing import _reject
+from gateway_ext.cache_flights import Flight
 from gateway_ext.replay import Replay
 from gateway_ext.usage import token_principal
 from gw_contracts.admission import AdmissionLimits
@@ -65,6 +66,7 @@ class RequestContext:
     media_unit: str = ""
     media_quantity: int | None = None
     cached: bool = False
+    cache_flight: Flight | None = None
     fallback: bool = False
     attempts: int = 0
     retryable: bool = False
@@ -374,6 +376,8 @@ class InferenceContract:
                     media_quantity=ctx.media_quantity or 0,
                 )
             )
+            if ctx.cache_flight:
+                ctx.cache_flight.finish(ctx.cached)
             current.reset(token)
             try:
                 if ctx.pass_finalize:

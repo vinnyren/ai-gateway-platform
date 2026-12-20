@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useInfiniteQuery, useQuery } from '@tanstack/vue-query'
+import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/vue-query'
 
-import { api, errorText, unwrap } from '../../api/client'
+import { api, errorText, send, unwrap } from '../../api/client'
 import type { Schemas } from '../../api/client'
 import { useOrg } from '../../composables/org'
 import { formatMicros, formatTime } from '../../format'
@@ -42,6 +42,14 @@ const events = useQuery({
     params: { path: { org_id: orgId.value! } }
   })),
   enabled: computed(() => showEvents.value && isAdmin.value && !!orgId.value)
+})
+
+const appeals: Record<string, string> = { pending: '申诉待复核', approved: '申诉通过', applied: '申诉通过', rejected: '申诉驳回', cancelled: '已撤回' }
+const appeal = useMutation({
+  mutationFn: (event_id:string) => send(api.POST('/api/v1/customer-orgs/{org_id}/moderation-events/{event_id}/appeal', {
+    params: { path: { org_id:orgId.value!, event_id } }
+  })),
+  onSuccess: () => events.refetch()
 })
 
 const records = useInfiniteQuery({
@@ -83,7 +91,11 @@ function cost(row: Row): string {
 }
 
 function outcome(row: Row): string {
-  if (row.usage_source === 'estimated') return '内容安全截断（按已输出计费）'
+  if (row.usage_source === 'estimated') {
+    const u = row.usage
+    const cached = row.succeeded && u.cache_read_tokens && !u.input_tokens && !u.output_tokens && !u.reasoning_tokens && !u.cache_write_tokens
+    return cached ? '语义缓存命中（按本次输入估算）' : '内容安全截断（按已输出计费）'
+  }
   return row.succeeded ? '成功' : '失败'
 }
 </script>
@@ -123,18 +135,25 @@ function outcome(row: Row): string {
         {{ showEvents ? '收起违规记录' : '查看违规记录' }}
       </SButton>
       <template v-if="showEvents">
-        <p class="text-sm text-muted-foreground">本组织最近 500 条内容安全记录，不显示请求正文。</p>
+        <p class="text-sm text-muted-foreground">本组织最近 500 条内容安全记录，不显示请求正文。申诉通过后不再计入冻结次数。已冻结组织仍需联系运营申请解冻，计费异议请另行核对。</p>
+        <SAlert v-if="appeal.isError.value" color="destructive" :description="errorText(appeal.error.value)" />
         <SAlert v-if="events.isError.value" color="destructive" :description="errorText(events.error.value)" />
         <SSpinner v-else-if="events.isPending.value" />
         <STable v-else :data="events.data.value ?? []" :row-key="(r: Schemas['ModerationEventOut']) => r.event_id"
           :multiple="false" :columns="[
             { accessorKey: 'occurred_at', header: '时间' }, { accessorKey: 'model', header: '模型' },
             { accessorKey: 'stage', header: '阶段' }, { accessorKey: 'labels', header: '标签' },
-            { accessorKey: 'call_id', header: '调用 ID' }
+            { accessorKey: 'call_id', header: '调用 ID' }, { accessorKey:'appeal', header:'误判复核' }
           ]">
           <template #occurred_at="{ value }">{{ formatTime(String(value)) }}</template>
           <template #stage="{ value }">{{ value === 'input' ? '输入' : '输出' }}</template>
           <template #labels="{ row }">{{ row.labels.join('、') }}</template>
+          <template #appeal="{ row }">
+            <span v-if="row.appeal">{{ appeals[row.appeal] }}</span>
+            <SPopconfirm v-else title="将此记录提交合规复核？" confirm-text="确认申诉" @confirm="appeal.mutate(row.event_id)">
+              <template #trigger><SButton size="sm" variant="outline" :disabled="appeal.isPending.value">申诉</SButton></template>
+            </SPopconfirm>
+          </template>
           <template #empty><SEmpty title="暂无违规记录" /></template>
         </STable>
       </template>

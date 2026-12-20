@@ -131,6 +131,7 @@ p, compliance, moderation, read
 p, platform_admin, moderation, read
 p, auditor, moderation, read
 p, org_admin, moderation, read_own
+p, org_admin, moderation, appeal
 p, operations, moderation, manage_terms
 p, operations, moderation, configure
 p, operations, moderation, freeze
