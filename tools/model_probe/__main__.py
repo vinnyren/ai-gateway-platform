@@ -12,7 +12,7 @@ import httpx
 
 from . import opencode
 from .bridge import ENDPOINTS, Relay, serve
-from .cases import CASES, DEFAULT_MODELS, MODELS, Case, Model, Observation, measure, result
+from .cases import CASES, DEFAULT_MODELS, MODELS, Case, Model, Observation, result
 from .gateway import ROOT, gateway
 
 
@@ -27,6 +27,9 @@ def _image() -> str:
 def _live(models: Sequence[Model], cases: Sequence[Case]) -> Iterator[dict[str, Any]]:
     if os.environ.get("CI"):
         raise RuntimeError("local only")
+    binary = Path(os.environ.get("PROBE_OPENCODE", ""))
+    if not binary.is_absolute() or not binary.is_file():
+        raise RuntimeError("missing OpenCode")
     keys = {provider: os.environ.pop(provider + "_KEY", "") for provider in ENDPOINTS}
     if any(
         not key or not key.isascii() or not key.isprintable() or " " in key for key in keys.values()
@@ -45,12 +48,7 @@ def _live(models: Sequence[Model], cases: Sequence[Case]) -> Iterator[dict[str, 
                         continue
                     relay.current = obs
                     try:
-                        binary = os.environ.get("PROBE_OPENCODE")
-                        row = (
-                            opencode.run(Path(binary), client, obs)
-                            if binary
-                            else measure(client, obs)
-                        )
+                        row = opencode.run(binary, client, obs)
                     finally:
                         relay.current = None
                     if row["reason"] == "rate_limited":
@@ -84,7 +82,10 @@ def main(args: Sequence[str] | None = None) -> int:
             failures += not row["pass"]
     except (Exception, KeyboardInterrupt):
         # 不回显异常对象、原始响应或鉴权参数。
-        print("实测未完成。请核对本机模式、凭证、Docker 和测试网络。", file=sys.stderr)
+        print(
+            "实测未完成。请核对PROBE_OPENCODE 路径、本机模式、凭证、Docker 和测试网络。",
+            file=sys.stderr,
+        )
         return 2
     return int(failures > 0)
 

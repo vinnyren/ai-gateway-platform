@@ -173,6 +173,8 @@ def _error(status: int, ctx: RequestContext, anthropic: bool) -> JSONResponse:
     message = "请求未成功"
     if ctx.local_error:
         code, message = ctx.local_error
+        if code == "budget_exceeded":
+            hint = "请联系管理员调整预算或等待下个预算周期"
     if anthropic:
         kind = {403: "permission_error", 429: "rate_limit_error", 413: "request_too_large"}.get(
             status, kind

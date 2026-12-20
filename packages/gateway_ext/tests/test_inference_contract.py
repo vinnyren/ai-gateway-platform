@@ -240,3 +240,40 @@ async def test_project_rejection_keeps_402_when_wrapped_as_router_failure() -> N
         assert response.status_code == 402
         assert response.json()["error"]["code"] == "project_budget_exceeded"
         assert "internal routing error" not in response.text
+
+
+@pytest.mark.parametrize("path", ["/v1/chat/completions", "/v1/messages"])
+@pytest.mark.parametrize("budget", [True, False])
+async def test_litellm_auth_budget_vs_throttle(path: str, budget: bool) -> None:
+    from litellm.proxy._types import ProxyErrorTypes
+
+    from gateway_ext.launch import install_budget_errors
+
+    app = FastAPI()
+    app.add_middleware(InferenceContract)
+
+    @app.exception_handler(ProxyException)
+    async def error(request: Request, exc: ProxyException) -> JSONResponse:
+        return JSONResponse({"error": exc.to_dict()}, status_code=429)
+
+    install_budget_errors(app)
+
+    @app.post(path)
+    async def denied() -> None:
+        raise ProxyException(
+            message="Team=private",
+            type=ProxyErrorTypes.budget_exceeded if budget else "rate_limit_exceeded",
+            param=None,
+            code=429,
+        )
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.post(path, json={"model": "m"})
+        assert response.status_code == 429 and "private" not in response.text
+        body = response.json()["error"]
+        assert body["code"] == ("budget_exceeded" if budget else "rate_limit_exceeded")
+        assert ("预算" in body["suggestion"]) is budget
+        if path.endswith("/messages"):
+            assert body["type"] == "rate_limit_error"

@@ -3,6 +3,7 @@
 import asyncio
 import os
 import sys
+from typing import Any
 
 from gateway_ext.license_guard import enforce
 
@@ -30,6 +31,30 @@ async def require_screening() -> None:
         raise SystemExit("缺少受信审核服务配置")
 
 
+def install_budget_errors(app: Any) -> None:
+    """仅保留代理认证阶段的预算分类，通用异常处理仍由 LiteLLM 执行。"""
+    from litellm.proxy._types import ProxyException
+
+    from gateway_ext.http_contract import current
+
+    handler = app.exception_handlers[ProxyException]
+
+    async def classify(request: Any, exc: ProxyException) -> Any:
+        ctx = current.get()
+        if (
+            ctx is not None
+            and not ctx.local_error
+            and ctx.upstream_status is None
+            and not ctx.attempts
+            and exc.type == "budget_exceeded"
+            and str(exc.code) == "429"
+        ):
+            ctx.local_error = ("budget_exceeded", "调用预算已用尽")
+        return await handler(request, exc)
+
+    app.add_exception_handler(ProxyException, classify)
+
+
 def main() -> None:
     enforce()
     if os.getenv("GATEWAY_REQUIRE_CONTENT_POLICY", "").lower() in ("true", "on", "1"):
@@ -50,6 +75,7 @@ def main() -> None:
     from gateway_ext.downstream import CustomerGate
     from gateway_ext.http_contract import InferenceContract
 
+    install_budget_errors(app)
     app.add_middleware(CustomerGate)
     app.add_middleware(InferenceContract)
     run_server()

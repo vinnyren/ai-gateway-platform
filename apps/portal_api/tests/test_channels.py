@@ -513,6 +513,7 @@ async def test_protocol_limits_and_marketplace(
         45,
         0,
     )
+    assert params.get("allowed_openai_params") == (["dimensions"] if kind == "embedding" else None)
     info = projected["model_info"]
     assert (info["mode"], info["gw_model_kind"], info["gw_context_tokens"]) == (mode, kind, 8192)
     for key, value in extra.items():

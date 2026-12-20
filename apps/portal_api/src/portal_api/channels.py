@@ -183,6 +183,13 @@ def desired_deployment(channel: Channel, secret: str | None, cost: PriceRule | N
     }.items():
         if value is not None:
             params[key] = value
+    # 自托管向量别名不含 text-embedding-3。已校验的固定维度必须传至兼容上游。
+    if (
+        channel.provider == Provider.OPENAI_COMPATIBLE
+        and channel.model_kind.mode == "embedding"
+        and channel.dimensions
+    ):
+        params["allowed_openai_params"] = ["dimensions"]
     if secret is not None:
         params["api_key"] = secret
     if channel.base_url is not None:

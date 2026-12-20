@@ -80,6 +80,38 @@ def verify() -> None:
                     ],
                     usage={"prompt_tokens": 7, "completion_tokens": 4, "total_tokens": 11},
                 )
+            if p.get("stream"):
+                # 分片工具参数与尾部独立用量帧，验证客户端拼接而非只读首帧。
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                base = {
+                    "id": out["id"],
+                    "created": out["created"],
+                    "object": "chat.completion.chunk",
+                    "model": model,
+                }
+
+                def send(delta: dict[str, Any], stop: str | None = None) -> None:
+                    frame = base | {
+                        "choices": [{"index": 0, "delta": delta, "finish_reason": stop}]
+                    }
+                    self.wfile.write(("data: " + json.dumps(frame) + "\n\n").encode())
+
+                send({"role": "assistant"})
+                if p.get("tools"):
+                    tool_call = out["choices"][0]["message"]["tool_calls"][0]
+                    tool_call["function"]["arguments"] = "{"
+                    send({"tool_calls": [tool_call | {"index": 0}]})
+                    send({"tool_calls": [{"index": 0, "function": {"arguments": "}"}}]})
+                    send({}, "tool_calls")
+                else:
+                    send({"content": '{"sum":'})
+                    send({"content": "5}"})
+                    send({}, "stop")
+                tail = base | {"usage": out["usage"], "choices": []}
+                self.wfile.write(("data: " + json.dumps(tail) + "\n\ndata: [DONE]\n\n").encode())
+                return
             body = json.dumps(out).encode()
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
@@ -129,6 +161,21 @@ def verify() -> None:
                     assert call.choices[0].message.tool_calls[0].function.name == "ping"
                     assert sent[-1]["tool_choice"]["function"]["name"] == "ping"
                     print("OpenAI tool_choice OK", flush=True)
+                    chunks = list(
+                        o.chat.completions.create(
+                            model=spec.route,
+                            messages=[{"role": "user", "content": "2+3 JSON"}],
+                            stream=True,
+                            stream_options={"include_usage": True},
+                            response_format={"type": "json_object"},
+                        )
+                    )
+                    assert json.loads(
+                        "".join(c.choices[0].delta.content or "" for c in chunks if c.choices)
+                    ) == {"sum": 5}
+                    assert any(c.choices and c.choices[0].finish_reason == "stop" for c in chunks)
+                    assert chunks[-1].usage.total_tokens == 11
+                    print("OpenAI JSON stream & usage OK", flush=True)
                 with Anthropic(
                     api_key=key,
                     base_url=url,
@@ -155,6 +202,32 @@ def verify() -> None:
                     assert tool.stop_reason == "tool_use" and tool.content[0].name == "ping"
                     assert sent[-1]["tool_choice"]["function"]["name"] == "ping"
                     print("Anthropic tool_choice OK", flush=True)
+                    with a.messages.stream(
+                        model=spec.route,
+                        max_tokens=32,
+                        messages=[{"role": "user", "content": "ping"}],
+                        tools=[{"name": "ping", "description": "ping", "input_schema": params}],
+                        tool_choice={"type": "tool", "name": "ping"},
+                    ) as stream:
+                        events = list(stream)
+                        final = stream.get_final_message()
+                        print(
+                            "Anthropic stream",
+                            final.stop_reason,
+                            final.usage.input_tokens,
+                            final.usage.output_tokens,
+                            [e.type for e in events],
+                            flush=True,
+                        )
+                        assert events[-1].type == "message_stop"
+                        assert any(
+                            e.type == "content_block_delta" and e.delta.type == "input_json_delta"
+                            for e in events
+                        )
+                        assert final.stop_reason == "tool_use" and final.content[0].name == "ping"
+                        assert final.content[0].input == {}
+                        assert (final.usage.input_tokens, final.usage.output_tokens) == (7, 4)
+                    print("Anthropic tool stream & usage OK", flush=True)
         finally:
             server.shutdown()
 

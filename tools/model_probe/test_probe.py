@@ -63,7 +63,9 @@ def test_retired_models_are_not_routable(alias: str) -> None:
     assert error.value.code == 2
 
 
-@pytest.mark.parametrize("env", [{}, {"CI": "true"}, {"ARK_KEY": KEYS["ARK"]}])
+@pytest.mark.parametrize(
+    "env", [{}, {"CI": "true"}, {"ARK_KEY": KEYS["ARK"]}, {k + "_KEY": v for k, v in KEYS.items()}]
+)
 def test_no_credentials_or_ci_prevents_execution(
     env: dict[str, str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -193,6 +195,8 @@ def test_local_relay_measures_before_gateway_rewrites_and_stops_after_429(
             yield client
 
     env = {k + "_KEY": v for k, v in KEYS.items()}
+    env["PROBE_OPENCODE"] = str(Path(__file__).resolve())
+    monkeypatch.setattr(cli.opencode, "run", lambda _, client, obs: measure(client, obs))
     monkeypatch.setattr(cli, "os", SimpleNamespace(environ=env))
     monkeypatch.setattr(cli, "gateway", local)
     fake = httpx.Client(transport=httpx.MockTransport(upstream), trust_env=False)
@@ -216,7 +220,9 @@ def test_local_relay_measures_before_gateway_rewrites_and_stops_after_429(
     assert all(not r["pass"] for r in rows)
     assert rows[0]["http"] == 502 and rows[0]["upstream_http"] == 429
     assert rows[1]["upstream"].endswith("261214")
-    assert not env and all(v not in logs.out + logs.err for v in (*KEYS.values(), "error details"))
+    assert set(env) == {"PROBE_OPENCODE"} and all(
+        v not in logs.out + logs.err for v in (*KEYS.values(), "error details")
+    )
 
 
 def test_gateway_configuration_and_subprocess_are_isolated(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -249,3 +255,32 @@ def test_gateway_configuration_and_subprocess_are_isolated(monkeypatch: pytest.M
         assert item["litellm_params"]["api_base"].startswith("http://host.docker.internal:57615/")
         assert item["litellm_params"]["api_key"] in ("os.environ/QF_RELAY", "os.environ/ARK_RELAY")
     stop.assert_called_once()
+
+
+def test_opencode_accepts_only_one_matching_user_case() -> None:
+    obs = Observation(ARK, CASES[0])
+    message = {"role": "user", "content": [{"type": "text", "text": obs.case.prompt}]}
+    body = {"model": ARK.route, "messages": [message]}
+    assert cli.opencode.selected(body, obs)
+    assert not cli.opencode.selected(body | {"model": "other"}, obs)
+    assert not cli.opencode.selected(body | {"messages": [message, message]}, obs)
+    assert not cli.opencode.selected(
+        body | {"messages": [{"role": "user", "content": "other"}]}, obs
+    )
+
+
+@pytest.mark.parametrize("detail", [None, {**USAGE, "total_tokens": 37}])
+def test_no_pass_if_gateway_usage_missing_on_supplier_side(detail: dict[str, int] | None) -> None:
+    obs = Observation(ARK, CASES[0])
+    obs.started_ns = 1
+    obs.ended_ns = 2
+    obs.status = 200
+    obs.upstream = ARK.requested
+    obs.upstream_usage = detail
+    data = _answer(json.dumps(CASES[0].expected))
+    with httpx.Client(
+        base_url="http://fake",
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, json=data)),
+    ) as client:
+        row = measure(client, obs)
+    assert not row["pass"] and row["reason"] == "invalid_usage"
