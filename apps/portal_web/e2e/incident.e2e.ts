@@ -32,9 +32,15 @@ test('维护公告发布、公示与订阅，保留内部依据边界', async({p
   await submit(dialog,'仅内部证据','确认公开')
   await page.goto('/models')
   await page.getByRole('link',{name:'服务状态与模型验真'}).click()
-  await expect(page.getByText('维护演练与示例公告')).toBeVisible()
+  await expect(page.getByText('维护演练与示例公告').first()).toBeVisible()
   await expect(page.getByText('仅内部证据')).toHaveCount(0)
-  await expect(page.getByText('e2e-chat',{exact:true})).toBeVisible()
+  // The fresh deployment is explicitly listed for signed-in customers only.
+  if (process.env.TEST_PROXY_ALIAS) {
+    const status = await request.get('/api/v1/status/verification')
+    expect(status.status()).toBe(200)
+    expect((await status.json()).some((item: {model:string}) => item.model === process.env.TEST_PROXY_ALIAS)).toBe(false)
+    await expect(page.getByText(process.env.TEST_PROXY_ALIAS,{exact:true})).toHaveCount(0)
+  } else await expect(page.getByText('e2e-chat',{exact:true})).toBeVisible()
   const response=page.waitForResponse(r=>r.url().endsWith('/api/v1/status/feed.xml'))
   await page.getByRole('link',{name:/订阅公告/}).click()
   expect((await response).status()).toEqual(200)

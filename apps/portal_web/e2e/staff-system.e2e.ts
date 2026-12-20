@@ -49,8 +49,8 @@ test('自定义角色创建、编辑、授权与回收、账号停启、只读�
   await expect(account.getByRole('heading', { name: '审计日志', exact: true })).toBeVisible()
   await expect(account.locator('a[href="/admin/system/roles"]')).toHaveCount(0)
   await nav(account, '/admin/catalog')
-  await expect(row(account, 'e2e-chat')).toBeVisible()
-  await expect(row(account, 'e2e-chat')).not.toContainText('价目表无售价')
+  await expect(row(account, process.env.TEST_PROXY_ALIAS || 'e2e-chat')).toBeVisible()
+  await expect(row(account, process.env.TEST_PROXY_ALIAS || 'e2e-chat')).not.toContainText('价目表无售价')
   await expect(button(account, '编辑')).toHaveCount(0)
   await button(members, '移除').click()
   await expect(members).toContainText('当前成员（0）')
@@ -78,7 +78,7 @@ test('自定义角色创建、编辑、授权与回收、账号停启、只读�
   await choose(page, '状态', '正常')
   await expect(person).toContainText('正常')
   await account.reload()
-  await expect(row(account, 'e2e-chat')).toBeVisible()
+  await expect(row(account, process.env.TEST_PROXY_ALIAS || 'e2e-chat')).toBeVisible()
 
   const auditor = await colleague('auditor', '/admin/system/roles')
   await expect(row(auditor, code)).toBeVisible()
@@ -159,7 +159,7 @@ test('审计日志按全字段检索、翻页、查详情和校验完整性', as
 })
 
 test('财务账号不能直达账号管理或员工管理，权限提示不触发受限查询，退出后需重新登录', async ({ page, request }) => {
-  const { dept } = await seed(request, 'report')
+  const dept = process.env.TEST_PROXY_DEPT || (await seed(request, 'report')).dept!
   const restricted: string[] = []
   page.on('request', request => {
     const path = new URL(request.url()).pathname

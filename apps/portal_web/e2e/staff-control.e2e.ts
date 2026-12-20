@@ -71,7 +71,7 @@ test('内控建立部门树、调上级、管理员任免、项目与令牌、�
   await choose(issue, '持有人', name)
   await choose(issue, '项目', project)
   await choose(issue, '有效期', '90 天')
-  await issue.getByLabel('限定模型',{exact:true}).fill('e2e-chat')
+  await issue.getByLabel('限定模型',{exact:true}).fill(process.env.TEST_PROXY_ALIAS || 'e2e-chat')
   await issue.getByLabel('IP 白名单').fill('192.0.2.0/24')
   await submit(issue, undefined, '签发')
   const issued = page.getByRole('dialog', { name: '令牌已签发' })

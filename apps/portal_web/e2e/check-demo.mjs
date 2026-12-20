@@ -1,8 +1,13 @@
 // 在本机持久环境逐页打开说明，核对实际呈现的编号及正文。
 import { chromium, expect } from '@playwright/test'
-import { readFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 
-const baseURL = 'http://localhost:8890'
+const port = Number(process.env.E2E_PORT ?? 8890)
+if (!Number.isInteger(port) || port < 1024 || port > 65535) throw Error('invalid loopback port')
+const baseURL = 'http://localhost:' + port
+const evidence = []
+const errors = []
+const requests = new Map()
 const src = await readFile(new URL('../src/featureGuide.ts', import.meta.url), 'utf8')
 const rows = src.split('\n').filter(line => line.trim().startsWith('['))
   .map(line => JSON.parse(line.trim().replace(/,$/, '')))
@@ -17,9 +22,22 @@ async function enter(user, path) {
   }
   const p = await browser.newPage({baseURL, viewport:{width:1440,height:900}})
   p.setDefaultTimeout(6000)
+  requests.set(p, new Set())
+  p.on('pageerror', e => errors.push(e.name))
+  p.on('response', r => {
+    const path = new URL(r.url()).pathname
+    if (path.startsWith('/e2e/')) errors.push('fixture request')
+    if (path.startsWith('/api/v1/')) {
+      if (r.status() >= 400) errors.push(user + ' ' + path.split('/')[3] + ' ' + r.status())
+      if (r.ok()) requests.get(p).add(path.split('/')[3])
+    }
+  })
   await p.goto(path)
   await p.getByRole('button',{name:user==='demo'?'登录 / 注册':'员工登录',exact:true}).click()
-  await p.locator('button[value="'+user+'"]').click()
+  if (user === 'demo' && process.env.TEST_PROXY_USER) {
+    await p.getByLabel('用户名').fill(process.env.TEST_PROXY_USER)
+    await p.getByRole('button', {name:'登录',exact:true}).click()
+  } else await p.locator('button[value="'+user+'"]').click()
   await p.waitForURL(path)
   pages.set(user,p)
   return p
@@ -72,16 +90,31 @@ try {
       await p.goto('/demo')
       await p.getByRole('searchbox').fill(entry.id)
       const link = p.locator('nav a[href$="?topic='+entry.id+'"]')
+      requests.get(p).clear()
       await link.click()
       await p.waitForURL(target.href)
       const body=rows.find(r=>r[0]===entry.id)[5]
       try {
         await p.locator('details.help[open] section').filter({hasText:entry.id}).getByText(body,{exact:true}).waitFor()
+        if (process.env.PORTAL_INDEX_EVIDENCE) {
+          await p.waitForLoadState('networkidle')
+          const screen = p.locator('.workspace-body')
+          await expect(screen.locator('h1').first()).toBeVisible()
+          const controls = await screen.locator('button:visible,input:visible,select:visible,summary:visible').count()
+          expect(requests.get(p).size).toBeGreaterThan(0)
+          expect(new URL(p.url()).pathname).toBe(target.pathname)
+          evidence.push({ id:entry.id, page:target.pathname, user:entry.user==='demo'?'customer':entry.user,
+            controls, modules:[...requests.get(p)].sort() })
+        }
         count++
       } catch(e) { console.error(entry.id,e.message.split('\n')[0]) }
     }
     console.log('说明直达',count,'/',rows.length)
     if(count!==rows.length) process.exitCode=1
+    if (process.env.PORTAL_INDEX_EVIDENCE) {
+      await writeFile(process.env.PORTAL_INDEX_EVIDENCE, JSON.stringify({evidence,errors},null,2)+'\n')
+      expect(errors).toEqual([])
+    }
   }
   console.log('已展示',seen.size,'/',rows.length)
   if(seen.size!==rows.length) process.exitCode=1

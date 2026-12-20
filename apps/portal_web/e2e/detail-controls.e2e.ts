@@ -23,7 +23,7 @@ test('价格表单能增删等级、外币、阶梯、模型、采购、专属�
   await roundtrip('添加外币汇率','移除汇率')
   await toggle('模型基准成本')
   await roundtrip('添加模型定价','移除模型')
-  await toggle('e2e-chat · CNY')
+  await toggle((process.env.TEST_PROXY_ALIAS || 'e2e-chat') + ' · CNY')
   await roundtrip('增加输入阶梯','移除阶梯')
   await toggle('渠道采购成本')
   await roundtrip('添加采购成本','移除渠道')

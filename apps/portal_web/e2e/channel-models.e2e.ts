@@ -11,9 +11,11 @@ test('按模型类型配置重排渠道、修改限制并查看调用示例', as
   await numberField(form, '固定向量维度', 1024)
   await choose(form, '模型类型', '重排模型')
   await expect(form.getByText('固定向量维度')).toHaveCount(0)
-  await choose(form, '供应商', 'hosted_vllm')
-  await form.getByLabel('上游模型名').fill('bge-reranker')
-  await form.getByLabel('Base URL').fill('https://example.invalid')
+  // 真实代理拒绝占位地址。仅登记内置供应商并归档，不签发或调用。
+  const builtin = process.env.TEST_PROXY_RANKER === 'cohere'
+  await choose(form, '供应商', builtin ? 'cohere' : 'hosted_vllm')
+  await form.getByLabel('上游模型名').fill(builtin ? 'rerank-v3.5' : 'bge-reranker')
+  if (!builtin) await form.getByLabel('Base URL').fill('https://example.invalid')
   await numberField(form, '每分钟请求数', 90)
   await numberField(form, '单次文档数上限', 20)
   const response = await submit(form, undefined, '创建')

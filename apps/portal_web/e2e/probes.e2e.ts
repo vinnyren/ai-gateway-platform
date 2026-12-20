@@ -16,7 +16,9 @@ async function upload(dialog: Locator, data: unknown) {
 }
 
 test('模型验真按渠道建档，演练五库异常和复测，导出脱敏证据', async ({ page, request }) => {
-  const { name, model } = await fixture(request)
+  const { name, model } = process.env.TEST_PROXY_CHANNEL && process.env.TEST_PROXY_ALIAS
+    ? { name: process.env.TEST_PROXY_CHANNEL, model: process.env.TEST_PROXY_ALIAS }
+    : await fixture(request)
   await login(page, 'admin', '/admin/runtime')
   const block = page.getByRole('region', { name: '五库验真' })
   await choose(block, '验真渠道', name)
