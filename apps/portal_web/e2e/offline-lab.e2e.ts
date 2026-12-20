@@ -1,0 +1,38 @@
+import { expect } from '@playwright/test'
+import { button, download, login, test } from './staff-helpers'
+
+test('离线样本的配额、故障、拒绝、退役与记录取回', async ({page}) => {
+  await login(page,'admin','/admin/runtime')
+  const lab=page.locator('.lab').filter({hasText:'本地合成实验'})
+  await lab.locator('summary').first().click()
+  const click=async (name:string) => {
+    const result=page.waitForResponse(r=>r.url().endsWith('/operations/offline-lab') && r.request().method()==='POST')
+    await button(lab,name).click()
+    expect((await result).status()).toBe(200)
+  }
+  await lab.getByLabel('每轮模拟配额').selectOption('2')
+  await click('创建合成样本')
+  await click('执行六项核验')
+  await expect(lab.getByRole('status')).toContainText('全部通过')
+  await click('尝试执行一次')
+  await click('尝试执行一次')
+  await expect(lab.getByRole('status')).toContainText('配额已耗尽')
+  await click('推进虚拟轮次')
+  await lab.getByLabel('虚拟节点').selectOption('sample_b')
+  await click('模拟节点故障')
+  await click('执行六项核验')
+  await expect(lab).toContainText('虚拟节点乙 · 未通过')
+  await click('恢复虚拟节点')
+  await click('执行六项核验')
+  await page.setViewportSize({width:390,height:844})
+  await click('模拟拒绝并隔离')
+  await click('尝试执行一次')
+  await expect(lab.getByRole('status')).toContainText('只能退役')
+  await click('退役合成样本')
+  await button(lab,'重读实验状态').click()
+  await expect(lab).toContainText('废止余量 2 次')
+  await lab.getByText('查看最近 30 条实验记录').click()
+  const file = await download(page,()=>button(lab,'下载合成记录').click(),/offline-lab-.*\.txt/)
+  expect(file.toString()).toContain('INVALID-LAB-1')
+  expect(await lab.evaluate(n=>n.scrollWidth <= n.clientWidth+1)).toBeTruthy()
+})

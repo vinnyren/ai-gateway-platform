@@ -11735,6 +11735,231 @@
         "title": "KycSubmitIn",
         "type": "object"
       },
+      "LabBoard": {
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/LabCheck"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/LabLog"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "state": {
+            "$ref": "#/components/schemas/LabState"
+          }
+        },
+        "required": [
+          "revision",
+          "state",
+          "checks",
+          "history"
+        ],
+        "title": "LabBoard",
+        "type": "object"
+      },
+      "LabCheck": {
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "label",
+          "ok",
+          "detail"
+        ],
+        "title": "LabCheck",
+        "type": "object"
+      },
+      "LabInput": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "new",
+              "verify",
+              "run",
+              "fault",
+              "recover",
+              "drift",
+              "invalidate",
+              "reject",
+              "advance",
+              "retire"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "allowance": {
+            "default": 5,
+            "enum": [
+              2,
+              5,
+              10
+            ],
+            "title": "Allowance",
+            "type": "integer"
+          },
+          "fixture": {
+            "default": "sample_a",
+            "enum": [
+              "sample_a",
+              "sample_b"
+            ],
+            "title": "Fixture",
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "action"
+        ],
+        "title": "LabInput",
+        "type": "object"
+      },
+      "LabLog": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "marker": {
+            "title": "Marker",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "at",
+          "message",
+          "passed",
+          "marker"
+        ],
+        "title": "LabLog",
+        "type": "object"
+      },
+      "LabState": {
+        "additionalProperties": false,
+        "properties": {
+          "accepted": {
+            "default": 0,
+            "title": "Accepted",
+            "type": "integer"
+          },
+          "affected": {
+            "default": 0,
+            "title": "Affected",
+            "type": "integer"
+          },
+          "drift": {
+            "default": false,
+            "title": "Drift",
+            "type": "boolean"
+          },
+          "generation": {
+            "default": 0,
+            "title": "Generation",
+            "type": "integer"
+          },
+          "marker": {
+            "default": "未创建",
+            "title": "Marker",
+            "type": "string"
+          },
+          "paused": {
+            "default": false,
+            "title": "Paused",
+            "type": "boolean"
+          },
+          "quota": {
+            "default": 5,
+            "title": "Quota",
+            "type": "integer"
+          },
+          "refused": {
+            "default": 0,
+            "title": "Refused",
+            "type": "integer"
+          },
+          "round_no": {
+            "default": 1,
+            "title": "Round No",
+            "type": "integer"
+          },
+          "sample_a": {
+            "default": true,
+            "title": "Sample A",
+            "type": "boolean"
+          },
+          "sample_b": {
+            "default": true,
+            "title": "Sample B",
+            "type": "boolean"
+          },
+          "spent": {
+            "default": 0,
+            "title": "Spent",
+            "type": "integer"
+          },
+          "status": {
+            "default": "empty",
+            "enum": [
+              "empty",
+              "active",
+              "invalid",
+              "quarantined",
+              "retired"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "verified": {
+            "default": false,
+            "title": "Verified",
+            "type": "boolean"
+          }
+        },
+        "title": "LabState",
+        "type": "object"
+      },
       "LedgerAdjustIn": {
         "properties": {
           "account": {
@@ -38920,6 +39145,60 @@
           }
         },
         "summary": "Ledger Drill"
+      }
+    },
+    "/api/v1/operations/offline-lab": {
+      "get": {
+        "operationId": "read_api_v1_operations_offline_lab_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Read"
+      },
+      "post": {
+        "operationId": "perform_api_v1_operations_offline_lab_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LabInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Perform"
       }
     },
     "/api/v1/operations/scaling": {

@@ -3881,6 +3881,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/operations/offline-lab": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read */
+        get: operations["read_api_v1_operations_offline_lab_get"];
+        put?: never;
+        /** Perform */
+        post: operations["perform_api_v1_operations_offline_lab_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/operations/scaling": {
         parameters: {
             query?: never;
@@ -9582,6 +9600,137 @@ export interface components {
             /** Name */
             name: string;
             subject_type: components["schemas"]["SubjectType"];
+        };
+        /** LabBoard */
+        LabBoard: {
+            /** Checks */
+            checks: components["schemas"]["LabCheck"][];
+            /** History */
+            history: components["schemas"]["LabLog"][];
+            /** Revision */
+            revision: number;
+            state: components["schemas"]["LabState"];
+        };
+        /** LabCheck */
+        LabCheck: {
+            /** Detail */
+            detail: string;
+            /** Label */
+            label: string;
+            /** Ok */
+            ok: boolean;
+        };
+        /** LabInput */
+        LabInput: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "new" | "verify" | "run" | "fault" | "recover" | "drift" | "invalidate" | "reject" | "advance" | "retire";
+            /**
+             * Allowance
+             * @default 5
+             * @enum {integer}
+             */
+            allowance: 2 | 5 | 10;
+            /**
+             * Fixture
+             * @default sample_a
+             * @enum {string}
+             */
+            fixture: "sample_a" | "sample_b";
+            /** Revision */
+            revision: number;
+        };
+        /** LabLog */
+        LabLog: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Marker */
+            marker: string;
+            /** Message */
+            message: string;
+            /** Passed */
+            passed: boolean;
+            /** Revision */
+            revision: number;
+        };
+        /** LabState */
+        LabState: {
+            /**
+             * Accepted
+             * @default 0
+             */
+            accepted: number;
+            /**
+             * Affected
+             * @default 0
+             */
+            affected: number;
+            /**
+             * Drift
+             * @default false
+             */
+            drift: boolean;
+            /**
+             * Generation
+             * @default 0
+             */
+            generation: number;
+            /**
+             * Marker
+             * @default 未创建
+             */
+            marker: string;
+            /**
+             * Paused
+             * @default false
+             */
+            paused: boolean;
+            /**
+             * Quota
+             * @default 5
+             */
+            quota: number;
+            /**
+             * Refused
+             * @default 0
+             */
+            refused: number;
+            /**
+             * Round No
+             * @default 1
+             */
+            round_no: number;
+            /**
+             * Sample A
+             * @default true
+             */
+            sample_a: boolean;
+            /**
+             * Sample B
+             * @default true
+             */
+            sample_b: boolean;
+            /**
+             * Spent
+             * @default 0
+             */
+            spent: number;
+            /**
+             * Status
+             * @default empty
+             * @enum {string}
+             */
+            status: "empty" | "active" | "invalid" | "quarantined" | "retired";
+            /**
+             * Verified
+             * @default false
+             */
+            verified: boolean;
         };
         /** LedgerAdjustIn */
         LedgerAdjustIn: {
@@ -23071,6 +23220,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Readiness"];
+                };
+            };
+        };
+    };
+    read_api_v1_operations_offline_lab_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LabBoard"];
+                };
+            };
+        };
+    };
+    perform_api_v1_operations_offline_lab_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LabInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LabBoard"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

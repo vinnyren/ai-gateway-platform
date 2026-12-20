@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { Icon } from '@iconify/vue'
+import OfflineLab from './OfflineLab.vue'
 import { useQuery } from '@tanstack/vue-query'
 
 import { api, errorText, unwrap } from '../../api/client'
@@ -219,6 +220,7 @@ const retryLabel = (j: Job) => {
         <p v-else>请由运维核对 HPA 快照采集和只读挂载状态。</p>
       </div>
     </details>
+    <OfflineLab v-if="can('channel:manage_experiment')" />
     <ProbeResults v-if="can('channel:manage_experiment')" />
     <SDrawer
       :open="!!detail"

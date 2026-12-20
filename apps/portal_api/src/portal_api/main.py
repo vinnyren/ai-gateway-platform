@@ -35,6 +35,7 @@ from portal_api.api import (
     lens_routes,
     moderation_routes,
     notification_routes,
+    offline_lab_routes,
     org_routes,
     partner_routes,
     payment_routes,
@@ -256,6 +257,7 @@ def create_app(
     app.include_router(routing_routes.router)
     app.include_router(sms_routes.router)
     app.include_router(notification_routes.router)
+    app.include_router(offline_lab_routes.router)
     app.include_router(staff_routes.router)
     app.include_router(org_routes.router)
 
