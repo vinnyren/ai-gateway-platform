@@ -8,6 +8,11 @@ test("备份恢复报告在运行中心只读核对", async ({ page }) => {
   await page.locator("summary").filter({ hasText: "账本恢复演练" }).click();
   await button(page, "重读演练报告").click();
   await expect(page.getByText(/数据逐行一致.*账户平衡/)).toBeVisible();
+  if (process.env.TEST_COORDINATED === "1") {
+    await expect(page.getByText(/同机隔离网络，独立数据库和队列/)).toBeVisible();
+    await expect(page.getByText(/摘要一致.*归档解密核验.*结算 3 \/ 3/)).toBeVisible();
+    await expect(page.getByText(/游标.*积压 0.*待确认 0/)).toHaveCount(3);
+  }
   if (process.env.TEST_PHYSICAL === "1") {
     await expect(page.getByText(/停机后 HTTP 200.*再次调用 HTTP 200/)).toBeVisible();
     await expect(page.getByText(/预写日志已追平.*备库可写 .* ms/)).toBeVisible();

@@ -98,6 +98,18 @@ export async function completeLogin(): Promise<string> {
   return target && target.startsWith('/') && !target.startsWith('//') ? target : '/'
 }
 
+// In-flight requests from an older login must never invalidate a newer session.
+export async function rejectSession(authorization: string | null): Promise<void> {
+  const { realm, user } = session
+  if (!realm || !user || authorization !== 'Bearer ' + user.access_token) return
+  const oidc = await manager(realm)
+  if (session.user !== user || session.realm !== realm) return
+  session.user = null
+  session.realm = null
+  window.sessionStorage.removeItem(REALM_KEY)
+  await oidc.removeUser()
+}
+
 export async function logout(): Promise<void> {
   const realm = session.realm
   session.user = null

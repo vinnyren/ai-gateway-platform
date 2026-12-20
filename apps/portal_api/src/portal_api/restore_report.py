@@ -15,6 +15,50 @@ class GatewayHandover(BaseModel):
     repeated: int = Field(ge=100, le=599)
 
 
+class StreamCheckpoint(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    source: str = Field(pattern=r"^[0-9]+-[0-9]+$")
+    restored: str = Field(pattern=r"^[0-9]+-[0-9]+$")
+    lag: int = Field(ge=0)
+    pending: int = Field(ge=0)
+
+
+class Continuity(BaseModel):
+    """Local coordinated cutover. Never treated as evidence of cross-region recovery."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    standby_db_readonly: bool
+    standby_queue_readonly: bool
+    primary_stopped: bool
+    isolated: bool
+    ready_ms: int = Field(gt=0)
+    price_before: int = Field(gt=0)
+    price_after: int = Field(gt=0)
+    price_digest_matched: bool
+    objects: int = Field(gt=0)
+    decrypted_and_matched: int = Field(ge=0)
+    streams: dict[Literal["usage_events", "content_events", "request_traces"], StreamCheckpoint]
+    same_token: bool
+    settled_calls: int = Field(ge=0)
+
+    def verified(self) -> bool:
+        return (
+            self.standby_db_readonly
+            and self.standby_queue_readonly
+            and self.primary_stopped
+            and self.isolated
+            and self.price_before == self.price_after
+            and self.price_digest_matched
+            and self.objects == self.decrypted_and_matched
+            and self.same_token
+            and self.settled_calls == 3
+            and len(self.streams) == 3
+            and all(
+                s.source == s.restored and s.lag == s.pending == 0 for s in self.streams.values()
+            )
+        )
+
+
 class Drill(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     at: AwareDatetime
@@ -31,12 +75,25 @@ class Drill(BaseModel):
     accounts_consistent: bool = False
 
     gateway: GatewayHandover | None = None
+    continuity: Continuity | None = None
     replayed: bool = False
     promotion_ms: int | None = Field(default=None, gt=0)
     writable: bool = False
 
     def verified(self) -> bool:
         if not self.backup_verified or self.difference != 0:
+            return False
+        g = self.gateway
+        if g and (g.primary, g.secondary, g.repeated) != (200, 200, 200):
+            return False
+        if self.continuity and not (
+            self.target == "physical_standby"
+            and g
+            and self.promotion_ms
+            and self.promotion_ms <= self.continuity.ready_ms
+            and abs((g.at - self.at).total_seconds()) <= self.seconds
+            and self.continuity.verified()
+        ):
             return False
         if self.target == "ledger_checkpoint":
             return self.engine == "PostgreSQL 17" and (self.before, self.after, self.entries) == (

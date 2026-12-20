@@ -127,3 +127,36 @@ def test_calendar_is_task_local_and_only_applies_to_billing() -> None:
     finally:
         billing_clock.as_of.reset(saved)
     assert billing_clock.as_of.get() is None
+
+
+def test_coupled_cutover_fails_closed() -> None:
+    file = (
+        Path(__file__).resolve().parents[3]
+        / "docs/verification/shuheng-external-10/ledger-restore.json"
+    )
+    drill = restore_report.Drill.model_validate_json(file.read_bytes())
+    assert drill.verified() and drill.continuity and drill.gateway
+    c = drill.continuity
+    for field in (
+        "standby_db_readonly",
+        "standby_queue_readonly",
+        "primary_stopped",
+        "isolated",
+        "price_digest_matched",
+        "same_token",
+    ):
+        assert not c.model_copy(update={field: False}).verified()
+    for field in ("decrypted_and_matched", "price_after", "settled_calls"):
+        assert not c.model_copy(update={field: getattr(c, field) + 1}).verified()
+    for field in ("primary", "secondary", "repeated"):
+        g = drill.gateway.model_copy(update={field: 503})
+        assert not drill.model_copy(update={"gateway": g}).verified()
+        assert not drill.model_copy(update={"gateway": g, "continuity": None}).verified()
+    assert not drill.model_copy(update={"gateway": None}).verified()
+    assert not drill.model_copy(update={"target": "logical_snapshot"}).verified()
+    stream = c.streams["usage_events"]
+    for edit in ({"pending": 1}, {"lag": 1}, {"restored": "0-0"}):
+        changed = {**c.streams, "usage_events": stream.model_copy(update=edit)}
+        assert not c.model_copy(update={"streams": changed}).verified()
+    del c.streams["request_traces"]
+    assert not drill.verified()

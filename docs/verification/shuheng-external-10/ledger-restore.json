@@ -1,0 +1,57 @@
+{
+  "at": "2026-12-20T18:34:55.564907Z",
+  "engine": "PostgreSQL 16",
+  "seconds": 35,
+  "backup_verified": true,
+  "before": 6,
+  "after": 6,
+  "entries": 12,
+  "difference": 0,
+  "target": "physical_standby",
+  "usage_rows": 5,
+  "matched_rows": true,
+  "accounts_consistent": true,
+  "gateway": {
+    "at": "2026-12-20T18:34:55.564907Z",
+    "primary": 200,
+    "secondary": 200,
+    "repeated": 200
+  },
+  "continuity": {
+    "standby_db_readonly": true,
+    "standby_queue_readonly": true,
+    "primary_stopped": true,
+    "isolated": true,
+    "ready_ms": 33434,
+    "price_before": 1,
+    "price_after": 1,
+    "price_digest_matched": true,
+    "objects": 6,
+    "decrypted_and_matched": 6,
+    "streams": {
+      "usage_events": {
+        "source": "1797791657489-0",
+        "restored": "1797791657489-0",
+        "lag": 0,
+        "pending": 0
+      },
+      "content_events": {
+        "source": "1797791657490-0",
+        "restored": "1797791657490-0",
+        "lag": 0,
+        "pending": 0
+      },
+      "request_traces": {
+        "source": "1797791657476-0",
+        "restored": "1797791657476-0",
+        "lag": 0,
+        "pending": 0
+      }
+    },
+    "same_token": true,
+    "settled_calls": 3
+  },
+  "replayed": true,
+  "promotion_ms": 935,
+  "writable": true
+}

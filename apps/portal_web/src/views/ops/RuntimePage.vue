@@ -201,13 +201,22 @@ const retryLabel = (j: Job) => {
     <details class="ds-panel p-4">
       <summary class="font-semibold cursor-pointer">账本恢复演练 · {{ drill.data.value?.status ?? '尚无结果' }}</summary>
       <div class="mt-3 space-y-2 text-sm">
-        <p v-if="evidence?.gateway">网关切换记录 · {{ formatTime(evidence.gateway.at) }} · 同机两个实例共享数据库，同一令牌切换前 HTTP {{evidence.gateway.primary}}，首实例停机后 HTTP {{evidence.gateway.secondary}}，再次调用 HTTP {{evidence.gateway.repeated}}。下方数据库演练单独计时。</p>
+        <p v-if="evidence?.gateway">网关切换记录 · {{ formatTime(evidence.gateway.at) }} · {{evidence.continuity ? "同机隔离网络，独立数据库和队列" : "同机两个实例共享数据库"}}，{{!evidence.continuity || evidence.continuity.same_token ? "同一令牌" : "令牌一致性未确认"}}切换前 HTTP {{evidence.gateway.primary}}，首实例停机后 HTTP {{evidence.gateway.secondary}}，再次调用 HTTP {{evidence.gateway.repeated}}。</p>
+        <div v-if="evidence?.continuity" class="space-y-1 rounded-lg bg-muted p-3">
+          <strong>联合切换核对 · 从停止接入到服务就绪 {{evidence.continuity.ready_ms}} ms</strong>
+          <p>备用库{{evidence.continuity.standby_db_readonly?'拒写':'拒写未确认'}} · 备用队列{{evidence.continuity.standby_queue_readonly?'拒写':'拒写未确认'}} · 原站{{evidence.continuity.primary_stopped?'已停止':'停机未确认'}} · 网络{{evidence.continuity.isolated?'已隔离':'隔离未确认'}}</p>
+          <p>价目版本 {{evidence.continuity.price_before}} → {{evidence.continuity.price_after}} · 摘要{{evidence.continuity.price_digest_matched?'一致':'异常'}} · 归档解密核验 {{evidence.continuity.decrypted_and_matched}} / {{evidence.continuity.objects}} · 结算 {{evidence.continuity.settled_calls}} / 3 次</p>
+          <p v-for="(stream,name) in evidence.continuity.streams" :key="name" class="break-all">
+            {{ name === 'usage_events' ? '用量' : name === 'content_events' ? '内容' : '链路' }}游标 {{stream.source}} → {{stream.restored}} · 积压 {{stream.lag}} · 待确认 {{stream.pending}}
+          </p>
+          <p>核对切换时点的游标、价目和加密对象。若数据不一致，请暂停恢复写入，核查复制进度和原站隔离状态。</p>
+        </div>
         <p v-if="evidence?.target==='logical_snapshot'">在隔离库恢复逻辑备份，逐行核对交易、分录、账户和调用记录。演练仅覆盖报告中的数据库，未验证异地恢复。</p>
         <p v-else-if="evidence?.target==='physical_standby'">本机隔离双库 · 物理备份与流复制 · 预写日志{{evidence.replayed?'已追平':'未确认'}} · 停主库至备库可写 {{ evidence.writable ? evidence.promotion_ms + ' ms' : '未验证' }}。不代表异地容灾。</p>
         <p v-else-if="evidence">单机隔离库使用平台迁移和合成分录。核验全量备份后，通过预写日志恢复到指定标记，不接触在线账本。</p>
         <SAlert v-if="drill.isError.value" color="destructive" :description="errorText(drill.error.value)" />
         <template v-if="evidence">
-          <p>{{ evidence.engine }} · {{ formatTime(evidence.at) }} · {{ evidence.target==='physical_standby'?'逻辑导入耗时':'演练耗时' }} {{ evidence.seconds }} 秒 · 下季度起点 {{ formatTime(drill.data.value?.due) }}</p>
+          <p>{{ evidence.engine }} · {{ formatTime(evidence.at) }} · {{ evidence.continuity?'联合演练耗时':evidence.target==='physical_standby'?'逻辑导入耗时':'演练耗时' }} {{ evidence.seconds }} 秒 · 下季度起点 {{ formatTime(drill.data.value?.due) }}</p>
           <p v-if="evidence.target!=='ledger_checkpoint'">调用记录 {{evidence.usage_rows}} 条 · 数据逐行{{evidence.matched_rows?'一致':'不一致'}} · 账户{{evidence.accounts_consistent?'平衡':'异常'}}</p>
           <p>备份校验{{ evidence.backup_verified?'成功':'失败' }} · 恢复前 {{ evidence.before }} 笔 · 恢复后 {{ evidence.after }} 笔 · 分录 {{ evidence.entries }} 条 · 余额差额 {{ evidence.difference }} 微元</p>
         </template>

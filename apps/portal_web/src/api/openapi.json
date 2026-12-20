@@ -4704,6 +4704,97 @@
         "title": "ContentPolicy",
         "type": "object"
       },
+      "Continuity": {
+        "additionalProperties": false,
+        "description": "Local coordinated cutover. Never treated as evidence of cross-region recovery.",
+        "properties": {
+          "decrypted_and_matched": {
+            "minimum": 0.0,
+            "title": "Decrypted And Matched",
+            "type": "integer"
+          },
+          "isolated": {
+            "title": "Isolated",
+            "type": "boolean"
+          },
+          "objects": {
+            "exclusiveMinimum": 0.0,
+            "title": "Objects",
+            "type": "integer"
+          },
+          "price_after": {
+            "exclusiveMinimum": 0.0,
+            "title": "Price After",
+            "type": "integer"
+          },
+          "price_before": {
+            "exclusiveMinimum": 0.0,
+            "title": "Price Before",
+            "type": "integer"
+          },
+          "price_digest_matched": {
+            "title": "Price Digest Matched",
+            "type": "boolean"
+          },
+          "primary_stopped": {
+            "title": "Primary Stopped",
+            "type": "boolean"
+          },
+          "ready_ms": {
+            "exclusiveMinimum": 0.0,
+            "title": "Ready Ms",
+            "type": "integer"
+          },
+          "same_token": {
+            "title": "Same Token",
+            "type": "boolean"
+          },
+          "settled_calls": {
+            "minimum": 0.0,
+            "title": "Settled Calls",
+            "type": "integer"
+          },
+          "standby_db_readonly": {
+            "title": "Standby Db Readonly",
+            "type": "boolean"
+          },
+          "standby_queue_readonly": {
+            "title": "Standby Queue Readonly",
+            "type": "boolean"
+          },
+          "streams": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/StreamCheckpoint"
+            },
+            "propertyNames": {
+              "enum": [
+                "usage_events",
+                "content_events",
+                "request_traces"
+              ]
+            },
+            "title": "Streams",
+            "type": "object"
+          }
+        },
+        "required": [
+          "standby_db_readonly",
+          "standby_queue_readonly",
+          "primary_stopped",
+          "isolated",
+          "ready_ms",
+          "price_before",
+          "price_after",
+          "price_digest_matched",
+          "objects",
+          "decrypted_and_matched",
+          "streams",
+          "same_token",
+          "settled_calls"
+        ],
+        "title": "Continuity",
+        "type": "object"
+      },
       "ContractOut": {
         "properties": {
           "dimensions": {
@@ -27404,6 +27495,39 @@
         "title": "StatusOverview",
         "type": "object"
       },
+      "StreamCheckpoint": {
+        "additionalProperties": false,
+        "properties": {
+          "lag": {
+            "minimum": 0.0,
+            "title": "Lag",
+            "type": "integer"
+          },
+          "pending": {
+            "minimum": 0.0,
+            "title": "Pending",
+            "type": "integer"
+          },
+          "restored": {
+            "pattern": "^[0-9]+-[0-9]+$",
+            "title": "Restored",
+            "type": "string"
+          },
+          "source": {
+            "pattern": "^[0-9]+-[0-9]+$",
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "restored",
+          "lag",
+          "pending"
+        ],
+        "title": "StreamCheckpoint",
+        "type": "object"
+      },
       "Subject": {
         "properties": {
           "id": {
@@ -29849,6 +29973,16 @@
           "before": {
             "title": "Before",
             "type": "integer"
+          },
+          "continuity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Continuity"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "difference": {
             "title": "Difference",

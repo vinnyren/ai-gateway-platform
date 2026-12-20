@@ -2,7 +2,7 @@
 import createClient from 'openapi-fetch'
 import type { Middleware } from 'openapi-fetch'
 
-import { accessToken } from '../auth'
+import { accessToken, rejectSession } from '../auth'
 import type { components, paths } from './schema'
 
 export type Schemas = components['schemas']
@@ -21,6 +21,12 @@ const auth: Middleware = {
     const token = accessToken()
     if (token) request.headers.set('Authorization', `Bearer ${token}`)
     return request
+  },
+  async onResponse({ request, response, schemaPath }) {
+    if (response.status === 401 && schemaPath === '/api/v1/me') {
+      await rejectSession(request.headers.get('Authorization'))
+    }
+    return response
   }
 }
 

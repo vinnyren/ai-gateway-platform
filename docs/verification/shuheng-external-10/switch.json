@@ -1,0 +1,83 @@
+{
+  "restored_ledger": {
+    "engine": "PostgreSQL 16",
+    "ledger_txn": [
+      6,
+      "062d9d0d98b34f20ae33bf3e124be246b88835d08a0c01af1ba9449b645e2ce1"
+    ],
+    "ledger_entry": [
+      12,
+      "39f3bac0ab8fab789af3dcf70b6538d60e3446b5b3cdc9ea8be232e6d0262947"
+    ],
+    "usage_record": [
+      5,
+      "f6315dc310fcbdde781c73c5969ed2f70a8f566d18c35c3f2b5eb39b900b30cd"
+    ],
+    "ledger_account": [
+      6,
+      "6c15712411a7a7bfb347f6ebcf09c95df80c96fc9bda08da90de0dc30e5e79b1"
+    ],
+    "difference": 0,
+    "balanced": true
+  },
+  "price_sha256": "1f6e3f0f90fed8472c361ebe7ddd577e64dbec257e983ed5da54c6a372ff57bb",
+  "archive_sha256": [
+    "0de9d517b819755291c44c32fb17333a32b20756509dc213fcf41dad69ef3870",
+    "112fe19c755046c3037f7961cea4c87c7a7aaa293a34d28771992d65a2659810",
+    "5cdeae7b722b86aae7411915943a229ff75eb7c720fb9bf0f204a25c39e54e4c",
+    "5fb7805c73630267a84779319736f1d6eaa18738dc2eb195f0661b6d39eb6de4",
+    "845a8919c0aa182cb1dd87601941df85213030b6ebdd8deaaf4d7d9a69cdfc03",
+    "e85449f0e4a988b17f7afcbd53210cd5c4b6935dd3f8f02b8b024368eac3c182"
+  ],
+  "calls": [
+    {
+      "call_id": "3dd4c0d1-9416-43a8-91d8-e951537ef3a3",
+      "tokens": 70,
+      "price_version": 1,
+      "bill_micros": 332,
+      "cost_micros": 166,
+      "status": 200,
+      "entries": 2
+    },
+    {
+      "call_id": "c37a72ee-6408-4fc5-9d23-2c824c447d5b",
+      "tokens": 70,
+      "price_version": 1,
+      "bill_micros": 332,
+      "cost_micros": 166,
+      "status": 200,
+      "entries": 2
+    },
+    {
+      "call_id": "787140b8-7d5e-406a-abf2-ad7d26e71abd",
+      "tokens": 47,
+      "price_version": 1,
+      "bill_micros": 148,
+      "cost_micros": 74,
+      "status": 200,
+      "entries": 2
+    }
+  ],
+  "final_ledger": {
+    "engine": "PostgreSQL 16",
+    "ledger_txn": [
+      8,
+      "a5474609bae788961123fcd710418e6bd2c036e90af7f9649341eac6417cc165"
+    ],
+    "ledger_entry": [
+      16,
+      "448078972b82af75a3ab9d7430b0f1fac10236c63a43bdd6fba570f7d3e95e6c"
+    ],
+    "usage_record": [
+      7,
+      "d343091cf599df8fc642a27bd841cb38591214a42dfbfca0f750d450115bb9d9"
+    ],
+    "ledger_account": [
+      6,
+      "45657851b1dca9b652fcdae1d43abdcae33a26ba15983fe64a721a5e01028d0c"
+    ],
+    "difference": 0,
+    "balanced": true
+  },
+  "objects_after": 8
+}

@@ -1,12 +1,13 @@
 import { computed } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 
-import { api, unwrap } from '../api/client'
+import { ApiError, api, unwrap } from '../api/client'
 import { session } from '../auth'
 
 export function useMe() {
   return useQuery({
     queryKey: ['me'],
+    retry: (count, e) => !(e instanceof ApiError && e.status === 401) && count < 3,
     queryFn: () => unwrap(api.GET('/api/v1/me')),
     enabled: computed(() => session.user !== null)
   })

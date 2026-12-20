@@ -7337,6 +7337,40 @@ export interface components {
              */
             unavailable: "block" | "local";
         };
+        /**
+         * Continuity
+         * @description Local coordinated cutover. Never treated as evidence of cross-region recovery.
+         */
+        Continuity: {
+            /** Decrypted And Matched */
+            decrypted_and_matched: number;
+            /** Isolated */
+            isolated: boolean;
+            /** Objects */
+            objects: number;
+            /** Price After */
+            price_after: number;
+            /** Price Before */
+            price_before: number;
+            /** Price Digest Matched */
+            price_digest_matched: boolean;
+            /** Primary Stopped */
+            primary_stopped: boolean;
+            /** Ready Ms */
+            ready_ms: number;
+            /** Same Token */
+            same_token: boolean;
+            /** Settled Calls */
+            settled_calls: number;
+            /** Standby Db Readonly */
+            standby_db_readonly: boolean;
+            /** Standby Queue Readonly */
+            standby_queue_readonly: boolean;
+            /** Streams */
+            streams: {
+                [key: string]: components["schemas"]["StreamCheckpoint"];
+            };
+        };
         /** ContractOut */
         ContractOut: {
             /** Dimensions */
@@ -15648,6 +15682,17 @@ export interface components {
             /** Revision */
             revision: number;
         };
+        /** StreamCheckpoint */
+        StreamCheckpoint: {
+            /** Lag */
+            lag: number;
+            /** Pending */
+            pending: number;
+            /** Restored */
+            restored: string;
+            /** Source */
+            source: string;
+        };
         /** Subject */
         Subject: {
             /**
@@ -16517,6 +16562,7 @@ export interface components {
             backup_verified: boolean;
             /** Before */
             before: number;
+            continuity?: components["schemas"]["Continuity"] | null;
             /** Difference */
             difference: number;
             /**
