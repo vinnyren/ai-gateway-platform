@@ -39,7 +39,14 @@ class OrganizationCreate(OrganizationEdit):
     admin_alias: Alias
 
 
+class FollowUp(ManagementNote):
+    tier: Literal["trial", "standard", "strategic", "risk"]
+    next_contact: date
+
+
 class GroupEdit(ManagementNote):
+    quality_feed: bool | None = None
+    incident_feed: bool | None = None
     name: Name
     code: Alias
 
@@ -91,6 +98,8 @@ class ManagedMember(BaseModel):
 
 
 class ManagedGroup(BaseModel):
+    quality_feed: bool
+    incident_feed: bool
     id: UUID
     code: str
     name: str
@@ -116,7 +125,18 @@ class ManagementAudit(BaseModel):
     note: str | None
 
 
+class TeamFeed(BaseModel):
+    team_id: UUID
+    stream: str
+    total: int
+    failed: int
+    mean_ms: float | None
+    last: datetime
+
+
 class ManagementDetail(BaseModel):
+    follow_up: FollowUp | None = None
+    feeds: list[TeamFeed] = []
     org: ManagedOrganization
     members: list[ManagedMember]
     teams: list[ManagedGroup]

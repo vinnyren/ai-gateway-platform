@@ -7871,6 +7871,39 @@
         "title": "Finding",
         "type": "object"
       },
+      "FollowUp": {
+        "additionalProperties": false,
+        "properties": {
+          "next_contact": {
+            "format": "date",
+            "title": "Next Contact",
+            "type": "string"
+          },
+          "note": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Note",
+            "type": "string"
+          },
+          "tier": {
+            "enum": [
+              "trial",
+              "standard",
+              "strategic",
+              "risk"
+            ],
+            "title": "Tier",
+            "type": "string"
+          }
+        },
+        "required": [
+          "note",
+          "tier",
+          "next_contact"
+        ],
+        "title": "FollowUp",
+        "type": "object"
+      },
       "GatewayIndex": {
         "properties": {
           "items": {
@@ -8310,6 +8343,17 @@
             "title": "Code",
             "type": "string"
           },
+          "incident_feed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Incident Feed"
+          },
           "name": {
             "maxLength": 100,
             "minLength": 1,
@@ -8321,6 +8365,17 @@
             "minLength": 1,
             "title": "Note",
             "type": "string"
+          },
+          "quality_feed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quality Feed"
           }
         },
         "required": [
@@ -12718,12 +12773,22 @@
             "title": "Id",
             "type": "string"
           },
+          "incident_feed": {
+            "title": "Incident Feed",
+            "type": "boolean"
+          },
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "quality_feed": {
+            "title": "Quality Feed",
+            "type": "boolean"
           }
         },
         "required": [
+          "quality_feed",
+          "incident_feed",
           "id",
           "code",
           "name"
@@ -13006,6 +13071,24 @@
       },
       "ManagementDetail": {
         "properties": {
+          "feeds": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/TeamFeed"
+            },
+            "title": "Feeds",
+            "type": "array"
+          },
+          "follow_up": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FollowUp"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "history": {
             "items": {
               "$ref": "#/components/schemas/ManagementAudit"
@@ -23736,6 +23819,53 @@
         "title": "TaskStatus",
         "type": "object"
       },
+      "TeamFeed": {
+        "properties": {
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "last": {
+            "format": "date-time",
+            "title": "Last",
+            "type": "string"
+          },
+          "mean_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Ms"
+          },
+          "stream": {
+            "title": "Stream",
+            "type": "string"
+          },
+          "team_id": {
+            "format": "uuid",
+            "title": "Team Id",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "team_id",
+          "stream",
+          "total",
+          "failed",
+          "mean_ms",
+          "last"
+        ],
+        "title": "TeamFeed",
+        "type": "object"
+      },
       "TemplateChange": {
         "additionalProperties": false,
         "properties": {
@@ -26881,6 +27011,49 @@
         "summary": "Close Organization"
       }
     },
+    "/api/v1/customer-management/{org_id}/follow": {
+      "post": {
+        "operationId": "follow_up_api_v1_customer_management__org_id__follow_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FollowUp"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Follow Up"
+      }
+    },
     "/api/v1/customer-management/{org_id}/members": {
       "post": {
         "operationId": "create_managed_member_api_v1_customer_management__org_id__members_post",
@@ -27088,6 +27261,54 @@
           }
         },
         "summary": "Save Group"
+      }
+    },
+    "/api/v1/customer-management/{org_id}/teams/{team_id}/observations.csv": {
+      "get": {
+        "operationId": "feed_export_api_v1_customer_management__org_id__teams__team_id__observations_csv_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "team_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Team Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Feed Export"
       }
     },
     "/api/v1/customer-management/{org_id}/teams/{team_id}/remove": {

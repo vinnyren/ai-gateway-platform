@@ -6,7 +6,7 @@ from uuid import UUID, uuid4, uuid5
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from redis.exceptions import RedisError
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 
 from gw_contracts import valkey
@@ -20,6 +20,7 @@ from portal_api.customer_management import (
     BudgetEdit,
     BudgetRevision,
     CustomerUsageLine,
+    FollowUp,
     GroupEdit,
     ManagedGroup,
     ManagedMember,
@@ -33,6 +34,7 @@ from portal_api.customer_management import (
     OrganizationCreate,
     OrganizationEdit,
     SpendFilter,
+    TeamFeed,
     customer_usage,
     get_member,
     protect_admin,
@@ -202,7 +204,30 @@ async def details(session: SessionDep, org_id: UUID) -> ManagementDetail:
         .order_by(AuditLog.id.desc())
         .limit(100)
     )
+    follow = await session.scalar(
+        select(AuditLog)
+        .where(
+            AuditLog.resource_type == "customer_org",
+            AuditLog.resource_id == str(org_id),
+            AuditLog.action == "customer_management.follow",
+        )
+        .order_by(AuditLog.id.desc())
+        .limit(1)
+    )
+    feeds = (
+        await session.execute(
+            text("""SELECT team_id,stream,count(*) total,count(*) filter(where not ok) failed,
+        round(avg(duration_ms)) mean_ms,max(at) last FROM team_trace_feed
+        WHERE org_id=:org AND at>=now()-interval '30 days'
+        GROUP BY team_id,stream ORDER BY team_id,stream"""),
+            {"org": org_id},
+        )
+    ).mappings()
     return ManagementDetail(
+        feeds=[TeamFeed.model_validate(dict(f)) for f in feeds],
+        follow_up=FollowUp.model_validate({**(follow.after or {}), "note": follow.note})
+        if follow
+        else None,
         org=_view(org),
         members=[
             ManagedMember(
@@ -340,18 +365,35 @@ async def save_group(
     before = None
     if team_id:
         team = await _group(session, org_id, team_id)
-        before = {"name": team.name, "code": team.code}
+        before = {
+            "name": team.name,
+            "code": team.code,
+            "quality": team.quality_feed,
+            "incident": team.incident_feed,
+        }
     else:
         team = CustomerTeam(id=uuid4(), customer_org_id=org_id)
         session.add(team)
     team.name, team.code = body.name, body.code
+    if body.quality_feed is not None and body.quality_feed != team.quality_feed:
+        team.quality_feed = body.quality_feed
+        team.routes_since = datetime.now(UTC)
+    if body.incident_feed is not None and body.incident_feed != team.incident_feed:
+        team.incident_feed = body.incident_feed
+        team.routes_since = datetime.now(UTC)
     await _record(
         session,
         actor,
         org_id,
         "team",
         body.note,
-        {"team": team.id, "name": team.name, "code": team.code},
+        {
+            "team": team.id,
+            "name": team.name,
+            "code": team.code,
+            "quality": team.quality_feed,
+            "incident": team.incident_feed,
+        },
         before,
     )
 
@@ -405,6 +447,8 @@ async def _update_member(
     member.display_name = body.display_name
     member.role = body.role
     member.attribution_alias = body.attribution_alias
+    if member.customer_team_id != body.customer_team_id:
+        member.joined_team_at = datetime.now(UTC)
     member.customer_team_id = body.customer_team_id
     if not before:
         session.add(member)
@@ -561,5 +605,43 @@ async def export_customer_usage(
         headers={
             "Content-Disposition": 'attachment; filename="customer-usage.csv"',
             "Cache-Control": "no-store",
+        },
+    )
+
+
+@router.post("/{org_id}/follow", dependencies=EDIT, status_code=204)
+async def follow_up(org_id: UUID, body: FollowUp, session: SessionDep, actor: ActorDep) -> None:
+    await _lock(session, org_id)
+    await _record(
+        session, actor, org_id, "follow", body.note, body.model_dump(mode="json", exclude={"note"})
+    )
+
+
+@router.get("/{org_id}/teams/{team_id}/observations.csv")
+async def feed_export(
+    org_id: UUID, team_id: UUID, session: SessionDep, actor: ActorDep
+) -> Response:
+    import csv
+    import io
+
+    await _group(session, org_id, team_id)
+    rows = await session.execute(
+        text("""SELECT (at AT TIME ZONE 'UTC')::date,stream,stage,
+        count(*),count(*) filter(where not ok),round(avg(duration_ms))
+        FROM team_trace_feed WHERE org_id=:org AND team_id=:team AND at>=now()-interval '30 days'
+        GROUP BY 1,2,3 ORDER BY 1 DESC,2,3"""),
+        {"org": org_id, "team": team_id},
+    )
+    buf = io.StringIO()
+    out = csv.writer(buf)
+    out.writerow(["日期 UTC", "站内队列", "阶段", "请求", "失败", "平均毫秒"])
+    out.writerows(rows)
+    await _record(session, actor, org_id, "export_feed", "团队观测汇总", {"team": team_id})
+    return Response(
+        buf.getvalue().encode("utf-8-sig"),
+        media_type="text/csv",
+        headers={
+            "Cache-Control": "no-store",
+            "Content-Disposition": f'attachment; filename="observations-{team_id}.csv"',
         },
     )

@@ -230,6 +230,12 @@ class CustomerTeam(Base):
     code: Mapped[str] = mapped_column(String(100))
     name: Mapped[str] = mapped_column(String(100))
 
+    quality_feed: Mapped[bool] = mapped_column(Boolean, server_default=false(), default=False)
+    incident_feed: Mapped[bool] = mapped_column(Boolean, server_default=false(), default=False)
+    routes_since: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
 
 class CustomerBudgetVersion(Base):
     """以组织或成员 UUID 为主体。只追加版本，期中重置保留旧账单边界。"""
@@ -275,6 +281,9 @@ class Member(Timestamped, Base):
     )
     attribution_alias: Mapped[str | None] = mapped_column(String(100))
     customer_team_id: Mapped[uuid.UUID | None]
+    joined_team_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
     customer_org_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("customer_org.id"), index=True)

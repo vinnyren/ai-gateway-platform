@@ -160,3 +160,59 @@ async def test_tag_cap_tracks_original_tags_during_hold_resync_and_settlement(
         if isinstance(e, (str, bytes))
     ]
     assert [e.scope for e in notices if e.org == org] == ["customer_tag"]
+
+
+async def test_scoped_feeds_ignore_wrong_org_old_and_replayed_requests(
+    portal_db: AsyncEngine,
+) -> None:
+    from gw_contracts.events import PrincipalKind
+    from gw_contracts.request_trace import RequestTrace
+    from portal_worker.trace_sink import distribute
+
+    org = await _org(portal_db, paid=1)
+    token = await _token(portal_db, org)
+    team = uuid4()
+    async with portal_db.begin() as conn:
+        await conn.execute(
+            text("""INSERT INTO customer_team
+        (id,customer_org_id,code,name,quality_feed,incident_feed)
+        VALUES (:team,:org,'q','quality',true,true)"""),
+            {"team": team, "org": UUID(org)},
+        )
+        await conn.execute(
+            text("UPDATE member SET customer_team_id=:t WHERE customer_org_id=:o"),
+            {"t": team, "o": UUID(org)},
+        )
+        now = await conn.scalar(text("select clock_timestamp()"))
+    event = RequestTrace(
+        kind="request",
+        request_id="one",
+        sequence=1,
+        call_id="private",
+        principal_kind=PrincipalKind.CUSTOMER_ORG,
+        principal_id=org,
+        token_id=token,
+        model="chat",
+        stream=False,
+        stage="upstream",
+        succeeded=False,
+        error_code="outage",
+        occurred_at=now,
+    )
+    await distribute(
+        portal_db,
+        [
+            event,
+            event,
+            event.model_copy(update={"principal_id": str(uuid4()), "request_id": "new"}),
+            event.model_copy(update={"occurred_at": now - timedelta(days=1), "request_id": "old"}),
+        ],
+    )
+    async with portal_db.begin() as conn:
+        records = (await conn.execute(text("select * from team_trace_feed"))).all()
+        assert len(records) == 2 and {r.stream for r in records} == {"quality", "incident"}
+        assert "private" not in str(records)
+        await conn.execute(text("UPDATE customer_team SET incident_feed=false,quality_feed=false"))
+    await distribute(portal_db, [event.model_copy(update={"request_id": "later"})])
+    async with portal_db.begin() as conn:
+        assert await conn.scalar(text("select count(*) from team_trace_feed")) == 2

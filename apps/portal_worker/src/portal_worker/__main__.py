@@ -88,7 +88,7 @@ async def run(settings: WorkerSettings, stop: asyncio.Event | None = None) -> No
                 batch_size=settings.batch_size,
                 **common,
             ),
-            TraceSink(valkey, ch, batch_size=settings.batch_size, **common),
+            TraceSink(valkey, ch, engine=engine, batch_size=settings.batch_size, **common),
             moderation_sink.ModerationSink(valkey, engine, **common),
         ]
         if settings.content_archive:

@@ -19,6 +19,8 @@ const subject = ref('')
 const owner = ref('')
 const ownerAlias = ref('')
 const role = ref<Schemas['MemberRole']>('org_member')
+const quality=ref(false)
+const incidents=ref(false)
 const group = ref('')
 function prepare() {
   const org = props.kind === '组织' ? props.detail?.org : undefined
@@ -27,6 +29,8 @@ function prepare() {
   strict.value = org?.require_attribution ?? false
   localOnly.value = org?.local_traces_only ?? false
   role.value = props.member?.role ?? 'org_member'
+  quality.value=props.team?.quality_feed??false
+  incidents.value=props.team?.incident_feed??false
   group.value = props.member?.customer_team_id ?? ''
   owner.value = ownerAlias.value = subject.value = ''
 }
@@ -44,7 +48,7 @@ async function save(note: string) {
   }
   if (props.kind === '团队') {
     await send(api.POST('/api/v1/customer-management/{org_id}/teams', {
-      params: { path, query: { team_id: props.team?.id } }, body: { note, name: name.value, code: alias.value }
+      params: { path, query: { team_id: props.team?.id } }, body: { note, name: name.value, code: alias.value, quality_feed:quality.value, incident_feed:incidents.value }
     }))
   } else {
     const body = {
@@ -74,6 +78,11 @@ async function save(note: string) {
       <label>{{ kind === '组织' ? '组织别名' : kind === '团队' ? '团队编号' : '成员标识' }}
         <input v-model.trim="alias" required maxlength="100" placeholder="英文、数字或短横线"/>
       </label>
+      <template v-if="kind==='团队'">
+        <label class="ds-check"><input type="checkbox" v-model="quality" />质量分析队列</label>
+        <label class="ds-check"><input type="checkbox" v-model="incidents" />故障排查队列</label>
+        <small>只在站内分发本组新请求的耗时、阶段和结果，故障队列只收失败。全不选即停止额外分发。已分发记录可查最近 30 天，原始审计独立保留。</small>
+      </template>
       <small>用于请求头归因。更改后请同步更新调用方。</small>
       <template v-if="kind === '组织'">
         <label class="ds-check"><input v-model="localOnly" type="checkbox"/>仅站内观测</label>

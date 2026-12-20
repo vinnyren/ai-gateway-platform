@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
-import { api, errorText, send, unwrap, type Schemas } from '../../api/client'
+import { api, download, errorText, send, unwrap, type Schemas } from '../../api/client'
 import { formatMicros, formatTime, statusLabel } from '../../format'
 import ActionDialog from '../../staff/ActionDialog.vue'
 import { useStaff } from '../../staff/perms'
@@ -33,6 +33,18 @@ async function requestSample(reason:string){
 }
 const search = ref('')
 const page = ref(1)
+const tiers={trial:'试用',standard:'标准',strategic:'重点',risk:'需关注'}
+const tier=ref<Schemas['FollowUp']['tier']>('standard')
+const next=ref('')
+const feedError=ref('')
+async function follow(note:string) {
+  await send(api.POST('/api/v1/customer-management/{org_id}/follow',{params:{path:path.value},body:{tier:tier.value,next_contact:next.value,note}}))
+}
+async function exportFeed(id:string) {
+  feedError.value=''
+  try { await download(`/api/v1/customer-management/${selected.value}/teams/${id}/observations.csv`,`observations-${id}.csv`) }
+  catch(e){ feedError.value=errorText(e) }
+}
 const events = ref(false)
 const tabs = computed(() => ['成员', '团队', '预算版本', ...(can('ledger:read') ? ['用量与成本'] : []), '操作记录'])
 const tab = ref('成员')
@@ -69,7 +81,7 @@ const subject = (id: string) => id === selected.value ? org.value?.name :
 const team = (id: string | null) => data.value?.teams.find(t => t.id === id)?.name ?? '未分组'
 const actions: Record<string,string> = {
   create: '新建组织', edit: '编辑组织', close: '关闭组织', member: '保存成员', disable: '停用成员',
-  team: '保存团队', remove_team: '删除团队', budget: '分配预算', reset: '期中重置', export: '导出报表'
+  follow:'客户跟进', export_feed:'导出团队观测', team: '保存团队', remove_team: '删除团队', budget: '分配预算', reset: '期中重置', export: '导出报表'
 }
 watch(search, () => { page.value = 1 })
 function show(id = '') {
@@ -176,6 +188,15 @@ async function disable(member_id: string, note: string) {
           </div>
         </div>
         <p class="ds-tip" v-if="org.status === 'pending'">实名与合规审核完成后，前往 <RouterLink class="ds-link" to="/admin/customer-orgs">客户组织</RouterLink> 开户并建立引擎 Team。</p>
+        <div class="ds-toolbar">
+          <p v-if="data.follow_up" class="break-all">客户分层 · {{ tiers[data.follow_up.tier] }} · 下次联系 {{ data.follow_up.next_contact }} · {{ data.follow_up.note }}</p>
+          <ActionDialog v-if="active && manage" label="登记跟进" :action="follow" @done="changed()" :ready="!!next"
+            @open="tier=data.follow_up?.tier??'standard'; next=data.follow_up?.next_contact??''"
+            field="跟进记录" description="记录客户阶段、近期需求及下次联系日。不要录入证件、密钥或聊天原文。历史记录在操作记录中查看。">
+            <div class="ds-form"><label>客户级别<select v-model="tier"><option v-for="(v,k) in tiers" :key="k" :value="k">{{v}}</option></select></label>
+            <label>下次联系日<input v-model="next" type="date" required></label></div>
+          </ActionDialog>
+        </div>
         <details class="ds-guide">
           <summary>查看归因头与引擎映射</summary>
           <p>引擎 Team <code>{{ org.litellm_team_id || '尚未建立' }}</code>。同一成员的全部有效 Key 共用一份成员预算，同时受组织预算约束。</p>
@@ -214,9 +235,15 @@ x-shuheng-customer-team-id: &lt;可选团队编号&gt;</pre>
             <CustomerEditor v-if="active && manage" kind="团队" :detail="data" @saved="changed"/>
           </div>
           <div v-if="data.teams.length" class="ds-scroll"><table>
-            <thead><tr><th>团队名称</th><th>团队编号</th><th>成员数</th><th v-if="active && manage">操作</th></tr></thead>
+            <thead><tr><th>团队名称</th><th>团队编号</th><th>成员数</th><th>站内观测 · 近 30 天</th><th v-if="active && manage">操作</th></tr></thead>
             <tbody><tr v-for="t of data.teams" :key="t.id">
               <td>{{ t.name }}</td><td>{{ t.code }}</td><td>{{ data.members.filter(m => m.customer_team_id===t.id).length }}</td>
+              <td>
+                <p>{{ [t.quality_feed?'质量分析':'',t.incident_feed?'故障排查':''].filter(Boolean).join(' / ') || '已关闭' }}</p>
+                <p v-for="f in data.feeds.filter(r=>r.team_id===t.id)" :key="f.stream">{{ f.stream==='quality'?'质量':'故障' }} · {{f.total}} 条 · 失败 {{f.failed}} · 平均 {{f.mean_ms??'—'}} ms</p>
+                <SButton variant="ghost" size="sm" @click="exportFeed(t.id)">导出观测汇总</SButton>
+                <p v-if="feedError" role="alert">{{feedError}}</p>
+              </td>
               <td v-if="active && manage"><CustomerEditor kind="团队" :team="t" :detail="data" @saved="changed"/>
                 <ActionDialog label="删除团队" color="destructive" variant="ghost" :description="'将删除空团队 ' + t.name"
                   :action="note => removeTeam(t.id, note)" @done="changed()"/></td>

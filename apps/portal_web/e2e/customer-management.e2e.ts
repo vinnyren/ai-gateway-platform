@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test'
-import { button, login, nav, open, row, runId, submit, test } from './staff-helpers'
+import { button, download as downloadFile, login, nav, open, row, runId, submit, test } from './staff-helpers'
 
 const path = '/admin/customer-management'
 test('门户组织、成员、团队、财务预算和版本审计', async ({ page, colleague }) => {
@@ -20,10 +20,19 @@ test('门户组织、成员、团队、财务预算和版本审计', async ({ pa
   await expect(page.getByText(/仅站内观测/).filter({visible:true})).toBeVisible()
   await button(page, '刷新').click()
   await button(page, '团队').click()
+  const follow=await open(page,'登记跟进')
+  await follow.getByLabel('客户级别').selectOption('strategic')
+  await follow.getByLabel('下次联系日').fill('2027-01-12')
+  await submit(follow,'签约回访')
+  await expect(page.getByText(/客户分层.*重点.*签约回访/)).toBeVisible()
   const team = await open(page, '新建团队')
   await team.getByLabel('团队名称').fill('客户服务组')
   await team.getByLabel('团队编号').fill('group-' + tag)
+  await team.getByLabel('质量分析队列').check()
+  await team.getByLabel('故障排查队列').check()
   await submit(team, '创建服务组')
+  const sheet=await downloadFile(page,()=>button(row(page,'客户服务组'),'导出观测汇总').click(),/^observations-.*\.csv$/)
+  expect(sheet.toString()).toContain('平均毫秒')
   await expect(row(page, '客户服务组')).toBeVisible()
   await button(page, '成员').click()
   await page.setViewportSize({ width: 390, height: 844 })

@@ -40,8 +40,7 @@ function describe(value: unknown, field = ''): string {
   if (typeof value === 'boolean') return value ? '开启' : '关闭'
   if (value === null || value === '') return '未指定'
   const text = String(value)
-  return ['level','period','action','v2','scope','kind','strategy','style','borrow','split','cache','cache_plan'].includes(field)
-  return ['profile','action','v2','scope','kind','strategy','style','borrow','split','cache','cache_plan'].includes(field)
+  return ['profile','level','period','action','v2','scope','kind','strategy','style','borrow','split','cache','cache_plan'].includes(field)
     ? values[text] ?? text : text
 }
 function display(value: string, field: string) {

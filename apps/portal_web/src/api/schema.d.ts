@@ -602,6 +602,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/customer-management/{org_id}/follow": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Follow Up */
+        post: operations["follow_up_api_v1_customer_management__org_id__follow_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/customer-management/{org_id}/members": {
         parameters: {
             query?: never;
@@ -664,6 +681,23 @@ export interface paths {
         put?: never;
         /** Save Group */
         post: operations["save_group_api_v1_customer_management__org_id__teams_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/customer-management/{org_id}/teams/{team_id}/observations.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Feed Export */
+        get: operations["feed_export_api_v1_customer_management__org_id__teams__team_id__observations_csv_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -7733,6 +7767,21 @@ export interface components {
             /** Trace Id */
             trace_id: string;
         };
+        /** FollowUp */
+        FollowUp: {
+            /**
+             * Next Contact
+             * Format: date
+             */
+            next_contact: string;
+            /** Note */
+            note: string;
+            /**
+             * Tier
+             * @enum {string}
+             */
+            tier: "trial" | "standard" | "strategic" | "risk";
+        };
         /** GatewayIndex */
         GatewayIndex: {
             /** Items */
@@ -7869,10 +7918,14 @@ export interface components {
         GroupEdit: {
             /** Code */
             code: string;
+            /** Incident Feed */
+            incident_feed?: boolean | null;
             /** Name */
             name: string;
             /** Note */
             note: string;
+            /** Quality Feed */
+            quality_feed?: boolean | null;
         };
         /** GuardAction */
         GuardAction: {
@@ -9569,8 +9622,12 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Incident Feed */
+            incident_feed: boolean;
             /** Name */
             name: string;
+            /** Quality Feed */
+            quality_feed: boolean;
         };
         /** ManagedMember */
         ManagedMember: {
@@ -9658,6 +9715,12 @@ export interface components {
         };
         /** ManagementDetail */
         ManagementDetail: {
+            /**
+             * Feeds
+             * @default []
+             */
+            feeds: components["schemas"]["TeamFeed"][];
+            follow_up?: components["schemas"]["FollowUp"] | null;
             /** History */
             history: components["schemas"]["ManagementAudit"][];
             /** Members */
@@ -13480,6 +13543,27 @@ export interface components {
             /** Task */
             task: string;
         };
+        /** TeamFeed */
+        TeamFeed: {
+            /** Failed */
+            failed: number;
+            /**
+             * Last
+             * Format: date-time
+             */
+            last: string;
+            /** Mean Ms */
+            mean_ms: number | null;
+            /** Stream */
+            stream: string;
+            /**
+             * Team Id
+             * Format: uuid
+             */
+            team_id: string;
+            /** Total */
+            total: number;
+        };
         /** TemplateChange */
         TemplateChange: {
             /** Default Budget Template */
@@ -15251,6 +15335,39 @@ export interface operations {
             };
         };
     };
+    follow_up_api_v1_customer_management__org_id__follow_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FollowUp"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     create_managed_member_api_v1_customer_management__org_id__members_post: {
         parameters: {
             query?: never;
@@ -15375,6 +15492,38 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    feed_export_api_v1_customer_management__org_id__teams__team_id__observations_csv_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
             };
             /** @description Validation Error */
             422: {
