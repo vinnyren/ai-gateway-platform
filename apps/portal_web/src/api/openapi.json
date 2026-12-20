@@ -6773,6 +6773,50 @@
         "title": "DirectoryImpact",
         "type": "object"
       },
+      "Driver": {
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "string"
+          },
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "candidate": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "missing": {
+            "title": "Missing",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "calls",
+          "amount",
+          "failed",
+          "missing"
+        ],
+        "title": "Driver",
+        "type": "object"
+      },
       "DutyAction": {
         "additionalProperties": false,
         "properties": {
@@ -22113,6 +22157,133 @@
         "title": "Shelf",
         "type": "object"
       },
+      "Showback": {
+        "properties": {
+          "actions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "anomalies": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Anomalies",
+            "type": "array"
+          },
+          "attribution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attribution"
+          },
+          "cache_read": {
+            "title": "Cache Read",
+            "type": "integer"
+          },
+          "cache_share": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache Share"
+          },
+          "change": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change"
+          },
+          "idle": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Idle",
+            "type": "array"
+          },
+          "incomplete": {
+            "title": "Incomplete",
+            "type": "boolean"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/Driver"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "previous": {
+            "format": "date",
+            "title": "Previous",
+            "type": "string"
+          },
+          "prior": {
+            "title": "Prior",
+            "type": "string"
+          },
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/Driver"
+            },
+            "title": "Projects",
+            "type": "array"
+          },
+          "start": {
+            "format": "date",
+            "title": "Start",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "string"
+          },
+          "unassigned": {
+            "title": "Unassigned",
+            "type": "integer"
+          },
+          "until": {
+            "format": "date",
+            "title": "Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "previous",
+          "start",
+          "until",
+          "total",
+          "prior",
+          "change",
+          "projects",
+          "models",
+          "idle",
+          "anomalies",
+          "actions",
+          "cache_read",
+          "cache_share",
+          "attribution",
+          "unassigned",
+          "incomplete"
+        ],
+        "title": "Showback",
+        "type": "object"
+      },
       "SignalDraft": {
         "additionalProperties": false,
         "properties": {
@@ -32055,6 +32226,20 @@
               "title": "Revision",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "layout",
+            "required": false,
+            "schema": {
+              "default": "local",
+              "enum": [
+                "local",
+                "focus"
+              ],
+              "title": "Layout",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -37712,6 +37897,88 @@
           }
         },
         "summary": "Cost Departments"
+      }
+    },
+    "/api/v1/reports/showback": {
+      "get": {
+        "operationId": "cost_summary_api_v1_reports_showback_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "anchor",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "Anchor",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cadence",
+            "required": true,
+            "schema": {
+              "enum": [
+                "month",
+                "week"
+              ],
+              "title": "Cadence",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "department_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Department Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "discount",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 99,
+              "minimum": 1,
+              "title": "Discount",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Showback"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cost Summary"
       }
     },
     "/api/v1/routing": {

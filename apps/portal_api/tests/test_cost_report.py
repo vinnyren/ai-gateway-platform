@@ -298,3 +298,25 @@ async def test_cost_access_audits_only_scope_and_counts(
             "group_by": "project",
             "rows": 2,
         }
+
+
+async def test_showback_period_and_scope(
+    report_client: httpx.AsyncClient, idp: FakeIdP, world: dict[str, Any]
+) -> None:
+    url = "/api/v1/reports/showback"
+    query = {"anchor": "2026-12-15", "cadence": "month"}
+    bob = idp.headers(world["a"]["bob"])
+    assert (await report_client.get(url, headers=bob, params=query)).status_code == 403
+    r = await report_client.get(
+        url, headers=bob, params={**query, "department_id": world["a"]["dept"]}
+    )
+    assert r.status_code == 200 and r.json()["total"] == "1.750007"
+    assert r.json()["prior"] == "0.000999"
+    r = await report_client.get(url, headers=_admin(idp), params={**query, "cadence": "week"})
+    assert r.json()["start"] == "2026-12-14" and r.json()["until"] == "2026-12-21"
+    assert r.json()["previous"] == "2026-12-07"
+    assert (
+        await report_client.get(
+            url, headers=bob, params={**query, "department_id": world["b"]["dept"]}
+        )
+    ).status_code == 403

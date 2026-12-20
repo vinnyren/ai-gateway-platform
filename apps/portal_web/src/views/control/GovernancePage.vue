@@ -192,12 +192,12 @@ async function exportEvidence() {
   }
 }
 
-async function exportCsv() {
+async function exportCsv(focus=false) {
   if (!report.value) return
   exportError.value = ''
   exporting.value = true
   try {
-    await download(`/api/v1/governance/months/${month.value}/allocation.csv?revision=${report.value.revision}`, `allocation-${month.value}.csv`)
+    await download(`/api/v1/governance/months/${month.value}/allocation.csv?revision=${report.value.revision}&layout=${focus?"focus":"local"}`, `${focus?"focus":"allocation"}-${month.value}.csv`)
   } catch (error) {
     exportError.value = errorText(error)
   } finally {
@@ -313,7 +313,9 @@ async function exportCsv() {
                 <ActionDialog v-if="report.stage === 'submitted' || report.stage === 'approved'" label="登记异议" field="异议说明" color="warning"
                   description="立即暂停本月分摊导出，核实后须重新提交对账。" :action="(note: string) => decide('dispute', note)" @open="prepare" />
               </template>
-              <SButton v-if="(report.stage === 'approved' || report.stage === 'posted') && !report.blockers.length" :loading="exporting" @click="exportCsv">导出分摊 CSV</SButton>
+              <SButton v-if="(report.stage === 'approved' || report.stage === 'posted') && !report.blockers.length" :loading="exporting" @click="exportCsv()">导出分摊 CSV</SButton>
+              <SButton v-if="(report.stage === 'approved' || report.stage === 'posted') && !report.blockers.length" variant="outline" :loading="exporting" @click="exportCsv(true)">导出 FOCUS 映射</SButton>
+              <small v-if="report.stage === 'approved' || report.stage === 'posted'">映射列使用人民币分摊额、部门、项目、模型及凭证，供财务系统核对。</small>
             </div>
             <SAlert v-if="exportError" color="destructive" :description="exportError" />
           </div>

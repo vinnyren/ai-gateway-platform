@@ -542,13 +542,63 @@ def _cell(value: str) -> str:
     return "'" + value if value.lstrip().startswith(("=", "+", "-", "@")) else value
 
 
-def export_csv(report: MonthlyGovernance) -> str:
+def export_csv(report: MonthlyGovernance, *, focus: bool = False) -> str:
     if report.stage not in {"approved", "posted"} or report.blockers:
         raise HTTPException(409, "仅可导出已复核且无异议的最新清单")
     assert report.invoice_yuan and report.reference and report.latest
     buf = io.StringIO()
     buf.write("\ufeff")
     writer = csv.writer(buf)
+    if focus:
+        # 仅按实际有依据的字段映射，内部唯一键和复核快照通过扩展列保留。
+        start = date.fromisoformat(report.month + "-01")
+        end = date(start.year + start.month // 12, start.month % 12 + 1, 1)
+        writer.writerow(
+            [
+                "BillingPeriodStart",
+                "BillingPeriodEnd",
+                "SubAccountId",
+                "SubAccountName",
+                "ResourceId",
+                "ResourceName",
+                "ServiceName",
+                "ProviderName",
+                "BillingCurrency",
+                "BilledCost",
+                "EffectiveCost",
+                "ConsumedQuantity",
+                "ConsumedUnit",
+                "x_ChannelId",
+                "x_Invoice",
+                "x_ApprovalId",
+                "x_Revision",
+            ]
+        )
+        sources = {(g.department_id, g.channel_id): g.lines for g in report.groups}
+        for row, amount in zip(report.rows, report.allocated_yuan, strict=True):
+            lines = sources[row.group]
+            writer.writerow(
+                [
+                    start,
+                    end,
+                    _cell(row.department_id),
+                    _cell(row.department),
+                    _cell(row.project_id),
+                    _cell(row.project),
+                    _cell(row.model),
+                    _cell(lines[0].supplier if lines else row.channel_id),
+                    "CNY",
+                    amount,
+                    amount,
+                    row.calls,
+                    "Requests",
+                    _cell(row.channel_id),
+                    _cell(report.reference),
+                    report.approval_id,
+                    report.revision,
+                ]
+            )
+        return buf.getvalue()
     writer.writerow(
         [
             "月份",

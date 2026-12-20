@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /** 成本分摊报表（方案 P1-8）：按部门、项目、令牌、员工、模型、渠道或日期汇总，可导出 CSV。 */
+import ShowbackPanel from './ShowbackPanel.vue'
 import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { useQuery } from '@tanstack/vue-query'
@@ -105,6 +106,7 @@ const columns = computed(() => [
     <SAlert v-else-if="departments.isSuccess.value && !deptItems.length" color="warning" description="当前没有获授权的成本报表部门。" />
     <SAlert v-if="report.isError.value" color="destructive" :description="errorText(report.error.value)" />
     <SAlert v-if="exportError" color="destructive" :description="exportError" />
+    <ShowbackPanel v-if="ready" :key="departmentId+month" :month="month" :department-id="query.department_id" />
     <template v-if="report.data.value">
       <SAlert v-if="incomplete" color="warning" :description="incomplete" />
       <div class="grid grid-cols-2 gap-3 md:grid-cols-4">

@@ -3,7 +3,7 @@
 import asyncio
 import hashlib
 from datetime import UTC, datetime, timedelta
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
 
@@ -95,11 +95,12 @@ async def allocation_csv(
     actor: ActorDep,
     month: Month,
     revision: Annotated[str, Query(pattern=r"^[a-f0-9]{64}$")],
+    layout: Literal["local", "focus"] = "local",
 ) -> Response:
     await governance.lock(session, month)
     report = await _report(request, session, month)
     governance.check_revision(revision, report.revision)
-    content = governance.export_csv(report)
+    content = governance.export_csv(report, focus=layout == "focus")
     await audit.append(
         session,
         actor,
@@ -109,6 +110,7 @@ async def allocation_csv(
         after={
             "revision": revision,
             "rows": len(report.rows),
+            "layout": layout,
             "file_sha256": hashlib.sha256(content.encode()).hexdigest(),
         },
     )

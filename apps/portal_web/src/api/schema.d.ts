@@ -4431,6 +4431,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/reports/showback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Cost Summary */
+        get: operations["cost_summary_api_v1_reports_showback_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/routing": {
         parameters: {
             query?: never;
@@ -7259,6 +7276,21 @@ export interface components {
             revoked: number;
             /** Stamp */
             stamp: string;
+        };
+        /** Driver */
+        Driver: {
+            /** Amount */
+            amount: string;
+            /** Calls */
+            calls: number;
+            /** Candidate */
+            candidate?: string | null;
+            /** Failed */
+            failed: number;
+            /** Missing */
+            missing: number;
+            /** Name */
+            name: string;
         };
         /** DutyAction */
         DutyAction: {
@@ -12852,6 +12884,50 @@ export interface components {
             tried: string[];
             /** Version */
             version: number | null;
+        };
+        /** Showback */
+        Showback: {
+            /** Actions */
+            actions: string[];
+            /** Anomalies */
+            anomalies: string[];
+            /** Attribution */
+            attribution: string | null;
+            /** Cache Read */
+            cache_read: number;
+            /** Cache Share */
+            cache_share: string | null;
+            /** Change */
+            change: string | null;
+            /** Idle */
+            idle: string[];
+            /** Incomplete */
+            incomplete: boolean;
+            /** Models */
+            models: components["schemas"]["Driver"][];
+            /**
+             * Previous
+             * Format: date
+             */
+            previous: string;
+            /** Prior */
+            prior: string;
+            /** Projects */
+            projects: components["schemas"]["Driver"][];
+            /**
+             * Start
+             * Format: date
+             */
+            start: string;
+            /** Total */
+            total: string;
+            /** Unassigned */
+            unassigned: number;
+            /**
+             * Until
+             * Format: date
+             */
+            until: string;
         };
         /** SignalDraft */
         SignalDraft: {
@@ -18824,6 +18900,7 @@ export interface operations {
         parameters: {
             query: {
                 revision: string;
+                layout?: "local" | "focus";
             };
             header?: never;
             path: {
@@ -22778,6 +22855,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CostDepartmentOut"][];
+                };
+            };
+        };
+    };
+    cost_summary_api_v1_reports_showback_get: {
+        parameters: {
+            query: {
+                anchor: string;
+                cadence: "month" | "week";
+                department_id?: string | null;
+                discount?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Showback"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

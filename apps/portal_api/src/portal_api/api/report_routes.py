@@ -6,14 +6,15 @@
 
 import uuid
 from datetime import date, datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy import String, cast, func, select
 
 from gw_contracts.clickhouse import ClickHouse, ClickHouseError
-from portal_api import audit, budget_guard, cost_report
+from portal_api import audit, budget_guard, cost_report, showback
 from portal_api.api.deps import INTERNAL_CONTROL, ActorDep, PrincipalDep, SessionDep, require
 from portal_api.authz import departments_allowing
 from portal_api.budget_spend import PeriodSpend, period_spend
@@ -299,3 +300,46 @@ async def verify_budget_check(
     result = _check(saved, department)
     await session.commit()
     return result
+
+
+@router.get("/showback", dependencies=INTERNAL_CONTROL)
+async def cost_summary(
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    actor: ActorDep,
+    anchor: date,
+    cadence: Literal["month", "week"],
+    department_id: DepartmentId = None,
+    discount: Annotated[int, Query(ge=1, le=99)] = 20,
+) -> showback.Showback:
+    if not 2001 <= anchor.year <= 2098:
+        raise HTTPException(422, "超出报表区间")
+    previous, start, end = showback.periods(anchor, cadence)
+
+    async def read(dim: Dimension, before: bool = False) -> CostReport:
+        return await _report(
+            request,
+            session,
+            principal,
+            None,
+            previous if before else start,
+            start if before else end,
+            dim,
+            department_id,
+        )
+
+    timezone = request.app.state.settings.report_timezone
+    projects = await read(Dimension.PROJECT)
+    report = await showback.analyze(
+        session,
+        await read(Dimension.PROJECT, True),
+        projects,
+        await read(Dimension.MODEL),
+        await read(Dimension.TOKEN),
+        discount=discount,
+        timezone=timezone,
+        today=datetime.now(ZoneInfo(timezone)).date(),
+    )
+    await _log_access(session, actor, projects, "cost_report.showback")
+    return report
