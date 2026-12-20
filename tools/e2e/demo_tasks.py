@@ -23,11 +23,17 @@ LOG = logging.getLogger("demo.tasks")
 async def due(engine: AsyncEngine, settings: Settings, task: str, interval: timedelta) -> None:
     now = datetime.now(UTC)
     async with engine.connect() as conn:
-        previous = await conn.scalar(
-            text("SELECT finished_at FROM maintenance_run WHERE task=:task"), {"task": task}
-        )
-    if previous and now - previous < interval:
-        return
+        previous = (
+            await conn.execute(
+                text("SELECT finished_at, exit_code FROM maintenance_run WHERE task=:task"),
+                {"task": task},
+            )
+        ).one_or_none()
+    if previous:
+        if task == "issue-statements" and previous.exit_code:
+            interval = timedelta(minutes=5)
+        if now - previous.finished_at < interval:
+            return
     code = 1
     # Only local readback and balance checks. Deliberately exclude external dispatch,
     # infrastructure changes and destructive maintenance.

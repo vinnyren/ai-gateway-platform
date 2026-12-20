@@ -380,9 +380,10 @@ async def reconcile_payments(settings: Settings, day: date | None) -> int:
 
 async def issue_statements_task(settings: Settings, period: Period | None) -> int:
     engine = make_engine(settings.database_url)
+    scheduled = period is None
     period = period or last_closed_period(datetime.now(UTC))
     try:
-        run = await issue_statements(make_sessionmaker(engine), period)
+        run = await issue_statements(make_sessionmaker(engine), period, scheduled=scheduled)
     finally:
         await engine.dispose()
     logger.info("issue-statements %s: issued %d, empty %d", run.period, len(run.issued), run.empty)

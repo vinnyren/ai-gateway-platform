@@ -246,19 +246,31 @@ async def issue_statements(
     sessionmaker: async_sessionmaker[AsyncSession],
     period: Period,
     now: datetime | None = None,
+    *,
+    scheduled: bool = False,
 ) -> StatementRun:
     now = now or datetime.now(UTC)
     if period.end > now:
         raise ValueError(f"period {period} has not ended yet")
     run = StatementRun(str(period))
     async with sessionmaker() as session:
-        org_ids = list(
-            await session.scalars(
-                select(LedgerAccount.customer_org_id)
-                .where(LedgerAccount.code == Account.ORG_RECEIVABLE.value)
-                .order_by(LedgerAccount.customer_org_id)
-            )
+        accounts = select(LedgerAccount.customer_org_id).where(
+            LedgerAccount.code == Account.ORG_RECEIVABLE.value
         )
+        if scheduled:
+            # 新开户不追跑开户前月份。迁入的历史应收仍要检查，手动补账保留完整倒序校验。
+            history = (
+                select(LedgerEntry.txn_id)
+                .join(LedgerTxn, LedgerTxn.id == LedgerEntry.txn_id)
+                .where(
+                    LedgerEntry.account_id == LedgerAccount.id, LedgerTxn.created_at < period.end
+                )
+                .exists()
+            )
+            accounts = accounts.join(
+                CustomerOrg, CustomerOrg.id == LedgerAccount.customer_org_id
+            ).where((CustomerOrg.created_at < period.end) | history)
+        org_ids = list(await session.scalars(accounts.order_by(LedgerAccount.customer_org_id)))
     for org_id in org_ids:
         assert org_id is not None
         try:

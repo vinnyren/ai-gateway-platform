@@ -91,6 +91,38 @@ async def _approve(
     )
 
 
+async def test_automatic_close_ignores_period_before_onboarding(
+    client: httpx.AsyncClient, idp: FakeIdP, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    org_id = await _org(client, idp, sessionmaker, "new-contract", 10_000_000)
+    await _consume(sessionmaker, org_id, 1_000_000)
+    period = Period.of(credit.today_bj())
+    after = period.end + timedelta(hours=1)
+    run = await credit.issue_statements(sessionmaker, period, after, scheduled=True)
+    assert run.issued == [org_id]
+    automatic = await credit.issue_statements(sessionmaker, period.previous, after, scheduled=True)
+    assert not automatic.skipped and not automatic.issued
+    manual = await credit.issue_statements(sessionmaker, period.previous, after)
+    assert [s["customer_org_id"] for s in manual.skipped] == [org_id]
+
+
+async def test_imported_receivables_predating_org_are_still_billed(
+    client: httpx.AsyncClient, idp: FakeIdP, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    org_id = await _org(client, idp, sessionmaker, "imported", 10_000_000)
+    await _consume(sessionmaker, org_id, 2_000_000)
+    period = Period.of(credit.today_bj())
+    async with sessionmaker() as session, session.begin():
+        await session.execute(
+            text("UPDATE customer_org SET created_at=:stamp WHERE id=:id"),
+            {"stamp": period.end, "id": uuid.UUID(org_id)},
+        )
+    run = await credit.issue_statements(
+        sessionmaker, period, period.end + timedelta(hours=1), scheduled=True
+    )
+    assert run.issued == [org_id] and not run.skipped
+
+
 async def test_statement_settlement_and_overdue_suspension(
     client: httpx.AsyncClient, idp: FakeIdP, sessionmaker: async_sessionmaker[AsyncSession]
 ) -> None:
