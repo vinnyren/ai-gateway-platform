@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/vue-query'
 import { api, download, errorText, send, unwrap, type Schemas } from '../../api/client'
 import { formatMicros, formatTime } from '../../format'
 import { site } from '../../site'
+import RetentionMatrix from './RetentionMatrix.vue'
 import ActionDialog from '../../staff/ActionDialog.vue'
 import { useStaff } from '../../staff/perms'
 
@@ -369,6 +370,7 @@ async function exportCsv() {
       </div>
       <SAlert v-if="retention.isError.value" color="destructive" :description="errorText(retention.error.value)" />
       <template v-else-if="review && policy">
+        <RetentionMatrix />
         <SAlert v-if="!review.healthy" :color="review.execution_state === 'failed' || review.evidence_state === 'failed' ? 'destructive' : 'warning'"
           :title="'任务执行 · ' + states[review.execution_state] + '　存储证据 · ' + evidenceStates[review.evidence_state]"
           description="政策签核与任务执行分别核对。请查看下方失败任务、缺失证据及保全范围。" />

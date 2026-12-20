@@ -171,3 +171,24 @@ test('治理 · 存储抽检、证据导出、按主体冻结与异人解除', a
   await button(page, '月度分摊').click()
   await expect(button(page, '刷新')).toBeVisible()
 })
+
+test('六类留存计划双人退回再批及证据下载', async ({page,colleague})=>{
+  await login(page,'finance',path+'?tab=retention')
+  const admin=await colleague('admin',path+'?tab=retention')
+  for (const title of ['退回期限','批准期限']) {
+    const days=page.getByLabel('调用结算期限')
+    await expect(days).toBeVisible()
+    await days.fill(String(Number(await days.inputValue())+7))
+    await submit(await open(page,'申请调整期限'),'延长排查窗口')
+    await expect(page.getByText(/待复核 · .*延长排查窗口/)).toBeVisible()
+    await button(admin,'重读计划').click()
+    await submit(await open(admin,title),'人工核对')
+    await expect(admin.getByLabel('调用结算期限')).toBeVisible()
+    await button(page,'重读计划').click()
+  }
+  for (const key of ['mlps','iso','regulator']) {
+    await page.getByLabel('取证模板').selectOption(key)
+    const out=await download(page,()=>button(page,'下载取证底表').click(),new RegExp('controls-'+key))
+    expect(out.toString()).toContain('审计日志')
+  }
+})

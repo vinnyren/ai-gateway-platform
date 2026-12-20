@@ -12679,6 +12679,123 @@
         "title": "MarketplaceOut",
         "type": "object"
       },
+      "Matrix": {
+        "properties": {
+          "active": {
+            "$ref": "#/components/schemas/Periods"
+          },
+          "as_of": {
+            "format": "date-time",
+            "title": "As Of",
+            "type": "string"
+          },
+          "author": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author"
+          },
+          "pending": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Periods"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/MatrixRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "revision",
+          "active",
+          "pending",
+          "author",
+          "reason",
+          "rows",
+          "as_of"
+        ],
+        "title": "Matrix",
+        "type": "object"
+      },
+      "MatrixRow": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "due": {
+            "title": "Due",
+            "type": "integer"
+          },
+          "first": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "minimum": {
+            "title": "Minimum",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "name",
+          "unit",
+          "action",
+          "minimum",
+          "due",
+          "first"
+        ],
+        "title": "MatrixRow",
+        "type": "object"
+      },
       "MeOut": {
         "properties": {
           "account_disabled": {
@@ -14771,6 +14888,48 @@
         "title": "PaymentOrderOut",
         "type": "object"
       },
+      "PeriodChange": {
+        "additionalProperties": false,
+        "properties": {
+          "decision": {
+            "enum": [
+              "propose",
+              "approve",
+              "reject"
+            ],
+            "title": "Decision",
+            "type": "string"
+          },
+          "note": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Note",
+            "type": "string"
+          },
+          "periods": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Periods"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision",
+          "note",
+          "decision"
+        ],
+        "title": "PeriodChange",
+        "type": "object"
+      },
       "PeriodSpend": {
         "properties": {
           "calls": {
@@ -14815,6 +14974,55 @@
           "synchronized"
         ],
         "title": "PeriodSpend",
+        "type": "object"
+      },
+      "Periods": {
+        "additionalProperties": false,
+        "properties": {
+          "audit": {
+            "default": 365,
+            "maximum": 36500.0,
+            "minimum": 1.0,
+            "title": "Audit",
+            "type": "integer"
+          },
+          "billing": {
+            "default": 3650,
+            "maximum": 36500.0,
+            "minimum": 1.0,
+            "title": "Billing",
+            "type": "integer"
+          },
+          "config": {
+            "default": 365,
+            "maximum": 36500.0,
+            "minimum": 1.0,
+            "title": "Config",
+            "type": "integer"
+          },
+          "metrics": {
+            "default": 90,
+            "maximum": 36500.0,
+            "minimum": 1.0,
+            "title": "Metrics",
+            "type": "integer"
+          },
+          "review": {
+            "default": 6,
+            "maximum": 1200.0,
+            "minimum": 1.0,
+            "title": "Review",
+            "type": "integer"
+          },
+          "usage": {
+            "default": 90,
+            "maximum": 36500.0,
+            "minimum": 40.0,
+            "title": "Usage",
+            "type": "integer"
+          }
+        },
+        "title": "Periods",
         "type": "object"
       },
       "PhoneCodeIn": {
@@ -31238,6 +31446,45 @@
         "summary": "Retention Policy"
       }
     },
+    "/api/v1/governance/retention/evidence.csv": {
+      "get": {
+        "description": "内部取证底表。所含范围严格限定于门户，不包含正文或个人信息。",
+        "operationId": "control_evidence_api_v1_governance_retention_evidence_csv_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "template",
+            "required": true,
+            "schema": {
+              "pattern": "^(regulator|mlps|iso)$",
+              "title": "Template",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Control Evidence"
+      }
+    },
     "/api/v1/governance/retention/evidence.json": {
       "get": {
         "operationId": "export_retention_api_v1_governance_retention_evidence_json_get",
@@ -31415,6 +31662,53 @@
           }
         },
         "summary": "Inspect Retention"
+      }
+    },
+    "/api/v1/governance/retention/matrix": {
+      "get": {
+        "operationId": "retention_schedule_api_v1_governance_retention_matrix_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Matrix"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Retention Schedule"
+      },
+      "post": {
+        "operationId": "schedule_change_api_v1_governance_retention_matrix_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PeriodChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Schedule Change"
       }
     },
     "/api/v1/governance/retention/review": {

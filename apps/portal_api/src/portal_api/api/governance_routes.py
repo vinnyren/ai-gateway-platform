@@ -14,6 +14,7 @@ from portal_api import (
     governance,
     retention_capture,
     retention_evidence,
+    retention_matrix,
     retention_review,
 )
 from portal_api.api.access_audit import audit_refusals
@@ -288,3 +289,89 @@ async def capture_hold(
     governance.check_revision(body.revision, (await _retention(request, session)).revision)
     await retention_capture.save(session, actor, hold, snapshots, body.note)
     await session.commit()
+
+
+@router.get("/retention/matrix")
+async def retention_schedule(request: Request, session: SessionDep) -> retention_matrix.Matrix:
+    return await retention_matrix.matrix(session, request.app.state.settings)
+
+
+@router.post("/retention/matrix", status_code=204, dependencies=[Depends(_manage)])
+async def schedule_change(
+    request: Request, session: SessionDep, actor: ActorDep, body: retention_matrix.PeriodChange
+) -> None:
+    await retention_matrix.change(session, actor, request.app.state.settings, body)
+
+
+@router.get("/retention/evidence.csv")
+async def control_evidence(
+    request: Request,
+    session: SessionDep,
+    actor: ActorDep,
+    template: Annotated[str, Query(pattern="^(regulator|mlps|iso)$")],
+) -> Response:
+    """内部取证底表。所含范围严格限定于门户，不包含正文或个人信息。"""
+    import csv
+    import io
+
+    state = await retention_matrix.matrix(session, request.app.state.settings)
+    review = await _retention(request, session)
+    title, keys = {
+        "regulator": ("监管报送底表", set(retention_matrix.SOURCES)),
+        "mlps": ("等保核查清单", {"usage", "audit", "review", "metrics", "config"}),
+        "iso": ("ISO 27001 取证", {"config", "metrics", "audit", "billing"}),
+    }[template]
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(
+        [
+            "材料",
+            "统计时间",
+            "数据类型",
+            "期限",
+            "单位",
+            "到期条数",
+            "最早到期记录",
+            "处置约束",
+            "有效保全",
+            "存储抽检",
+            "策略版本",
+            "复核快照",
+        ]
+    )
+    for item in state.rows:
+        if item.key in keys:
+            writer.writerow(
+                [
+                    title,
+                    state.as_of.isoformat(),
+                    item.name,
+                    state.active.model_dump()[item.key],
+                    item.unit,
+                    item.due,
+                    item.first.isoformat() if item.first else "",
+                    item.action,
+                    len(review.holds),
+                    review.evidence_state,
+                    state.revision,
+                    review.revision,
+                ]
+            )
+    data = buf.getvalue().encode("utf-8-sig")
+    await audit.append(
+        session,
+        actor,
+        "retention.controls_export",
+        "governance_access",
+        template,
+        after={"sha256": hashlib.sha256(data).hexdigest(), "revision": state.revision},
+    )
+    await session.commit()
+    return Response(
+        data,
+        media_type="text/csv",
+        headers={
+            "Cache-Control": "no-store",
+            "Content-Disposition": f'attachment; filename="controls-{template}.csv"',
+        },
+    )

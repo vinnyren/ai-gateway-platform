@@ -111,6 +111,7 @@ from portal_api.plans import PLAN_PUBLISH  # noqa: F401  注册审批类型
 from portal_api.price_book import PRICE_BOOK_PUBLISH  # noqa: F401  注册审批类型
 from portal_api.projection import reconcile_pending_tokens, sync_team_models
 from portal_api.retention import prune_moderation_events, prune_usage_records
+from portal_api.retention_matrix import effective as retention_periods
 from portal_api.settings import Settings
 
 logger = logging.getLogger("portal_api.maintenance")
@@ -422,9 +423,9 @@ async def prune_usage_records_task(settings: Settings) -> int:
         settings.clickhouse_password.get_secret_value(),
     )
     try:
-        report = await prune_usage_records(
-            make_sessionmaker(engine), ch, days=settings.usage_record_retention_days
-        )
+        async with make_sessionmaker(engine)() as session:
+            periods = await retention_periods(session, settings)
+        report = await prune_usage_records(make_sessionmaker(engine), ch, days=periods.usage)
     finally:
         await ch.aclose()
         await engine.dispose()
@@ -444,9 +445,9 @@ async def prune_usage_records_task(settings: Settings) -> int:
 async def prune_moderation_events_task(settings: Settings) -> int:
     engine = make_engine(settings.database_url)
     try:
-        report = await prune_moderation_events(
-            make_sessionmaker(engine), months=settings.moderation_retention_months
-        )
+        async with make_sessionmaker(engine)() as session:
+            periods = await retention_periods(session, settings)
+        report = await prune_moderation_events(make_sessionmaker(engine), months=periods.review)
     finally:
         await engine.dispose()
     logger.info(

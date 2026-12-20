@@ -2339,6 +2339,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/governance/retention/evidence.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Control Evidence
+         * @description 内部取证底表。所含范围严格限定于门户，不包含正文或个人信息。
+         */
+        get: operations["control_evidence_api_v1_governance_retention_evidence_csv_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/governance/retention/evidence.json": {
         parameters: {
             query?: never;
@@ -2418,6 +2438,24 @@ export interface paths {
         put?: never;
         /** Inspect Retention */
         post: operations["inspect_retention_api_v1_governance_retention_inspect_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/governance/retention/matrix": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Retention Schedule */
+        get: operations["retention_schedule_api_v1_governance_retention_matrix_get"];
+        put?: never;
+        /** Schedule Change */
+        post: operations["schedule_change_api_v1_governance_retention_matrix_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -9280,6 +9318,41 @@ export interface components {
             /** Price Version */
             price_version: number | null;
         };
+        /** Matrix */
+        Matrix: {
+            active: components["schemas"]["Periods"];
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Author */
+            author: string | null;
+            pending: components["schemas"]["Periods"] | null;
+            /** Reason */
+            reason: string | null;
+            /** Revision */
+            revision: string;
+            /** Rows */
+            rows: components["schemas"]["MatrixRow"][];
+        };
+        /** MatrixRow */
+        MatrixRow: {
+            /** Action */
+            action: string;
+            /** Due */
+            due: number;
+            /** First */
+            first: string | null;
+            /** Key */
+            key: string;
+            /** Minimum */
+            minimum: number;
+            /** Name */
+            name: string;
+            /** Unit */
+            unit: string;
+        };
         /** MeOut */
         MeOut: {
             /**
@@ -10028,6 +10101,19 @@ export interface components {
             /** Status */
             status: string;
         };
+        /** PeriodChange */
+        PeriodChange: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "propose" | "approve" | "reject";
+            /** Note */
+            note: string;
+            periods?: components["schemas"]["Periods"] | null;
+            /** Revision */
+            revision: string;
+        };
         /** PeriodSpend */
         PeriodSpend: {
             /** Calls */
@@ -10042,6 +10128,39 @@ export interface components {
             cost_unknown_calls: number;
             /** Synchronized */
             synchronized: boolean;
+        };
+        /** Periods */
+        Periods: {
+            /**
+             * Audit
+             * @default 365
+             */
+            audit: number;
+            /**
+             * Billing
+             * @default 3650
+             */
+            billing: number;
+            /**
+             * Config
+             * @default 365
+             */
+            config: number;
+            /**
+             * Metrics
+             * @default 90
+             */
+            metrics: number;
+            /**
+             * Review
+             * @default 6
+             */
+            review: number;
+            /**
+             * Usage
+             * @default 90
+             */
+            usage: number;
         };
         /** PhoneCodeIn */
         PhoneCodeIn: {
@@ -18363,6 +18482,37 @@ export interface operations {
             };
         };
     };
+    control_evidence_api_v1_governance_retention_evidence_csv_get: {
+        parameters: {
+            query: {
+                template: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     export_retention_api_v1_governance_retention_evidence_json_get: {
         parameters: {
             query: {
@@ -18499,6 +18649,57 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ReviewIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retention_schedule_api_v1_governance_retention_matrix_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Matrix"];
+                };
+            };
+        };
+    };
+    schedule_change_api_v1_governance_retention_matrix_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PeriodChange"];
             };
         };
         responses: {
