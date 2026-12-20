@@ -9,7 +9,8 @@ import type { Schemas } from '../../api/client'
 import { formatTime } from '../../format'
 import ActionDialog from '../../staff/ActionDialog.vue'
 import {usePlans,paths} from './personal/usePlans'
-import {channels,available,type Change} from './personal/api'
+import {available,type Change} from './personal/api'
+import ModelCreate from './personal/ModelCreate.vue'
 import ModelEditor from './personal/ModelEditor.vue'
 import BundleReport from './BundleReport.vue'
 import ProductEditor from './ProductEditor.vue'
@@ -42,7 +43,7 @@ const privateModels=computed(()=>(desk.data.value?.lines??[]).flatMap(line=>{
   const alias=line.model.slice(4)
   const item=config.value?.models[alias]
   if(!line.model.startsWith('exp/') || !item || !config.value) return []
-  return [{...line,alias,item,ready:available(config.value,alias),vendor:channels[item.provider]}]
+  return [{...line,alias,item,ready:available(config.value,alias),vendor:item.provider}]
 }))
 const focused=computed(()=>privateModels.value.find(r=>r.model===selected.value))
 const opened=computed(()=>focused.value?.alias??'')
@@ -136,10 +137,16 @@ const columns=[{accessorKey:'model',header:'模型 / 商品'},{accessorKey:'list
   <ProductEditor v-if="current && desk.data.value" :key="current.model" :line="current" :material="current.listing??undefined" :desk="desk.data.value" @back="selected=''" @changed="updated"/>
   <template v-else>
     <SDialog :open="!!focused" title="配置上架" @update:open="(v:boolean)=>{if(!v)selected=''}">
-      <ModelEditor v-if="config&&opened" :key="opened" :config="config" :alias="opened" :disabled="!manage" :busy="busy" @save="updatePlan"/>
+      <ModelEditor v-if="config&&opened" :key="opened" :config="config" :alias="opened" :disabled="!manage||!can('catalog:manage')||!config.channels[opened].mine" :busy="busy" @save="updatePlan"/>
       <p v-if="error" role="alert" class="text-destructive">{{error}}</p>
     </SDialog>
     <p v-if="!focused&&(error||message)" role="status">{{error||message}}</p>
+    <div v-if="config && manage && can('catalog:manage') && can('channel:manage') && can('channel:manage_experiment')" class="flex flex-wrap items-center gap-3 text-sm">
+      <ModelCreate />
+      <RouterLink class="text-primary" to="/admin/channels">渠道与试调</RouterLink>
+      <RouterLink class="text-primary" to="/admin/price-books">采购成本</RouterLink>
+      <RouterLink class="text-primary" to="/admin/routing">路由设置</RouterLink>
+    </div>
     <div class="catalog-stats ds-panel">
       <button v-for="s in stats" :key="s.id" :aria-pressed="stage===s.id" @click="stage=s.id">{{s.title}} <strong>{{s.count}}</strong></button>
     </div>

@@ -50,6 +50,8 @@ describe('工作台', () => {
     )
     expect(result.map((r) => r.status)).toEqual(['通过', '未运行', '版本不符', '版本未知', '额度或限流'])
     expect(JSON.stringify(result)).not.toContain('sensitive')
+    const custom = { ...base, provider: 'VENDOR', requested: 'new-v2', upstream: 'new-v2' }
+    expect(parseReport(JSON.stringify(custom))[0].title).toBe('VENDOR · new-v2')
     expect(() => parseReport('{}')).toThrow()
     expect(() => parseReport(JSON.stringify({ ...base, upstream: 'invalid value' }))).toThrow()
     expect(() => parseReport('x\n'.repeat(101))).toThrow()

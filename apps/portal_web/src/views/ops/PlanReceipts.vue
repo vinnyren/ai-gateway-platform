@@ -4,13 +4,14 @@ import { useRoute } from 'vue-router'
 import { api, unwrap, type Schemas } from '../../api/client'
 import { formatTime } from '../../format'
 import { parseAmount } from '../../staff/money'
-import { plans } from './probe'
 import { useStaff } from '../../staff/perms'
 
 const route = useRoute()
 const { can } = useStaff()
 const region = ref<HTMLElement>()
 const rows = ref<Schemas['Receipt'][]>([])
+const plans = computed(() => Array.from(new Map(rows.value.map(r => [r.alias, r.upstream])),
+  ([name, model]) => ({ name, title: `${name} · ${model}` })))
 const input = ref('1')
 const output = ref('3')
 const selected = ref('')

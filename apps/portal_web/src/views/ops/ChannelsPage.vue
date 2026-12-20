@@ -12,8 +12,8 @@ import { customBase, exampleRequest, kindLabels, limits, modelPath, providers } 
 import ChannelLimits from './ChannelLimits.vue'
 import SupplyGuard from './SupplyGuard.vue'
 import ReleasePanel from './ReleasePanel.vue'
-import { plans } from './probe'
-import { channels as providersByPlan,when, type Receipt } from './personal/api'
+import Connections from './personal/Connections.vue'
+import { when, type Receipt } from './personal/api'
 import { usePlans,paths } from './personal/usePlans'
 import { useStaff } from '../../staff/perms'
 
@@ -84,7 +84,7 @@ const rows = computed(() => (channels.data.value??[])
   })
   .filter(c=>!personalOnly.value||c.alias)
   .filter(c => !kind.value || c.model_kind===kind.value)
-  .filter(c=>[c.name,c.model,c.upstream_model,c.id,c.alias?providersByPlan[config.value!.models[c.alias].provider]:''].some(v=>v?.toLowerCase().includes(filter.value.trim().toLowerCase())))
+  .filter(c=>[c.name,c.model,c.upstream_model,c.id,c.alias?config.value!.models[c.alias].provider:''].some(v=>v?.toLowerCase().includes(filter.value.trim().toLowerCase())))
 )
 
 const health = ref<Record<string, Schemas['ChannelHealthOut'] | string>>({})
@@ -138,16 +138,6 @@ watch(() => create.model_kind, value => {
 watch(() => create.provider, provider => {
   if (!['openai', 'openai_compatible'].includes(provider)) create.limits.dimensions = null
 })
-function preset(plan: typeof plans[number]) {
-  Object.assign(create, {
-    limits: limits(), model_kind: plan.name === 'ernie-light' ? 'small_chat' : 'large_chat',
-    name: plan.name, model: 'exp/' + plan.name, provider: 'openai_compatible', secret: '',
-    compliance_level: 'internal_experiment', upstream_model: plan.model,
-    base_url: plan.platform === 'ARK'
-      ? 'https://ark.cn-beijing.volces.com/api/coding/v3'
-      : 'https://qianfan.baidubce.com/v2/tokenplan/personal'
-  })
-}
 async function createChannel() {
   await unwrap(
     api.POST('/api/v1/channels', {
@@ -224,10 +214,6 @@ const columns = [
         @open="create.secret = ''"
         :action="createChannel"
       >
-        <div v-if="can('channel:manage_experiment') && !config" class="flex flex-wrap gap-1">
-          <p class="w-full text-xs text-muted-foreground">填入内部实验参数。实际版本以接入测试的上游响应为准。</p>
-          <SButton v-for="p in plans" :key="p.name" type="button" size="xs" variant="outline" @click="preset(p)">{{ p.title }}</SButton>
-        </div>
         <div class="grid grid-cols-2 gap-3">
           <label class="flex flex-col gap-1 text-sm">名称<SInput v-model="create.name" :maxlength="63" /></label>
           <label class="flex flex-col gap-1 text-sm">对外模型名<SInput v-model="create.model" :maxlength="128" /></label>
@@ -260,14 +246,14 @@ const columns = [
       <SSelect v-model="kind" aria-label="模型类型" :items="[{ label: '全部类型', value: '' }, ...kinds]" class="w-40" />
       <label v-if="config" class="flex gap-2 items-center text-sm"><input type="checkbox" v-model="personalOnly">仅个人套餐</label>
     </div>
-    <p v-if="config" class="text-xs text-muted-foreground">个人套餐按渠道设定超时和每分钟请求上限，同一套餐共用额度。真实试调会使用本人额度。</p>
+    <Connections v-if="config" />
     <p v-if="!editPlan && (busy||error||message)" role="status" :class="error?'text-destructive':'text-primary'">
       {{busy?'正在执行，请勿重复提交':error||message}}
-      <RouterLink v-if="lastProbe && !busy" :to="paths.usage(lastProbe.alias,lastProbe.id)">查看本次用量与链路 ↗</RouterLink>
+      <RouterLink v-if="lastProbe && !busy" :to="paths.usage(lastProbe.channel,lastProbe.id)">查看本次用量与链路 ↗</RouterLink>
     </p>
     <SDialog :open="!!editPlan" title="编辑渠道" @update:open="(v:boolean)=>{if(!v)editPlan=''}">
       <form v-if="editPlan&&config" class="grid gap-4 text-sm" @submit.prevent="applyProvider">
-        <b>{{providersByPlan[config.models[editPlan].provider]}} · 仅内部使用</b>
+        <b>{{config.models[editPlan].provider}} · 仅内部使用</b>
         <code class="break-all">{{config.channels[editPlan].endpoint}}</code>
         <p>凭证由本机钥匙串管理。设置仅影响此行对应的模型，停用后相关请求将被拦截。</p>
         <label>每分钟请求上限<input class="border rounded p-2 block w-full" type="number" v-model.number="form.rpm" min="1" max="6" required></label>
@@ -305,7 +291,7 @@ const columns = [
       </template>
       <template #provider="{ row }">
         <div class="flex flex-col text-sm">
-          <span>{{ row.alias && config ? providersByPlan[config.models[row.alias].provider] : row.provider }} · {{ row.upstream_model }}</span>
+          <span>{{ row.alias && config ? config.models[row.alias].provider : row.provider }} · {{ row.upstream_model }}</span>
           <span v-if="row.base_url" class="text-xs text-muted-foreground block max-w-60 whitespace-normal break-all">{{ row.base_url }}</span>
           <span v-if="!row.has_secret && !row.alias" class="text-xs text-warning">未设置密钥</span>
           <span v-else-if="row.secret_version" class="block text-xs">凭据 v{{ row.secret_version }}</span>
@@ -313,7 +299,7 @@ const columns = [
         </div>
       </template>
       <template #weight="{ row }">
-        {{row.alias ? "固定版本" : row.weight+" / "+row.priority}}
+        {{row.alias ? "内部绑定" : row.weight+" / "+row.priority}}
         <div v-if="row.rpm || row.tpm" class="text-xs text-muted-foreground">{{ row.rpm ?? '默认' }} RPM · {{ row.tpm ?? '默认' }} TPM</div>
         <div v-if="row.timeout_seconds || row.max_retries != null" class="text-xs text-muted-foreground">超时 {{ row.timeout_seconds ? row.timeout_seconds + ' 秒' : '默认' }} · 重试 {{ row.max_retries ?? '默认' }}</div>
         <div v-if="row.context_tokens" class="text-xs text-muted-foreground">{{ row.model_kind === 'image_generation' ? '单次上限 ' + row.context_tokens + ' 张' : row.model_kind === 'transcription' ? '单次上限 ' + row.context_tokens + ' 秒' : '上下文 ' + row.context_tokens + ' token' }}</div>
@@ -332,17 +318,17 @@ const columns = [
       <template #projected_at="{ row }">
         <p v-if="row.alias" class="text-xs">{{row.checked ? "已验证 "+when(row.checked) : "待试调"}}</p>
         <p v-else-if="managed(row)" class="text-xs">配置 v{{ managed(row)?.revision }} · 回读 {{ managed(row)?.observed?.revision ?? '未确认' }}</p>
-        <span v-if="row.alias" class="block text-xs text-muted-foreground">钥匙串托管</span>
+        <span v-if="row.alias" class="block text-xs text-muted-foreground">连接密钥 v{{ config?.channels[row.alias]?.credentialVersion }}</span>
         <span v-if="row.projection_error" class="text-xs text-destructive">{{ row.projection_error }}</span>
         <span v-else-if="!row.alias" class="text-xs">{{ formatTime(row.projected_at) }}</span>
       </template>
       <template #id="{ row }">
         <div v-if="row.alias" class="flex flex-wrap gap-2 text-sm items-center max-w-64">
           <SButton size="sm" variant="ghost" @click="checkHealth(row)">健康</SButton>
-          <SButton v-if="manage && manageable(row)" size="sm" variant="outline" @click="editProvider(row.alias)">编辑</SButton>
-          <SButton v-if="invoke" size="sm" variant="outline" :disabled="!usable||!planState?.scope.models.includes(row.model)||!config?.channels[row.alias]?.ready||!config?.models[row.alias]?.priced" @click="testPlan(row.alias)">真实试调</SButton>
+          <SButton v-if="manage && config?.channels[row.alias]?.mine && manageable(row)" size="sm" variant="outline" @click="editProvider(row.alias)">编辑</SButton>
+          <SButton v-if="invoke" size="sm" variant="outline" :disabled="!config?.channels[row.alias]?.mine||!usable||!planState?.scope.models.includes(row.model)||!config?.channels[row.alias]?.ready||!config?.models[row.alias]?.priced" @click="testPlan(row.alias)">真实试调</SButton>
           <RouterLink v-if="can('catalog:read')" class="text-primary" :to="paths.catalog(row.alias)">模型上架</RouterLink>
-          <RouterLink v-if="can('observability:read')" class="text-primary" :to="paths.usage(row.alias)">用量</RouterLink>
+          <RouterLink v-if="can('observability:read')" class="text-primary" :to="paths.usage(row.name)">用量</RouterLink>
         </div>
         <div v-else class="flex flex-wrap gap-1">
           <SButton size="sm" variant="ghost" @click="checkHealth(row)">健康</SButton>

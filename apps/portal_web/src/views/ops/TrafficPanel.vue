@@ -125,7 +125,7 @@ async function exportCsv() {
                   <td><code>{{ r.ref.slice(0, 12) }}</code>
                     <div v-if="linked.has(r.ref)" class="grid text-primary">
                       <RouterLink :to="'/admin/lens?trace='+linked.get(r.ref)!.id">完整链路</RouterLink>
-                      <RouterLink :to="paths.usage(linked.get(r.ref)!.alias,linked.get(r.ref)!.id)">计费明细</RouterLink>
+                      <RouterLink :to="paths.usage(linked.get(r.ref)!.channel,linked.get(r.ref)!.id)">计费明细</RouterLink>
                     </div>
                   </td><td>{{ formatTime(new Date(r.at_ms).toISOString()) }}</td>
                   <td>{{ r.model || '未匹配' }}</td><td>{{ r.scope === 'department' ? '部门' : r.scope === 'customer_org' ? '客户' : '未归属' }}</td>

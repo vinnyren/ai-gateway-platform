@@ -1,9 +1,16 @@
 <script setup lang="ts">
 import { blankPrice, type Draft } from './priceForm'
+import {computed} from 'vue'
+import {usePlans} from './personal/usePlans'
 import PriceRuleFields from './PriceRuleFields.vue'
 import PointPolicyEditor from './PointPolicyEditor.vue'
 
 const d = defineModel<Draft>({required:true})
+const {config}=usePlans()
+const missing=computed(()=>Object.entries(config.value?.channels??{}).filter(([,c])=>!d.value.channels.some(x=>x.name===c.name)))
+function addCosts(){
+ for (const [alias,c] of missing.value) d.value.channels.push({name:c.name,model:'exp/'+alias,added:true,cost:blankPrice()})
+}
 function scaled(event:Event){
   return Math.round((event.target as HTMLInputElement).valueAsNumber * 1e6)
 }
@@ -50,6 +57,7 @@ function copyModel(i:number) {
     </details>
     <details>
       <summary>渠道采购成本（{{ d.channels.length }}）</summary>
+      <SButton v-if="missing.length" type="button" size="sm" variant="outline" @click="addCosts">导入未定价的内部渠道（{{missing.length}}）</SButton>
       <p>按实际使用的渠道核算上游成本。这里的单价不改变客户的现金售价。</p>
       <datalist id="published-models"><option v-for="m in d.models" :key="m.name" :value="m.name" /></datalist>
       <details v-for="(item,i) in d.channels" :key="i" :open="item.added">

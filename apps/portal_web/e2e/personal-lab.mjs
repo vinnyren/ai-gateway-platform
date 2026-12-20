@@ -200,7 +200,7 @@ const main = async () => {
   for (const c of Object.values(start.config.channels)) {
     await expect(p.locator('summary').filter({ hasText: c.name })).toBeVisible()
   }
-  const procurement = p.locator('summary').filter({ hasText: /live-ark-1214/ })
+  const procurement = p.locator('summary').filter({ hasText: start.config.channels['ark-1214'].name })
   await procurement.click()
   await procurement.evaluate((el) => el.scrollIntoView({ block: 'center' }))
   await snap('price-book')
@@ -345,6 +345,7 @@ const main = async () => {
         reasoning * (r.rates?.reasoning ?? r.outputRate)
       expect(r.amount).toBe(Math.ceil(scaled / 1e6) + (r.fixed ?? 0))
       if (r.imported) await expect(detail).toContainText('迁移前回执')
+      else if (r.action === 'test') await expect(detail).toContainText('渠道直连试调')
       else await expect(detail).toContainText('路由版本 ' + r.routeVersion)
       await expect(detail).toContainText('¥' + (r.amount / 1e6).toFixed(6))
     }

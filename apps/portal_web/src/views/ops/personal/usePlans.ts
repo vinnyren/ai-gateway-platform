@@ -5,8 +5,10 @@ import { site } from '../../../site'
 import { useStaff } from '../../../staff/perms'
 import { persist, type Change, request, available, reason, type Config, type Receipt } from './api'
 
-type State = {
+export type State = {
   scope: {
+    experiment: boolean
+    projects: { id: string; name: string }[]
     department: string
     name: string
     project: string
@@ -24,9 +26,9 @@ export const paths = {
   catalog: (alias: string) => ({ path: '/admin/catalog', query: { model: 'exp/' + alias } }),
   route: (alias: string) => ({ path: '/admin/routing', query: { target: alias } }),
   play: (route: string) => ({ path: '/admin/gateway', query: { play: route } }),
-  usage: (alias: string, id?: string) => ({
+  usage: (channel: string, id?: string) => ({
     path: '/admin/insights',
-    query: { channel: 'live-' + alias, call: id }
+    query: { channel, call: id }
   })
 }
 
@@ -66,6 +68,7 @@ export function usePlans() {
       .filter(
         ([id, r]) =>
           r.enabled &&
+          c.channels[r.alias]?.mine &&
           available(c, r.alias) &&
           state.value?.scope.models.includes(id) &&
           state.value.scope.models.includes('exp/' + r.alias)
@@ -87,6 +90,18 @@ export function usePlans() {
     } finally {
       working.value = false
     }
+  }
+  async function mutate(fn: () => Promise<unknown>) {
+    return perform(async () => {
+      await fn()
+      await query.refetch()
+      await Promise.all(
+        ['channels', 'product-desk', 'model-listings', 'routing', 'dept-tokens'].map((key) =>
+          client.invalidateQueries({ queryKey: [key] })
+        )
+      )
+      return true
+    })
   }
   function save(data: Change, revision: number) {
     return perform(async () => {
@@ -144,6 +159,7 @@ export function usePlans() {
     usable,
     busy,
     save,
+    mutate,
     run,
     sync,
     error,

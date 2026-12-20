@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { channels, when, type Change, type Config } from './api'
+import { when, type Change, type Config } from './api'
 const props = defineProps<{ config: Config; alias: string; disabled: boolean; busy: boolean }>()
 const emit = defineEmits<{ save: [data: Change, revision: number] }>()
 const revision = props.config.revision
@@ -22,7 +22,7 @@ function submit() {
 </script>
 <template>
   <form class="grid gap-3 text-sm" @submit.prevent="submit">
-    <b>{{ source.model }} · {{ channels[source.provider] }}</b>
+    <b>{{ source.model }} · {{ source.provider }}</b>
     <p>
       {{
         source.checked ? '试调通过 · ' + when(source.checked) : '请先在渠道页完成真实试调'

@@ -10,11 +10,23 @@ describe('内部渠道与模型可用性', () => {
         for (const enabled of [false, true]) {
           const cfg: Config = {
             revision: 1,
+            connections: [],
             routes: {},
             priceVersion: 3,
             routeVersion: 2,
             channels: {
-              a: { id: 'id', name: 'live-a', ready: enabled, enabled, timeout: 90, rpm: 3, endpoint: 'fixed' }
+              a: {
+                connectionId: 'c',
+                credentialVersion: 1,
+                mine: true,
+                id: 'id',
+                name: 'live-a',
+                ready: enabled,
+                enabled,
+                timeout: 90,
+                rpm: 3,
+                endpoint: 'fixed'
+              }
             },
             models: {
               a: {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { channels, elapsed, money, reason, steps, when, type Receipt } from './api'
+import { elapsed, money, reason, steps, when, type Receipt } from './api'
 const props = defineProps<{ item: Receipt; manage: boolean; busy: boolean }>()
 defineEmits<{ sync: [] }>()
 function parts() {
@@ -21,10 +21,8 @@ function parts() {
       <b :class="item.error ? 'bad' : 'good'">{{ reason(item) }}</b>
     </div>
     <p class="hint">
-      {{ when(item.start) }}　{{ channels[item.provider] }} ·
-      {{ item.action === 'test' ? '渠道试调' : 'Playground' }} · {{ item.channel }} · 价目 v{{
-        item.priceVersion
-      }}
+      {{ when(item.start) }}　{{ item.provider }} · {{ item.action === 'test' ? '渠道试调' : 'Playground' }} ·
+      {{ item.channel }} · 价目 v{{ item.priceVersion }}
     </p>
     <code>{{ item.route }} → {{ item.model }} · {{ item.verified ? '上游版本匹配' : '版本未确认' }}</code>
 
@@ -56,6 +54,7 @@ function parts() {
       </div>
       <p class="hint">按本次调用冻结的渠道成本价核算，分项显示至小数后六位，合计一次向上取整到微元。</p>
       <p class="hint" v-if="item.imported">迁移前回执，按当时的参考单价在平台价目中复算。</p>
+      <p class="hint" v-else-if="item.action === 'test'">渠道直连试调 · 未经过业务路由</p>
       <p class="hint" v-else-if="item.routeVersion">
         路由版本 {{ item.routeVersion }} · 上架修订 {{ item.release }}
       </p>

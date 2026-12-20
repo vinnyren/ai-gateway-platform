@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ScopeEditor from './personal/ScopeEditor.vue'
 import { computed, ref, watch } from 'vue'
 import { useRoute, RouterLink } from 'vue-router'
 import { useQuery } from '@tanstack/vue-query'
@@ -250,7 +251,8 @@ async function verify() {
         <RouterLink class="text-primary" to="/admin/routing">路由设置 ↗</RouterLink>
       </div>
       <p>个人套餐 · 仅限本人编程使用。通过本机 OpenCode 发起真实请求，消耗个人额度。模型回复只在当前页面显示。</p>
-      <p v-if="planState" class="flex flex-wrap gap-2 items-center text-sm">
+      <ScopeEditor/>
+      <p v-if="planState?.scope.department" class="flex flex-wrap gap-2 items-center text-sm">
         <RouterLink v-if="can('department:read')" class="text-primary" :to="{path:'/admin/departments',query:{department:planState.scope.department}}">使用范围 · {{planState.scope.name}} ↗</RouterLink>
         <span v-else>使用范围 · {{planState.scope.name}}</span>
         <span>{{planState.scope.project}} / {{planState.scope.employee}} / {{planState.scope.token}} · {{planState.scope.environment}}</span>

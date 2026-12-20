@@ -1,0 +1,45 @@
+.personal-fields {
+  display: grid;
+  gap: 14px;
+  font-size: 14px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.personal-fields label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+.personal-fields input:not([type='checkbox']),
+.personal-fields select {
+  border: 1px solid hsl(var(--input));
+  border-radius: 7px;
+  padding: 8px 10px;
+  background: hsl(var(--card));
+  min-width: 0;
+  width: 100%;
+  font-size: 14px;
+}
+.personal-fields label.check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.personal-fields p {
+  color: hsl(var(--muted-foreground));
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.personal-fields [role='alert'] {
+  color: hsl(var(--destructive));
+}
+.personal-fields .pair {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@media (max-width: 480px) {
+  .personal-fields .pair {
+    grid-template-columns: 1fr;
+  }
+}

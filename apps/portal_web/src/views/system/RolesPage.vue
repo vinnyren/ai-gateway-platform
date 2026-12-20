@@ -18,7 +18,13 @@ type DataScope = Schemas['DataScope']
 
 const queryClient = useQueryClient()
 const { can, me } = useStaff()
-const granted = computed(() => new Set(me.data.value?.global_permissions ?? []))
+const granted = computed(() => {
+  const rights = new Set(me.data.value?.global_permissions ?? [])
+  if (rights.has('channel:manage_experiment') && rights.has('staff_role:manage') && me.data.value?.global_permissions?.includes('personal_plan:delegate')) {
+    for (const key of ['read','manage','invoke']) rights.add('personal_plan:' + key)
+  }
+  return rights
+})
 const scopes: Record<DataScope, string> = {
   all: '全部范围包含所有部门。只有这个范围可以选择标有「仅全局」的功能。',
   department: '仅本部门。成员调岗后，部门功能随新的员工归属调整。未关联在职员工时，这些功能不生效。',
@@ -237,7 +243,7 @@ const columns = [
           <SAlert v-if="scopeConflict" color="warning" description="请取消所有标有「仅全局」的勾选项，或将数据范围切换为全部。" />
           <SAlert v-if="missingRead" color="warning" description="提交及复核治理凭证须同时勾选查看跨部门对账与留存。" />
           <div class="text-sm font-medium">功能点（已选 {{ form.permissions.size }} 项）</div>
-          <p class="text-xs text-muted-foreground">勾选分组只会选中有权授予的功能。灰色项表示你未在全局持有或系统禁止转授。保存会立即影响已分配该角色的账号。标「部门」的功能点受数据范围约束。标「仅全局」的功能点必须选择全部范围。其余平台权限始终全局生效。</p>
+          <p class="text-xs text-muted-foreground">勾选分组只会选中有权授予的功能。内部实验与角色管理员可向他人分配个人套餐权限。不能给本人授权。保存会立即影响已分配该角色的账号。标「部门」的功能点受数据范围约束。标「仅全局」的功能点必须选择全部范围。其余平台权限始终全局生效。</p>
           <div v-for="g in groups" :key="g.key" class="rounded border p-3">
             <SCheckbox
               :model-value="groupState(g.points)"

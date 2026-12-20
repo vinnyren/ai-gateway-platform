@@ -1,23 +1,30 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { available, channels, type Routing } from './api'
+import { useStaff } from '../../../staff/perms'
+import { available, type Routing } from './api'
 import { usePlans, paths } from './usePlans'
 
 const { config, manage, busy, save, error, message, invoke } = usePlans()
+const { can } = useStaff()
 const route = useRoute()
 const props = defineProps<{ routes?: Record<string, Routing> | null }>()
 const editing = ref('')
 const draft = ref({ alias: '', enabled: false, revision: 0 })
 function edit(id: string) {
   const c = config.value!
-  draft.value = { ...c.routes[id], revision: c.revision }
+  draft.value = { ...(c.routes[id] ?? { alias: id.slice(4), enabled: true }), revision: c.revision }
   editing.value = id
   message.value = ''
 }
 const first = computed(() => (route.query.target ? 'exp/' + route.query.target : ''))
 const bindings = computed(() =>
-  Object.entries(props.routes ?? {}).sort(([a], [b]) => Number(b === first.value) - Number(a === first.value))
+  Object.entries({
+    ...Object.fromEntries(
+      Object.keys(config.value?.models ?? {}).map((alias) => ['exp/' + alias, { alias, enabled: false }])
+    ),
+    ...props.routes
+  }).sort(([a], [b]) => Number(b === first.value) - Number(a === first.value))
 )
 watch(first, () => (editing.value = ''))
 async function submit() {
@@ -34,7 +41,10 @@ async function submit() {
     <p class="text-muted-foreground">
       单一目标，保存后立即生效。停用渠道或下架模型会阻止调用。失败不重试，不使用下方全局故障切换。
     </p>
-    <div class="overflow-x-auto">
+    <p v-if="!bindings.length">
+      <RouterLink class="text-primary" to="/admin/catalog">添加模型并内部上架</RouterLink> 后可在此创建路由。
+    </p>
+    <div v-else class="overflow-x-auto">
       <table class="w-full text-left">
         <thead>
           <tr>
@@ -51,11 +61,27 @@ async function submit() {
               <code>{{ id }}</code>
             </td>
             <td>{{ config.models[r.alias].model }}</td>
-            <td>{{ channels[config.models[r.alias].provider] }}</td>
-            <td>{{ !r.enabled ? '已停用' : !available(config, r.alias) ? '目标不可用' : '已启用' }}</td>
+            <td>{{ config.models[r.alias].provider }}</td>
+            <td>
+              {{
+                !props.routes?.[id]
+                  ? '未创建'
+                  : !r.enabled
+                    ? '已停用'
+                    : !available(config, r.alias)
+                      ? '目标不可用'
+                      : '已启用'
+              }}
+            </td>
             <td>
               <div class="flex gap-3 items-center">
-                <SButton v-if="manage" variant="outline" size="sm" @click="edit(id)">编辑路由</SButton>
+                <SButton
+                  v-if="manage && can('integration:manage') && config.channels[id.slice(4)].mine"
+                  variant="outline"
+                  size="sm"
+                  @click="edit(id)"
+                  >{{ props.routes?.[id] ? '编辑路由' : '创建路由' }}</SButton
+                >
                 <RouterLink
                   v-if="invoke && r.enabled && available(config, r.alias)"
                   class="text-primary"
@@ -87,9 +113,9 @@ async function submit() {
               v-for="(m, key) in config.models"
               :key="key"
               :value="key"
-              :disabled="!available(config, key)"
+              :disabled="!config.channels[key].mine || !available(config, key)"
             >
-              {{ m.model }} · {{ channels[m.provider] }}{{ available(config, key) ? '' : ' · 不可用' }}
+              {{ m.model }} · {{ m.provider }}{{ available(config, key) ? '' : ' · 不可用' }}
             </option>
           </select></label
         >

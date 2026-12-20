@@ -269,6 +269,7 @@ const activeEmployees = computed(() => (employees.data.value ?? []).filter(e => 
           :action="addEmployee"
           @open="subject = ''; displayName = ''"
         >
+          <SButton type="button" variant="outline" size="sm" @click="subject=me.data.value?.subject??''">填入本人账号 ID</SButton>
           <label class="flex flex-col gap-1 text-sm">账号 ID<SInput v-model="subject" :maxlength="255" /></label>
           <label class="flex flex-col gap-1 text-sm">姓名<SInput v-model="displayName" :maxlength="100" /></label>
         </ActionDialog>

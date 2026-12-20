@@ -23,8 +23,9 @@ const router=useRouter()
 const focus=ref(typeof pageRoute.query.call==='string'?pageRoute.query.call:'')
 const receipt=computed(()=>records.value.find(r=>r.id===focus.value))
 const indexed=computed(()=>new Map(records.value.filter(r=>r.callRef).map(r=>[r.callRef!,r])))
-const titleOf=(id:string)=>config.value?.models[id.replace(/^live-/,'')]?.model
+const aliasOf=(id:string)=>Object.entries(config.value?.channels??{}).find(([,c])=>c.name===id)?.[0]
 
+const titleOf=(id:string)=>config.value?.models[aliasOf(id)??'']?.model
 const permitted = computed(() => can('observability:read'))
 const dayMs = 86_400_000
 const shift = (day: string, n: number) => new Date(Date.parse(day) + dayMs * n).toISOString().slice(0, 10)
@@ -34,7 +35,7 @@ function defaults() {
 }
 const { day, metric: initialMetric } = useRoute().query
 const draft = ref(defaults())
-if (typeof pageRoute.query.channel==='string' && pageRoute.query.channel.startsWith('live-')){
+if (typeof pageRoute.query.channel==='string'){
  draft.value.channel_id=pageRoute.query.channel
  draft.value.personal=true
  draft.value.start=shift(draft.value.last,-13)
@@ -58,7 +59,7 @@ watch(() => pageRoute.query.call, id => {
   focus.value = typeof id === 'string' ? id : ''
 })
 watch(() => pageRoute.query.channel, channel => {
-  if (typeof channel === 'string' && channel.startsWith('live-')) {
+  if (typeof channel === 'string') {
     const range = defaults()
     draft.value = { ...range, personal:true, channel_id:channel, start:shift(range.last,-13) }
     search()
@@ -111,11 +112,11 @@ const scope=computed(()=>draft.value.personal?(draft.value.channel_id||'personal
 const filteredCalls=computed(()=>records.value.filter(row=>{
  const f=applied.value
  const date=new Date((row.end??row.start)/1e6+8*3600*1000).toISOString().slice(0,10)
- return date>=f.start&&date<=f.last&&(!f.model||row.route===f.model)&&(!f.channel_id||'live-'+row.alias===f.channel_id)
+ return date>=f.start&&date<=f.last&&(!f.model||row.route===f.model)&&(!f.channel_id||row.channel===f.channel_id)
 }))
 function setScope(event:Event){
  const value=(event.target as HTMLSelectElement).value
- draft.value={...draft.value,personal:value!=='all',model:'',channel_id:value.startsWith('live-')?value:''}
+ draft.value={...draft.value,personal:value!=='all',model:'',channel_id:value!=='all'&&value!=='personal'?value:''}
  search()
 }
 function reset() {
@@ -198,7 +199,7 @@ function selectDay(day: string) {
         <select :value="scope" class="border rounded bg-card p-2" @change="setScope">
           <option value="all">全部用量（含演示）</option>
           <option value="personal">个人套餐 · 全部模型</option>
-          <option v-for="(m,alias) in config.models" :key="alias" :value="'live-'+alias">{{m.model}}</option>
+          <option v-for="(m,alias) in config.models" :key="alias" :value="config.channels[alias].name">{{m.model}}</option>
         </select>
       </label>
       <label>逐笔核算

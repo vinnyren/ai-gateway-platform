@@ -1,7 +1,17 @@
 import { accessToken } from '../../../auth'
 
-export const channels: Record<string, string> = { ARK: '火山 Coding Plan', QF: '千帆 Token Plan' }
+export type Connection = {
+  id: string
+  name: string
+  endpoint: string
+  expires: string | null
+  revision: number
+  mine: boolean
+}
 export type Channel = {
+  connectionId: string
+  credentialVersion: number
+  mine: boolean
   id: string
   name: string
   ready: boolean
@@ -25,6 +35,7 @@ export type Listing = {
 }
 export type Routing = { alias: string; enabled: boolean }
 export type Config = {
+  connections: Connection[]
   revision: number
   priceVersion: number
   routeVersion: number
@@ -136,7 +147,7 @@ export function persist(config: Config, data: Change, revision: number) {
   }
   return send('/routing/internal', 'PUT', { ...data, revision }, headers)
 }
-async function send<T>(
+export async function send<T>(
   path: string,
   method: string,
   data?: object,

@@ -148,7 +148,7 @@ function upload(){
             </select>
           </label>
           <template v-if="receipt">
-            <RouterLink :to="paths.usage(receipt.alias,receipt.id)">用量与计费明细</RouterLink>
+            <RouterLink :to="paths.usage(receipt.channel,receipt.id)">用量与计费明细</RouterLink>
             <RouterLink :to="'/admin/lens?trace='+(activeTrace===receipt.id?receipt.link:receipt.id)">{{activeTrace===receipt.id?'网关请求':'完整链路'}}</RouterLink>
           </template>
         </div>

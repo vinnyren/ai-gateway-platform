@@ -6,7 +6,7 @@ import { useOrg } from '../../composables/org'
 import { estimate } from '../../estimate'
 import { formatMicros } from '../../format'
 import {usePlans,paths} from '../ops/personal/usePlans'
-import {channels,reason,money,elapsed,type Receipt} from '../ops/personal/api'
+import {reason,money,elapsed,type Receipt} from '../ops/personal/api'
 import { chatBody, issueFor, readChat, retryDelay, type Params } from '../../playground'
 
 type Model = Schemas['MarketplaceModelOut']
@@ -184,7 +184,7 @@ async function copyId(id: string) {
             <option v-for="o in options" :key="o.id" :value="o.id">{{o.title}} · {{o.id}}</option>
           </select></label>
           <div v-if="target && config" class="rounded bg-muted p-3 break-all">
-            <b>{{channels[target.provider]}}</b>
+            <b>{{target.provider}}</b>
             <p>{{target.model}}</p>
             <p>渠道 {{config.channels[target.alias].name}} · 价目 v{{config.priceVersion}}</p><p>输出上限 {{target.limit}} Token · 超时 {{config.channels[target.alias].timeout}} 秒</p>
           </div>
@@ -246,7 +246,7 @@ async function copyId(id: string) {
         <p>输入 {{receipt.prompt??'—'}} / 输出 {{receipt.completion??'—'}} Token · {{elapsed(receipt)}}</p>
         <p>内部估算 {{money(receipt.amount)}} · 客户扣款 ¥0.00</p>
         <div class="flex flex-wrap gap-4 text-primary">
-          <RouterLink :to="paths.usage(receipt.alias,receipt.id)">用量与计费明细</RouterLink>
+          <RouterLink :to="paths.usage(receipt.channel,receipt.id)">用量与计费明细</RouterLink>
           <RouterLink v-if="receipt.link" :to="'/admin/lens?trace='+receipt.id">完整链路</RouterLink>
         </div>
       </template>
