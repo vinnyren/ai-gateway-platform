@@ -139,6 +139,7 @@ class Settings(BaseSettings):
     # 通知邮件（方案 5.9、5.14）：出账、逾期停用、违规冻结时发给组织管理员的已验证邮箱。
     # smtp_host 为空表示不发邮件（站内信照写，邮件记为 skipped）。
     # smtp_security：ssl（465 隐式 TLS）、starttls（587）或 none（仅限集群内中继）
+    duty_mailboxes: dict[str, str] = {}  # 排班登记名 → SMTP 收件地址，地址不下发前端
     smtp_host: str = ""
     smtp_port: int = 465
     smtp_security: str = "ssl"

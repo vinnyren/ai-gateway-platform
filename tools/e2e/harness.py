@@ -688,6 +688,10 @@ async def main() -> int:
                     }
                 return {"ready": True}
 
+            if os.getenv("E2E_DELIVERY") == "1":
+                from delivery_fixtures import mount_delivery_fixture
+
+                mount_delivery_fixture(app)
             mount_release_upstream(app, fake)
             mount_staff_fixtures(app, idp.headers)
             mount_catalog_fixture(app, idp.headers)

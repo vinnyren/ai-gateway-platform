@@ -1,4 +1,4 @@
-"""组织管理员核对用量、阈值和本地接收记录。"""
+"""组织管理员核对用量、阈值、站内已读与各渠道投递结果。"""
 
 from datetime import UTC, datetime
 from uuid import UUID
@@ -29,6 +29,13 @@ class NoticeReceipt(BaseModel):
     local_media: list[str]
     email: str | None
     sms: str | None
+    email_attempts: int | None
+    sms_attempts: int | None
+    email_retry: datetime | None
+    sms_retry: datetime | None
+    webhook: str | None
+    webhook_attempts: int | None
+    http_status: int | None
     readers: int
     audience: int
     token_id: UUID | None
@@ -52,8 +59,16 @@ async def risk_board(org_id: UUID, request: Request, session: SessionDep) -> Ris
     )
     rows = await session.execute(
         text("""
-        SELECT n.id,n.title,n.created_at,e.status AS email,s.status AS sms,
+        SELECT n.id,n.title,n.created_at,e.status AS email,
+               CASE WHEN s.status='sent' AND s.config_id='memory' THEN 'simulated'
+                    ELSE s.status END AS sms,
                r.token_id,r.observed_at,
+               e.attempts AS email_attempts,s.attempts AS sms_attempts,
+               CASE WHEN e.status='pending' THEN e.next_attempt_at END AS email_retry,
+               CASE WHEN s.status='pending' THEN s.next_attempt_at END AS sms_retry,
+               coalesce(c.status,b.status) AS webhook,
+               coalesce(c.attempts,b.attempts) AS webhook_attempts,
+               coalesce(c.http_status,b.http_status) AS http_status,
                ARRAY(SELECT medium FROM local_notification_receipt l
                      WHERE l.notification_id=n.id ORDER BY medium) AS local_media,
                cnt.readers,cnt.audience
@@ -62,6 +77,8 @@ async def risk_board(org_id: UUID, request: Request, session: SessionDep) -> Ris
         LEFT JOIN email_message e ON e.notification_id=n.id
         LEFT JOIN sms_message s ON s.notification_id=n.id
         LEFT JOIN risk_event r ON r.notification_id=n.id
+        LEFT JOIN risk_callback c ON c.id=n.id
+        LEFT JOIN billing_delivery b ON b.id=n.id AND b.org=:org
         CROSS JOIN LATERAL (
             SELECT count(*) AS audience,
                    count(*) FILTER (WHERE notifications_read_at>=n.created_at) AS readers
@@ -89,13 +106,18 @@ async def update_risk(
     if org.credit_limit_micros and body.wallet_micros is not None:
         raise HTTPException(422, "授信组织按授信额度计算，请清空钱包基准")
     params = body.model_dump()
+    if "external_media" not in body.model_fields_set:
+        # 旧客户端只编辑测试收件箱，不得覆盖已关闭的外发偏好。
+        params["external_media"] = old.external_media
     await session.execute(
         text("""
-        INSERT INTO risk_rule(org,warning,urgent,critical,wallet_micros,burst,days,media,revision)
-        VALUES(:org,:warning,:urgent,:critical,:wallet_micros,:burst,:days,:media,1)
+        INSERT INTO risk_rule(org,warning,urgent,critical,wallet_micros,burst,days,
+                              media,external_media,revision)
+        VALUES(:org,:warning,:urgent,:critical,:wallet_micros,:burst,:days,:media,:external_media,1)
         ON CONFLICT(org) DO UPDATE SET warning=excluded.warning,urgent=excluded.urgent,
         critical=excluded.critical,wallet_micros=excluded.wallet_micros,burst=excluded.burst,
-        days=excluded.days,media=excluded.media,revision=risk_rule.revision+1
+        days=excluded.days,media=excluded.media,external_media=excluded.external_media,
+        revision=risk_rule.revision+1
     """),
         {"org": org_id, **params},
     )

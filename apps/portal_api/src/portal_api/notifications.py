@@ -103,24 +103,31 @@ def render(kind: str, values: dict[str, str]) -> tuple[str, str]:
 
 
 async def notify(
-    session: AsyncSession, org: CustomerOrg, kind: str, values: dict[str, str]
+    session: AsyncSession,
+    org: CustomerOrg,
+    kind: str,
+    values: dict[str, str],
+    *,
+    by_email: bool = True,
+    by_sms: bool = True,
 ) -> CustomerNotification:
     """在调用方的事务里写站内信、通知邮件与短信发件箱。"""
     title, body = render(kind, {"org": org.name, **values})
     notification = CustomerNotification(customer_org_id=org.id, kind=kind, title=title, body=body)
     session.add(notification)
     await session.flush()
-    session.add(
-        EmailMessage(
-            customer_org_id=org.id,
-            notification_id=notification.id,
-            kind=kind,
-            recipients_masked=[],
-            status=EmailStatus.PENDING.value,
-            attempts=0,
+    if by_email:
+        session.add(
+            EmailMessage(
+                customer_org_id=org.id,
+                notification_id=notification.id,
+                kind=kind,
+                recipients_masked=[],
+                status=EmailStatus.PENDING.value,
+                attempts=0,
+            )
         )
-    )
-    message = await sms.notify(session, org, kind, values)
+    message = await sms.notify(session, org, kind, values) if by_sms else None
     if message is not None:
         message.notification_id = notification.id
     await session.flush()
@@ -200,7 +207,7 @@ class SmtpMailer:
         message = MimeMessage()
         message["From"] = Address(display_name=s.brand_name, addr_spec=s.smtp_from)
         message["To"] = ", ".join(to)
-        message["Subject"] = subject
+        message["Subject"] = " ".join(subject.splitlines())
         message.set_content(body)
         return message
 
@@ -249,7 +256,13 @@ def compose(settings: Settings, notification: CustomerNotification) -> tuple[str
     subject = f"[{settings.brand_name}] {notification.title}"
     lines = [notification.body, ""]
     if settings.console_url:
-        lines.append(f"登录控制台查看：{settings.console_url.rstrip('/')}/console")
+        # 只使用固定的站内路径，接收人仍须登录并通过页面与接口授权。
+        target = {
+            "billing_digest": "/admin/my/billing",
+            "budget_threshold": "/admin/my/billing",
+            "usage_risk": "/admin/my/notifications",
+        }.get(notification.kind, "/console")
+        lines.append(f"登录控制台查看：{settings.console_url.rstrip('/')}{target}")
     lines.append(f"此邮件由 {settings.brand_name} 系统自动发送，请勿直接回复。")
     return subject, "\n".join(lines)
 

@@ -232,7 +232,8 @@ async def announce_signer() -> None:
             try:
                 await _shared_client().set(READY_KEY, "1", ex=90)
                 queued = await dispatch_digest()
-                if await dispatch_portal_event() or queued:
+                risk = await dispatch_digest(risk=True)
+                if await dispatch_portal_event() or queued or risk:
                     continue
             except Exception:
                 _logger.warning("customer webhook status unavailable")
@@ -325,13 +326,15 @@ async def dispatch_portal_event() -> bool:
     return True
 
 
-async def dispatch_digest() -> bool:
+async def dispatch_digest(*, risk: bool = False) -> bool:
     client = _shared_client()
     now = int(time.time() * 1000)
-    data = await client.eval(_CLAIM, 1, digest.PENDING, now, now + 60000)
+    queue = digest.RISK_PENDING if risk else digest.PENDING
+    data = await client.eval(_CLAIM, 1, queue, now, now + 60000)
     if not data:
         return False
-    event = digest.DigestEvent.model_validate_json(data)
+    model = digest.RiskEvent if risk else digest.DigestEvent
+    event = model.model_validate_json(data)
     key = digest.RECEIPT + str(event.id)
     result = digest.DigestResult()
     if event.expires <= datetime.now(UTC):
@@ -342,6 +345,6 @@ async def dispatch_digest() -> bool:
             return False
     async with client.pipeline() as pipe:
         pipe.set(key, result.model_dump_json(), ex=10 * 86400, nx=True)
-        pipe.zrem(digest.PENDING, data)
+        pipe.zrem(queue, data)
         await pipe.execute()
     return True

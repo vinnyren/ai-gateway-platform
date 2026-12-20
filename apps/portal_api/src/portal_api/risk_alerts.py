@@ -11,7 +11,7 @@ from redis.exceptions import RedisError
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from gw_contracts import valkey
+from gw_contracts import digest, valkey
 from gw_domain.ledger import Balances
 from gw_domain.plans import BILLING_TZ
 from portal_api import notifications, sms
@@ -29,13 +29,16 @@ class RiskRule(BaseModel, extra="forbid"):
     burst: int = Field(1000, ge=1, le=10000000)
     days: int = Field(7, ge=1, le=90)
     media: list[Literal["邮件", "短信", "Webhook"]] = Field(default_factory=list, max_length=3)
+    external_media: list[Literal["邮件", "短信", "Webhook"]] = Field(
+        default=["邮件", "短信"], max_length=3
+    )
     revision: int = Field(0, ge=0)
 
     @model_validator(mode="after")
     def check_levels(self) -> Self:
         if not self.warning < self.urgent < self.critical:
             raise ValueError("阈值必须从小到大排列")
-        if len(set(self.media)) != len(self.media):
+        if any(len(set(items)) != len(items) for items in (self.media, self.external_media)):
             raise ValueError("渠道重复")
         return self
 
@@ -45,7 +48,7 @@ async def rule(session: AsyncSession, org: UUID) -> RiskRule:
         (
             await session.execute(
                 text("""
-        SELECT warning,urgent,critical,wallet_micros,burst,days,media,revision
+        SELECT warning,urgent,critical,wallet_micros,burst,days,media,external_media,revision
         FROM risk_rule WHERE org=:org"""),
                 {"org": org},
             )
@@ -328,6 +331,8 @@ async def scan_locked(
             org,
             "usage_risk",
             {"subject": label, "level": level, "detail": row.detail + "。" + hint},
+            by_email="邮件" in config.external_media,
+            by_sms="短信" in config.external_media,
         )
         await session.execute(
             text("""
@@ -342,6 +347,19 @@ async def scan_locked(
                 "at": now,
             },
         )
+        if "Webhook" in config.external_media:
+            hook = digest.RiskEvent(
+                id=event.id,
+                org=org.id,
+                level=level,
+                recovered=not row.stage,
+                observed_at=now,
+                expires=now + timedelta(days=7),
+            )
+            await session.execute(
+                text("INSERT INTO risk_callback(id,hook) VALUES(:id,CAST(:hook AS jsonb))"),
+                {"id": event.id, "hook": hook.model_dump_json()},
+            )
         if row.webhook:
             await session.execute(
                 text("""

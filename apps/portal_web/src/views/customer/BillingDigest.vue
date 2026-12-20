@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { api, download, errorText, unwrap, type Schemas } from '../../api/client'
 import { formatMicros, formatTime } from '../../format'
+import DeliveryReceipt from './DeliveryReceipt.vue'
 
 const props = defineProps<{ orgId:string; bills?:Schemas['StatementOut'][] }>()
 const params = computed(() => ({path:{org_id:props.orgId}}))
@@ -22,7 +23,6 @@ const ordered=computed(()=>[...thresholds.value].sort((a,b)=>a-b))
 const changed=computed(()=>board.value && (selected.value!==board.value.frequency||
   byEmail.value!==board.value.by_email||byWebhook.value!==board.value.by_webhook||
   ordered.value.join(',')!==board.value.thresholds.join(',')))
-const status:Record<string,string>={sent:'已发送',delivered:'已送达',skipped:'未配置或无收件人',pending:'等待投递',failed:'投递失败',expired:'已过期'}
 const bill = ref('')
 const error = ref('')
 const notice = ref('')
@@ -87,11 +87,13 @@ async function file(job:Schemas['BillJob']) {
         <summary>最近投递记录 · {{board.deliveries.length}}</summary>
         <SButton variant="outline" size="sm" :loading="info.isFetching.value" @click="info.refetch()">刷新投递状态</SButton>
         <p v-if="!board.deliveries.length">暂无记录，定时任务生成订阅摘要或预算提醒后可在此查看。</p>
-        <p v-for="(item,i) in board.deliveries" :key="i">
-          {{formatTime(item.at)}} · {{item.title}} · 站内已发送
-          <span v-if="item.email"> · 邮件{{status[item.email]}}</span>
-          <span v-if="item.webhook"> · 回调{{status[item.webhook]}}</span>
-        </p>
+        <p v-else>邮件受理后请到邮箱核实。回调结果在下一轮通知任务中更新。投递失败时请联系平台检查配置，账单金额不受影响。</p>
+        <article v-for="(item,i) in board.deliveries" :key="i" class="py-2 border-t">
+          <strong>{{item.title}}</strong> · {{formatTime(item.at)}} · 站内已发送
+          <p v-if="item.period">{{item.period}}</p>
+          <p v-if="item.email"><DeliveryReceipt channel="邮件" :status="item.email" :attempts="item.email_attempts" :retry="item.email_retry" /></p>
+          <p v-if="item.webhook"><DeliveryReceipt channel="回调" :status="item.webhook" :attempts="item.webhook_attempts" :http="item.http_status" /></p>
+        </article>
       </details>
       <p v-if="board.cap_micros">本期组织预算已用 {{formatMicros(board.used_micros)}} / {{formatMicros(board.cap_micros)}}，{{ formatTime(board.reset_at) }} 重置。</p>
       <p v-else>尚未设置组织预算，仅显示日均消费。</p>

@@ -39,6 +39,11 @@ class BillingDelivery(BaseModel):
     at: datetime
     email: str | None
     webhook: str | None
+    period: str | None
+    email_attempts: int | None
+    email_retry: datetime | None
+    webhook_attempts: int
+    http_status: int | None
 
 
 class UsageEstimate(BaseModel):
@@ -160,7 +165,10 @@ async def read_digest(
     )
     recent = await session.execute(
         text("""
-        SELECT n.title,d.created_at AS at,d.status AS webhook,e.status AS email
+        SELECT n.title,d.created_at AS at,d.status AS webhook,e.status AS email,
+               CASE WHEN d.kind='billing_digest' THEN d.period END AS period,
+               e.attempts AS email_attempts,d.attempts AS webhook_attempts,d.http_status,
+               CASE WHEN e.status='pending' THEN e.next_attempt_at END AS email_retry
         FROM billing_delivery d JOIN customer_notification n ON n.id=d.id
         LEFT JOIN email_message e ON e.notification_id=d.id AND e.customer_org_id=d.org
         WHERE d.org=:org ORDER BY d.created_at DESC LIMIT 20

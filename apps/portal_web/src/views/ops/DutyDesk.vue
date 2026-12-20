@@ -18,9 +18,22 @@ const current = computed(() => board.data.value?.shifts.find(s => Date.parse(s.s
 const selected = ref('')
 const media = ['IM', '邮件', '电话', 'Webhook']
 const draft = reactive<Omit<Schemas['DutyEdit'], 'note'>>({
-  primary_name: '', backup_name: '', starts_at: '', ends_at: '', media: ['IM', '邮件']
+  primary_name: '', backup_name: '', starts_at: '', ends_at: '', send_mail:false, media: ['IM', '邮件']
 })
+const mailNames = computed(() => board.data.value?.mail_names ?? [])
+const ready = computed(() => !!draft.primary_name && !!draft.backup_name &&
+  draft.primary_name !== draft.backup_name && draft.media.length > 0 && draft.starts_at < draft.ends_at &&
+  (!draft.send_mail || (draft.media.includes('邮件') && mailNames.value.includes(draft.primary_name)
+    && mailNames.value.includes(draft.backup_name))))
+const mailStatus:Record<string,string> = {pending:'等待投递',sent:'SMTP 已接收',failed:'投递失败',skipped:'已跳过'}
+async function resend(receipt_id:number,note:string) {
+  await unwrap(api.POST('/api/v1/operations/duty/receipts/{receipt_id}/retry',{
+    params: {path: {receipt_id}}, body: {note}
+  }))
+  await board.refetch()
+}
 function prepare() {
+  draft.send_mail = false
   const now = Date.now() + 8 * 3600000
   draft.starts_at = new Date(now).toISOString().slice(0,16)
   draft.ends_at = new Date(now + 8 * 3600000).toISOString().slice(0,16)
@@ -68,19 +81,23 @@ const visible = computed(() => board.data.value?.receipts.filter(r => !selected.
             <SButton size="sm" variant="outline" :loading="board.isFetching.value" @click="refresh">刷新回执</SButton>
             <template v-if="writable">
               <ActionDialog label="安排值班" description="日期按北京时间填写。相邻班次可以首尾相接。"
-                :action="save" @open="prepare" :ready="!!draft.primary_name.trim() && !!draft.backup_name.trim() && draft.media.length > 0 && draft.starts_at < draft.ends_at">
+                :action="save" @open="prepare" :ready="ready">
                 <div class="alert-fields">
-                  <label>主班姓名<input v-model.trim="draft.primary_name" maxlength="60" required /></label>
-                  <label>备班姓名<input v-model.trim="draft.backup_name" maxlength="60" required /></label>
+                  <label>主班姓名<input v-model.trim="draft.primary_name" list="duty-names" maxlength="60" required /></label>
+                  <label>备班姓名<input v-model.trim="draft.backup_name" list="duty-names" maxlength="60" required /></label>
+                  <datalist id="duty-names"><option v-for="n in mailNames" :key="n" :value="n" /></datalist>
                   <label class="wide">班次开始<input v-model="draft.starts_at" type="datetime-local" required /></label>
                   <label class="wide">班次结束<input v-model="draft.ends_at" type="datetime-local" required /></label>
                   <fieldset class="wide choices">
                     <legend>本地接收渠道</legend>
                     <label v-for="m in media" :key="m"><input type="checkbox" v-model="draft.media" :value="m" />{{ m }}</label>
                   </fieldset>
+                  <label class="wide"><input type="checkbox" v-model="draft.send_mail" :disabled="mailNames.length < 2" />向登记邮箱投递告警和演练邮件</label>
+                  <p class="wide" v-if="mailNames.length < 2">请先由部署人员登记至少两名值班人的邮箱。</p>
+                  <p class="wide" v-else-if="draft.send_mail">勾选邮件，并从登记名单中选择不同的主备值班人。{{mailNames.join('、')}}</p>
                 </div>
               </ActionDialog>
-              <ActionDialog label="演练投递" description="向当前班次发送本地 P1 测试消息。无排班时投至公共值班箱。" :action="drill" />
+              <ActionDialog label="演练投递" description="向当前主备班发送 P1 测试消息。启用值班邮件的班次也会向登记邮箱投递。无排班时仅投至公共值班箱。" :action="drill" />
             </template>
           </div>
         </div>
@@ -88,7 +105,7 @@ const visible = computed(() => board.data.value?.receipts.filter(r => !selected.
         <div>
           <article v-for="s in board.data.value.shifts" :key="s.id">
             <div>
-              <strong>{{ s.primary_name }} / {{ s.backup_name }}</strong> · {{ s.media.join('、') }}
+              <strong>{{ s.primary_name }} / {{ s.backup_name }}</strong> · {{ s.media.join('、') }}{{s.send_mail ? ' · 已启用值班邮件' : ' · 仅本地'}}
               <p class="help">{{ formatTime(s.starts_at) }} 至 {{ formatTime(s.ends_at) }}</p>
             </div>
             <ActionDialog v-if="writable" label="取消班次" color="warning"
@@ -97,20 +114,29 @@ const visible = computed(() => board.data.value?.receipts.filter(r => !selected.
           </article>
         </div>
         <div class="bar">
-          <strong>本地接收回执 · 最近 100 条</strong>
+          <strong>投递与核验 · 最近 100 条</strong>
           <select aria-label="回执等级" v-model="selected">
             <option value="">全部等级</option><option>P1</option><option>P2</option><option>P3</option>
           </select>
         </div>
-        <p class="help">核验表示运营人员已检查本地收件记录。演练不拨号、不外发，也不证明外部服务商已送达。</p>
+        <p class="help">本地接收表示已写入值班箱。SMTP 接收表示邮件服务器已受理，核验由值班人员手动完成。电话、IM 和 Webhook 仅在本地演练。</p>
         <p v-if="!visible.length">暂无匹配记录。可通过演练核对主备收件人。</p>
         <div>
           <article v-for="r in visible" :key="r.id">
             <div>
               <strong :class="{risk:r.level==='P1'}">{{ r.level }} · {{ r.label }}</strong> · {{ r.summary }}
               <p>{{ r.recipient }} · {{ r.medium }} · 本地已接收</p>
+              <p v-if="r.mail_status">
+                邮件{{ mailStatus[r.mail_status] }} · 尝试 {{ r.attempts }} 次
+                <span v-if="r.mail_error"> · {{ r.mail_error }}</span>
+                <span v-if="r.attempts && r.next_attempt_at"> · 下次重试 {{formatTime(r.next_attempt_at)}}</span>
+                <span v-if="r.sent_at"> · {{formatTime(r.sent_at)}}</span>
+              </p>
               <small>#{{r.id}} · {{ formatTime(r.received_at) }}</small>
             </div>
+            <ActionDialog v-if="writable && r.shift_id === current?.id && (r.mail_status==='failed' || r.mail_status==='skipped') && mailNames.includes(r.recipient)"
+              label="补发邮件" :description="'请先排除故障。将为 '+r.recipient+' 重新排队，不改变核验记录。'"
+              :action="(note:string) => resend(r.id,note)" />
             <span v-if="r.confirmed_at">{{ r.confirmed_by }} 已核验 · {{ formatTime(r.confirmed_at) }}</span>
             <ActionDialog v-else-if="writable" label="核验回执" :description="r.recipient + ' · ' + r.medium"
               :action="(note:string) => confirm(r.id,note)" />

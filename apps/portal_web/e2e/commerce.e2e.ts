@@ -105,7 +105,7 @@ test('点点套餐货架从限次试用、转正式到按剩余额度退订',asy
 })
 
 test('站内月账单订阅保存、预测与七日导出',async({page,request})=>{
-  const {tag}=await seed(request,'statement')
+  const {tag,org}=await seed(request,'statement')
   await customer(page,tag)
   const panel=page.getByRole('region',{name:'账单订阅与预算预测'})
   await panel.getByLabel('站内订阅频率').selectOption('monthly')
@@ -121,11 +121,27 @@ test('站内月账单订阅保存、预测与七日导出',async({page,request})
   await expect(panel.getByLabel('达到 100%')).toBeChecked()
   await panel.getByText(/最近投递记录/).click()
   await panel.getByRole('button',{name:'刷新投递状态'}).click()
+  if (process.env.E2E_DELIVERY==='1') {
+    const result=await (await request.post('/e2e/delivery/billing',{params:{org}})).json()
+    expect(result.mail).toBeGreaterThan(0)
+    expect(result.signed).toBeGreaterThanOrEqual(2)
+    await button(panel,'刷新投递状态').click()
+    const digest=panel.getByRole('article').filter({hasText:'用量账单订阅'}).first()
+    await expect(digest).toContainText('邮件服务商已受理')
+    await expect(digest).toContainText(/回调接收端已确认\s*（尝试 2 次），HTTP 204/)
+  }
   await expect(panel).toContainText('近 30 个完整自然日')
   await button(panel,'后台导出月账单').click()
   await expect(panel).toContainText('七天内有效')
   const file=await download(page,()=>button(panel,'下载导出文件').click(),/^billing-.*[.]xlsx$/)
   expect(file.subarray(0,2).toString()).toBe('PK')
+  if (process.env.E2E_DELIVERY==='1') {
+    await page.goto('/admin/my/notifications')
+    const notice=page.getByRole('list',{name:'通知列表'}).getByRole('listitem').filter({hasText:'用量账单订阅'}).first()
+    await notice.getByRole('link',{name:'查看账单和预算'}).click()
+    await expect(page).toHaveURL('/admin/my/billing')
+    await expect(panel.getByLabel('站内订阅频率')).toHaveValue('monthly')
+  }
 })
 
 test('合作应用限额复核、结束分成和跨组织试用赠点',async({page,request,colleague,browser})=>{

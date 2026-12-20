@@ -69,31 +69,44 @@ async def enqueue(
 
 async def publish(factory: async_sessionmaker[AsyncSession], url: str, now: datetime) -> None:
     """先提交站内信，后尝试外发。离线时下一轮继续处理，不阻塞其他账单。"""
-    async with factory.begin() as session:
-        pending = list(
-            await session.scalars(
-                text("""
-            SELECT hook FROM billing_delivery WHERE status='pending'
-            ORDER BY created_at LIMIT 500 FOR UPDATE SKIP LOCKED
-        """)
+    for table, model, queue in (
+        ("billing_delivery", digest.DigestEvent, digest.PENDING),
+        ("risk_callback", digest.RiskEvent, digest.RISK_PENDING),
+    ):
+        async with factory.begin() as session:
+            pending = list(
+                await session.scalars(
+                    text(f"""
+                    SELECT hook FROM {table} WHERE status='pending'
+                    ORDER BY checked_at NULLS FIRST, created_at LIMIT 500 FOR UPDATE SKIP LOCKED
+                """)
+                )
             )
-        )
-        if not pending:
-            return
-        async with valkey.connect(url) as client:
-            for raw in pending:
-                event = digest.DigestEvent.model_validate(raw)
-                key = digest.RECEIPT + str(event.id)
-                cached = await client.get(key)
-                if not cached and event.expires > now:
-                    await client.zadd(digest.PENDING, {event.model_dump_json(): 0}, nx=True)
-                    continue
-                status = (
-                    digest.DigestResult.model_validate_json(cached).status if cached else "expired"
-                )
-                await session.execute(
-                    text("""
-                    UPDATE billing_delivery SET status=:s WHERE id=:id
-                """),
-                    {"s": status, "id": event.id},
-                )
+            if not pending:
+                continue
+            async with valkey.connect(url) as client:
+                for raw in pending:
+                    event = model.model_validate(raw)
+                    key = digest.RECEIPT + str(event.id)
+                    cached = await client.get(key)
+                    if not cached and event.expires > now:
+                        await client.zadd(queue, {event.model_dump_json(): 0}, nx=True)
+                        # 轮转等待回执的记录，避免前 500 个未确认事件阻塞后续组织。
+                        await session.execute(
+                            text(f"UPDATE {table} SET checked_at=:at WHERE id=:id"),
+                            {"at": now, "id": event.id},
+                        )
+                        continue
+                    result = (
+                        digest.DigestResult.model_validate_json(cached)
+                        if cached
+                        else digest.DigestResult(status="expired")
+                    )
+                    if result.status != "unconfigured":
+                        await session.execute(
+                            text(f"""
+                            UPDATE {table} SET status=:status,attempts=:attempts,
+                                http_status=:http_status,checked_at=:at WHERE id=:id
+                        """),
+                            {**result.model_dump(), "id": event.id, "at": now},
+                        )

@@ -512,11 +512,18 @@ async def send_sms_task(settings: Settings) -> int:
 
 async def send_email_task(settings: Settings) -> int:
     """投递通知邮件发件箱里到期的邮件；放弃的记为 failed 并让 Job 失败告警。"""
+    from portal_api import duty_mail
+
     engine = make_engine(settings.database_url)
     try:
-        run = await notifications.deliver(
-            make_sessionmaker(engine), notifications.SmtpMailer.create(settings), settings
-        )
+        factory = make_sessionmaker(engine)
+        mailer = notifications.SmtpMailer.create(settings)
+        duty = await duty_mail.deliver(factory, mailer, settings)
+        run = await notifications.deliver(factory, mailer, settings)
+        run.sent += duty.sent
+        run.retrying += duty.retrying
+        run.skipped += duty.skipped
+        run.failed.extend(duty.failed)
     finally:
         await engine.dispose()
     for message_id in run.failed:
