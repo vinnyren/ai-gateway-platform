@@ -11,6 +11,7 @@ import { useOrg } from '../../composables/org'
 import { formatMicros, statusLabel } from '../../format'
 import ContactPhoneCard from './ContactPhoneCard.vue'
 import BatchTasks from './BatchTasks.vue'
+import AgentTools from './AgentTools.vue'
 
 const { me, org, orgId, isAdmin } = useOrg()
 
@@ -140,6 +141,8 @@ const byModel = computed(() => {
     </SCard>
 
     <ContactPhoneCard v-if="org.data.value" />
+    <AgentTools v-if="org.data.value && endpoint" :key="'agent-'+orgId" :gateway="endpoint"
+      :models="market.data.value?.models.filter(m => m.capabilities.includes('chat')).map(m => m.model) ?? []" />
     <BatchTasks v-if="org.data.value" :key="orgId ?? ''" :gateway="config.data.value?.gateway_base_url ?? ''"
       :models="market.data.value?.models.filter(m => m.capabilities.includes('chat')).map(m => m.model) ?? []" />
 

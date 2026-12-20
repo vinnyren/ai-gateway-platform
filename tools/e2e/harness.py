@@ -64,7 +64,7 @@ from release_upstream import mount_release_upstream  # noqa: E402
 from sqlalchemy import text  # noqa: E402
 from staff_fixtures import MemoryObjects, mount_staff_fixtures  # noqa: E402
 
-from gateway_ext import batches, source_ip  # noqa: E402
+from gateway_ext import agent_bridge, batches, source_ip  # noqa: E402
 from gateway_ext.billing import Reserver  # noqa: E402
 from gateway_ext.publisher import UsagePublisher  # noqa: E402
 from gateway_ext.usage import build_usage_event  # noqa: E402
@@ -331,6 +331,7 @@ def mount_gateway(app: FastAPI, litellm: FakeLiteLLM, valkey: redis.Redis) -> No
     publisher = UsagePublisher(valkey, min_replicas=0)
 
     app.include_router(batches.endpoints(valkey))
+    app.include_router(agent_bridge.endpoints())
 
     @app.get("/v1/models", include_in_schema=False)
     async def batch_models(request: Request) -> JSONResponse:

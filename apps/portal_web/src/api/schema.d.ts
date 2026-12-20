@@ -8450,6 +8450,20 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** HarnessSummary */
+        HarnessSummary: {
+            /** Failures */
+            failures: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "agent" | "mcp" | "a2a";
+            /** Requests */
+            requests: number;
+            /** Tokens */
+            tokens: number;
+        };
         /** HealthPolicy */
         HealthPolicy: {
             /**
@@ -13071,6 +13085,8 @@ export interface components {
             differences: string[];
             /** Dynamic Loaded */
             dynamic_loaded: boolean;
+            /** Harness */
+            harness: components["schemas"]["HarnessSummary"][] | null;
             /** History */
             history: components["schemas"]["RoutingVersion"][];
             /** In Flight */

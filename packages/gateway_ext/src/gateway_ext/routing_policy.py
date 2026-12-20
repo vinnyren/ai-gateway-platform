@@ -14,7 +14,7 @@ from litellm.router_api import ChangeSet
 from litellm.router_utils.pre_call_checks.deployment_affinity_check import DeploymentAffinityCheck
 from litellm.types.utils import BudgetConfig, PriorityReservationSettings
 
-from gateway_ext import admission, circuit, routing_capacity, traffic
+from gateway_ext import admission, circuit, harness, routing_capacity, traffic
 from gateway_ext.billing import _reject
 from gateway_ext.metrics import BILLING_CIRCUIT_OPEN
 from gateway_ext.usage import token_principal
@@ -253,6 +253,7 @@ async def runtime(router: Any, proxy: Any = None) -> dict[str, Any]:
         "affinity_shared": all(cb.pins.has_redis for cb in affinity) if affinity else None,
         "affinity_ttl": min(cb.ttl_seconds for cb in affinity) if affinity else None,
         "traffic": traffic.summary(),
+        "harness": harness.summary(),
         "waiting": int(next(iter(admission.QUEUE.collect())).samples[0].value),
         "semantic_opt_ins": len(consent),
         "semantic_consent_revision": fingerprint(consent),

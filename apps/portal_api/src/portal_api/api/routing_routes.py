@@ -130,7 +130,15 @@ class TrafficSummary(BaseModel):
     latest_error: str = Field(pattern=r"^[a-z0-9_]{0,64}$")
 
 
+class HarnessSummary(BaseModel):
+    kind: Literal["agent", "mcp", "a2a"]
+    requests: int = Field(ge=0)
+    failures: int = Field(ge=0)
+    tokens: int = Field(ge=0)
+
+
 class RoutingBoard(BaseModel):
+    harness: list[HarnessSummary] | None
     affinity_shared: bool | None
     affinity_ttl: int | None
     waiting: int | None
@@ -453,7 +461,12 @@ async def _board(
     if isinstance(traffic, list):
         with contextlib.suppress(ValidationError):
             samples = [TrafficSummary.model_validate(item) for item in traffic]
+    harness = None
+    if isinstance(rows := observed.runtime.get("harness"), list):
+        with contextlib.suppress(ValidationError):
+            harness = [HarnessSummary.model_validate(item) for item in rows]
     return RoutingBoard(
+        harness=harness,
         affinity_shared=observed.runtime.get("affinity_shared"),
         affinity_ttl=_count(observed.runtime.get("affinity_ttl")),
         waiting=_count(observed.runtime.get("waiting")),

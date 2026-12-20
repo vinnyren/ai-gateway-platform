@@ -26,6 +26,7 @@ from typing import Any
 import redis.asyncio as redis
 from litellm.proxy._types import ProxyException
 
+from gateway_ext import harness
 from gateway_ext.metrics import BILLING_CIRCUIT_OPEN, PRICE_SNAPSHOT_VERSION, RESERVE
 from gateway_ext.publisher import _shared_client
 from gw_contracts.billing_state import BillingState, HoldRequest, ReserveResult, billing_lag
@@ -210,7 +211,7 @@ class Reserver:
             labels.add("env." + str(environment))
         if isinstance(group, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,40}", group):
             labels.add("app." + group)
-        tags = tuple(sorted(labels))
+        tags = harness.labelled(tuple(sorted(labels)))
         point_units = PointPolicy.parse(snapshot.sell.get("points", {})).reserve_units(
             amount, model, tier, from_ms(created_ms)
         )

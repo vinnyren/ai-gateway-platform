@@ -9149,6 +9149,42 @@
         "title": "HTTPValidationError",
         "type": "object"
       },
+      "HarnessSummary": {
+        "properties": {
+          "failures": {
+            "minimum": 0.0,
+            "title": "Failures",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "agent",
+              "mcp",
+              "a2a"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "requests": {
+            "minimum": 0.0,
+            "title": "Requests",
+            "type": "integer"
+          },
+          "tokens": {
+            "minimum": 0.0,
+            "title": "Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "requests",
+          "failures",
+          "tokens"
+        ],
+        "title": "HarnessSummary",
+        "type": "object"
+      },
       "HealthPolicy": {
         "additionalProperties": false,
         "properties": {
@@ -21671,6 +21707,20 @@
             "title": "Dynamic Loaded",
             "type": "boolean"
           },
+          "harness": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/HarnessSummary"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Harness"
+          },
           "history": {
             "items": {
               "$ref": "#/components/schemas/RoutingVersion"
@@ -21810,6 +21860,7 @@
           }
         },
         "required": [
+          "harness",
           "affinity_shared",
           "affinity_ttl",
           "waiting",

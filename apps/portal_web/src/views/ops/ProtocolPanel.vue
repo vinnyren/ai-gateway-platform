@@ -102,6 +102,13 @@ const paths = computed(() => routing.data.value?.traffic)
         </table>
       </div>
     </template>
+    <div class="line"><strong>编码工具用量</strong>
+      <span v-for="item in routing.data.value?.harness" :key="item.kind">
+        {{ item.kind === 'agent' ? '智能体' : item.kind.toUpperCase() }} · {{ item.requests }} 次 · 失败 {{ item.failures }} 次 · 已报告 {{ item.tokens }} Token
+      </span>
+      <span v-if="!routing.data.value?.harness?.length">暂无模型工具调用上报</span>
+    </div>
+    <p>按本进程最近 2048 次工具调用统计。工具通过本机对话入口执行，费用已包含在模型用量中。</p>
     <p class="mt-3">失败时用 x-request-id 查调用明细。错误体提供平台错误码、上游状态和建议，限流时按 Retry-After 等待。X-Shuheng-Fallback 标记备用模型或固定回复。</p>
   </SCard>
 </template>
