@@ -154,3 +154,10 @@ test('手机导航可收合、切换功能和直达入口，页面不横向溢�
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   }
 })
+
+test('只读核对账本恢复报告',async({page})=>{
+  await login(page,'admin','/admin/runtime')
+  await page.locator('summary').filter({hasText:'账本恢复演练'}).click()
+  await button(page,'重读演练报告').click()
+  await expect(page.getByText(/恢复前 2 笔.*恢复后 1 笔.*差额 0/)).toBeVisible()
+})

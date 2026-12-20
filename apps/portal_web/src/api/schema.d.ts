@@ -3670,6 +3670,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/operations/ledger-drill": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ledger Drill */
+        get: operations["ledger_drill_api_v1_operations_ledger_drill_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/operations/scaling": {
         parameters: {
             query?: never;
@@ -7345,6 +7362,36 @@ export interface components {
             revoked: number;
             /** Stamp */
             stamp: string;
+        };
+        /** Drill */
+        Drill: {
+            /** After */
+            after: number;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Backup Verified */
+            backup_verified: boolean;
+            /** Before */
+            before: number;
+            /** Difference */
+            difference: number;
+            /**
+             * Engine
+             * @constant
+             */
+            engine: "PostgreSQL 17";
+            /** Entries */
+            entries: number;
+            /** Seconds */
+            seconds: number;
+            /**
+             * Target
+             * @constant
+             */
+            target: "ledger_checkpoint";
         };
         /** Driver */
         Driver: {
@@ -11571,6 +11618,14 @@ export interface components {
             sell_micros: number | null;
             /** Version */
             version: number;
+        };
+        /** Readiness */
+        Readiness: {
+            /** Due */
+            due?: string | null;
+            evidence?: components["schemas"]["Drill"] | null;
+            /** Status */
+            status: string;
         };
         /** ReasonIn */
         ReasonIn: {
@@ -21555,6 +21610,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ledger_drill_api_v1_operations_ledger_drill_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Readiness"];
                 };
             };
         };

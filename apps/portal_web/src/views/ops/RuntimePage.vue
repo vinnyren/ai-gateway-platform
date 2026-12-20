@@ -16,6 +16,8 @@ import ProbeResults from './ProbeResults.vue'
 type Job = Schemas['TaskStatus']
 const { can } = useStaff()
 const scaling=useQuery({queryKey:['scaling'],queryFn:()=>unwrap(api.GET('/api/v1/operations/scaling')),refetchInterval:30000})
+const drill = useQuery({queryKey:['ledger-drill'],queryFn:()=>unwrap(api.GET('/api/v1/operations/ledger-drill'))})
+const evidence = computed(()=>drill.data.value?.evidence)
 const scale=computed(()=>scaling.data.value)
 const jobs = useQuery({
   queryKey: ['operations-tasks'],
@@ -192,6 +194,18 @@ const retryLabel = (j: Job) => {
     <details class="ds-panel p-4">
       <summary class="font-semibold cursor-pointer">公开状态与维护公告</summary>
       <ServiceStatus managed :write="can('maintenance:retry')" />
+    </details>
+    <details class="ds-panel p-4">
+      <summary class="font-semibold cursor-pointer">账本恢复演练 · {{ drill.data.value?.status ?? '尚无结果' }}</summary>
+      <div class="mt-3 space-y-2 text-sm">
+        <p>单机隔离库使用平台迁移和合成分录。核验全量备份后，通过预写日志恢复到指定标记，不接触在线账本。</p>
+        <SAlert v-if="drill.isError.value" color="destructive" :description="errorText(drill.error.value)" />
+        <template v-if="evidence">
+          <p>{{ evidence.engine }} · {{ formatTime(evidence.at) }} · 演练耗时 {{ evidence.seconds }} 秒 · 下季度起点 {{ formatTime(drill.data.value?.due) }}</p>
+          <p>备份校验{{ evidence.backup_verified?'成功':'失败' }} · 恢复前 {{ evidence.before }} 笔 · 恢复后 {{ evidence.after }} 笔 · 分录 {{ evidence.entries }} 条 · 余额差额 {{ evidence.difference }} 微元</p>
+        </template>
+        <SButton variant="outline" size="sm" :loading="drill.isFetching.value" @click="drill.refetch()">重读演练报告</SButton>
+      </div>
     </details>
     <details class="ds-panel p-4">
       <summary class="font-semibold cursor-pointer">弹性伸缩 · {{ scale?.status ?? '未取得状态' }}</summary>

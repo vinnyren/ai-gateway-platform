@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import text
 
 from gw_contracts import valkey
-from portal_api import run_center, scaling
+from portal_api import restore_report, run_center, scaling
 from portal_api.api import duty_routes, incident_routes
 from portal_api.api.deps import ActorDep, PrincipalDep, SessionDep, require
 
@@ -22,6 +22,16 @@ router.include_router(duty_routes.router)
 class RetryRequest(BaseModel):
     run_id: int = Field(gt=0)
     note: str = Field(min_length=1, max_length=500, pattern=r"\S")
+
+
+@router.get("/ledger-drill")
+async def ledger_drill(
+    request: Request, session: SessionDep, principal: PrincipalDep
+) -> restore_report.Readiness:
+    await require(request, session, principal, None, "maintenance", "read")
+    return await asyncio.to_thread(
+        restore_report.read, request.app.state.settings.ledger_drill_file
+    )
 
 
 @router.get("/scaling")

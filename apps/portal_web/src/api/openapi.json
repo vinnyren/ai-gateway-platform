@@ -6916,6 +6916,64 @@
         "title": "DirectoryImpact",
         "type": "object"
       },
+      "Drill": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "title": "After",
+            "type": "integer"
+          },
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "backup_verified": {
+            "title": "Backup Verified",
+            "type": "boolean"
+          },
+          "before": {
+            "title": "Before",
+            "type": "integer"
+          },
+          "difference": {
+            "title": "Difference",
+            "type": "integer"
+          },
+          "engine": {
+            "const": "PostgreSQL 17",
+            "title": "Engine",
+            "type": "string"
+          },
+          "entries": {
+            "title": "Entries",
+            "type": "integer"
+          },
+          "seconds": {
+            "minimum": 0.0,
+            "title": "Seconds",
+            "type": "integer"
+          },
+          "target": {
+            "const": "ledger_checkpoint",
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "engine",
+          "seconds",
+          "backup_verified",
+          "before",
+          "after",
+          "entries",
+          "difference",
+          "target"
+        ],
+        "title": "Drill",
+        "type": "object"
+      },
       "Driver": {
         "properties": {
           "amount": {
@@ -18384,6 +18442,41 @@
           "cost_micros"
         ],
         "title": "QuoteOut",
+        "type": "object"
+      },
+      "Readiness": {
+        "properties": {
+          "due": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due"
+          },
+          "evidence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Drill"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "Readiness",
         "type": "object"
       },
       "ReasonIn": {
@@ -36368,6 +36461,24 @@
           }
         },
         "summary": "Handle Incident"
+      }
+    },
+    "/api/v1/operations/ledger-drill": {
+      "get": {
+        "operationId": "ledger_drill_api_v1_operations_ledger_drill_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Readiness"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Ledger Drill"
       }
     },
     "/api/v1/operations/scaling": {
