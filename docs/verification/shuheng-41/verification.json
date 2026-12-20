@@ -1,0 +1,236 @@
+{
+  "date": "2026-12-20",
+  "revision": "a5e7518",
+  "scope": "本地验证，以逐条核对表所列范围为限。不同轮次的用例总数不累加。",
+  "backend": {
+    "command": "bash tools/ci/ha-services.sh full",
+    "final_phases": [
+      {
+        "group": "replicas_sentinel",
+        "passed": 19,
+        "warnings": 0,
+        "seconds": 4.97
+      },
+      {
+        "group": "remaining",
+        "passed": 1015,
+        "warnings": 23,
+        "seconds": 187.36
+      }
+    ],
+    "passed": 1034,
+    "failed": 0,
+    "skipped": 0,
+    "earlier_successful_runs": [
+      [
+        {
+          "group": "replicas_sentinel",
+          "passed": 19,
+          "warnings": 0,
+          "seconds": 5.43
+        },
+        {
+          "group": "remaining",
+          "passed": 1009,
+          "warnings": 23,
+          "seconds": 172.09
+        }
+      ],
+      [
+        {
+          "group": "replicas_sentinel",
+          "passed": 19,
+          "warnings": 0,
+          "seconds": 4.42
+        },
+        {
+          "group": "remaining",
+          "passed": 1012,
+          "warnings": 23,
+          "seconds": 228.12
+        }
+      ]
+    ],
+    "earlier_failures": [
+      "拒写 Valkey 未配置最少副本数，改用单独实例并在测试前校验。",
+      "Sentinel 切换期间发现主库可能暂时超时。发现阶段限时重试，保留业务写入和切换后读取断言。"
+    ],
+    "warnings": "23 条第三方依赖警告，涉及 Pydantic、LiteLLM 与 OpenTelemetry。"
+  },
+  "static": {
+    "ruff": "pass",
+    "formatted": 856,
+    "imports_kept": 4,
+    "mypy_files": 550,
+    "vue_tsc": "pass",
+    "vite": "pass，存在大于 500 kB 的构建分块提醒"
+  },
+  "frontend": {
+    "vitest": 44,
+    "playwright": {
+      "clean-1": 25,
+      "clean-2": 19,
+      "clean-3": 22,
+      "clean-4": 22,
+      "clean-5": 19,
+      "clean-brand": 1,
+      "clean-empty": 1,
+      "clean-recovery": 1
+    },
+    "playwright_passed": 110,
+    "feature_guides_visible": 164,
+    "feature_guides_direct": 164,
+    "click_events_in_standard_traces": 2478,
+    "button_locations": {
+      "standard": 585,
+      "special_additional": 21,
+      "total": 606
+    },
+    "portal_operations_2xx": {
+      "standard": 370,
+      "special": "PUT /api/v1/routing/internal，原值保存并回读",
+      "total": 371
+    },
+    "note": "常规浏览器回归含测试夹具，控件触发数与成功响应数不能证明所有业务条件。专项实机不保存原始追踪。"
+  },
+  "integration": {
+    "iam": [
+      "会话信任、撤销、跨设备下线、客户独立身份通过",
+      "LDAP 用户口令和二次认证、绑定主体及无平台角色通过",
+      "Keycloak 目录读取、SCIM HTTPS 预览冲突、建档、离职撤销令牌和会话、失败提示通过",
+      "独立备用身份源双人 MFA、拒绝自批、仅限申请会话、主动终止与复核人退出撤权通过"
+    ],
+    "semantic": "Qdrant 并发 4 次，1 次未命中，3 次命中。专项使用合成生成端。",
+    "gateway": "真实 LiteLLM 管理资源创建、更新、回收与规则生效检查。部分资源由测试地址占位，未接入外部业务系统。",
+    "downstream": "人员、预算、提额、模板、用量与删除契约通过。",
+    "empty": "隔离库经界面开户、建渠道、建价、绑定、审核、充值、调用与追踪。首轮发现上游版本未填和价格断言定位问题，分步修复复测。",
+    "publication": "隔离环境原先未上架请求返回 200，修复后未上架 404，上架可见并可调用，下架不可见且返回 404。",
+    "otlp_lens": "78c78ae84539ec7d8dfc7e3903d005be",
+    "durable": "8890 渠道创建、价格审批、凭证与池绑定、真实试跑、回读、上架复核、权重 3、优先级 0、实时容量、令牌、发现与推理、个人模型拒绝 403、令牌吊销通过。两次最新请求详见 metering.json。",
+    "internal": {
+      "new_receipts": 7,
+      "cumulative_receipts": 24,
+      "cumulative_trace_views": 48,
+      "cumulative_estimated_micros": 8903
+    },
+    "after_test_shutdown": {
+      "portal": 200,
+      "proxy": 200,
+      "inference": 200,
+      "unauthenticated_chat": 401,
+      "management_via_portal_v1": 404
+    }
+  },
+  "browser_cases": [
+    "alert-dispatch.e2e.ts-值班主备按多渠道接收演练消息并核验回执-chromium",
+    "alert-dispatch.e2e.ts-客户分级提醒、钱包风险、测试回执、已读统计与单钥曲线-chromium",
+    "alert-dispatch.e2e.ts-渠道临期工单与超时自动摘除、人工恢复-chromium",
+    "batch.e2e.ts-客户批次上传、逐行用量、状态、下载和取消不经过门户凭据代理-chromium",
+    "budget-checks.e2e.ts-预算核查可刷新、取消、复查并保留未补齐的任务-chromium",
+    "channel-models.e2e.ts-建立图片和音频渠道，核对计量上限和客户端示例后归档-chromium",
+    "channel-models.e2e.ts-按模型类型配置重排渠道、修改限制并查看调用示例-chromium",
+    "closing.e2e.ts-财务按账日下钻并导出逐笔核对结果-chromium",
+    "commerce.e2e.ts-余额套餐在实付账本扣款、退回，自动补点须单独授权-chromium",
+    "commerce.e2e.ts-合作应用限额复核、结束分成和跨组织试用赠点-chromium",
+    "commerce.e2e.ts-月结客户申请开票、登记原票与红票，工单分派及双人审核赠额-chromium",
+    "commerce.e2e.ts-点点套餐货架从限次试用、转正式到按剩余额度退订-chromium",
+    "commerce.e2e.ts-站内月账单订阅保存、预测与七日导出-chromium",
+    "commerce.e2e.ts-经营总览按账期查看渠道损益，审核角色不能修改费用-chromium",
+    "commerce.e2e.ts-试运行套餐直接购买、按剩余价值升级、预订降级与同档续订-chromium",
+    "commerce.e2e.ts-财务驳回发票，客户收到驳回状态-chromium",
+    "customer-console.e2e.ts-令牌签发、白名单格式与清空、三类限额保存与取消、调用和吊销-chromium",
+    "customer-console.e2e.ts-后付费组织核对授信、账单金额和-Excel-导出-chromium",
+    "customer-console.e2e.ts-套餐余额不足、兑换码一次生效、响应丢失后刷新重试和主动再买-chromium",
+    "customer-console.e2e.ts-未读通知与余额提醒开关、自定义非法金额和默认值恢复-chromium",
+    "customer-console.e2e.ts-概览复制账号、联系手机验证码失败重试与更换、组织模型搜索筛选和复制-chromium",
+    "customer-console.e2e.ts-沙箱充值、回单格式与上传、超余额退款拒绝、原路与对公退款冻结-chromium",
+    "customer-console.e2e.ts-注册及企业实名校验、沙箱驳回后重提、证件脱敏与未开户限制-chromium",
+    "customer-console.e2e.ts-添加成员、重复拒绝、角色隔离、停用成员并吊销关联令牌-chromium",
+    "customer-console.e2e.ts-调用列表空态、缓存及思考-token、套餐、截断、失败与第-51-条翻页-chromium",
+    "customer-management.e2e.ts-门户组织、成员、团队、财务预算和版本审计-chromium",
+    "detail-controls.e2e.ts-价格表单能增删等级、外币、阶梯、模型、采购、专属价与校准行-chromium",
+    "detail-controls.e2e.ts-组织管理员选择实际普通成员批量停用并检查结果-chromium",
+    "downstream.e2e.ts-下游客户三层管理、预算与提额、单令牌接入、旧版兼容和窄屏操作-chromium",
+    "governance.e2e.ts-六类留存计划双人退回再批及证据下载-chromium",
+    "governance.e2e.ts-治理-·-历史日汇总缺报阻止分摊，审计员只读-chromium",
+    "governance.e2e.ts-治理-·-存储抽检、证据导出、按主体冻结与异人解除-chromium",
+    "governance.e2e.ts-治理-·-总额相同仍展示两条相反差异并阻止复核-chromium",
+    "governance.e2e.ts-治理-·-逐组对账、容差、复核、异议、过账和冲正-chromium",
+    "identity.e2e.ts-当前设备信任与撤销-chromium",
+    "identity.e2e.ts-测试分组的临时凭证须限定模型-chromium",
+    "identity.e2e.ts-签发策略仿真、七日用量、应急回执及复核导出-chromium",
+    "identity.e2e.ts-首次绑定后重新验证登录，回到员工页并清空目录锁定资料-chromium",
+    "incident.e2e.ts-任务告警按角色认领、静默和恢复提醒-chromium",
+    "incident.e2e.ts-维护公告发布、公示与订阅，保留内部依据边界-chromium",
+    "insights.e2e.ts-部门令牌调用入库后可按模型、渠道下钻并安全导出-chromium",
+    "intelligence.e2e.ts-按量计费异常可校验结算覆盖，在不改变价目的情况下撤回调价建议-chromium",
+    "intelligence.e2e.ts-智能观测从追踪生成建议，双人审批并回滚，运营只读-chromium",
+    "journey.e2e.ts-客户从注册到调用计费的完整旅程-chromium",
+    "layout.e2e.ts-逐一点击客户管理员菜单，核对窄屏布局和令牌快捷方式-chromium",
+    "layout.e2e.ts-逐一点击运营与内控菜单，核对激活项、页面标题与桌面和手机宽度-chromium",
+    "lens.e2e.ts-Lens-追踪导入、时间线、调查证据、发布回滚与评测门禁-chromium",
+    "model-releases.e2e.ts-连接轮换、试跑超时保护、各阶段下发回读与回退-chromium",
+    "offline-lab.e2e.ts-离线样本的配额、故障、拒绝、退役与记录取回-chromium",
+    "plan-receipts.e2e.ts-套餐回执按版本和任务核价，打开对应观测步骤-chromium",
+    "platform.e2e.ts-公开模型广场筛选、复制、费用试算、登录入口和第三方许可-chromium",
+    "platform.e2e.ts-只读核对账本恢复报告-chromium",
+    "platform.e2e.ts-实验渠道仅导入本机报告，实际型号不同不得显示通过，创建表单无型号和凭证预填-chromium",
+    "platform.e2e.ts-手机导航可收合、切换功能和直达入口，页面不横向溢出-chromium",
+    "platform.e2e.ts-运行中心按角色查看告警、服务、运行历史和安全重试-chromium",
+    "playground.e2e.ts-同题对比、单侧限流、截断响应与错误脱敏-chromium",
+    "playground.e2e.ts-接入向导、临时凭据、文档示例与流式首调清单-chromium",
+    "playground.e2e.ts-直达-Playground-后可停止生成，不标记为首调成功-chromium",
+    "point-gateway.e2e.ts-按组织启用预扣，令牌调用用完次数后拦截并核对点账-chromium",
+    "point-gateway.e2e.ts-组织灰度汇率由第二人复核并按全量基线回退-chromium",
+    "point-wallet.e2e.ts-客户管理员设置试运行补点，保存检查、限额与停用-chromium",
+    "point-wallet.e2e.ts-点点试运行按套餐、加量、赠送扣减，按付费批次退款并由客户核对-chromium",
+    "point-wallet.e2e.ts-运营在审批草稿配置失败口径和条件倍率，不发布-chromium",
+    "probes.e2e.ts-导入独立基准与授权采样，按任务提交，限额后复核并复测-chromium",
+    "probes.e2e.ts-模型验真按渠道建档，演练五库异常和复测，导出脱敏证据-chromium",
+    "probes.e2e.ts-演练链接直达异常档案，切换渠道时隔离记录-chromium",
+    "protocol.e2e.ts-管理-API-探测和协议下载-chromium",
+    "protocol.e2e.ts-网关协议预检、工具和结构化输出、流量状态回读-chromium",
+    "routing.e2e.ts-网关配置仿真、双人审批、路由分组、降级、缓存和预算发布，移动端恢复，审计员只读-chromium",
+    "sandbox-payments.e2e.ts-沙箱回调丢失后主动补单、重复回调、双人审批原路退款与三方对账-chromium",
+    "services.e2e.ts-客户管理员对指定记录申诉，合规复核后回读状态-chromium",
+    "services.e2e.ts-独立审核服务双向探测、按客户替换和拦截、事件回读-chromium",
+    "staff-control.e2e.ts-内容调阅由第二名合规人员审批，申请人读取加密测试内容-chromium",
+    "staff-control.e2e.ts-内控审批中心分离申请与审批，调整和取消预算，关停与恢复内容留存-chromium",
+    "staff-control.e2e.ts-内控建立部门树、调上级、管理员任免、项目与令牌、员工调岗停启-chromium",
+    "staff-control.e2e.ts-审批流程按业务配置并回读、还原-chromium",
+    "staff-control.e2e.ts-成本分摊，月份、部门和七种分组，下载真实-CSV-chromium",
+    "staff-control.e2e.ts-目录增量预览、建档、调岗及离职-chromium",
+    "staff-money.e2e.ts-月结账单导出、全局宽限、单笔宽限、审批核销和查询已结清-chromium",
+    "staff-money.e2e.ts-财务核对回单与实收，复核入账、拒绝重复转账和退款、登记对公退款-chromium",
+    "staff-money.e2e.ts-财务调整单日充值和退款上限，校验后恢复原值-chromium",
+    "staff-money.e2e.ts-运营申请兑换码，财务复核，一次性-CSV-导出和取消-chromium",
+    "staff-organizations.e2e.ts-内容安全阈值、违规筛选、敏感词增删、短信黑名单和邮件记录-chromium",
+    "staff-organizations.e2e.ts-合规签核更新、撤销自动关停、补签和主动开关开户-chromium",
+    "staff-organizations.e2e.ts-增强审核试样、发布与历史回退-chromium",
+    "staff-organizations.e2e.ts-实名查看与人工审核、运营开户、改价格等级、授信、冻结和审批解冻-chromium",
+    "staff-organizations.e2e.ts-客户详情各标签、成员停用、令牌限额、调账和余额核对-chromium",
+    "staff-organizations.e2e.ts-运营按行为配置窗口和二次认证并恢复-chromium",
+    "staff-products.e2e.ts-套餐经撤回、驳回、发布后下架，显示已下架开关有效-chromium",
+    "staff-products.e2e.ts-渠道创建、筛选、编辑、写入凭证、健康、停启与归档-chromium",
+    "staff-products.e2e.ts-运营发布价目，财务审批后试算、上架模型、编辑与隐藏-chromium",
+    "staff-system.e2e.ts-accounts-按账号搜索，首尾页、上下页和页码切换-chromium",
+    "staff-system.e2e.ts-employees-按账号搜索，首尾页、上下页和页码切换-chromium",
+    "staff-system.e2e.ts-审计日志按全字段检索、翻页、查详情和校验完整性-chromium",
+    "staff-system.e2e.ts-自定义角色创建、编辑、授权与回收、账号停启、只读审计员和角色删除-chromium",
+    "staff-system.e2e.ts-财务账号不能直达账号管理或员工管理，权限提示不触发受限查询，退出后需重新登录-chromium",
+    "supply-control.e2e.ts-供应商本地快照触发余量工单、调降权重与独立准入门禁-chromium",
+    "supply-control.e2e.ts-向量版本试跑后由另一人放行，核对上游报价后送审并撤回-chromium",
+    "supply-control.e2e.ts-失败调用核查、合同单价测算、独立审批并向客户展示赠额流水-chromium",
+    "supply-control.e2e.ts-独立审题改变本月题集，重新建档并执行事件抽检-chromium",
+    "workspace.e2e.ts-概览刷新并按指标下钻，键盘搜索只跳到授权页面-chromium",
+    "workspace.e2e.ts-统一入口按角色展示菜单，旧书签重新验权-chromium",
+    "workspace.e2e.ts-集成管理仅管理员可改规则，刷新持久化，审计员只读-chromium",
+    "zz-gateway.e2e.ts-网关目录和受控发布，护栏试检，工具、代理和透传-chromium",
+    "zz-gateway.e2e.ts-项目密钥和组织洞察，按证据发布信号护栏-chromium",
+    "zzz-customer-directory.e2e.ts-客户目录翻页、名称检索、实名后开户和团队日志策略-chromium",
+    "zzzz-product.e2e.ts-上架资料、成员、真实准入检查、撤回、驳回、双人发布与下架-chromium",
+    "brand.white.ts-白牌品牌色、链接、员工后台、内控关闭和留存状态-chromium",
+    "bootstrap.empty.ts-空库用两位管理员登记、撤回、驳回、批准及停用服务地址，发布首版价目-chromium",
+    "session.recovery.ts-隔离身份源：管理员预登记、远程下线、应急双人申请、复核和收回-chromium"
+  ]
+}
