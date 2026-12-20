@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -9,13 +10,6 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from gw_domain.pricing import PriceRule, TokenPrices, Usage, compute_amount
-
-PLANS = {
-    "ernie-preview": ("QF", "ernie-5.5-flash-preview"),
-    "ernie-light": ("QF", "ernie-light-dt-1.0"),
-    "ark-1214": ("ARK", "deepseek-v4-1-flash-1214"),
-    "ark-glm": ("ARK", "glm-5.3"),
-}
 
 
 class Counts(BaseModel):
@@ -47,7 +41,8 @@ class Receipt(BaseModel):
 
 def project(r: dict[str, Any], rule: PriceRule) -> Receipt:
     alias = r["alias"]
-    provider, model = PLANS[alias]
+    provider = r["provider"]
+    model = r["requested"]
     case = r["case"]
     start, end = r["gateway_ns"]
     begin, finish = r["upstream_ns"]
@@ -57,9 +52,13 @@ def project(r: dict[str, Any], rule: PriceRule) -> Receipt:
         r.get("schema_version") != 1
         or r.get("mode") != "live"
         or r.get("client") != "opencode"
-        or r["provider"] != provider
+        or not isinstance(alias, str)
+        or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,52}", alias)
+        or not isinstance(provider, str)
+        or not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_-]{0,39}", provider)
+        or not isinstance(model, str)
+        or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,79}", model)
         or r["route"] != "exp/" + alias
-        or r["requested"] != model
         or r["upstream"] != model
         or case not in ("json", "stream", "logic")
         or r.get("reason") != "ok"
@@ -104,6 +103,8 @@ def load(file: str, input_micros: int, output_micros: int) -> list[Receipt]:
     if len(raw) > 131072:
         raise ValueError
     rows = [project(json.loads(line), rule) for line in raw.splitlines()]
+    if len({r.alias for r in rows}) != len({(r.alias, r.upstream) for r in rows}):
+        raise ValueError("同一别名的型号不一致")
     if len({(r.alias, r.case) for r in rows}) != len(rows):
         raise ValueError("重复记录")
     return rows

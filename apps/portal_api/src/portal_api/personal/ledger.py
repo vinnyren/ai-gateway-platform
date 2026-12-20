@@ -1,5 +1,6 @@
-"""Meter the actual supplier receipt once. Rebuild disposable demo projections on boot."""
+"""Reconcile each supplier receipt with the metering worker and persist its trace."""
 
+import asyncio
 import hashlib
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -8,8 +9,8 @@ from datetime import UTC, datetime
 from time import time_ns
 from typing import Any
 
-from gw_contracts.events import PrincipalKind, UsageEvent, UsageTokens
-from gw_contracts.request_trace import RequestTrace
+from gw_contracts.events import USAGE_STREAM, PrincipalKind, UsageEvent, UsageTokens
+from gw_contracts.request_trace import TRACE_STREAM, RequestTrace
 from gw_contracts.valkey import connect
 from gw_domain.price_book import PriceBook
 from gw_domain.pricing import Usage
@@ -17,9 +18,6 @@ from portal_api import lens_traces
 from portal_api.api.lens_routes import store_spans
 from portal_api.api.traffic_routes import _REF, _TENANT
 from portal_api.models import PriceBookVersion
-from portal_worker.settlement import Settler
-from portal_worker.trace_sink import TraceSink
-from portal_worker.usage_sink import UsageSink
 
 Record = dict[str, Any]
 
@@ -94,6 +92,17 @@ def lens_rows(row: Record, link: Record) -> list[Record]:
     return result
 
 
+async def wait_row(ch: Any, sql: str, params: dict[str, str]) -> Record:
+    # Publication uses the normal worker. Never synthesize amounts if it is offline.
+    for delay in [0.05, 0.1, 0.2, 0.4] + [0.5] * 13:
+        await asyncio.sleep(delay)
+        rows = await ch.query(sql, params)
+        if rows:
+            (row,) = rows
+            return dict(row)
+    raise TimeoutError("等待计量索引超时")
+
+
 async def project(app: Any, identity: Record, row: Record, *, measure: bool = False) -> str:
     ch = app.state.clickhouse
     event = UsageEvent(
@@ -112,13 +121,8 @@ async def project(app: Any, identity: Record, row: Record, *, measure: bool = Fa
         succeeded=not row["error"],
         usage=UsageTokens(**(row["tokens"] or {})),
     )
-    engine = app.state.sessionmaker.kw["bind"]
-    worker = dict(group="internal", consumer="inline")
-    # Synchronous write through the same consumers, so the receipt can reference
-    # a committed charge and request immediately. No second stream delivery.
     async with connect(app.state.settings.valkey_url) as vk:
         if row["tokens"]:
-            settler = Settler(engine, vk)
             async with app.state.sessionmaker() as session:
                 frozen = await session.get(PriceBookVersion, event.price_version)
                 rule = PriceBook.parse(frozen.content).cost_rule(event.channel_id)
@@ -131,8 +135,9 @@ async def project(app: Any, identity: Record, row: Record, *, measure: bool = Fa
                     rates=asdict(rates),
                     fixed=rule.per_request,
                 )
-            await UsageSink(vk, ch, settler=settler, **worker).write([event])
-            [metered] = await ch.query(
+            await vk.xadd(USAGE_STREAM, {"event": event.model_dump_json()})
+            metered = await wait_row(
+                ch,
                 "SELECT cost_reported,cost_micros,price_version FROM usage_event FINAL "
                 "WHERE call_id={id:String} AND token_id={token:String} "
                 "AND principal_kind='department'",
@@ -184,13 +189,14 @@ async def project(app: Any, identity: Record, row: Record, *, measure: bool = Fa
                     )
                 )
             )
-        await TraceSink(vk, ch, engine=engine, **worker).write(traces)
-    links = await ch.query(
+        for trace in traces:
+            await vk.xadd(TRACE_STREAM, {"event": trace.model_dump_json()})
+    link = await wait_row(
+        ch,
         f"SELECT {_REF} ref, {_TENANT} tenant FROM request_trace FINAL "
         "WHERE kind='request' AND request_id={id:String} AND principal_id={dept:String}",
         {"id": row["id"], "dept": identity["principal_id"]},
     )
-    (link,) = links
     steps = lens_rows(row, link)
     async with app.state.sessionmaker.begin() as session:
         await store_spans(session, ch, steps)

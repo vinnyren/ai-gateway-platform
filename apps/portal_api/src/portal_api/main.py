@@ -260,6 +260,10 @@ def create_app(
     app.include_router(offline_lab_routes.router)
     app.include_router(staff_routes.router)
     app.include_router(org_routes.router)
+    if settings.personal_opencode and settings.internal_control_enabled:
+        from portal_api.personal import mount
+
+        mount(app, settings.personal_opencode, settings.personal_origin)
 
     @app.get("/healthz", tags=["ops"])
     async def healthz() -> dict[str, str]:

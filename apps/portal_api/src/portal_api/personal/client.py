@@ -15,8 +15,7 @@ from typing import Any
 import httpx
 
 from gw_contracts.events import normalize_usage
-from portal_api.probes.receipts import PLANS
-from tools.model_probe.bridge import ENDPOINTS
+from portal_api.personal_endpoint import destination
 
 from .ledger import span
 
@@ -60,10 +59,8 @@ def observe(row: Record, data: Record) -> str:
 
 def forward(row: Record, key: str, body: Record, handler: BaseHTTPRequestHandler) -> str:
     # Only allow the OpenCode system message and the submitted programming prompt.
-    provider, model = PLANS[row["alias"]]
-    endpoint = row["endpoint"] + "/chat/completions"
-    if endpoint != ENDPOINTS[provider] or model != row["model"] or provider != row["provider"]:
-        raise ValueError("unregistered transport")
+
+    endpoint, host = destination(row["endpoint"])
 
     payload = dict(
         model=row["model"],
@@ -80,7 +77,8 @@ def forward(row: Record, key: str, body: Record, handler: BaseHTTPRequestHandler
         client.stream(
             "POST",
             endpoint,
-            headers={"Authorization": "Bearer " + key},
+            headers={"Authorization": "Bearer " + key, "Host": host},
+            extensions={"sni_hostname": host},
             json=payload,
             follow_redirects=False,
         ) as res,

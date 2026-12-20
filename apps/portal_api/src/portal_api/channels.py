@@ -282,6 +282,17 @@ async def project(
         )
         if channel is None:
             return "channel not found"
+        # The employee transport never exposes its credential or a callable deployment to LiteLLM.
+        if channel.personal_connection_id is not None:
+            if (
+                channel.compliance_level != ComplianceLevel.INTERNAL_EXPERIMENT
+                or channel.secret_sealed
+            ):
+                channel.projection_error = "个人连接必须仅限内部且使用共享凭证"
+                return channel.projection_error
+            channel.projected_at = datetime.now(UTC)
+            channel.projection_error = None
+            return None
         binding = await session.get(ReleaseBinding, channel_id)
         if binding:
             binding.observed = binding.read_at = None

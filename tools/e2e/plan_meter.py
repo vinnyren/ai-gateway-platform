@@ -90,10 +90,10 @@ async def import_spans(app: Any, idp: Any, base_url: str) -> None:
         result.raise_for_status()
 
 
-def plan_book(book: dict[str, Any]) -> None:
-    if os.getenv("E2E_PERSONAL_LAB") or os.getenv("E2E_WHITE_LABEL") == "1":
+def plan_book(book: dict[str, Any], file: str = "") -> None:
+    if os.getenv("E2E_DATA_DIR") or os.getenv("E2E_WHITE_LABEL") == "1":
         return
-    for name in receipts.PLANS:
+    for name in sorted({r.alias for r in receipts.load(file, 1000000, 3000000)}):
         book["channels"]["lab-" + name] = {
             "model": "exp/" + name,
             "cost": {"currency": "CNY", "input": 1000000, "output": 3000000},
@@ -104,7 +104,10 @@ async def replay_costs(app: Any, identity: dict[str, Any]) -> None:
     settings = app.state.settings
     if settings.env != "e2e":
         raise ValueError("实验回放仅允许隔离环境")
-    if getattr(app.state, "plan_adapter", None) or not settings.internal_control_enabled:
+    if (
+        getattr(app.state, "personal_lock", None) is not None
+        or not settings.internal_control_enabled
+    ):
         return
     records = receipts.load(settings.probe_receipts_file, 1000000, 3000000)
     factory = app.state.sessionmaker

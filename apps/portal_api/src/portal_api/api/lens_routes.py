@@ -54,15 +54,13 @@ async def _access(
         if principal.realm != STAFF_REALM:
             raise HTTPException(403, "仅限员工访问")
         await require(request, session, principal, None, "observability", "read")
-        identity = getattr(request.app.state, "live_identity", None)
-        if identity and not await internal_models.visible(request, session, principal):
+        if not await internal_models.visible(request, session, principal):
             from sqlalchemy import text
 
             refs = await session.execute(
                 text("""
-                SELECT request_id,evidence->>'link' FROM internal_call_receipt WHERE token_id=:token
+                SELECT request_id,evidence->>'link' FROM internal_call_receipt
             """),
-                {"token": uuid.UUID(identity["token_id"])},
             )
             request.state.restricted = {v for pair in refs for v in pair if v}
             if request.path_params.get("trace_id") in request.state.restricted:

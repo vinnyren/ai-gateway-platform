@@ -1,8 +1,8 @@
-"""Opt-in extension for the single-user, loopback-only experience server."""
+"""Employee Playground bindings and local programming transport."""
 
 import asyncio
 import logging
-import subprocess
+import re
 import uuid
 from datetime import UTC, datetime
 from ipaddress import ip_address
@@ -10,14 +10,16 @@ from pathlib import Path
 from time import time_ns
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
-from sqlalchemy import text
+from pydantic import BaseModel, Field
+from sqlalchemy import select, text
 
 from gw_domain.network import allowed
 from portal_api import audit
 from portal_api.api.catalog_routes import save_listing
-from portal_api.api.deps import ActorDep, PrincipalDep, SessionDep, require
-from portal_api.api.schemas import ModelListingIn
-from portal_api.internal_models import InternalModels
+from portal_api.api.deps import ActorDep, LiteLLMDep, PrincipalDep, SessionDep, require
+from portal_api.api.routes import issue_token, revoke_token
+from portal_api.api.schemas import ModelListingIn, TokenIn
+from portal_api.internal_models import InternalModels, scope_for
 from portal_api.models import (
     ApiToken,
     Department,
@@ -27,10 +29,7 @@ from portal_api.models import (
     Project,
     TokenStatus,
 )
-from portal_api.probes.receipts import PLANS
-from tools.model_probe.bridge import ENDPOINTS
 
-from .bootstrap import check_root, checkpoint
 from .client import execute
 from .ledger import project, span
 from .store import Record, Run, history, insert, resolve, save
@@ -38,32 +37,41 @@ from .store import Record, Run, history, insert, resolve, save
 LOG = logging.getLogger(__name__)
 
 
-def credential(provider: str) -> str:
-    if provider not in ("ARK", "QF"):
-        raise ValueError("unknown plan")
-    result = subprocess.run(
-        [
-            "/usr/bin/security",
-            "find-generic-password",
-            "-s",
-            "cn.shuheng.local.personal.8890",
-            "-a",
-            provider,
-            "-w",
-        ],
-        capture_output=True,
-        timeout=8,
-        check=True,
+class ScopeInput(BaseModel, extra="forbid"):
+    project_id: uuid.UUID
+    models: list[str] = Field(min_length=1, max_length=50)
+    name: str = Field(min_length=1, max_length=80)
+
+
+async def identity_for(session: SessionDep, subject: str) -> Record:
+    key = await session.scalar(
+        text("SELECT token_id FROM playground_scope WHERE subject=:subject"), {"subject": subject}
     )
-    value = result.stdout.decode().strip()
-    if not value:
-        raise ValueError("missing plan")
-    return value
+    if not key:
+        return {}
+    row = await session.get(ApiToken, key)
+    if not row or not row.employee_id or not row.department_id or not row.project_id:
+        return {}
+    return dict(
+        token_id=str(row.id),
+        employee_id=str(row.employee_id),
+        principal_id=str(row.department_id),
+        project_id=str(row.project_id),
+    )
+
+
+async def scope_required(request: Request, session: SessionDep) -> InternalModels:
+    scope = await scope_for(request, session)
+    if not scope:
+        raise HTTPException(403, "未启用内部范围")
+    return scope
 
 
 async def active(
     session: SessionDep, identity: Record, subject: str, models: set[str] | None = None
 ) -> bool:
+    if not identity:
+        return False
     dept = await session.get(Department, uuid.UUID(identity["principal_id"]))
     employee = await session.get(Employee, uuid.UUID(identity["employee_id"]))
     token = await session.get(ApiToken, uuid.UUID(identity["token_id"]))
@@ -95,30 +103,21 @@ async def active(
     )
 
 
-def mount_live(app: FastAPI, root: Path, port: int) -> None:
+def mount(app: FastAPI, command: str, origin: str) -> None:
+    binary = Path(command)
     if (
-        port != 8890
-        or app.state.settings.env != "e2e"
-        or not app.state.settings.internal_control_enabled
+        not binary.is_absolute()
+        or not binary.is_file()
+        or not re.fullmatch(r"http://localhost:[0-9]{1,5}", origin)
     ):
-        raise ValueError("仅供本机内部演示环境")
-    check_root(root)
-    binary = root / "node_modules/opencode-darwin-arm64/bin/opencode"
-    if not binary.is_file():
-        raise ValueError("缺少本机 OpenCode")
-    scope = InternalModels(
-        PLANS,
-        {k: v.removesuffix("/chat/completions") for k, v in ENDPOINTS.items()},
-        host=f"localhost:{port}",
-    )
-    app.state.live_root = root
-    app.state.plan_adapter = scope
-    lock = scope.lock
+        raise ValueError("请配置本机 OpenCode 可执行路径和管理后台回环地址")
+    lock = asyncio.Lock()
+    app.state.personal_lock = lock
+    host = origin.removeprefix("http://")
 
     async def local(request: Request, response: Response) -> None:
         request.state.lab_start = time_ns()
         response.headers["Cache-Control"] = "no-store"
-        host = scope.host
         if (
             not request.client
             or request.client.host != "127.0.0.1"
@@ -148,45 +147,144 @@ def mount_live(app: FastAPI, root: Path, port: int) -> None:
 
     async def sync(row: Record, *, measure: bool = False) -> None:
         try:
-            row["link"] = await project(app, app.state.live_identity, row, measure=measure)
+            row["link"] = await project(app, row["identity"], row, measure=measure)
         except Exception as exc:
             LOG.warning("内部回执待同步 %s %s", row["id"], type(exc).__name__)
             row["link"] = ""
         async with app.state.sessionmaker.begin() as db:
             await save(db, row)
 
-    app.state.sync_receipt = sync
+    def receipt(row: Record) -> Record:
+        return {k: v for k, v in row.items() if k != "identity"}
 
     @router.get("/personal-plans")
-    async def read(session: SessionDep, principal: PrincipalDep) -> Record:
-        identity = app.state.live_identity
-        dept = await session.get(Department, uuid.UUID(identity["principal_id"]))
-        project_row = await session.get(Project, uuid.UUID(identity["project_id"]))
-        member = await session.get(Employee, uuid.UUID(identity["employee_id"]))
-        token = await session.get(ApiToken, uuid.UUID(identity["token_id"]))
+    async def read(request: Request, session: SessionDep, principal: PrincipalDep) -> Record:
+        scope = await scope_required(request, session)
+        identity = await identity_for(session, principal.subject)
+        member = await session.scalar(
+            select(Employee).where(Employee.idp_subject == principal.subject)
+        )
+        dept = await session.get(Department, member.department_id) if member else None
+        projects = (
+            list(
+                await session.scalars(
+                    select(Project).where(Project.department_id == dept.id).order_by(Project.name)
+                )
+            )
+            if dept
+            else []
+        )
+        token = await session.get(ApiToken, uuid.UUID(identity["token_id"])) if identity else None
+        config = await scope.config(session)
+        config["connections"] = [
+            dict(
+                id=str(c.id),
+                name=c.name,
+                endpoint=c.base_url,
+                expires=c.expires_at,
+                revision=c.revision,
+                mine=c.personal_owner == principal.subject,
+            )
+            for c in scope.connections.values()
+        ]
+        for alias, channel in config["channels"].items():
+            channel["mine"] = scope.connection(alias).personal_owner == principal.subject
         return dict(
-            config=await scope.config(session),
-            history=await history(session, identity["token_id"]),
+            config=config,
+            history=[receipt(row) for row in await history(session)],
             busy=lock.locked(),
             ready=await active(session, identity, principal.subject),
             scope=dict(
-                department=identity["principal_id"],
+                department=str(dept.id) if dept else "",
                 name=dept.name if dept else "",
-                project=project_row.name if project_row else "",
+                experiment=bool(dept and dept.experiment_access),
                 employee=member.display_name if member else "",
+                projects=[dict(id=str(x.id), name=x.name) for x in projects],
+                project=next((x.name for x in projects if token and x.id == token.project_id), ""),
                 token=token.alias if token else "",
                 models=token.models if token else [],
                 environment=token.environment if token else None,
             ),
         )
 
+    @router.put("/personal-plans/scope", dependencies=[Depends(manage), Depends(invoke)])
+    async def bind(
+        body: ScopeInput,
+        request: Request,
+        response: Response,
+        session: SessionDep,
+        principal: PrincipalDep,
+        actor: ActorDep,
+        litellm: LiteLLMDep,
+    ) -> Record:
+        scope = await scope_required(request, session)
+        employee = await session.scalar(
+            select(Employee).where(Employee.idp_subject == principal.subject)
+        )
+        if not employee or employee.status != EmployeeStatus.ACTIVE:
+            raise HTTPException(403, "请先将本人添加为部门员工")
+        project_row = await session.get(Project, body.project_id)
+        if not project_row or project_row.department_id != employee.department_id:
+            raise HTTPException(403, "请使用本人所属部门的项目")
+        if not set(body.models) <= scope.models:
+            raise HTTPException(422, "只能授权已添加的内部模型")
+        for model in body.models:
+            scope.check_owner(model[4:], principal.subject)
+        if lock.locked():
+            raise HTTPException(409, "请等待当前调用结束")
+        async with lock:
+            prior = await identity_for(session, principal.subject)
+            if prior:
+                if prior["employee_id"] != str(employee.id):
+                    raise HTTPException(403, "绑定员工已变更，请先核对原令牌")
+                await require(
+                    request, session, principal, employee.department_id, "token", "revoke_own"
+                )
+            issued = await issue_token(
+                employee.department_id,
+                TokenIn(
+                    employee_id=employee.id,
+                    project_id=body.project_id,
+                    alias=body.name,
+                    environment="test",
+                    models=body.models,
+                    allowed_cidrs=["127.0.0.1/32"],
+                ),
+                response,
+                request,
+                session,
+                principal,
+                actor,
+                litellm,
+            )
+            await session.execute(
+                text("""INSERT INTO playground_scope(subject,token_id) VALUES(:subject,:token)
+                ON CONFLICT(subject) DO UPDATE SET token_id=excluded.token_id"""),
+                dict(subject=principal.subject, token=issued.id),
+            )
+            await audit.append(
+                session,
+                actor,
+                "playground.scope",
+                "api_token",
+                str(issued.id),
+                after=dict(models=body.models, project=str(body.project_id)),
+            )
+            if prior:
+                # Only revoke the previously bound, server-issued Playground token.
+                await revoke_token(
+                    uuid.UUID(prior["token_id"]), request, session, principal, actor, litellm
+                )
+            await session.commit()
+        return {"bound": True}
+
     @router.post("/personal-plans/sync", dependencies=[Depends(manage)])
     async def retry(session: SessionDep) -> Record:
         if lock.locked():
             raise HTTPException(409, "有请求正在执行")
         async with lock:
-            for row in await history(session, app.state.live_identity["token_id"]):
-                if not row["link"] and row.get("end"):
+            for row in await history(session):
+                if not row["link"] and row.get("end") and row.get("identity"):
                     await sync(row)
         return {"synced": True}
 
@@ -194,12 +292,15 @@ def mount_live(app: FastAPI, root: Path, port: int) -> None:
     async def run(
         request: Request, cmd: Run, session: SessionDep, principal: PrincipalDep, actor: ActorDep
     ) -> Record:
-        identity = app.state.live_identity
+        identity = await identity_for(session, principal.subject)
         if lock.locked():
             raise HTTPException(409, "仅限本人逐次调用，请等待本次完成")
         async with lock:
             await session.execute(text("SELECT pg_advisory_xact_lock(hashtext('portal.routing'))"))
+            scope = await scope_required(request, session)
             row = await resolve(scope, session, cmd)
+            scope.check_owner(row["alias"], principal.subject)
+            row["identity"] = identity
             needed = {"exp/" + row["alias"]}
             if cmd.action == "play":
                 needed.add(cmd.target)
@@ -224,6 +325,10 @@ def mount_live(app: FastAPI, root: Path, port: int) -> None:
                     ),
                 ],
             )
+            box = app.state.channel_box
+            key = box.open(scope.connection(row["alias"])) if box else None
+            if not key:
+                raise HTTPException(409, "请先在渠道管理配置连接凭据")
             await insert(session, identity["token_id"], row, rpm=row["rpm"])
             await audit.append(
                 session,
@@ -241,9 +346,6 @@ def mount_live(app: FastAPI, root: Path, port: int) -> None:
             reply = ""
             with span(row, "client"):
                 try:
-                    row["error"] = "credential"
-                    key = await asyncio.to_thread(credential, row["provider"])
-                    row["error"] = ""
                     reply = await asyncio.to_thread(execute, binary, key, cmd.prompt, row)
                 except Exception as exc:
                     LOG.warning("个人实测未完成 %s %s", cmd.id, type(exc).__name__)
@@ -271,7 +373,6 @@ def mount_live(app: FastAPI, root: Path, port: int) -> None:
                 await save_listing(session, actor, model, body)
             await save(session, row)
             await session.commit()
-            await checkpoint(app)
-            return dict(config=await scope.config(session), row=row, reply=reply)
+            return dict(config=await scope.config(session), row=receipt(row), reply=reply)
 
     app.include_router(router)

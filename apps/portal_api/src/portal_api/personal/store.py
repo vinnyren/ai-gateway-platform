@@ -19,7 +19,7 @@ Record = dict[str, Any]
 class Command(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid", str_strip_whitespace=True)
     revision: int = Field(ge=1)
-    target: str = Field(min_length=2, max_length=48)
+    target: str = Field(min_length=1, max_length=57)
 
 
 class Run(Command):
@@ -28,14 +28,13 @@ class Run(Command):
     id: str = Field(pattern=r"^[0-9a-f]{32}$")
 
 
-async def history(session: AsyncSession, token: str) -> list[Record]:
+async def history(session: AsyncSession) -> list[Record]:
     rows = await session.scalars(
         text("""
       SELECT evidence FROM internal_call_receipt
-      WHERE token_id=:token AND started_at>now()-interval '14 days'
+      WHERE started_at>now()-interval '14 days'
       ORDER BY started_at DESC
     """),
-        {"token": uuid.UUID(token)},
     )
     return [
         dict(r, callRef=hashlib.sha256(("live-" + r["id"]).encode()).hexdigest()[:16]) for r in rows
@@ -47,10 +46,10 @@ async def insert(session: AsyncSession, token: str, row: Record, *, rpm: int | N
         n = await session.scalar(
             text("""
             SELECT count(*) FROM internal_call_receipt
-            WHERE token_id=:token AND evidence->>'provider'=:provider
+            WHERE evidence->>'connectionId'=:connection
               AND started_at>now()-interval '60 seconds'
         """),
-            dict(token=uuid.UUID(token), provider=row["provider"]),
+            dict(connection=row["connectionId"]),
         )
         if n >= rpm:
             raise HTTPException(429, "已达到个人渠道的每分钟上限")
@@ -109,6 +108,8 @@ async def resolve(scope: InternalModels, session: AsyncSession, cmd: Run) -> Rec
         provider=model["provider"],
         model=model["model"],
         channelId=channel["id"],
+        credentialVersion=channel["credentialVersion"],
+        connectionId=channel["connectionId"],
         channel=channel["name"],
         priceVersion=state["priceVersion"],
         revision=state["revision"],

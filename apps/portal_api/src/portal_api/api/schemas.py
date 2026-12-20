@@ -886,6 +886,7 @@ class ChannelLimits(BaseModel):
 
 
 class ChannelIn(ChannelLimits):
+    personal_connection_id: uuid.UUID | None = None
     model_config = ConfigDict(extra="forbid")
     model_kind: ModelKind = ModelKind.LARGE_CHAT
     name: str = Field(min_length=2, max_length=63)

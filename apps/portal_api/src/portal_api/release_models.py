@@ -13,6 +13,7 @@ from portal_api.models import Base
 
 class ProviderConnection(Base):
     __tablename__ = "provider_connection"
+    personal_owner: Mapped[str | None] = mapped_column(String(255))
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(64), unique=True)
     provider: Mapped[str] = mapped_column(String(64))

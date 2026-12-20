@@ -34,11 +34,15 @@ PLAN_BASES = {
 }
 
 
-def check_track(level: str, base: str | None, secret: str | None, settings: Settings) -> None:
-    endpoint = (base or "").rstrip("/")
-    plans = PLAN_BASES | {
+def plan_bases(settings: Settings) -> set[str]:
+    return PLAN_BASES | {
         u.rstrip("/") for u in settings.subscription_bases if u.startswith("https://")
     }
+
+
+def check_track(level: str, base: str | None, secret: str | None, settings: Settings) -> None:
+    endpoint = (base or "").rstrip("/")
+    plans = plan_bases(settings)
     split = urlsplit(endpoint)
     classified = endpoint in plans
     plan_secret = bool(secret and secret.startswith("sk-sp-"))

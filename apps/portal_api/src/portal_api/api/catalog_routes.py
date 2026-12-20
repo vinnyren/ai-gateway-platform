@@ -19,7 +19,7 @@ from portal_api.api.schemas import (
     WebConfigOut,
 )
 from portal_api.authz import ORG_READ, member_of
-from portal_api.models import ApiToken, ModelListing, UsageRecord
+from portal_api.models import ApiToken, Channel, ModelListing, UsageRecord
 
 router = APIRouter(prefix="/api/v1")
 
@@ -82,7 +82,7 @@ async def product_desk(
 ) -> catalog_release.ProductDesk:
     await require(request, session, principal, None, "catalog", "read")
     board = await catalog_release.desk(session)
-    scope = internal_models.scope_for(request)
+    scope = await internal_models.scope_for(request, session)
     if scope and await internal_models.visible(request, session, principal):
         board.lines.extend(await scope.products(session))
     return board
@@ -106,9 +106,9 @@ async def list_listings(
 ) -> list[ModelListing]:
     await require(request, session, principal, None, "catalog", "read")
     query = select(ModelListing).order_by(ModelListing.sort_order, ModelListing.model)
-    scope = internal_models.scope_for(request)
-    if scope and not await internal_models.visible(request, session, principal):
-        query = query.where(ModelListing.model.not_in(scope.models))
+    if not await internal_models.visible(request, session, principal):
+        private = select(Channel.model).where(Channel.personal_connection_id.is_not(None))
+        query = query.where(ModelListing.model.not_in(private))
     return list((await session.scalars(query)).all())
 
 
@@ -124,9 +124,16 @@ async def put_listing(
     await require(request, session, principal, None, "catalog", "manage")
     if not 0 < len(model) <= 200:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid model name")
-    scope = internal_models.scope_for(request)
+    scope = await internal_models.scope_for(request, session)
+    if not scope and await session.scalar(
+        select(Channel.id).where(
+            Channel.model == model, Channel.personal_connection_id.is_not(None)
+        )
+    ):
+        raise HTTPException(403, "个人套餐已关闭")
     if scope and model in scope.models:
         await internal_models.authorize_write(request, session, principal)
+        scope.check_owner(model[4:], principal.subject)
         await scope.release(session, actor, model, body, request)
     listing = await save_listing(session, actor, model, body)
     await session.commit()

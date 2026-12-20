@@ -356,11 +356,20 @@ def mount_gateway(app: FastAPI, litellm: FakeLiteLLM, valkey: redis.Redis) -> No
                 raise ValueError
         except (ValueError, TypeError, KeyError):
             return _error(400, "invalid_request", "请提供模型和文本消息")
-        if os.getenv("E2E_PERSONAL_LAB"):
-            from portal_api.probes.receipts import PLANS
+        if getattr(app.state, "personal_lock", None) is not None:
+            from sqlalchemy import select
 
-            if model.startswith(("exp/", "probe/")) or model in {m for _, m in PLANS.values()}:
-                return _error(403, "internal_only", "个人套餐不能通过公开接口使用")
+            from portal_api.models import Channel
+
+            async with app.state.sessionmaker() as db:
+                private = await db.scalar(
+                    select(Channel.id).where(
+                        Channel.personal_connection_id.is_not(None),
+                        (Channel.upstream_model == model) | (Channel.name == model),
+                    )
+                )
+                if model.startswith(("exp/", "probe/")) or private:
+                    return _error(403, "internal_only", "个人套餐不能通过公开接口使用")
         await asyncio.sleep(0.15)
         result = await call(
             CallIn(
@@ -561,11 +570,12 @@ async def seed(app: FastAPI, idp: IdP) -> None:
 
 
 @contextlib.asynccontextmanager
-async def database(admin_url: str) -> AsyncIterator[str]:
-    name = f"portal_e2e_{uuid.uuid4().hex[:8]}"
+async def database(admin_url: str, store: str = "") -> AsyncIterator[str]:
+    name = f"portal_e2e_{store or uuid.uuid4().hex[:8]}"
     conn = await asyncpg.connect(admin_url)
     try:
-        await conn.execute(f'CREATE DATABASE "{name}"')
+        if not store or not await conn.fetchval("SELECT 1 FROM pg_database WHERE datname=$1", name):
+            await conn.execute(f'CREATE DATABASE "{name}"')
     finally:
         await conn.close()
     base = admin_url.rsplit("/", 1)[0].replace("postgresql://", "postgresql+asyncpg://", 1)
@@ -576,11 +586,12 @@ async def database(admin_url: str) -> AsyncIterator[str]:
         await asyncio.to_thread(command.upgrade, cfg, "head")
         yield url
     finally:
-        conn = await asyncpg.connect(admin_url)
-        try:
-            await conn.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
-        finally:
-            await conn.close()
+        if not store:
+            conn = await asyncpg.connect(admin_url)
+            try:
+                await conn.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
+            finally:
+                await conn.close()
 
 
 def worker_env(
@@ -613,12 +624,30 @@ async def main() -> int:
     admin_url = os.environ.get("E2E_ADMIN_URL", "postgresql://postgres@localhost:5432/postgres")
     valkey_url = os.environ.get("E2E_VALKEY_URL", "redis://localhost:6379/7")
     clickhouse_url = os.environ.get("E2E_CLICKHOUSE_URL", "http://localhost:8123")
-    ch_db = f"e2e_{uuid.uuid4().hex[:8]}"
+    # Opt-in durable demo databases. The installer supplies only service configuration,
+    # never model IDs, credentials, employee grants, prices or routes.
+    folder = os.getenv("E2E_DATA_DIR")
+    root = Path(folder) if folder else None
+    store = ""
+    kek = secrets.token_bytes(32)
+    if root:
+        root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if root.is_symlink() or root.stat().st_uid != os.getuid() or root.stat().st_mode & 0o077:
+            raise PermissionError("演示数据库目录须为当前用户私有")
+        keyfile = root / "encryption.key"
+        if not keyfile.exists():
+            with keyfile.open("xb") as fp:
+                keyfile.chmod(0o600)
+                fp.write(kek)
+        kek = keyfile.read_bytes()
+        store = hashlib.sha256(str(root.resolve()).encode()).hexdigest()[:12]
+    ch_db = f"e2e_{store or uuid.uuid4().hex[:8]}"
     base_url = f"http://localhost:{args.port}"
 
     valkey = redis.from_url(valkey_url)
-    await valkey.flushdb()  # 专用库：上一次运行留下的价目快照与余额会干扰本次
-    async with database(admin_url) as database_url:
+    if not root or not (root / "initialized").exists():
+        await valkey.flushdb()  # 专用库：上一次运行留下的价目快照与余额会干扰本次
+    async with database(admin_url, store) as database_url:
         env = worker_env(database_url, valkey_url, clickhouse_url, ch_db)
         worker_cmd = [sys.executable, "-m", "portal_worker"]
         migrate = await asyncio.create_subprocess_exec(*worker_cmd, "migrate-clickhouse", env=env)
@@ -648,7 +677,7 @@ async def main() -> int:
                 # Archived probe runs have a different principal and no live channel.
                 probe_receipts_file=(
                     ""
-                    if os.getenv("E2E_PERSONAL_LAB") or os.getenv("E2E_WHITE_LABEL") == "1"
+                    if root or os.getenv("E2E_WHITE_LABEL") == "1"
                     else str(ROOT / "docs/verification/model-1214-live.jsonl")
                 ),
                 env="e2e",
@@ -672,7 +701,9 @@ async def main() -> int:
                 kyc_provider="sandbox",
                 kyc_kek=SecretStr(f"k1:{base64.b64encode(secrets.token_bytes(32)).decode()}"),
                 kyc_digest_key=SecretStr(secrets.token_hex(32)),
-                channel_kek=SecretStr(f"k1:{base64.b64encode(secrets.token_bytes(32)).decode()}"),
+                channel_kek=SecretStr(f"k1:{base64.b64encode(kek).decode()}"),
+                personal_origin=base_url if root else "",
+                personal_opencode=os.getenv("E2E_OPENCODE", "") if root else "",
                 alipay_app_id="",
                 wechat_mchid="",
                 sms_suppliers=SecretStr(""),
@@ -728,24 +759,30 @@ async def main() -> int:
             mount_customer_fixtures(app, idp.headers)
             idp.mount(app)
             mount_gateway(app, fake, valkey)
-            live_dir = os.getenv("E2E_PERSONAL_LAB")
-            if live_dir:
-                sys.path.insert(0, str(ROOT))
-                from tools.e2e.live_lab import mount_live
-
-                mount_live(app, Path(live_dir), args.port)
             wrapped = app.router.lifespan_context
 
             @contextlib.asynccontextmanager
             async def lifespan(app: FastAPI) -> AsyncIterator[Any]:
                 # 原 lifespan 建好数据库连接与支付渠道后，种子数据再走真实接口；完成前不接受请求
                 async with wrapped(app) as state:
-                    await seed(app, idp)
-                    if live_dir:
-                        from tools.e2e.live_lab.identity import seed_identity
+                    if root and (root / "initialized").exists():
+                        from demo_persistence import resume
 
-                        await seed_identity(app, idp, base_url)
-                    if not live_dir and os.getenv("E2E_PLAN_TRACES") == "1":
+                        await resume(app, fake, root, kek)
+                        logger.info("Restored local demo on %s", base_url)
+                        try:
+                            yield state
+                        finally:
+                            from demo_persistence import save
+
+                            save(app, fake, root, kek)
+                        return
+                    await seed(app, idp)
+                    if root:
+                        from demo_persistence import save
+
+                        save(app, fake, root, kek)
+                    if not root and os.getenv("E2E_PLAN_TRACES") == "1":
                         from plan_meter import import_spans
 
                         await import_spans(app, idp, base_url)
@@ -772,8 +809,8 @@ async def main() -> int:
                     try:
                         yield state
                     finally:
-                        if live_dir:
-                            await app.state.checkpoint_internal()
+                        if root:
+                            save(app, fake, root, kek)
 
             app.router.lifespan_context = lifespan
             mount_spa(app, args.dist)  # 兜底路由，必须最后注册
@@ -793,8 +830,9 @@ async def main() -> int:
                     worker.kill()
             await valkey.aclose()
             ch = ClickHouse.create(clickhouse_url, ch_db)
-            with contextlib.suppress(Exception):
-                await ch.command(f"DROP DATABASE IF EXISTS {ch_db}", use_db=False)
+            if not root:
+                with contextlib.suppress(Exception):
+                    await ch.command(f"DROP DATABASE IF EXISTS {ch_db}", use_db=False)
             await ch.aclose()
     return 0
 

@@ -6720,6 +6720,8 @@ export interface components {
             model_kind: components["schemas"]["ModelKind"];
             /** Name */
             name: string;
+            /** Personal Connection Id */
+            personal_connection_id?: string | null;
             /**
              * Priority
              * @default 0
@@ -7060,15 +7062,14 @@ export interface components {
         };
         /** ConnectionIn */
         ConnectionIn: {
-            /**
-             * Channel Id
-             * Format: uuid
-             */
-            channel_id: string;
+            /** Channel Id */
+            channel_id?: string | null;
             /** Expires At */
             expires_at?: string | null;
             /** Name */
             name: string;
+            /** Personal Endpoint */
+            personal_endpoint?: string | null;
             /**
              * Secret
              * Format: password

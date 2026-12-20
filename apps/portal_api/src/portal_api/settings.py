@@ -6,6 +6,8 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="PORTAL_", env_file=".env", extra="ignore")
 
     env: str = "dev"
+    personal_opencode: str = ""
+    personal_origin: str = ""
     # 内控模块（部门、员工、项目、部门预算、内容留存与调阅、成本分摊）。白牌实例关闭（ADR-0003）：
     # 这些接口返回 404，前端不显示内控后台；staff realm 只留给品牌运营人员
     internal_control_enabled: bool = True

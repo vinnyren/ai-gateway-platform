@@ -14,7 +14,15 @@ from sqlalchemy.exc import IntegrityError
 from gw_contracts.litellm_admin import LiteLLMAdminError
 from gw_domain.catalog import ComplianceLevel
 from gw_domain.price_book import PriceBook
-from portal_api import audit, channels, model_trial, price_book, supplier
+from portal_api import (
+    audit,
+    channels,
+    internal_models,
+    model_trial,
+    personal_endpoint,
+    price_book,
+    supplier,
+)
 from portal_api.api.deps import ActorDep, LiteLLMDep, PrincipalDep, SessionDep, require
 from portal_api.auth import STAFF_REALM
 from portal_api.models import (
@@ -54,7 +62,8 @@ class ReleaseInput(BaseModel):
 class ConnectionIn(ReleaseInput):
     expires_at: AwareDatetime | None = None
     name: Name
-    channel_id: uuid.UUID
+    channel_id: uuid.UUID | None = None
+    personal_endpoint: str | None = Field(default=None, max_length=500)
     secret: SecretStr
 
 
@@ -208,6 +217,8 @@ async def _channel(
     row = await session.get(Channel, channel_id, with_for_update=True)
     if not row:
         raise HTTPException(404, "渠道不存在")
+    if row.personal_connection_id is not None:
+        raise HTTPException(409, "个人模型请通过内部上架流程管理")
     await _scope(request, session, principal, row.compliance_level)
     if row.status != ChannelStatus.ACTIVE:
         raise HTTPException(409, "请先启用渠道")
@@ -221,6 +232,10 @@ async def _connection(
     if not row:
         raise HTTPException(404, "连接不存在")
     await _scope(request, session, principal, row.compliance_level)
+    if row.personal_owner:
+        await internal_models.authorize_write(request, session, principal)
+        if row.personal_owner != principal.subject:
+            raise HTTPException(403, "仅限连接持有人")
     return row
 
 
@@ -243,7 +258,9 @@ async def catalog(request: Request, session: SessionDep, principal: PrincipalDep
         connections=[
             ConnectionOut.model_validate(row)
             for row in await session.scalars(
-                select(ProviderConnection).order_by(ProviderConnection.name)
+                select(ProviderConnection)
+                .where(ProviderConnection.personal_owner.is_(None))
+                .order_by(ProviderConnection.name)
             )
         ],
         pools=[
@@ -269,18 +286,39 @@ async def create_connection(
     actor: ActorDep,
 ) -> ConnectionOut:
     await _access(request, session, principal)
-    channel = await _channel(request, session, principal, body.channel_id)
-    if not channel.base_url or channel.provider.value not in (
-        "openai",
-        "openai_compatible",
-        "hosted_vllm",
-        "deepseek",
-    ):
-        raise HTTPException(422, "受控试跑需要配置 OpenAI 兼容或 vLLM 连接地址")
+    owner = None
+    if body.personal_endpoint is not None:
+        await internal_models.authorize_write(request, session, principal)
+        await _scope(request, session, principal, ComplianceLevel.INTERNAL_EXPERIMENT)
+        scope = await internal_models.scope_for(request, session)
+        base_url = body.personal_endpoint.rstrip("/")
+        if body.channel_id or not scope:
+            raise HTTPException(422, "请独立新增内部套餐连接")
+        try:
+            personal_endpoint.hostname(base_url)
+        except ValueError as exc:
+            raise HTTPException(
+                422, "请填写公网 HTTPS 根地址，不含端口、参数或 /chat/completions"
+            ) from exc
+        provider = "openai_compatible"
+        level = ComplianceLevel.INTERNAL_EXPERIMENT
+        owner = principal.subject
+    else:
+        if not body.channel_id:
+            raise HTTPException(422, "请选择渠道")
+        channel = await _channel(request, session, principal, body.channel_id)
+        if not channel.base_url or channel.provider.value not in (
+            "openai",
+            "openai_compatible",
+            "hosted_vllm",
+            "deepseek",
+        ):
+            raise HTTPException(422, "受控试跑需要配置 OpenAI 兼容或 vLLM 连接地址")
+        base_url = channel.base_url
+        provider = channel.provider.value
+        level = channel.compliance_level
     key = uuid.uuid4()
-    supplier.check_track(
-        channel.compliance_level, channel.base_url, _secret(body.secret), request.app.state.settings
-    )
+    supplier.check_track(level, base_url, _secret(body.secret), request.app.state.settings)
     kek, sealed = _box(request).seal(key, _secret(body.secret))
     if body.expires_at and body.expires_at <= datetime.now(UTC):
         raise HTTPException(422, "凭证有效期必须晚于当前时间")
@@ -288,9 +326,10 @@ async def create_connection(
         expires_at=body.expires_at,
         id=key,
         name=body.name,
-        provider=channel.provider.value,
-        base_url=channel.base_url,
-        compliance_level=channel.compliance_level.value,
+        provider=provider,
+        base_url=base_url,
+        personal_owner=owner,
+        compliance_level=level.value,
         revision=1,
         secret_kek=kek,
         secret_sealed=sealed,
@@ -306,7 +345,8 @@ async def create_pool(
     body: PoolIn, request: Request, session: SessionDep, principal: PrincipalDep, actor: ActorDep
 ) -> PoolOut:
     await _access(request, session, principal)
-    await _connection(request, session, principal, body.connection_id)
+    if (await _connection(request, session, principal, body.connection_id)).personal_owner:
+        raise HTTPException(409, "个人连接不参加公共额度分配")
     row = QuotaPool(id=uuid.uuid4(), **body.model_dump())
     session.add(row)
     result = PoolOut.model_validate(row)
@@ -331,6 +371,11 @@ async def rotate(
 ) -> ProjectionOut:
     await _access(request, session, principal)
     connection = await _connection(request, session, principal, connection_id)
+    if connection.personal_owner:
+        scope = await internal_models.scope_for(request, session)
+        if not scope or scope.lock.locked():
+            raise HTTPException(409, "请等待当前调用完成")
+        await scope.guard(session, request)
     if connection.revision != body.revision:
         raise HTTPException(409, "连接版本已变更，请刷新")
     box = _box(request)

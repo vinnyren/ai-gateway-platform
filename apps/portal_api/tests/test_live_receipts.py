@@ -44,6 +44,23 @@ def test_invalid_receipt(tmp_path: Path, change: dict[str, Any]) -> None:
         receipts.load(str(path), 1, 2)
 
 
+def test_new_receipt_model_without_catalog_fixture(tmp_path: Path) -> None:
+    item = json.loads(REPORT.read_text().splitlines()[0])
+    item.update(
+        alias="preview",
+        provider="OTHER",
+        route="exp/preview",
+        requested="new-chat.x",
+        upstream="new-chat.x",
+    )
+    file = tmp_path / "offline"
+    file.write_text(json.dumps(item))
+    assert receipts.load(str(file), 1, 2)[0].upstream == "new-chat.x"
+    file.write_text(json.dumps(dict(item, requested="mismatch")))
+    with pytest.raises(ValueError):
+        receipts.load(str(file), 1, 2)
+
+
 def test_serving_capacity_excludes_other_models_and_checks_double_counting() -> None:
     raw = (
         'vllm:num_requests_running{model_name="chat",engine="0"} 3.0\n'

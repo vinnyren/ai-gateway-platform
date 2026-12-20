@@ -127,21 +127,21 @@ async def personal_scope(
     filters: InsightFilters,
     params: dict[str, str],
 ) -> str:
-    identity = getattr(request.app.state, "live_identity", None)
-    if not filters.personal_only:
-        if identity and not await internal_models.visible(request, session, principal):
-            params["private_token"] = identity["token_id"]
-            return " AND token_id!={private_token:String}"
+    from sqlalchemy import text
+
+    if filters.personal_only:
+        await require(request, session, principal, None, "personal_plan", "read")
+        if (
+            not getattr(request.app.state, "personal_lock", None)
+            or not request.app.state.settings.internal_control_enabled
+        ):
+            raise HTTPException(403, "未启用个人套餐")
+    elif await internal_models.visible(request, session, principal):
         return ""
-    await require(request, session, principal, None, "personal_plan", "read")
-    if not identity or not request.app.state.settings.internal_control_enabled:
-        raise HTTPException(403, "未启用个人套餐")
-    params["personal_dept"] = identity["principal_id"]
-    params["private_token"] = identity["token_id"]
-    return (
-        " AND principal_kind='department' AND principal_id={personal_dept:String}"
-        " AND token_id={private_token:String}"
-    )
+    tokens = await session.scalars(text("SELECT DISTINCT token_id FROM internal_call_receipt"))
+    params["private_tokens"] = str([str(t) for t in tokens])
+    expr = "principal_kind='department' AND has({private_tokens:Array(String)}, token_id)"
+    return " AND (" + expr + ")" if filters.personal_only else " AND NOT (" + expr + ")"
 
 
 async def _report(

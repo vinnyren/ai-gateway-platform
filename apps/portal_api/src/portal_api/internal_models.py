@@ -1,12 +1,13 @@
 """An internal audience for the platform catalog and router.
 
-The binding only defines which fixed deployments a local adapter may transport.
+Connection ownership, model bindings and release state are database records.
 All mutable fields come from the normal registry, release and price book.
 """
 
 import asyncio
 import hashlib
 import json
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import HTTPException, Request
@@ -21,6 +22,7 @@ from portal_api.api.schemas import ChannelPatch, ModelListingIn
 from portal_api.auth import STAFF_REALM, Principal
 from portal_api.authz import allowed, roles_in
 from portal_api.models import AuditLog, Channel, ChannelStatus, ModelListing
+from portal_api.release_models import ProviderConnection
 from portal_api.routing_policy import RouteGroup, RoutingPolicy, deployments
 from portal_api.routing_simulation import route_candidates
 
@@ -28,11 +30,31 @@ Record = dict[str, Any]
 PUBLISH = "routing.internal.publish"
 
 
-def scope_for(request: Request) -> "InternalModels | None":
-    return getattr(request.app.state, "internal_models", None)
+async def scope_for(request: Request, session: AsyncSession) -> "InternalModels | None":
+    lock = getattr(request.app.state, "personal_lock", None)
+    if lock is None:
+        return None
+    connections = list(
+        await session.scalars(
+            select(ProviderConnection)
+            .where(ProviderConnection.personal_owner.is_not(None))
+            .order_by(ProviderConnection.name)
+        )
+    )
+    bindings = list(
+        await session.scalars(select(Channel).where(Channel.personal_connection_id.is_not(None)))
+    )
+    return InternalModels(
+        connections,
+        bindings,
+        lock,
+        request.app.state.settings.personal_origin,
+    )
 
 
 async def visible(request: Request, session: AsyncSession, principal: Principal) -> bool:
+    if getattr(request.app.state, "personal_lock", None) is None:
+        return False
     return principal.realm == STAFF_REALM and allowed(
         request.app.state.enforcer,
         await roles_in(session, principal, None),
@@ -42,12 +64,12 @@ async def visible(request: Request, session: AsyncSession, principal: Principal)
 
 
 async def authorize_write(request: Request, session: AsyncSession, principal: Principal) -> None:
-    scope = scope_for(request)
+    scope = await scope_for(request, session)
     if (
         scope is None
         or request.client is None
         or request.client.host != "127.0.0.1"
-        or request.headers.get("origin") != "http://" + scope.host
+        or request.headers.get("origin") != scope.origin
         or request.headers.get("host") != scope.host
     ):
         raise HTTPException(403, "仅限本机管理后台")
@@ -76,13 +98,34 @@ def policy_for(routes: Record) -> RoutingPolicy:
 
 
 class InternalModels:
-    def __init__(self, plans: dict[str, tuple[str, str]], endpoints: dict[str, str], *, host: str):
-        self.host = host
-        self.plans = plans
-        self.endpoints = endpoints
-        self.models = {"exp/" + a for a in plans}
-        self.names = {"live-" + a for a in plans}
-        self.lock = asyncio.Lock()
+    def __init__(
+        self,
+        connections: list[ProviderConnection],
+        bindings: list[Channel],
+        lock: asyncio.Lock,
+        origin: str,
+    ):
+        self.origin = origin
+        self.host = origin.removeprefix("http://")
+        self.connections = {c.id: c for c in connections}
+        self.bindings = {c.model[4:]: c for c in bindings}
+        self.models = {c.model for c in bindings}
+        self.names = {c.name for c in bindings}
+        self.lock = lock
+
+    def connection(self, alias: str) -> ProviderConnection:
+        c = self.bindings.get(alias)
+        if (
+            not c
+            or not c.personal_connection_id
+            or c.personal_connection_id not in self.connections
+        ):
+            raise HTTPException(409, "渠道未关联个人连接")
+        return self.connections[c.personal_connection_id]
+
+    def check_owner(self, alias: str, subject: str) -> None:
+        if self.connection(alias).personal_owner != subject:
+            raise HTTPException(403, "仅限套餐持有人操作")
 
     async def routes(self, session: AsyncSession) -> tuple[int, Record]:
         log = await session.scalar(
@@ -104,8 +147,12 @@ class InternalModels:
     async def publish(
         self, session: AsyncSession, actor: audit.Actor, routes: Record, changed: str | None = None
     ) -> None:
-        if set(routes) != self.models or any(r["alias"] not in self.plans for r in routes.values()):
+        if not routes.keys() <= self.models or any(
+            r["alias"] not in self.bindings for r in routes.values()
+        ):
             raise HTTPException(422, "仅支持指定的内部路由和目标")
+        if len(routes) > 64:
+            raise HTTPException(422, "内部路由最多可配置 64 条")
         policy = policy_for(routes)
         if changed and routes[changed]["enabled"]:
             alias = routes[changed]["alias"]
@@ -140,20 +187,18 @@ class InternalModels:
         names = route_candidates(policy, candidates).get(policy.groups[0].name, [])
         if len(names) != 1 or names[0] not in self.names:
             raise HTTPException(409, "路由需要唯一的已投影目标")
-        return names[0].removeprefix("live-")
+        return next(a for a, c in self.bindings.items() if c.name == names[0])
 
     async def config(self, session: AsyncSession) -> Record:
         latest = await price_book.latest(session)
-        if not latest:
-            raise HTTPException(409, "未发布价目")
-        book = PriceBook.parse(latest.content)
+        book = PriceBook.parse(latest.content) if latest else None
         route_version, routes = await self.routes(session)
         config: Record = dict(
             channels={},
             models={},
             routes=routes,
             routeVersion=route_version,
-            priceVersion=latest.version,
+            priceVersion=latest.version if latest else 0,
         )
         releases = {
             r.model: r
@@ -174,7 +219,8 @@ class InternalModels:
                 await session.execute(
                     text("""
            SELECT DISTINCT ON(channel_id) channel_id, evidence->>'error' AS error,
-             evidence->>'model' AS model, evidence->>'end' AS checked
+             evidence->>'model' AS model, evidence->>'end' AS checked,
+             evidence->>'credentialVersion' AS credential
            FROM internal_call_receipt
            WHERE (evidence->>'action'='test' AND evidence->>'error'=''
                   AND evidence->>'verified'='true')
@@ -190,13 +236,14 @@ class InternalModels:
             .where(Channel.name.in_(self.names))
             .order_by(Channel.name)
         ):
-            a = c.name[5:]
-            provider, version = self.plans[a]
+            a = c.model[4:]
+            connection = self.connection(a)
+            provider, version = connection.name, c.upstream_model
             if (
                 c.compliance_level != ComplianceLevel.INTERNAL_EXPERIMENT
                 or c.model != "exp/" + a
-                or c.upstream_model != version
-                or c.base_url != self.endpoints[provider]
+                or c.base_url != connection.base_url
+                or connection.compliance_level != ComplianceLevel.INTERNAL_EXPERIMENT
                 or c.provider != Provider.OPENAI_COMPATIBLE
                 or c.secret_sealed
                 or c.max_retries != 0
@@ -208,7 +255,11 @@ class InternalModels:
             check = checks.get(c.id)
             checked = (
                 int(check.checked)
-                if check and check.checked and not check.error and check.model == version
+                if check
+                and check.checked
+                and not check.error
+                and check.model == version
+                and check.credential == str(connection.revision)
                 else None
             )
             release = releases.get(c.model)
@@ -223,11 +274,19 @@ class InternalModels:
                 {"id": c.id},
             )
             ready = bool(
-                enabled and c.projected_at and not c.projection_error and not held and not block
+                enabled
+                and c.base_url == connection.base_url
+                and (not connection.expires_at or connection.expires_at > datetime.now(UTC))
+                and c.projected_at
+                and not c.projection_error
+                and not held
+                and not block
             )
             config["channels"][a] = dict(
                 id=str(c.id),
                 name=c.name,
+                connectionId=str(connection.id),
+                credentialVersion=connection.revision,
                 enabled=enabled,
                 ready=ready,
                 rpm=c.rpm,
@@ -245,8 +304,8 @@ class InternalModels:
                 and spec["audience"] == "preview"
                 and spec["version"] == version
             )
-            rule = book.cost_rule(c.name)
-            price = bool(rule and book.channels[c.name].model == c.model)
+            rule = book.cost_rule(c.name) if book else None
+            price = bool(rule and book and book.channels[c.name].model == c.model)
             config["models"][a] = dict(
                 kind=c.model_kind.value,
                 model=version,
@@ -301,7 +360,8 @@ class InternalModels:
         item = config["models"][model[4:]]
         limit = request.headers.get("x-max-output", str(item["limit"]))
         if (
-            not limit.isdecimal()
+            body.vendor != item["provider"]
+            or not limit.isdecimal()
             or len(limit) > 4
             or not 64 <= int(limit) <= 4096
             or body.capabilities != ["chat"]
@@ -327,7 +387,7 @@ class InternalModels:
             max_output=limit,
             price_version=version,
             audience="preview",
-            version=self.plans[model[4:]][1],
+            version=self.bindings[model[4:]].upstream_model,
         )
         await catalog_release.persist_release(
             session,

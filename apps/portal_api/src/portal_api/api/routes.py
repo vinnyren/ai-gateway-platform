@@ -93,6 +93,11 @@ async def me(request: Request, session: SessionDep, principal: PrincipalDep) -> 
     if not request.app.state.settings.internal_control_enabled:
         permissions -= INTERNAL_POINTS
         global_permissions -= INTERNAL_POINTS
+    if getattr(request.app.state, "personal_lock", None) is None:
+        permissions = {p for p in permissions if not p.startswith("personal_plan:")}
+        global_permissions = {p for p in global_permissions if not p.startswith("personal_plan:")}
+    elif {"channel:manage_experiment", "staff_role:manage"} <= global_permissions:
+        global_permissions.add("personal_plan:delegate")
     return MeOut(
         global_permissions=sorted(global_permissions),
         subject=principal.subject,

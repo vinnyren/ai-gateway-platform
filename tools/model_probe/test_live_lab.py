@@ -9,16 +9,12 @@ import pytest
 from fastapi import FastAPI
 from pydantic import ValidationError
 
-from portal_api.probes.receipts import PLANS
-from portal_api.settings import Settings
-from tools.e2e import live_lab as lab
-from tools.e2e.live_lab import client
-from tools.e2e.live_lab.bootstrap import check_root
-from tools.e2e.live_lab.store import Run
+from portal_api import personal as lab
+from portal_api.personal import client
+from portal_api.personal.store import Run
 
 
 def test_fixed_transport() -> None:
-    assert PLANS["ark-1214"][1] == "deepseek-v4-1-flash-1214"
     with pytest.raises(ValidationError):
         Run.model_validate(
             dict(
@@ -33,15 +29,15 @@ def test_fixed_transport() -> None:
     row = dict(
         alias="ark-1214",
         provider="ARK",
-        model=PLANS["ark-1214"][1],
-        endpoint="https://invalid.example",
+        model="vendor-chat-v2",
+        endpoint="http://invalid.example",
     )
-    with pytest.raises(ValueError, match="unregistered"):
+    with pytest.raises(ValueError, match="HTTPS"):
         client.forward(row, "unused", {}, None)  # type: ignore[arg-type]
 
 
 def test_receipt_validation() -> None:
-    r: dict[str, Any] = dict(model=PLANS["ark-1214"][1], start=time_ns(), first=None)
+    r: dict[str, Any] = dict(model="vendor-chat-v2", start=time_ns(), first=None)
     usage = dict(
         prompt_tokens=3,
         completion_tokens=5,
@@ -64,12 +60,11 @@ def test_receipt_validation() -> None:
     assert r["error"] == "version"
 
 
-def test_private_directory(tmp_path: Path) -> None:
-    tmp_path.chmod(0o700)
-    check_root(tmp_path)
-    tmp_path.chmod(0o755)
-    with pytest.raises(PermissionError):
-        check_root(tmp_path)
+def test_private_origin(tmp_path: Path) -> None:
+    binary = tmp_path / "cli"
+    binary.touch()
+    with pytest.raises(ValueError):
+        lab.mount(FastAPI(), str(binary), "http://outside.example:8080")
 
 
 def test_one_prompt_only() -> None:
@@ -84,27 +79,74 @@ def test_one_prompt_only() -> None:
     assert not client.matches(dict(body, messages=body["messages"] * 2), "exp/test", "code")
 
 
-def test_no_production_adapter(tmp_path: Path) -> None:
-    app = FastAPI()
-    app.state.settings = Settings()
+def test_missing_cli(tmp_path: Path) -> None:
     with pytest.raises(ValueError):
-        lab.mount_live(app, tmp_path, 8890)
-    app.state.settings = Settings(env="e2e", internal_control_enabled=False)
-    with pytest.raises(ValueError):
-        lab.mount_live(app, tmp_path, 8890)
+        lab.mount(FastAPI(), str(tmp_path / "missing"), "http://localhost:8000")
 
 
 def test_offline_receipts_are_not_live_channels(monkeypatch: pytest.MonkeyPatch) -> None:
     from tools.e2e.plan_meter import plan_book
 
     book: dict[str, Any] = {"channels": {}}
-    monkeypatch.setenv("E2E_PERSONAL_LAB", "/local")
-    plan_book(book)
+    file = str(Path(__file__).resolve().parents[2] / "docs/verification/model-1214-live.jsonl")
+    monkeypatch.setenv("E2E_DATA_DIR", "/local")
+    plan_book(book, file)
     assert not book["channels"]
-    monkeypatch.delenv("E2E_PERSONAL_LAB")
+    monkeypatch.delenv("E2E_DATA_DIR")
     monkeypatch.setenv("E2E_WHITE_LABEL", "1")
-    plan_book(book)
+    plan_book(book, file)
     assert not book["channels"]
     monkeypatch.delenv("E2E_WHITE_LABEL")
     plan_book(book)
-    assert set(book["channels"]) == {"lab-" + a for a in PLANS}
+    assert not book["channels"]
+    plan_book(book, file)
+    assert len(book["channels"]) == 4
+
+
+@pytest.mark.parametrize(
+    "base",
+    [
+        "http://example.org",
+        "https://127.0.0.1",
+        "https://[::1]",
+        "https://user:pw@provider.org",
+        "https://api.example.org:9090",
+        "https://api.example.org/../admin",
+        "https://test.localhost",
+        "https://example.org/chat/completions",
+        "https://example.org?key=secret",
+        "https://example.org#foo",
+        "https://example.org/%2f%2f",
+    ],
+)
+def test_endpoint_rejects_unsafe_bases(base: str) -> None:
+    from portal_api.personal_endpoint import hostname
+
+    with pytest.raises(ValueError):
+        hostname(base)
+
+
+def test_pin_fresh_public_resolution(monkeypatch: pytest.MonkeyPatch) -> None:
+    from portal_api import personal_endpoint
+
+    ips = ["1.1.1.1"]
+    monkeypatch.setattr(
+        personal_endpoint.socket,
+        "getaddrinfo",
+        lambda *args, **kwargs: [(2, 1, 6, "", (ip, 443)) for ip in ips],
+    )
+    base = "https://new.example.org/plan/v3"
+    url, host = personal_endpoint.destination(base)
+    assert host == "new.example.org"
+    assert str(url) == "https://1.1.1.1/plan/v3/chat/completions"
+    for address in ("127.0.0.1", "192.168.1.1", "169.254.169.254", "::1", "224.0.0.1"):
+        ips[:] = ["1.1.1.1", address]
+        with pytest.raises(ValueError):
+            personal_endpoint.destination(base)
+
+
+@pytest.mark.parametrize("alias", ["v", "a" * 53])
+def test_all_valid_route_lengths(alias: str) -> None:
+    run = Run(id=uuid.uuid4().hex, target=alias, action="test", prompt="x", revision=1)
+    play = Run(id=uuid.uuid4().hex, target=f"exp/{alias}", action="play", prompt="x", revision=1)
+    assert play.target == "exp/" + run.target

@@ -316,6 +316,12 @@ async def _manager(
     held = await staff.global_permissions(session, _enforcer(request), principal)
     if not request.app.state.settings.internal_control_enabled:
         held -= INTERNAL_POINTS
+    elif (
+        getattr(request.app.state, "personal_lock", None) is not None
+        and "channel:manage_experiment" in held
+    ):
+        # Dual-control bootstrap. Delegation to another account grants no access to this manager.
+        held |= {"personal_plan:read", "personal_plan:manage", "personal_plan:invoke"}
     return held, await staff_account(session, principal)
 
 

@@ -516,7 +516,7 @@ async def routing_state(
     request: Request, session: SessionDep, litellm: LiteLLMDep, principal: PrincipalDep
 ) -> RoutingBoard:
     board = await _board(session, litellm, request.app.state.settings.env == "prod")
-    scope = internal_models.scope_for(request)
+    scope = await internal_models.scope_for(request, session)
     if scope and await internal_models.visible(request, session, principal):
         _, bindings = await scope.routes(session)
         board.internal_routes = {k: InternalTarget.model_validate(v) for k, v in bindings.items()}
@@ -531,14 +531,18 @@ async def update_internal_route(
     principal: PrincipalDep,
     actor: ActorDep,
 ) -> InternalTarget:
-    scope = internal_models.scope_for(request)
+    scope = await internal_models.scope_for(request, session)
     if not scope:
         raise HTTPException(404, "未启用内部路由")
     await internal_models.authorize_write(request, session, principal)
     await require(request, session, principal, None, "integration", "manage")
     config = await scope.guard(session, request)
-    if cmd.revision != config["revision"] or cmd.target not in config["routes"]:
+    if cmd.revision != config["revision"]:
         raise HTTPException(409, "路由已改变，请刷新后重新核对")
+    if cmd.target not in scope.models or cmd.alias not in config["models"]:
+        raise HTTPException(422, "请选择已登记的路由入口和目标模型")
+    scope.check_owner(cmd.target[4:], principal.subject)
+    scope.check_owner(cmd.alias, principal.subject)
     routes = config["routes"]
     routes[cmd.target] = dict(alias=cmd.alias, enabled=cmd.enabled)
     await scope.publish(session, actor, routes, cmd.target)

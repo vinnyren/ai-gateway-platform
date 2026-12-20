@@ -4,6 +4,7 @@
 由 project-channels 任务重试。
 """
 
+import re
 import uuid
 from datetime import UTC, datetime
 
@@ -26,6 +27,7 @@ from portal_api.api.schemas import (
     ChannelSecretIn,
     DepartmentOut,
     ExperimentAccessIn,
+    ModelListingIn,
 )
 from portal_api.models import Channel, ChannelStatus, Department
 from portal_api.release_models import ReleaseBinding
@@ -86,14 +88,7 @@ async def supplier_endpoints(
     request: Request, session: SessionDep, principal: PrincipalDep
 ) -> list[str]:
     await require(request, session, principal, None, "channel", "read")
-    return sorted(
-        supplier.PLAN_BASES
-        | {
-            v.rstrip("/")
-            for v in request.app.state.settings.subscription_bases
-            if v.startswith("https://")
-        }
-    )
+    return sorted(supplier.plan_bases(request.app.state.settings))
 
 
 @router.get("/channels", response_model=list[ChannelOut])
@@ -102,9 +97,9 @@ async def list_channels(
 ) -> list[ChannelOut]:
     await require(request, session, principal, None, "channel", "read")
     query = select(Channel).order_by(Channel.model, Channel.name)
-    scope = internal_models.scope_for(request)
-    if scope and not await internal_models.visible(request, session, principal):
-        query = query.where(Channel.name.not_in(scope.names))
+    scope = await internal_models.scope_for(request, session)
+    if not scope or not await internal_models.visible(request, session, principal):
+        query = query.where(Channel.personal_connection_id.is_(None))
     rows = await session.scalars(query)
     return [_out(c) for c in rows]
 
@@ -117,11 +112,9 @@ async def get_channel(
     channel = await session.get(Channel, channel_id)
     if channel is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "channel not found")
-    scope = internal_models.scope_for(request)
-    if (
-        scope
-        and channel.name in scope.names
-        and not await internal_models.visible(request, session, principal)
+    scope = await internal_models.scope_for(request, session)
+    if channel.personal_connection_id is not None and (
+        not scope or not await internal_models.visible(request, session, principal)
     ):
         raise HTTPException(403, "个人套餐无查看权限")
     return _out(channel)
@@ -137,9 +130,42 @@ async def create_channel(
     litellm: LiteLLMDep,
 ) -> ChannelOut:
     await _require_manage(request, session, principal, body.compliance_level)
-    scope = internal_models.scope_for(request)
+    scope = await internal_models.scope_for(request, session)
+    connection = None
+    if body.personal_connection_id:
+        await internal_models.authorize_write(request, session, principal)
+        await require(request, session, principal, None, "catalog", "manage")
+        if not scope:
+            raise HTTPException(403, "未启用内部使用范围")
+        await scope.guard(session, request)
+        connection = scope.connections.get(body.personal_connection_id)
+        if not connection or connection.personal_owner != principal.subject:
+            raise HTTPException(403, "请选择本人的套餐渠道")
+        if (
+            body.compliance_level != ComplianceLevel.INTERNAL_EXPERIMENT
+            or body.provider.value != "openai_compatible"
+            or body.base_url != connection.base_url
+            or body.secret is not None
+            or not re.fullmatch(r"exp/[a-z0-9][a-z0-9-]{0,52}", body.model)
+            or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,79}", body.upstream_model)
+            or body.model_kind.mode != "chat"
+            or body.max_retries != 0
+            or not 1 <= (body.rpm or 0) <= 6
+            or not 10 <= (body.timeout_seconds or 0) <= 120
+        ):
+            raise HTTPException(422, "请核对内部模型标识、对话协议、端点、限额和超时")
+    elif (
+        scope
+        and body.compliance_level == ComplianceLevel.INTERNAL_EXPERIMENT
+        and (body.base_url or "").rstrip("/")
+        in (
+            supplier.plan_bases(request.app.state.settings)
+            | {c.base_url for c in scope.connections.values()}
+        )
+    ):
+        raise HTTPException(422, "请通过个人套餐连接添加内部模型")
     if scope and (body.name in scope.names or body.model in scope.models):
-        raise HTTPException(409, "个人套餐已有固定渠道，不能重复创建")
+        raise HTTPException(409, "渠道或模型标识已存在")
     prod = request.app.state.settings.env == "prod"
     try:
         check_channel(body.name, body.model, body.compliance_level)
@@ -152,6 +178,7 @@ async def create_channel(
     channel = Channel(
         id=uuid.uuid4(),
         name=body.name,
+        personal_connection_id=body.personal_connection_id,
         model=body.model,
         model_kind=body.model_kind,
         **body.model_dump(include=set(ChannelLimits.model_fields)),
@@ -168,6 +195,8 @@ async def create_channel(
         await channels.validate_route(session, channel)
     except ChannelRuleError as exc:
         raise _http(exc) from exc
+    if connection and await session.scalar(select(Channel.id).where(Channel.model == body.model)):
+        raise HTTPException(409, "模型标识已存在")
     if body.secret is not None:
         channel.secret_version = 1
         channel.secret_kek, channel.secret_sealed = _box(request).seal(channel.id, body.secret)
@@ -176,6 +205,22 @@ async def create_channel(
         await session.flush()
     except IntegrityError as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, "channel name already exists") from exc
+    if connection and scope:
+        from portal_api import price_book
+        from portal_api.api.catalog_routes import save_listing
+
+        scope.bindings[channel.model[4:]] = channel
+        version = await price_book.latest(session)
+        draft = ModelListingIn(
+            display_name=channel.upstream_model,
+            vendor=connection.name,
+            hidden=True,
+            capabilities=["chat"],
+        )
+        await save_listing(session, actor, channel.model, draft)
+        await scope.write_release(
+            session, actor, channel.model, draft, 1024, version.version if version else 0
+        )
     if prod and channel.compliance_level != ComplianceLevel.INTERNAL_EXPERIMENT:
         await supplier.store(session, channel.id, supplier.SupplierControl(gated=True))
     await audit.append(
@@ -201,8 +246,11 @@ async def update_channel(
     await _require_manage(request, session, principal, channel.compliance_level)
     if channel.status is ChannelStatus.ARCHIVED:
         raise HTTPException(status.HTTP_409_CONFLICT, "archived channels cannot be changed")
-    scope = internal_models.scope_for(request)
-    if scope and channel.name in scope.names:
+    scope = await internal_models.scope_for(request, session)
+    if channel.personal_connection_id:
+        if not scope:
+            raise HTTPException(403, "未启用内部使用范围")
+        scope.check_owner(channel.model[4:], principal.subject)
         await internal_models.authorize_write(request, session, principal)
         await scope.update_channel(session, channel, body, request)
     edits = body.model_fields_set - {"status", "note", "clear_base_url"}
@@ -284,9 +332,8 @@ async def rotate_secret(
     await _require_manage(request, session, principal, channel.compliance_level)
     if channel.status is ChannelStatus.ARCHIVED:
         raise HTTPException(status.HTTP_409_CONFLICT, "archived channels cannot be changed")
-    scope = internal_models.scope_for(request)
-    if scope and channel.name in scope.names:
-        raise HTTPException(409, "个人套餐凭证由本机凭据库托管")
+    if channel.personal_connection_id:
+        raise HTTPException(409, "请通过共享连接轮换密钥")
     if await session.get(ReleaseBinding, channel_id):
         raise HTTPException(409, "请通过共享连接轮换密钥")
     if body.expires_at is not None and body.expires_at <= datetime.now(UTC):
@@ -319,11 +366,9 @@ async def channel_health(
     channel = await session.get(Channel, channel_id)
     if channel is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "channel not found")
-    scope = internal_models.scope_for(request)
-    if (
-        scope
-        and channel.name in scope.names
-        and not await internal_models.visible(request, session, principal)
+    scope = await internal_models.scope_for(request, session)
+    if channel.personal_connection_id is not None and (
+        not scope or not await internal_models.visible(request, session, principal)
     ):
         raise HTTPException(403, "个人套餐无查看权限")
     ch = request.app.state.clickhouse

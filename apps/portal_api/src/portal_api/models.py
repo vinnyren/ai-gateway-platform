@@ -1104,6 +1104,9 @@ class Channel(Base):
     """
 
     __tablename__ = "channel"
+    personal_connection_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("provider_connection.id")
+    )
     secret_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     secret_version: Mapped[int] = mapped_column(Integer, server_default="0", default=0)
     __table_args__ = (

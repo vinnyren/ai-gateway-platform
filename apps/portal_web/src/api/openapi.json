@@ -3204,6 +3204,18 @@
             "title": "Name",
             "type": "string"
           },
+          "personal_connection_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Personal Connection Id"
+          },
           "priority": {
             "default": 0,
             "maximum": 100.0,
@@ -4342,9 +4354,16 @@
         "additionalProperties": false,
         "properties": {
           "channel_id": {
-            "format": "uuid",
-            "title": "Channel Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel Id"
           },
           "expires_at": {
             "anyOf": [
@@ -4365,6 +4384,18 @@
             "title": "Name",
             "type": "string"
           },
+          "personal_endpoint": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Personal Endpoint"
+          },
           "secret": {
             "format": "password",
             "title": "Secret",
@@ -4374,7 +4405,6 @@
         },
         "required": [
           "name",
-          "channel_id",
           "secret"
         ],
         "title": "ConnectionIn",
