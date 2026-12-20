@@ -228,7 +228,7 @@ const firstError = computed(() =>
     <SAlert v-if="redeem.isSuccess.value" color="success" :description="`兑换成功，${formatMicros(redeem.data.value?.amount_micros ?? 0)} 已入账。`" />
     <SAlert v-if="transfer.isSuccess.value" color="success" description="转账回单已提交，财务核实到账后入账。" />
 
-    <div class="grid gap-4 grid-cols-[repeat(auto-fill,minmax(320px,1fr))]">
+    <div class="grid gap-4 grid-cols-[repeat(auto-fill,minmax(min(100%,320px),1fr))]">
       <SCard title="在线充值" description="到账即入实付余额，可申请原路退款。">
         <form class="flex flex-col gap-3" @submit.prevent="checkout.mutate()">
           <SSelect v-if="channels.length > 1" v-model="channel" :items="channels" placeholder="支付方式" aria-label="支付方式" />
@@ -251,7 +251,7 @@ const firstError = computed(() =>
         <form class="flex flex-col gap-3" @submit.prevent="transfer.mutate()">
           <SInput v-model="transferAmount" placeholder="转账金额（元）" inputmode="decimal" aria-label="转账金额" />
           <SInput v-model="payerNote" placeholder="付款账户名称与转账附言" :maxlength="500" aria-label="付款说明" />
-          <input type="file" accept="image/png,image/jpeg,application/pdf" class="text-sm" aria-label="银行回单" @change="pickVoucher" />
+          <input type="file" accept="image/png,image/jpeg,application/pdf" class="text-sm w-full min-w-0" aria-label="银行回单" @change="pickVoucher" />
           <SButton type="submit" :loading="transfer.isPending.value" :disabled="!transferAmount || !payerNote.trim() || !voucher">提交回单</SButton>
         </form>
       </SCard>

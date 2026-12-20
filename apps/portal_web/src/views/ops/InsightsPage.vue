@@ -241,25 +241,30 @@ function selectDay(day: string) {
     <template v-else-if="data && total">
       <dl aria-label="计量概览" class="summary work-panel">
         <div>
-          <dt>计量调用</dt><dd>{{ number(total.calls) }}</dd>
+          <dt>计量调用</dt><dd>{{ number(total.calls) }}
           <small :class="{ 'text-destructive': total.failed_calls }">失败 {{ number(total.failed_calls) }} · 成功率 {{ successRate(total) }}</small>
+          </dd>
         </div>
         <div>
-          <dt>Token 用量</dt><dd>{{ number(tokens(total)) }}</dd>
+          <dt>Token 用量</dt><dd>{{ number(tokens(total)) }}
           <small>含 {{ number(total.estimated_calls) }} 次估算用量</small>
+          </dd>
         </div>
         <div>
-          <dt>已知渠道成本</dt><dd>{{ cost(total) }}</dd>
+          <dt>已知渠道成本</dt><dd>{{ cost(total) }}
           <small :class="{ 'text-warning': total.cost_samples < total.calls }">已计成本 {{ number(total.cost_samples) }} / {{ number(total.calls) }} 次</small>
+          </dd>
         </div>
         <div>
-          <dt>耗时 P95</dt><dd>{{ latency(total.duration_p95_ms) }}</dd>
+          <dt>耗时 P95</dt><dd>{{ latency(total.duration_p95_ms) }}
           <small>{{ number(total.duration_samples) }} 个样本</small>
+          </dd>
         </div>
         <div>
-          <dt>流式首包 P95</dt><dd>{{ latency(total.first_byte_p95_ms) }}</dd>
+          <dt>流式首包 P95</dt><dd>{{ latency(total.first_byte_p95_ms) }}
           <small>{{ number(total.first_byte_samples) }} 个样本</small>
           <small title="成功且含首包时间的调用，按出首包后总输出与总生成时长计算，排除首个 Token">生成速度 {{ total.output_per_second ?? '—' }} Token/s · {{ total.speed_samples ?? 0 }} 次</small>
+          </dd>
         </div>
       </dl>
 
@@ -366,6 +371,7 @@ h2 { font-size: 16px; font-weight: 600; scroll-margin-top: calc(var(--bar) + 18p
 .summary { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); padding: 18px; gap: 16px; }
 .summary dt, small, code { font-size: 12px; color: hsl(var(--muted-foreground)); }
 small, code { display: block; margin-top: 3px; }
+.summary dd small { display: block; font-size: 12px; font-weight: 400; }
 .summary dd { font-size: clamp(18px, 1.5vw, 24px); font-weight: 600; margin: 5px 0; overflow-wrap: anywhere; }
 .breakdown { display: grid; gap: 16px; grid-template-columns: minmax(0, 2fr) minmax(270px, 1fr); }
 .chart { display: flex; gap: 4px; align-items: end; overflow-x: auto; min-height: 156px; margin: 8px 0; padding: 4px; }

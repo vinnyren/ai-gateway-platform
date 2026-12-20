@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { verification } from './verification'
-import { computed, onMounted, onUnmounted, ref, watchEffect } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watchEffect } from 'vue'
 import { useCommands } from './useCommands'
+import { vReadableTables } from './readableTables'
 import PageHelp from './PageHelp.vue'
 import WorkspaceNav from './WorkspaceNav.vue'
 import NavLink from './NavLink.vue'
@@ -35,13 +36,19 @@ const menus = useMenus()
 const search = ref('')
 const groups = computed(() => groupMenus(menus.data.value ?? []))
 const matches = computed(() => groupMenus(menus.data.value ?? [], search.value))
-const paths=computed(()=>new Set(groups.value.flatMap(g=>g.items.map(i=>i.path))))
+const labels = computed(() => new Map(groups.value.flatMap(g => g.items.map(i => [i.path, i.label] as const))))
+const paths = computed(() => new Set(labels.value.keys()))
 const commands=useCommands(search,paths,orgId)
 const searchBox = ref<HTMLInputElement>()
-function focusSearch(event: KeyboardEvent) {
-  if (!event.repeat && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k' && searchBox.value?.offsetWidth) {
+const navigation = ref<InstanceType<typeof WorkspaceNav>>()
+const shortcut = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'
+async function focusSearch(event: KeyboardEvent) {
+  if (!event.repeat && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k' && searchBox.value) {
+    if (event.defaultPrevented || event.isComposing || document.querySelector('[aria-modal=true], dialog[open]')) return
     event.preventDefault()
-    searchBox.value.select()
+    navigation.value?.openSearch()
+    await nextTick()
+    searchBox.value?.select()
   }
 }
 function jump() {
@@ -49,10 +56,10 @@ function jump() {
   if (!first && commands.value[0]) {
     const {path,query}=commands.value[0]
     void router.push({path,query})
-    search.value=''
+    navigation.value?.close()
   } else if (first && search.value) {
     void router.push(first.path)
-    search.value = ''
+    navigation.value?.close()
   }
 }
 onMounted(() => window.addEventListener('keydown', focusSearch))
@@ -95,9 +102,10 @@ const signup = useMutation({
 
   <SCard
     v-else-if="!session.user"
+    id="workspace-access" data-signature data-own
     class="login-panel mx-auto mt-16 max-w-md"
-    title="登录管理工作台"
-    description="登录后将按账号角色展示可用功能。员工账号需完成两步验证。"
+    title="登录管理工作台" title-as="h1"
+    description="登录后按角色显示可用功能。员工账号需完成两步验证。"
   >
     <div class="flex flex-wrap gap-3">
       <SButton @click="login('staff', route.fullPath)">员工登录</SButton>
@@ -145,32 +153,35 @@ const signup = useMutation({
   <SAlert v-else-if="menus.isError.value" color="destructive" :description="errorText(menus.error.value)" />
   <SEmpty v-else-if="!groups.length" class="py-16" title="你还没有管理工作台的任何权限" description="请联系系统管理员为你分配角色。" />
   <div v-else class="workspace">
-    <WorkspaceNav title="管理工作台">
+    <a class="workspace-skip" href="#workspace-content">跳至工作区</a>
+    <WorkspaceNav ref="navigation" title="管理工作台" @reset="search = ''">
       <div v-if="customer" class="org-name">{{ org.data.value?.name ?? '…' }}</div>
       <div class="nav-search">
-        <input ref="searchBox" v-model.trim="search" @keydown.enter="!$event.isComposing && jump()" type="search" aria-label="搜索菜单" placeholder="菜单、模型、令牌或功能编号" @keydown.esc="search = ''" />
-        <kbd v-if="!search">⌘ K</kbd>
+        <input ref="searchBox" v-model.trim="search" @keydown.enter="!$event.isComposing && jump()" type="search" aria-label="搜索菜单" placeholder="搜索菜单或编号" title="搜索菜单、模型、令牌或功能编号" aria-keyshortcuts="Control+k Meta+k" />
+        <kbd v-if="!search">{{ shortcut }}</kbd>
       </div>
-      <RouterLink v-for="r in commands" :key="r.path+r.label+Object.values(r.query)" :to="{path:r.path,query:r.query}" class="flex gap-2 rounded-md px-2 py-2 text-sm hover:bg-muted" @click="search=''">
-        <span class="text-muted-foreground shrink-0">{{r.kind}}</span><span class="truncate">{{r.label}}</span>
-      </RouterLink>
-      <p v-if="!matches.length && !commands.length" class="nav-section">未找到匹配的功能</p>
-      <template v-for="group in matches" :key="group.key">
-        <div v-if="group.heading" class="nav-section">{{ group.heading }}</div>
-        <NavLink v-for="item in group.items" :key="item.key" :to="item.path" :label="item.label" @click="search = ''">
-          <STag v-if="item.key === 'my.notifications' && unread" size="sm" variant="solid" color="destructive"
-            class="ml-auto" :content="unread > 99 ? '99+' : String(unread)" :aria-label="`${unread} 条未读`" />
-        </NavLink>
-      </template>
+      <div class="nav-items">
+        <RouterLink v-for="r in commands" :key="r.path+r.label+Object.values(r.query)" :to="{path:r.path,query:r.query}" class="flex gap-2 rounded-md px-2 py-2 text-sm hover:bg-muted" @click="navigation?.close()">
+          <span class="text-muted-foreground shrink-0">{{r.kind}}</span><span class="truncate">{{r.label}}</span>
+        </RouterLink>
+        <p v-if="!matches.length && !commands.length" class="nav-section">未找到匹配的功能</p>
+        <template v-for="group in matches" :key="group.key">
+          <div v-if="group.heading" class="nav-section">{{ group.heading }}</div>
+          <NavLink v-for="item in group.items" :key="item.key" :to="item.path" :label="item.label" @click="navigation?.close()">
+            <STag v-if="item.key === 'my.notifications' && unread" size="sm" variant="solid" color="destructive"
+              class="ml-auto" :content="unread > 99 ? '99+' : String(unread)" :aria-label="`${unread} 条未读`" />
+          </NavLink>
+        </template>
+      </div>
     </WorkspaceNav>
-    <div class="workspace-body">
+    <div id="workspace-content" v-readable-tables class="workspace-body" tabindex="-1">
       <SAlert
         v-if="org.data.value && NOTICES[org.data.value.status]"
         :color="org.data.value.status === 'pending' ? 'info' : 'warning'"
         :title="statusLabel(org.data.value.status)"
         :description="NOTICES[org.data.value.status]"
       />
-      <PageHelp v-if="allowed" :key="route.fullPath" :path="route.path"/>
+      <PageHelp v-if="allowed" :key="route.fullPath" :path="route.path" :menus="labels" />
       <RouterView v-if="allowed" />
       <SEmpty v-else-if="route.path !== '/admin'" title="没有访问此页面的权限" description="请选择菜单中的其他功能，或联系管理员。" />
     </div>

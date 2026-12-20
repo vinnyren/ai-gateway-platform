@@ -1,13 +1,14 @@
 /* Vue / Vean 共用浅色工作台。品牌主色由 brand.json 在根元素覆盖。 */
 html:root {
-  --primary: 186 89% 28%;
+  --primary: 186 89% 26%;
   --primary-foreground: 0 0% 100%;
   --foreground: 220.6 40.5% 16.5%;
   --muted-foreground: 216.9 18% 42.5%;
   --muted: 217.5 40% 96.1%;
   --background: 208 33% 97%;
   --card: 0 0% 100%;
-  --success: 158 89% 25%;
+  --success: 158 89% 22%;
+  --info: 216 78% 40%;
   --warning: 31 92% 31%;
   --destructive: 354 67% 44%;
   --accent: 218.2 47.8% 95.5%;
@@ -31,8 +32,8 @@ button:not(:disabled),
 [role='button']:not([aria-disabled='true']) {
   cursor: pointer;
 }
-:where(a, button):focus-visible {
-  outline: 3px solid color-mix(in srgb, hsl(var(--primary)) 48%, transparent);
+#app :is(a, button, input, summary, select, textarea, [tabindex="0"]):focus-visible {
+  outline: 2px solid var(--ink);
   outline-offset: 2px;
 }
 .app-header {
@@ -159,11 +160,19 @@ button:not(:disabled),
   border-right: 1px solid hsl(var(--border));
 }
 .workspace-side nav {
-  padding: 0 12px 32px;
+  padding: 0 12px;
+  display: flex;
+  flex-direction: column;
   position: sticky;
   top: var(--bar);
   max-height: calc(100dvh - var(--bar));
+}
+.nav-items {
+  min-height: 0;
   overflow: auto;
+  overscroll-behavior: contain;
+  padding: 3px 4px 28px;
+  margin-inline: -4px;
   scrollbar-width: thin;
 }
 .nav-trigger {
@@ -335,13 +344,13 @@ progress::-webkit-progress-value {
 }
 @media (max-width: 760px) {
   html:root {
-    --bar: 96px;
+    --bar: 102px;
     --gutter: 16px;
   }
   .app-header {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-rows: auto 40px;
+    grid-template-rows: auto 46px;
     gap: 0 8px;
     padding-top: 5px;
     position: relative;
@@ -387,7 +396,8 @@ progress::-webkit-progress-value {
     max-height: 58dvh;
     padding-top: 0;
   }
-  .workspace-side nav.expanded {
+  .workspace-side nav.expanded { display: flex; }
+  .nav-items {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -442,6 +452,11 @@ progress::-webkit-progress-value {
   .login-panel {
     margin-top: 28px;
   }
+  .login-panel button, #app footer a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -475,7 +490,7 @@ a.text-2xs {
   .site-links a,
   .account button,
   .account a {
-    min-height: 38px;
+    min-height: 44px;
   }
   .work-table {
     position: relative;
@@ -539,11 +554,8 @@ a.text-2xs {
 }
 
 .nav-search {
-  position: sticky;
-  top: 0;
-  background: white;
+  position: relative;
   padding: 16px 3px 8px;
-  z-index: 1;
 }
 .nav-search kbd {
   position: absolute;
@@ -560,4 +572,45 @@ a.text-2xs {
   .nav-search kbd { display: none; }
   .nav-search { padding-top: 6px; }
   .section-link { font-size: 13px; }
+}
+
+.workspace-skip {
+  position: fixed;
+  z-index: 80;
+  top: 8px;
+  left: 8px;
+  padding: 10px 16px;
+  color: var(--ink);
+  background: white;
+  border-radius: 8px;
+  transform: translateY(-160%);
+}
+.workspace-skip:focus { transform: none; }
+.workspace-body :is([tabindex='0'], summary, a, button, select):focus-visible,
+.workspace-side :is(a, button, input):focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+  scroll-margin-block-start: calc(var(--bar) + 8px);
+}
+.workspace-body :is(.work-tag, [class~="bg-primary/10"]).text-primary { color: var(--ink); }
+.workspace-body td a { text-decoration: underline; text-underline-offset: 3px; }
+.workspace-body a:not([class*="inline-flex"]) {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+}
+.workspace-body summary { min-height: 24px; }
+.nav-search input:placeholder-shown { padding-right: 50px; }
+.nav-search input::placeholder { color: hsl(var(--muted-foreground)); opacity: 1; }
+@media (max-width: 760px) {
+  .workspace-side .nav-items > a, .nav-search input, .nav-trigger,
+  .workspace-body summary, .workspace-body button:not([role='switch']):not([role='checkbox']):not([role='radio']),
+  .workspace-body :is(select, input:not([type='file'],[type='radio'],[type='checkbox'],[type='range'],[type='hidden'])) {
+    min-height: 44px;
+  }
+  .workspace-body a:not([class*="inline-flex"]), .workspace-body a { min-height: 44px; }
+  .workspace-body :is(input[type=checkbox], input[type=radio]) { width: 20px; height: 20px; }
+  .nav-search input:placeholder-shown { padding-right: 10px; }
+  .workspace-side .nav-items > a { align-items: center; }
+  .workspace-body summary { align-content: center; }
 }

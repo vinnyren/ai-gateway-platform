@@ -79,7 +79,7 @@ const byModel = computed(() => {
   <section class="flex flex-col gap-4">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <h1>概览</h1>
-      <SButton :as="RouterLink" to="/admin/my/tokens" size="sm">管理令牌</SButton>
+      <div class="flex flex-wrap items-center gap-3"><RouterLink v-if="isAdmin" class="text-sm text-primary underline" to="/admin/my/usage?events=1">拦截记录与申诉</RouterLink><SButton :as="RouterLink" to="/admin/my/tokens" size="sm">管理令牌</SButton></div>
     </div>
 
     <div v-if="balance.data.value" class="amounts">

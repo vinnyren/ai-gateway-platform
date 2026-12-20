@@ -35,7 +35,7 @@ const activity = useQuery({
   }))
 })
 const highest = computed(() => Math.max(1,...(activity.data.value ?? []).map(item => item.calls)))
-const showEvents = ref(false)
+const showEvents = ref(route.query.events === '1')
 const events = useQuery({
   queryKey: ['own-moderation', orgId],
   queryFn: () => unwrap(api.GET('/api/v1/customer-orgs/{org_id}/moderation-events', {
