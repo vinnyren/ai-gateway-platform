@@ -364,6 +364,23 @@ def fingerprint(line: ProductLine, spec: ProductSpec, board: ProductDesk) -> str
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
 
+async def persist_release(session: AsyncSession, values: dict[str, Any]) -> None:
+    for key in ("live", "draft"):
+        values[key] = values[key].model_dump_json() if values[key] else None
+    await session.execute(
+        text("""
+        INSERT INTO catalog_release(model,revision,legacy,live,draft,status,author,
+          reviewer,message,proof)
+        VALUES(:model,1,:legacy,CAST(:live AS jsonb),CAST(:draft AS jsonb),
+          :status,:author,:reviewer,:message,:proof)
+        ON CONFLICT(model) DO UPDATE SET revision=catalog_release.revision+1,legacy=EXCLUDED.legacy,
+        live=EXCLUDED.live,draft=EXCLUDED.draft,status=EXCLUDED.status,author=EXCLUDED.author,
+        reviewer=EXCLUDED.reviewer,message=EXCLUDED.message,proof=EXCLUDED.proof,updated_at=now()
+    """),
+        values,
+    )
+
+
 async def change(session: AsyncSession, actor: audit.Actor, body: ProductChange) -> ProductLine:
     await session.execute(text("SELECT pg_advisory_xact_lock(7929,1)"))
     board = await desk(session)
@@ -451,20 +468,7 @@ async def change(session: AsyncSession, actor: audit.Actor, body: ProductChange)
         else:
             values.update(status="rejected")
         values.update(reviewer=actor.subject)
-    for key in ("live", "draft"):
-        values[key] = values[key].model_dump_json() if values[key] else None
-    await session.execute(
-        text("""
-        INSERT INTO catalog_release(model,revision,legacy,live,draft,status,author,
-          reviewer,message,proof)
-        VALUES(:model,1,:legacy,CAST(:live AS jsonb),CAST(:draft AS jsonb),
-          :status,:author,:reviewer,:message,:proof)
-        ON CONFLICT(model) DO UPDATE SET revision=catalog_release.revision+1,legacy=EXCLUDED.legacy,
-        live=EXCLUDED.live,draft=EXCLUDED.draft,status=EXCLUDED.status,author=EXCLUDED.author,
-        reviewer=EXCLUDED.reviewer,message=EXCLUDED.message,proof=EXCLUDED.proof,updated_at=now()
-    """),
-        values,
-    )
+    await persist_release(session, values)
     if action == "approve" and line.draft:
         published = line.draft
         await session.execute(

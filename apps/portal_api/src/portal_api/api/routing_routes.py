@@ -20,14 +20,15 @@ from gw_contracts.routing import (
     cache_profiles,
     fingerprint,
 )
-from gw_domain.catalog import ComplianceLevel, Provider
+from gw_domain.catalog import Provider
 from gw_domain.moderation import estimate_tokens
-from portal_api import audit, limits_board
+from portal_api import audit, internal_models, limits_board
 from portal_api.api.deps import ActorDep, LiteLLMDep, PrincipalDep, SessionDep, require
 from portal_api.auth import STAFF_REALM
 from portal_api.key_rules import REVISION
-from portal_api.models import AuditLog, Channel, ChannelStatus, Project
+from portal_api.models import AuditLog, Project
 from portal_api.routing_policy import RouteDeployment, RoutingPolicy
+from portal_api.routing_policy import deployments as _deployments
 from portal_api.routing_simulation import (
     RoutingChange,
     RoutingDecision,
@@ -144,7 +145,18 @@ class SemanticMetrics(BaseModel):
     timed_out: int = Field(ge=0)
 
 
+class InternalTarget(BaseModel):
+    alias: str
+    enabled: bool
+
+
+class InternalRouteChange(InternalTarget, extra="forbid"):
+    revision: int = Field(ge=1)
+    target: str = Field(min_length=1, max_length=128)
+
+
 class RoutingBoard(BaseModel):
+    internal_routes: dict[str, InternalTarget] | None = None
     semantic_metrics: SemanticMetrics | None
     harness: list[HarnessSummary] | None
     affinity_shared: bool | None
@@ -194,35 +206,6 @@ async def _history(session: AsyncSession) -> list[RoutingVersion]:
             policy=RoutingPolicy.model_validate(r.after),
         )
         for r in rows
-    ]
-
-
-async def _deployments(session: AsyncSession) -> list[RouteDeployment]:
-    rows = await session.scalars(
-        select(Channel)
-        .where(
-            Channel.status == ChannelStatus.ACTIVE,
-            Channel.compliance_level != ComplianceLevel.INTERNAL_EXPERIMENT,
-            ~Channel.model.startswith("exp/"),
-        )
-        .order_by(Channel.model, Channel.priority, Channel.name)
-    )
-    return [
-        RouteDeployment(
-            name=c.name,
-            model=c.model,
-            kind=c.model_kind,
-            order=c.priority + 1,
-            weight=c.weight,
-            provider=Provider.OPENAI if c.provider == Provider.OPENAI_COMPATIBLE else c.provider,
-            rpm=c.rpm,
-            tpm=c.tpm,
-            context=c.context_tokens,
-            ready=c.projected_at is not None and c.projection_error is None,
-            cooldown=None,
-            updated_at=c.updated_at,
-        )
-        for c in rows
     ]
 
 
@@ -529,8 +512,38 @@ async def capacity_snapshot(
 
 
 @router.get("")
-async def routing_state(request: Request, session: SessionDep, litellm: LiteLLMDep) -> RoutingBoard:
-    return await _board(session, litellm, request.app.state.settings.env == "prod")
+async def routing_state(
+    request: Request, session: SessionDep, litellm: LiteLLMDep, principal: PrincipalDep
+) -> RoutingBoard:
+    board = await _board(session, litellm, request.app.state.settings.env == "prod")
+    scope = internal_models.scope_for(request)
+    if scope and await internal_models.visible(request, session, principal):
+        _, bindings = await scope.routes(session)
+        board.internal_routes = {k: InternalTarget.model_validate(v) for k, v in bindings.items()}
+    return board
+
+
+@router.put("/internal")
+async def update_internal_route(
+    cmd: InternalRouteChange,
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    actor: ActorDep,
+) -> InternalTarget:
+    scope = internal_models.scope_for(request)
+    if not scope:
+        raise HTTPException(404, "未启用内部路由")
+    await internal_models.authorize_write(request, session, principal)
+    await require(request, session, principal, None, "integration", "manage")
+    config = await scope.guard(session, request)
+    if cmd.revision != config["revision"] or cmd.target not in config["routes"]:
+        raise HTTPException(409, "路由已改变，请刷新后重新核对")
+    routes = config["routes"]
+    routes[cmd.target] = dict(alias=cmd.alias, enabled=cmd.enabled)
+    await scope.publish(session, actor, routes, cmd.target)
+    await session.commit()
+    return InternalTarget.model_validate(routes[cmd.target])
 
 
 async def _validate(

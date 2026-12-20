@@ -69,7 +69,9 @@ class RoutingSimulation(RoutingReport):
     at: datetime
 
 
-def _candidates(policy: RoutingPolicy, deployments: list[RouteDeployment]) -> dict[str, list[str]]:
+def route_candidates(
+    policy: RoutingPolicy, deployments: list[RouteDeployment]
+) -> dict[str, list[str]]:
     """只推演候选渠道。保留优先级顺序，不预测并发、成本和随机采样的胜出者。"""
     models: dict[str, list[str]] = defaultdict(list)
     ratings = {row.channel: row.quality for row in policy.cost_plan.channels}
@@ -131,7 +133,10 @@ async def simulate(
         for k, v in new.items()
         if k in changed
     ]
-    original, proposed = _candidates(before, deployments), _candidates(policy, deployments)
+    original, proposed = (
+        route_candidates(before, deployments),
+        route_candidates(policy, deployments),
+    )
     previous_fallbacks = _fallbacks(before, original)
     proposed_fallbacks = _fallbacks(policy, proposed)
     models = sorted(original.keys() | proposed.keys())

@@ -3,16 +3,23 @@
 import hashlib
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import asdict
 from datetime import UTC, datetime
 from time import time_ns
 from typing import Any
 
 from gw_contracts.events import PrincipalKind, UsageEvent, UsageTokens
-from gw_domain.pricing import PriceRule, TokenPrices, Usage, compute_amount
-from portal_api import lens_replay, lens_traces
+from gw_contracts.request_trace import RequestTrace
+from gw_contracts.valkey import connect
+from gw_domain.price_book import PriceBook
+from gw_domain.pricing import Usage
+from portal_api import lens_traces
+from portal_api.api.lens_routes import store_spans
 from portal_api.api.traffic_routes import _REF, _TENANT
-from portal_worker.settlement import DepartmentCost
-from portal_worker.usage_sink import to_row
+from portal_api.models import PriceBookVersion
+from portal_worker.settlement import Settler
+from portal_worker.trace_sink import TraceSink
+from portal_worker.usage_sink import UsageSink
 
 Record = dict[str, Any]
 
@@ -27,13 +34,6 @@ def span(row: Record, name: str, parent: str = "root") -> Iterator[None]:
         failed = bool(row["error"])
     finally:
         step.update(end=time_ns(), failed=failed)
-
-
-def meter(row: Record) -> None:
-    row["amount"] = None
-    if row["tokens"]:
-        price = PriceRule(TokenPrices(row["inputRate"], row["outputRate"]))
-        row["amount"] = compute_amount(price, Usage(**row["tokens"]))
 
 
 def timestamp(ns: int) -> datetime:
@@ -94,7 +94,7 @@ def lens_rows(row: Record, link: Record) -> list[Record]:
     return result
 
 
-async def project(app: Any, identity: Record, row: Record) -> str:
+async def project(app: Any, identity: Record, row: Record, *, measure: bool = False) -> str:
     ch = app.state.clickhouse
     event = UsageEvent(
         call_id="live-" + row["id"],
@@ -104,57 +104,87 @@ async def project(app: Any, identity: Record, row: Record) -> str:
         employee_id=identity["employee_id"],
         token_id=identity["token_id"],
         model=row["route"],
-        channel_id="live-" + row["alias"],
-        occurred_at=timestamp(row["end"]),
-        duration_ms=ms(row),
+        channel_id=row["channel"],
+        price_version=row["priceVersion"],
+        occurred_at=timestamp(row.get("meteredAt") or row["end"]),
+        duration_ms=ms(dict(row, end=row.get("meteredAt") or row["end"])),
         first_byte_ms=row["first"],
         succeeded=not row["error"],
         usage=UsageTokens(**(row["tokens"] or {})),
     )
-    # The demo reference rates have their own revision. Never use a customer price book.
-    usage = to_row(event, DepartmentCost(None, row["amount"]))
-    if row["tokens"]:
-        await ch.insert("usage_event", [usage])
-    base = {
-        k: usage[k]
-        for k in (
-            "call_id",
-            "principal_kind",
-            "principal_id",
-            "token_id",
-            "employee_id",
-            "project_id",
-            "model",
-            "channel_id",
-            "occurred_at",
-            "succeeded",
-            "first_byte_ms",
-            "duration_ms",
+    engine = app.state.sessionmaker.kw["bind"]
+    worker = dict(group="internal", consumer="inline")
+    # Synchronous write through the same consumers, so the receipt can reference
+    # a committed charge and request immediately. No second stream delivery.
+    async with connect(app.state.settings.valkey_url) as vk:
+        if row["tokens"]:
+            settler = Settler(engine, vk)
+            async with app.state.sessionmaker() as session:
+                frozen = await session.get(PriceBookVersion, event.price_version)
+                rule = PriceBook.parse(frozen.content).cost_rule(event.channel_id)
+                if rule is None:
+                    raise ValueError("missing channel price")
+                rates = rule.prices_for(Usage(**event.usage.model_dump()))
+                row.update(
+                    inputRate=rates.input,
+                    outputRate=rates.output,
+                    rates=asdict(rates),
+                    fixed=rule.per_request,
+                )
+            await UsageSink(vk, ch, settler=settler, **worker).write([event])
+            [metered] = await ch.query(
+                "SELECT cost_reported,cost_micros,price_version FROM usage_event FINAL "
+                "WHERE call_id={id:String} AND token_id={token:String} "
+                "AND principal_kind='department'",
+                {"id": event.call_id, "token": event.token_id},
+            )
+            if not metered["cost_reported"] or int(metered["price_version"]) != event.price_version:
+                raise ValueError("cost not reconciled")
+            row["amount"] = int(metered["cost_micros"])
+        if measure:
+            row["end"] = time_ns()
+            row["steps"][-1].update(end=row["end"], failed=not bool(row["tokens"]))
+        base = event.model_dump(
+            include={
+                "call_id",
+                "principal_kind",
+                "principal_id",
+                "token_id",
+                "employee_id",
+                "project_id",
+                "model",
+                "channel_id",
+                "occurred_at",
+                "succeeded",
+                "first_byte_ms",
+                "duration_ms",
+            }
         )
-    }
-    base.update(
-        request_id=row["id"],
-        stream=True,
-        target_model=row["model"],
-        upstream_version=row["model"] if row["verified"] else "",
-        error_code=row["error"],
-        attempt_id="1",
-        sequence=1,
-    )
-    trace = [dict(base, kind="request", stage="complete")]
-    for s in row["steps"]:
-        if s["name"] == "supplier":
-            trace.append(
-                dict(
-                    base,
-                    kind="attempt",
-                    stage="upstream",
-                    duration_ms=ms(s),
-                    occurred_at=timestamp(s["end"]).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
-                    first_byte_ms=None,
+        attempt = next((s for s in row["steps"] if s["name"] == "supplier"), None)
+        base.update(
+            request_id=row["id"],
+            stream=True,
+            target_model=row["model"],
+            upstream_version=row["model"] if row["verified"] else "",
+            error_code=row["error"],
+            sequence=int(attempt is not None),
+        )
+        traces = [RequestTrace.model_validate(dict(base, kind="request", stage="complete"))]
+        if attempt:
+            traces.append(
+                RequestTrace.model_validate(
+                    dict(
+                        base,
+                        kind="attempt",
+                        stage="upstream",
+                        attempt_id="1",
+                        duration_ms=ms(attempt),
+                        occurred_at=timestamp(attempt["end"]),
+                        first_byte_ms=None,
+                    )
                 )
             )
-    await ch.insert("request_trace", trace)
+        await TraceSink(vk, ch, engine=engine, **worker).write(traces)
     links = await ch.query(
         f"SELECT {_REF} ref, {_TENANT} tenant FROM request_trace FINAL "
         "WHERE kind='request' AND request_id={id:String} AND principal_id={dept:String}",
@@ -163,6 +193,5 @@ async def project(app: Any, identity: Record, row: Record) -> str:
     (link,) = links
     steps = lens_rows(row, link)
     async with app.state.sessionmaker.begin() as session:
-        await lens_replay.register(session, ch, steps)
-        await ch.insert("lens_span", steps)
+        await store_spans(session, ch, steps)
     return str(link["ref"])

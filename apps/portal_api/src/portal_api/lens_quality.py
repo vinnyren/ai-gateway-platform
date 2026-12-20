@@ -240,7 +240,7 @@ async def simulate_rating(
         or item.quality != body.quality
     ):
         raise HTTPException(409, "渠道评分已变化，请刷新")
-    board = await routing_routes.routing_state(request, session, litellm)
+    board = await routing_routes.routing_state(request, session, litellm, principal)
     if not any(d.name == item.channel and d.ready for d in board.deployments):
         raise HTTPException(409, "请先核查渠道上线与投影状态")
     plan = board.policy.cost_plan

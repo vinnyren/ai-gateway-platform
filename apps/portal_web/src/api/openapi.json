@@ -11094,6 +11094,56 @@
         "title": "InternalLens",
         "type": "object"
       },
+      "InternalRouteChange": {
+        "additionalProperties": false,
+        "properties": {
+          "alias": {
+            "title": "Alias",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "revision": {
+            "minimum": 1.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "target": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "alias",
+          "enabled",
+          "revision",
+          "target"
+        ],
+        "title": "InternalRouteChange",
+        "type": "object"
+      },
+      "InternalTarget": {
+        "properties": {
+          "alias": {
+            "title": "Alias",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "alias",
+          "enabled"
+        ],
+        "title": "InternalTarget",
+        "type": "object"
+      },
       "InviteRequest": {
         "additionalProperties": false,
         "properties": {
@@ -23675,6 +23725,20 @@
               }
             ],
             "title": "In Flight"
+          },
+          "internal_routes": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/InternalTarget"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Internal Routes"
           },
           "issues": {
             "items": {
@@ -43870,6 +43934,44 @@
           }
         },
         "summary": "Capacity Snapshot"
+      }
+    },
+    "/api/v1/routing/internal": {
+      "put": {
+        "operationId": "update_internal_route_api_v1_routing_internal_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InternalRouteChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InternalTarget"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Internal Route"
       }
     },
     "/api/v1/routing/preflight": {

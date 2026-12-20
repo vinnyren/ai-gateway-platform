@@ -14,7 +14,7 @@ from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
 from gw_contracts.clickhouse import ClickHouse, ClickHouseError
-from portal_api import audit
+from portal_api import audit, internal_models
 from portal_api.api.deps import ActorDep, PrincipalDep, SessionDep, require
 from portal_api.auth import STAFF_REALM
 from portal_api.cost_report import yuan
@@ -127,16 +127,20 @@ async def personal_scope(
     filters: InsightFilters,
     params: dict[str, str],
 ) -> str:
+    identity = getattr(request.app.state, "live_identity", None)
     if not filters.personal_only:
+        if identity and not await internal_models.visible(request, session, principal):
+            params["private_token"] = identity["token_id"]
+            return " AND token_id!={private_token:String}"
         return ""
     await require(request, session, principal, None, "personal_plan", "read")
-    identity = getattr(request.app.state, "live_identity", None)
     if not identity or not request.app.state.settings.internal_control_enabled:
         raise HTTPException(403, "未启用个人套餐")
     params["personal_dept"] = identity["principal_id"]
+    params["private_token"] = identity["token_id"]
     return (
         " AND principal_kind='department' AND principal_id={personal_dept:String}"
-        " AND startsWith(call_id,'live-')"
+        " AND token_id={private_token:String}"
     )
 
 

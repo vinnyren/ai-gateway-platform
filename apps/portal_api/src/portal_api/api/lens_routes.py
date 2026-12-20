@@ -10,7 +10,7 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel
 
 from gw_contracts.clickhouse import ClickHouse, ClickHouseError
-from portal_api import audit, lens_eval, lens_replay, lens_review, lens_traces
+from portal_api import audit, internal_models, lens_eval, lens_replay, lens_review, lens_traces
 from portal_api.api.deps import ActorDep, PrincipalDep, SessionDep, require
 from portal_api.auth import STAFF_REALM
 from portal_api.lens_eval import (
@@ -54,6 +54,19 @@ async def _access(
         if principal.realm != STAFF_REALM:
             raise HTTPException(403, "仅限员工访问")
         await require(request, session, principal, None, "observability", "read")
+        identity = getattr(request.app.state, "live_identity", None)
+        if identity and not await internal_models.visible(request, session, principal):
+            from sqlalchemy import text
+
+            refs = await session.execute(
+                text("""
+                SELECT request_id,evidence->>'link' FROM internal_call_receipt WHERE token_id=:token
+            """),
+                {"token": uuid.UUID(identity["token_id"])},
+            )
+            request.state.restricted = {v for pair in refs for v in pair if v}
+            if request.path_params.get("trace_id") in request.state.restricted:
+                raise HTTPException(403, "无内部回执查看权限")
         if request.scope["route"].name in {"apply_replay", "list_replays", "export_replay"}:
             await require(request, session, principal, None, "audit", "read")
         elif request.method != "GET":
@@ -87,13 +100,17 @@ class LensSaved(BaseModel):
     id: int
 
 
+async def store_spans(session: SessionDep, ch: ClickHouse, rows: list[dict[str, Any]]) -> int:
+    await lens_replay.register(session, ch, rows)
+    return await ch.insert("lens_span", rows)
+
+
 @router.post("/v1/traces", response_class=Response)
 async def ingest(request: Request, session: SessionDep, actor: ActorDep) -> Response:
     media = request.headers.get("content-type", "").split(";")[0].strip().lower()
     rows = await lens_traces.decode(request, media)
-    await lens_replay.register(session, _ch(request), rows)
     try:
-        count = await _ch(request).insert("lens_span", rows)
+        count = await store_spans(session, _ch(request), rows)
     except (ClickHouseError, httpx.HTTPError) as exc:
         raise HTTPException(503, "追踪写入暂不可用") from exc
     await _log(session, actor, "ingest", steps=count)
@@ -114,6 +131,8 @@ async def traces(
     rows = await lens_traces.recent(
         _ch(request), hours=hours, model=model, query=q, errors=errors, limit=51, offset=offset
     )
+    restricted: set[str] = getattr(request.state, "restricted", set())
+    rows = [r for r in rows if r.trace_id not in restricted]
     await _log(session, actor, "traces", hours=hours, count=len(rows))
     return rows
 

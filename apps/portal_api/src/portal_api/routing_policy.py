@@ -5,12 +5,15 @@ from graphlib import CycleError, TopologicalSorter
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from gw_contracts.admission import AdmissionLimits
 from gw_contracts.cost_routing import CostPlan
 from gw_contracts.routing import ADVANCED_CACHE, CACHE_PREFIX, cache_params, fingerprint
-from gw_domain.catalog import ModelKind, Provider
+from gw_domain.catalog import ComplianceLevel, ModelKind, Provider
 from portal_api.key_rules import KeyRules
+from portal_api.models import Channel, ChannelStatus
 
 Strategy = Literal[
     "simple-shuffle",
@@ -313,3 +316,40 @@ class RoutingPolicy(Rule):
             "namespace": namespace,
             "supported_call_types": ["acompletion"] if self.cache != "off" else [],
         }
+
+
+async def deployments(
+    session: AsyncSession, *, internal: set[str] | None = None
+) -> list[RouteDeployment]:
+    boundary = (
+        (Channel.compliance_level != ComplianceLevel.INTERNAL_EXPERIMENT)
+        & ~Channel.model.startswith("exp/")
+        if internal is None
+        else (Channel.compliance_level == ComplianceLevel.INTERNAL_EXPERIMENT)
+        & Channel.name.in_(internal)
+    )
+    rows = await session.scalars(
+        select(Channel)
+        .where(
+            Channel.status == ChannelStatus.ACTIVE,
+            boundary,
+        )
+        .order_by(Channel.model, Channel.priority, Channel.name)
+    )
+    return [
+        RouteDeployment(
+            name=c.name,
+            model=c.model,
+            kind=c.model_kind,
+            order=c.priority + 1,
+            weight=c.weight,
+            provider=Provider.OPENAI if c.provider == Provider.OPENAI_COMPATIBLE else c.provider,
+            rpm=c.rpm,
+            tpm=c.tpm,
+            context=c.context_tokens,
+            ready=c.projected_at is not None and c.projection_error is None,
+            cooldown=None,
+            updated_at=c.updated_at,
+        )
+        for c in rows
+    ]

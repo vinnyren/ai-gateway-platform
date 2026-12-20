@@ -1,6 +1,7 @@
 """本机演示重放。使用实测时间、版本和用量，价格与部门身份仅为演示数据。"""
 
 import json
+import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -90,6 +91,8 @@ async def import_spans(app: Any, idp: Any, base_url: str) -> None:
 
 
 def plan_book(book: dict[str, Any]) -> None:
+    if os.getenv("E2E_PERSONAL_LAB") or os.getenv("E2E_WHITE_LABEL") == "1":
+        return
     for name in receipts.PLANS:
         book["channels"]["lab-" + name] = {
             "model": "exp/" + name,
@@ -101,6 +104,8 @@ async def replay_costs(app: Any, identity: dict[str, Any]) -> None:
     settings = app.state.settings
     if settings.env != "e2e":
         raise ValueError("实验回放仅允许隔离环境")
+    if getattr(app.state, "plan_adapter", None) or not settings.internal_control_enabled:
+        return
     records = receipts.load(settings.probe_receipts_file, 1000000, 3000000)
     factory = app.state.sessionmaker
     async with factory() as session:

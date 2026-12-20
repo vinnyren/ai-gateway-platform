@@ -9,7 +9,7 @@ from pydantic import AwareDatetime
 from sqlalchemy import select
 
 from gw_domain.price_book import DEFAULT_TIER
-from portal_api import audit, bundle_report, catalog, catalog_release, customer
+from portal_api import audit, bundle_report, catalog, catalog_release, customer, internal_models
 from portal_api.api.deps import ActorDep, PrincipalDep, SessionDep, require, require_org
 from portal_api.api.schemas import (
     MarketplaceOut,
@@ -81,7 +81,11 @@ async def product_desk(
     request: Request, session: SessionDep, principal: PrincipalDep
 ) -> catalog_release.ProductDesk:
     await require(request, session, principal, None, "catalog", "read")
-    return await catalog_release.desk(session)
+    board = await catalog_release.desk(session)
+    scope = internal_models.scope_for(request)
+    if scope and await internal_models.visible(request, session, principal):
+        board.lines.extend(await scope.products(session))
+    return board
 
 
 @router.post("/catalog/products")
@@ -102,6 +106,9 @@ async def list_listings(
 ) -> list[ModelListing]:
     await require(request, session, principal, None, "catalog", "read")
     query = select(ModelListing).order_by(ModelListing.sort_order, ModelListing.model)
+    scope = internal_models.scope_for(request)
+    if scope and not await internal_models.visible(request, session, principal):
+        query = query.where(ModelListing.model.not_in(scope.models))
     return list((await session.scalars(query)).all())
 
 
@@ -117,6 +124,19 @@ async def put_listing(
     await require(request, session, principal, None, "catalog", "manage")
     if not 0 < len(model) <= 200:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid model name")
+    scope = internal_models.scope_for(request)
+    if scope and model in scope.models:
+        await internal_models.authorize_write(request, session, principal)
+        await scope.release(session, actor, model, body, request)
+    listing = await save_listing(session, actor, model, body)
+    await session.commit()
+    await session.refresh(listing)
+    return listing
+
+
+async def save_listing(
+    session: SessionDep, actor: ActorDep, model: str, body: ModelListingIn
+) -> ModelListing:
     listing = await session.get(ModelListing, model, with_for_update=True)
     before = _listing_state(listing) if listing else None
     if listing is None:
@@ -135,8 +155,6 @@ async def put_listing(
         before=before,
         after=_listing_state(listing),
     )
-    await session.commit()
-    await session.refresh(listing)
     return listing
 
 

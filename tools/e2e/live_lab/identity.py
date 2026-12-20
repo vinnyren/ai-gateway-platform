@@ -1,15 +1,54 @@
 """Keep real experimentation separate from all seeded departments and customers."""
 
+import uuid
 from typing import Any
 
 import httpx
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from portal_api.models import StaffAccount, StaffRole, StaffRoleMember, StaffRolePermission
+from portal_api.models import (
+    ApiToken,
+    StaffAccount,
+    StaffRole,
+    StaffRoleMember,
+    StaffRolePermission,
+)
 from portal_api.probes.receipts import PLANS
 
+ACTIONS = ("read", "manage", "invoke")
 
-async def grant_default(app: Any, subject: str) -> None:
+
+async def checkpoint_access(app: Any, session: AsyncSession) -> dict[str, Any]:
+    """When rebuilding the demo, never reopen access that the holder disabled."""
+    from . import active
+
+    identity = app.state.live_identity
+    owner = app.state.live_owner
+    permissions = set(
+        await session.scalars(
+            select(StaffRolePermission.permission)
+            .join(StaffRole, StaffRole.id == StaffRolePermission.role_id)
+            .join(StaffRoleMember, StaffRoleMember.role_id == StaffRole.id)
+            .join(StaffAccount, StaffAccount.id == StaffRoleMember.account_id)
+            .where(
+                StaffAccount.idp_subject == owner,
+                StaffAccount.disabled.is_(False),
+                StaffRole.code == "personal_plans",
+                StaffRole.data_scope == "all",
+            )
+        )
+    )
+    token = await session.get(ApiToken, uuid.UUID(identity["token_id"]))
+    models = [m for m in (token.models if token else []) if m in app.state.internal_models.models]
+    return dict(
+        enabled=bool(models) and await active(session, identity, owner),
+        models=models,
+        actions=[a for a in ACTIONS if "personal_plan:" + a in permissions],
+    )
+
+
+async def grant_default(app: Any, subject: str, actions: list[str]) -> None:
     # A regular editable staff role, not an authorization exception for a named account.
     async with app.state.sessionmaker.begin() as session:
         account = (
@@ -26,10 +65,14 @@ async def grant_default(app: Any, subject: str) -> None:
         session.add_all(
             [
                 StaffRolePermission(role_id=role.id, permission="personal_plan:" + action)
-                for action in ("read", "manage", "invoke")
+                for action in ACTIONS
+                if action in actions
             ]
         )
-        session.add(StaffRoleMember(role_id=role.id, account_id=account.id, granted_by="demo-seed"))
+        if actions:
+            session.add(
+                StaffRoleMember(role_id=role.id, account_id=account.id, granted_by="demo-seed")
+            )
 
 
 async def seed_identity(app: Any, idp: Any, base_url: str) -> None:
@@ -47,7 +90,13 @@ async def seed_identity(app: Any, idp: Any, base_url: str) -> None:
         who = await client.get("/api/v1/me")
         who.raise_for_status()
         subject = who.json()["subject"]
-        await grant_default(app, subject)
+        from .bootstrap import load, restore
+
+        app.state.live_owner = subject
+        policy = load(app.state.live_root).get("access", {})
+        await grant_default(app, subject, policy.get("actions", list(ACTIONS)))
+        allowed_models = ["exp/" + key for key in PLANS]
+        permitted = [m for m in allowed_models if m in policy.get("models", allowed_models)]
         dept = await create("", name="个人套餐内测")
         prefix = "/" + dept
         access = await client.put(
@@ -65,10 +114,17 @@ async def seed_identity(app: Any, idp: Any, base_url: str) -> None:
             project_id=project,
             alias="个人套餐 · 计量",
             environment="test",
-            models=["exp/" + key for key in PLANS],
+            models=permitted or allowed_models,
             allowed_cidrs=["127.0.0.1/32"],
         )
         app.state.live_identity = dict(
             principal_id=dept, project_id=project, employee_id=employee, token_id=token
         )
-    await app.state.restore_live()
+        if not permitted or not policy.get("enabled", True):
+            close = await client.put(
+                "/api/v1/departments" + prefix + "/experiment-access",
+                json=dict(enabled=False, note="沿用上次关闭的使用范围，须人工确认后重新开通"),
+            )
+            close.raise_for_status()
+
+        await restore(app, client, idp, subject)

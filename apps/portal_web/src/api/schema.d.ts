@@ -5029,6 +5029,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/routing/internal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update Internal Route */
+        put: operations["update_internal_route_api_v1_routing_internal_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/routing/preflight": {
         parameters: {
             query?: never;
@@ -9569,6 +9586,24 @@ export interface components {
             rows: components["schemas"]["Allocation"][];
             /** Window */
             window: number;
+        };
+        /** InternalRouteChange */
+        InternalRouteChange: {
+            /** Alias */
+            alias: string;
+            /** Enabled */
+            enabled: boolean;
+            /** Revision */
+            revision: number;
+            /** Target */
+            target: string;
+        };
+        /** InternalTarget */
+        InternalTarget: {
+            /** Alias */
+            alias: string;
+            /** Enabled */
+            enabled: boolean;
         };
         /** InviteRequest */
         InviteRequest: {
@@ -14129,6 +14164,10 @@ export interface components {
             history: components["schemas"]["RoutingVersion"][];
             /** In Flight */
             in_flight: number | null;
+            /** Internal Routes */
+            internal_routes?: {
+                [key: string]: components["schemas"]["InternalTarget"];
+            } | null;
             /** Issues */
             issues: string[];
             /** Observed */
@@ -26236,6 +26275,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LimitsSnapshot"];
+                };
+            };
+        };
+    };
+    update_internal_route_api_v1_routing_internal_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InternalRouteChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InternalTarget"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

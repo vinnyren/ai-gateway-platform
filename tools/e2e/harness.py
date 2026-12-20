@@ -645,7 +645,12 @@ async def main() -> int:
                 },
             }
             settings = Settings(
-                probe_receipts_file=str(ROOT / "docs/verification/model-1214-live.jsonl"),
+                # Archived probe runs have a different principal and no live channel.
+                probe_receipts_file=(
+                    ""
+                    if os.getenv("E2E_PERSONAL_LAB") or os.getenv("E2E_WHITE_LABEL") == "1"
+                    else str(ROOT / "docs/verification/model-1214-live.jsonl")
+                ),
                 env="e2e",
                 ledger_drill_file=str(ROOT / "docs/verification/ledger-restore.json"),
                 recovery_issuer=idp.issuer("recovery") if os.getenv("E2E_RECOVERY") == "1" else "",
@@ -740,7 +745,7 @@ async def main() -> int:
                         from tools.e2e.live_lab.identity import seed_identity
 
                         await seed_identity(app, idp, base_url)
-                    if os.getenv("E2E_PLAN_TRACES") == "1":
+                    if not live_dir and os.getenv("E2E_PLAN_TRACES") == "1":
                         from plan_meter import import_spans
 
                         await import_spans(app, idp, base_url)
@@ -749,7 +754,8 @@ async def main() -> int:
                         await session.execute(
                             text(
                                 "INSERT INTO catalog_release(model,legacy) SELECT model,true"
-                                " FROM model_listing WHERE NOT hidden ON CONFLICT DO NOTHING"
+                                " FROM model_listing WHERE NOT hidden AND model NOT LIKE 'exp/%' "
+                                "ON CONFLICT DO NOTHING"
                             )
                         )
                         await session.execute(
@@ -763,7 +769,11 @@ async def main() -> int:
                         """)
                         )
                     logger.info("e2e harness ready on %s", base_url)
-                    yield state
+                    try:
+                        yield state
+                    finally:
+                        if live_dir:
+                            await app.state.checkpoint_internal()
 
             app.router.lifespan_context = lifespan
             mount_spa(app, args.dist)  # 兜底路由，必须最后注册

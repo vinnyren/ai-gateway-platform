@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from gw_contracts.litellm_admin import LiteLLMAdminError
 from gw_domain.catalog import ChannelRuleError, ComplianceLevel, check_channel, team_groups
-from portal_api import audit, channels, projection, supplier, token_issue
+from portal_api import audit, channels, internal_models, projection, supplier, token_issue
 from portal_api.api import release_routes, supplier_routes, supply_routes
 from portal_api.api.deps import ActorDep, LiteLLMDep, PrincipalDep, SessionDep, require
 from portal_api.api.schemas import (
@@ -101,7 +101,11 @@ async def list_channels(
     request: Request, session: SessionDep, principal: PrincipalDep
 ) -> list[ChannelOut]:
     await require(request, session, principal, None, "channel", "read")
-    rows = await session.scalars(select(Channel).order_by(Channel.model, Channel.name))
+    query = select(Channel).order_by(Channel.model, Channel.name)
+    scope = internal_models.scope_for(request)
+    if scope and not await internal_models.visible(request, session, principal):
+        query = query.where(Channel.name.not_in(scope.names))
+    rows = await session.scalars(query)
     return [_out(c) for c in rows]
 
 
@@ -113,6 +117,13 @@ async def get_channel(
     channel = await session.get(Channel, channel_id)
     if channel is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "channel not found")
+    scope = internal_models.scope_for(request)
+    if (
+        scope
+        and channel.name in scope.names
+        and not await internal_models.visible(request, session, principal)
+    ):
+        raise HTTPException(403, "个人套餐无查看权限")
     return _out(channel)
 
 
@@ -126,6 +137,9 @@ async def create_channel(
     litellm: LiteLLMDep,
 ) -> ChannelOut:
     await _require_manage(request, session, principal, body.compliance_level)
+    scope = internal_models.scope_for(request)
+    if scope and (body.name in scope.names or body.model in scope.models):
+        raise HTTPException(409, "个人套餐已有固定渠道，不能重复创建")
     prod = request.app.state.settings.env == "prod"
     try:
         check_channel(body.name, body.model, body.compliance_level)
@@ -187,6 +201,10 @@ async def update_channel(
     await _require_manage(request, session, principal, channel.compliance_level)
     if channel.status is ChannelStatus.ARCHIVED:
         raise HTTPException(status.HTTP_409_CONFLICT, "archived channels cannot be changed")
+    scope = internal_models.scope_for(request)
+    if scope and channel.name in scope.names:
+        await internal_models.authorize_write(request, session, principal)
+        await scope.update_channel(session, channel, body, request)
     edits = body.model_fields_set - {"status", "note", "clear_base_url"}
     if (edits or body.clear_base_url) and await session.get(ReleaseBinding, channel_id) is not None:
         raise HTTPException(409, "渠道已由模型发布管理，请在发布面板操作")
@@ -266,6 +284,9 @@ async def rotate_secret(
     await _require_manage(request, session, principal, channel.compliance_level)
     if channel.status is ChannelStatus.ARCHIVED:
         raise HTTPException(status.HTTP_409_CONFLICT, "archived channels cannot be changed")
+    scope = internal_models.scope_for(request)
+    if scope and channel.name in scope.names:
+        raise HTTPException(409, "个人套餐凭证由本机凭据库托管")
     if await session.get(ReleaseBinding, channel_id):
         raise HTTPException(409, "请通过共享连接轮换密钥")
     if body.expires_at is not None and body.expires_at <= datetime.now(UTC):
@@ -298,6 +319,13 @@ async def channel_health(
     channel = await session.get(Channel, channel_id)
     if channel is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "channel not found")
+    scope = internal_models.scope_for(request)
+    if (
+        scope
+        and channel.name in scope.names
+        and not await internal_models.visible(request, session, principal)
+    ):
+        raise HTTPException(403, "个人套餐无查看权限")
     ch = request.app.state.clickhouse
     if ch is None:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "usage store unavailable")
