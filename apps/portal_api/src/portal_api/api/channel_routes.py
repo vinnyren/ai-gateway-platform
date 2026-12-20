@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from gw_contracts.litellm_admin import LiteLLMAdminError
 from gw_domain.catalog import ChannelRuleError, ComplianceLevel, check_channel, team_groups
 from portal_api import audit, channels, projection, token_issue
-from portal_api.api import release_routes
+from portal_api.api import release_routes, supply_routes
 from portal_api.api.deps import ActorDep, LiteLLMDep, PrincipalDep, SessionDep, require
 from portal_api.api.schemas import (
     ChannelHealthOut,
@@ -32,6 +32,7 @@ from portal_api.release_models import ReleaseBinding
 
 router = APIRouter(prefix="/api/v1")
 router.include_router(release_routes.router)
+router.include_router(supply_routes.router)
 
 
 def _out(channel: Channel) -> ChannelOut:

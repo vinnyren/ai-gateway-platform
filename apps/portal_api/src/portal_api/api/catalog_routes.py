@@ -1,10 +1,11 @@
 """前端运行时配置、模型广场与运营维护的模型展示信息、客户组织的调用明细。"""
 
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
+from pydantic import AwareDatetime
 from sqlalchemy import select
 
 from gw_domain.price_book import DEFAULT_TIER
@@ -140,6 +141,7 @@ async def usage_records(
     session: SessionDep,
     principal: PrincipalDep,
     token_id: uuid.UUID | None = None,
+    observed_at: AwareDatetime | None = None,
     before_id: Annotated[int | None, Query(gt=0)] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> list[UsageRecord]:
@@ -155,6 +157,11 @@ async def usage_records(
         )
     if token_id is not None:
         query = query.where(UsageRecord.token_id == str(token_id))
+    if observed_at is not None:
+        query = query.where(
+            UsageRecord.occurred_at > observed_at - timedelta(hours=24),
+            UsageRecord.occurred_at <= observed_at,
+        )
     if before_id is not None:
         query = query.where(UsageRecord.id < before_id)
     return list((await session.scalars(query.order_by(UsageRecord.id.desc()).limit(limit))).all())

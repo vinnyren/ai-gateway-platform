@@ -1,20 +1,22 @@
 """客户通知：站内信（组织成员查看、标记已读）、提醒设置（组织管理员）与通知邮件发送记录（运营排查）。"""
 
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
-from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from sqlalchemy import select, text
 
 from portal_api import alerts, audit, customer, notifications
+from portal_api.api import risk_routes
 from portal_api.api.deps import ActorDep, PrincipalDep, SessionDep, require, require_org
 from portal_api.authz import member_of
-from portal_api.models import CustomerNotification, CustomerOrg, EmailMessage
+from portal_api.models import ApiToken, CustomerNotification, CustomerOrg, EmailMessage
 from portal_api.settings import Settings
 
 router = APIRouter(prefix="/api/v1", tags=["notifications"])
+router.include_router(risk_routes.router)
 
 
 class NotificationOut(BaseModel):
@@ -57,7 +59,7 @@ async def list_notifications(
 ) -> NotificationsOut:
     """站内信，新的在前。"""
     await customer.load_org(session, org_id)
-    await require_org(request, session, principal, org_id, "customer_org", "read")
+    roles = await require_org(request, session, principal, org_id, "customer_org", "read")
     member = await member_of(session, principal)
     if member is not None and member.customer_org_id != org_id:
         member = None
@@ -72,8 +74,10 @@ async def list_notifications(
         NotificationOut(
             id=n.id,
             kind=n.kind,
-            title=n.title,
-            body=n.body,
+            title="组织风险提醒" if n.kind == "usage_risk" and "org_member" in roles else n.title,
+            body="请联系组织管理员核对额度与调用。"
+            if n.kind == "usage_risk" and "org_member" in roles
+            else n.body,
             created_at=n.created_at,
             unread=member is not None and (watermark is None or n.created_at > watermark),
         )
@@ -196,3 +200,47 @@ async def list_email_messages(
     if customer_org_id:
         query = query.where(EmailMessage.customer_org_id == customer_org_id)
     return list((await session.scalars(query)).all())
+
+
+class TokenActivityHour(BaseModel):
+    hour: datetime
+    calls: int
+    failed: int
+    micros: int
+
+
+@router.get("/customer-orgs/{org_id}/tokens/{token_id}/activity")
+async def token_activity(
+    org_id: uuid.UUID,
+    token_id: uuid.UUID,
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    observed_at: AwareDatetime | None = None,
+) -> list[TokenActivityHour]:
+    roles = await require_org(request, session, principal, org_id, "customer_org", "read")
+    member = await member_of(session, principal)
+    token = await session.get(ApiToken, token_id)
+    if (
+        not member
+        or member.customer_org_id != org_id
+        or not token
+        or token.customer_org_id != org_id
+        or ("org_admin" not in roles and member.id != token.member_id)
+    ):
+        raise HTTPException(404, "未找到可查看的令牌")
+    end = observed_at or datetime.now(UTC)
+    rows = await session.execute(
+        text("""
+        SELECT times.hour,count(u.id) AS calls,
+        count(u.id) FILTER(WHERE NOT u.succeeded) AS failed,
+        coalesce(sum(u.bill_micros),0) AS micros
+        FROM generate_series(CAST(:until AS timestamptz)-interval '24 hours',
+          CAST(:until AS timestamptz)-interval '1 hour',interval '1 hour') times(hour)
+        LEFT JOIN usage_record u ON u.customer_org_id=:org AND u.token_id=:token
+           AND u.occurred_at>times.hour AND u.occurred_at<=times.hour+interval '1 hour'
+        GROUP BY times.hour ORDER BY times.hour
+    """),
+        {"until": end, "org": org_id, "token": str(token_id)},
+    )
+    return [TokenActivityHour.model_validate(row) for row in rows.mappings()]

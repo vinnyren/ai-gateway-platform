@@ -6393,6 +6393,238 @@
         "title": "Dimension",
         "type": "string"
       },
+      "DutyAction": {
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "note"
+        ],
+        "title": "DutyAction",
+        "type": "object"
+      },
+      "DutyBoard": {
+        "properties": {
+          "receipts": {
+            "items": {
+              "$ref": "#/components/schemas/DutyReceipt"
+            },
+            "title": "Receipts",
+            "type": "array"
+          },
+          "shifts": {
+            "items": {
+              "$ref": "#/components/schemas/DutySlot"
+            },
+            "title": "Shifts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "shifts",
+          "receipts"
+        ],
+        "title": "DutyBoard",
+        "type": "object"
+      },
+      "DutyEdit": {
+        "additionalProperties": false,
+        "properties": {
+          "backup_name": {
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Backup Name",
+            "type": "string"
+          },
+          "ends_at": {
+            "format": "date-time",
+            "title": "Ends At",
+            "type": "string"
+          },
+          "media": {
+            "items": {
+              "enum": [
+                "邮件",
+                "IM",
+                "电话",
+                "Webhook"
+              ],
+              "type": "string"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "title": "Media",
+            "type": "array"
+          },
+          "note": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Note",
+            "type": "string"
+          },
+          "primary_name": {
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Primary Name",
+            "type": "string"
+          },
+          "starts_at": {
+            "format": "date-time",
+            "title": "Starts At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "starts_at",
+          "ends_at",
+          "primary_name",
+          "backup_name",
+          "media",
+          "note"
+        ],
+        "title": "DutyEdit",
+        "type": "object"
+      },
+      "DutyReceipt": {
+        "properties": {
+          "confirmed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed At"
+          },
+          "confirmed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed By"
+          },
+          "event_key": {
+            "title": "Event Key",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "level": {
+            "title": "Level",
+            "type": "string"
+          },
+          "medium": {
+            "title": "Medium",
+            "type": "string"
+          },
+          "received_at": {
+            "format": "date-time",
+            "title": "Received At",
+            "type": "string"
+          },
+          "recipient": {
+            "title": "Recipient",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "source",
+          "event_key",
+          "level",
+          "summary",
+          "medium",
+          "recipient",
+          "received_at",
+          "confirmed_by",
+          "confirmed_at"
+        ],
+        "title": "DutyReceipt",
+        "type": "object"
+      },
+      "DutySlot": {
+        "properties": {
+          "backup_name": {
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Backup Name",
+            "type": "string"
+          },
+          "ends_at": {
+            "format": "date-time",
+            "title": "Ends At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "media": {
+            "items": {
+              "enum": [
+                "邮件",
+                "IM",
+                "电话",
+                "Webhook"
+              ],
+              "type": "string"
+            },
+            "maxItems": 4,
+            "minItems": 1,
+            "title": "Media",
+            "type": "array"
+          },
+          "primary_name": {
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Primary Name",
+            "type": "string"
+          },
+          "starts_at": {
+            "format": "date-time",
+            "title": "Starts At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "starts_at",
+          "ends_at",
+          "primary_name",
+          "backup_name",
+          "media",
+          "id"
+        ],
+        "title": "DutySlot",
+        "type": "object"
+      },
       "EmailMessageOut": {
         "properties": {
           "attempts": {
@@ -7345,6 +7577,256 @@
           "code"
         ],
         "title": "GroupEdit",
+        "type": "object"
+      },
+      "GuardAction": {
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "maxLength": 240,
+            "minLength": 1,
+            "title": "Note",
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "note"
+        ],
+        "title": "GuardAction",
+        "type": "object"
+      },
+      "GuardBoard": {
+        "properties": {
+          "orders": {
+            "items": {
+              "$ref": "#/components/schemas/SupplyOrder"
+            },
+            "title": "Orders",
+            "type": "array"
+          },
+          "status": {
+            "$ref": "#/components/schemas/GuardStatus"
+          }
+        },
+        "required": [
+          "status",
+          "orders"
+        ],
+        "title": "GuardBoard",
+        "type": "object"
+      },
+      "GuardEdit": {
+        "additionalProperties": false,
+        "properties": {
+          "automatic": {
+            "default": false,
+            "title": "Automatic",
+            "type": "boolean"
+          },
+          "contract_end": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contract End"
+          },
+          "fail_limit": {
+            "default": 3,
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Fail Limit",
+            "type": "integer"
+          },
+          "note": {
+            "maxLength": 240,
+            "minLength": 1,
+            "title": "Note",
+            "type": "string"
+          },
+          "notice_days": {
+            "default": 7,
+            "maximum": 90.0,
+            "minimum": 1.0,
+            "title": "Notice Days",
+            "type": "integer"
+          },
+          "pass_limit": {
+            "default": 2,
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Pass Limit",
+            "type": "integer"
+          },
+          "revision": {
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "verify_hold": {
+            "default": false,
+            "title": "Verify Hold",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "revision",
+          "note"
+        ],
+        "title": "GuardEdit",
+        "type": "object"
+      },
+      "GuardStatus": {
+        "properties": {
+          "automatic": {
+            "default": false,
+            "title": "Automatic",
+            "type": "boolean"
+          },
+          "contract_end": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Contract End"
+          },
+          "fail_limit": {
+            "default": 3,
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Fail Limit",
+            "type": "integer"
+          },
+          "failures": {
+            "default": 0,
+            "title": "Failures",
+            "type": "integer"
+          },
+          "guard_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Guard Reason"
+          },
+          "last_call": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Call"
+          },
+          "last_check": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Check"
+          },
+          "last_probe": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Probe"
+          },
+          "last_result": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Result"
+          },
+          "notice_days": {
+            "default": 7,
+            "maximum": 90.0,
+            "minimum": 1.0,
+            "title": "Notice Days",
+            "type": "integer"
+          },
+          "observed_since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed Since"
+          },
+          "pass_limit": {
+            "default": 2,
+            "maximum": 20.0,
+            "minimum": 1.0,
+            "title": "Pass Limit",
+            "type": "integer"
+          },
+          "revision": {
+            "default": 0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "state": {
+            "default": "normal",
+            "enum": [
+              "normal",
+              "open",
+              "observing",
+              "held"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "successes": {
+            "default": 0,
+            "title": "Successes",
+            "type": "integer"
+          },
+          "verify_hold": {
+            "default": false,
+            "title": "Verify Hold",
+            "type": "boolean"
+          }
+        },
+        "title": "GuardStatus",
         "type": "object"
       },
       "GuardTest": {
@@ -13053,6 +13535,99 @@
         "title": "NoteIn",
         "type": "object"
       },
+      "NoticeReceipt": {
+        "properties": {
+          "audience": {
+            "title": "Audience",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "local_media": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Local Media",
+            "type": "array"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "readers": {
+            "title": "Readers",
+            "type": "integer"
+          },
+          "sms": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sms"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "token_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token Id"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "created_at",
+          "local_media",
+          "email",
+          "sms",
+          "readers",
+          "audience",
+          "token_id",
+          "observed_at"
+        ],
+        "title": "NoticeReceipt",
+        "type": "object"
+      },
       "NotificationOut": {
         "properties": {
           "body": {
@@ -18617,6 +19192,168 @@
         "title": "RevokeOut",
         "type": "object"
       },
+      "RiskBoard": {
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "receipts": {
+            "items": {
+              "$ref": "#/components/schemas/NoticeReceipt"
+            },
+            "title": "Receipts",
+            "type": "array"
+          },
+          "rule": {
+            "$ref": "#/components/schemas/RiskRule"
+          },
+          "samples": {
+            "items": {
+              "$ref": "#/components/schemas/RiskSample"
+            },
+            "title": "Samples",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rule",
+          "samples",
+          "receipts",
+          "active"
+        ],
+        "title": "RiskBoard",
+        "type": "object"
+      },
+      "RiskRule": {
+        "additionalProperties": false,
+        "properties": {
+          "burst": {
+            "default": 1000,
+            "maximum": 10000000.0,
+            "minimum": 1.0,
+            "title": "Burst",
+            "type": "integer"
+          },
+          "critical": {
+            "default": 95,
+            "exclusiveMaximum": 100.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Critical",
+            "type": "integer"
+          },
+          "days": {
+            "default": 7,
+            "maximum": 90.0,
+            "minimum": 1.0,
+            "title": "Days",
+            "type": "integer"
+          },
+          "media": {
+            "items": {
+              "enum": [
+                "邮件",
+                "短信",
+                "Webhook"
+              ],
+              "type": "string"
+            },
+            "maxItems": 3,
+            "title": "Media",
+            "type": "array"
+          },
+          "revision": {
+            "default": 0,
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "urgent": {
+            "default": 85,
+            "exclusiveMaximum": 100.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Urgent",
+            "type": "integer"
+          },
+          "wallet_micros": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 10000000000000.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wallet Micros"
+          },
+          "warning": {
+            "default": 70,
+            "exclusiveMaximum": 100.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Warning",
+            "type": "integer"
+          }
+        },
+        "title": "RiskRule",
+        "type": "object"
+      },
+      "RiskSample": {
+        "properties": {
+          "cycle": {
+            "title": "Cycle",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "level": {
+            "title": "Level",
+            "type": "string"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "integer"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "token_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token Id"
+          },
+          "webhook": {
+            "default": false,
+            "title": "Webhook",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "subject",
+          "label",
+          "cycle",
+          "stage",
+          "detail",
+          "level"
+        ],
+        "title": "RiskSample",
+        "type": "object"
+      },
       "RoleBindingIn": {
         "properties": {
           "employee_id": {
@@ -21330,6 +22067,82 @@
         "title": "Summary",
         "type": "object"
       },
+      "SupplyOrder": {
+        "properties": {
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "evidence": {
+            "title": "Evidence",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "opened_at": {
+            "format": "date-time",
+            "title": "Opened At",
+            "type": "string"
+          },
+          "resolution": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolution"
+          },
+          "resolved_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved By"
+          },
+          "severity": {
+            "title": "Severity",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "category",
+          "severity",
+          "summary",
+          "evidence",
+          "opened_at",
+          "closed_at",
+          "resolution",
+          "resolved_by"
+        ],
+        "title": "SupplyOrder",
+        "type": "object"
+      },
       "SupportTicket": {
         "properties": {
           "approval_id": {
@@ -21678,6 +22491,35 @@
           "created_at"
         ],
         "title": "TicketMessage",
+        "type": "object"
+      },
+      "TokenActivityHour": {
+        "properties": {
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "hour": {
+            "format": "date-time",
+            "title": "Hour",
+            "type": "string"
+          },
+          "micros": {
+            "title": "Micros",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "hour",
+          "calls",
+          "failed",
+          "micros"
+        ],
+        "title": "TokenActivityHour",
         "type": "object"
       },
       "TokenCidrsIn": {
@@ -23590,6 +24432,254 @@
           }
         },
         "summary": "Update Channel"
+      }
+    },
+    "/api/v1/channels/{channel_id}/guard": {
+      "get": {
+        "operationId": "guard_board_api_v1_channels__channel_id__guard_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "channel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Channel Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuardBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Guard Board"
+      },
+      "put": {
+        "operationId": "guard_edit_api_v1_channels__channel_id__guard_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "channel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Channel Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GuardEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuardStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Guard Edit"
+      }
+    },
+    "/api/v1/channels/{channel_id}/guard/check": {
+      "post": {
+        "operationId": "guard_check_api_v1_channels__channel_id__guard_check_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "channel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Channel Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GuardAction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuardStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Guard Check"
+      }
+    },
+    "/api/v1/channels/{channel_id}/guard/orders/{order_id}/resolve": {
+      "post": {
+        "operationId": "guard_resolve_api_v1_channels__channel_id__guard_orders__order_id__resolve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "channel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Channel Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "title": "Order Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GuardAction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Guard Resolve Api V1 Channels  Channel Id  Guard Orders  Order Id  Resolve Post",
+                  "type": "integer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Guard Resolve"
+      }
+    },
+    "/api/v1/channels/{channel_id}/guard/resume": {
+      "post": {
+        "operationId": "guard_resume_api_v1_channels__channel_id__guard_resume_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "channel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Channel Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GuardAction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GuardStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Guard Resume"
       }
     },
     "/api/v1/channels/{channel_id}/health": {
@@ -26938,6 +28028,189 @@
         "summary": "Request Refund"
       }
     },
+    "/api/v1/customer-orgs/{org_id}/risk-alerts": {
+      "get": {
+        "operationId": "risk_board_api_v1_customer_orgs__org_id__risk_alerts_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RiskBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Risk Board",
+        "tags": [
+          "notifications"
+        ]
+      },
+      "put": {
+        "operationId": "update_risk_api_v1_customer_orgs__org_id__risk_alerts_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RiskRule"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RiskRule"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Risk",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/api/v1/customer-orgs/{org_id}/risk-alerts/drill": {
+      "post": {
+        "operationId": "drill_notice_api_v1_customer_orgs__org_id__risk_alerts_drill_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "format": "uuid",
+                  "title": "Response Drill Notice Api V1 Customer Orgs  Org Id  Risk Alerts Drill Post",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Drill Notice",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/api/v1/customer-orgs/{org_id}/risk-alerts/scan": {
+      "post": {
+        "operationId": "scan_risk_api_v1_customer_orgs__org_id__risk_alerts_scan_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Scan Risk Api V1 Customer Orgs  Org Id  Risk Alerts Scan Post",
+                  "type": "integer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Scan Risk",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
     "/api/v1/customer-orgs/{org_id}/sampling": {
       "post": {
         "operationId": "sample_request_api_v1_customer_orgs__org_id__sampling_post",
@@ -27289,6 +28562,80 @@
         "summary": "Issue Token"
       }
     },
+    "/api/v1/customer-orgs/{org_id}/tokens/{token_id}/activity": {
+      "get": {
+        "operationId": "token_activity_api_v1_customer_orgs__org_id__tokens__token_id__activity_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "token_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Token Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "observed_at",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TokenActivityHour"
+                  },
+                  "title": "Response Token Activity Api V1 Customer Orgs  Org Id  Tokens  Token Id  Activity Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Token Activity",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
     "/api/v1/customer-orgs/{org_id}/tokens/{token_id}/limits": {
       "put": {
         "operationId": "set_token_limits_api_v1_customer_orgs__org_id__tokens__token_id__limits_put",
@@ -27432,6 +28779,23 @@
                 }
               ],
               "title": "Token Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "observed_at",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
             }
           },
           {
@@ -32751,6 +34115,202 @@
           }
         },
         "summary": "Set Onboarding"
+      }
+    },
+    "/api/v1/operations/duty": {
+      "get": {
+        "operationId": "board_api_v1_operations_duty_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DutyBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Board"
+      }
+    },
+    "/api/v1/operations/duty/drill": {
+      "post": {
+        "operationId": "drill_api_v1_operations_duty_drill_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DutyAction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Drill Api V1 Operations Duty Drill Post",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Drill"
+      }
+    },
+    "/api/v1/operations/duty/receipts/{receipt_id}/confirm": {
+      "post": {
+        "operationId": "confirm_api_v1_operations_duty_receipts__receipt_id__confirm_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "receipt_id",
+            "required": true,
+            "schema": {
+              "title": "Receipt Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DutyAction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Confirm Api V1 Operations Duty Receipts  Receipt Id  Confirm Post",
+                  "type": "integer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Confirm"
+      }
+    },
+    "/api/v1/operations/duty/shifts": {
+      "post": {
+        "operationId": "add_shift_api_v1_operations_duty_shifts_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DutyEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Add Shift Api V1 Operations Duty Shifts Post",
+                  "type": "integer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Add Shift"
+      }
+    },
+    "/api/v1/operations/duty/shifts/{shift_id}/cancel": {
+      "post": {
+        "operationId": "cancel_shift_api_v1_operations_duty_shifts__shift_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "shift_id",
+            "required": true,
+            "schema": {
+              "title": "Shift Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DutyAction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Cancel Shift Api V1 Operations Duty Shifts  Shift Id  Cancel Post",
+                  "type": "integer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Shift"
       }
     },
     "/api/v1/operations/incidents": {

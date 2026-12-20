@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useInfiniteQuery, useQuery } from '@tanstack/vue-query'
 
 import { api, errorText, unwrap } from '../../api/client'
@@ -11,6 +12,29 @@ type Row = Schemas['UsageRecordOut']
 const PAGE = 50
 
 const { orgId, isAdmin } = useOrg()
+const route = useRoute()
+const router = useRouter()
+const tokensList = useQuery({
+  queryKey: ['tokens', orgId],
+  queryFn: () => unwrap(api.GET('/api/v1/customer-orgs/{org_id}/tokens', {
+    params: {path: {org_id:orgId.value!}}
+  })),
+  enabled: computed(() => !!orgId.value)
+})
+const keyId = computed({
+  get: () => typeof route.query.token === 'string' ? route.query.token : '',
+  set: (token:string) => void router.replace({query:token ? {token} : {}})
+})
+const at = computed(() => typeof route.query.at === 'string' && Number.isFinite(Date.parse(route.query.at))
+  ? route.query.at : undefined)
+const activity = useQuery({
+  queryKey: ['token-activity', orgId,keyId,at],
+  enabled:computed(() => !!orgId.value && !!keyId.value),
+  queryFn: () => unwrap(api.GET('/api/v1/customer-orgs/{org_id}/tokens/{token_id}/activity', {
+    params: {path: {org_id:orgId.value!,token_id:keyId.value},query:{observed_at:at.value}}
+  }))
+})
+const highest = computed(() => Math.max(1,...(activity.data.value ?? []).map(item => item.calls)))
 const showEvents = ref(false)
 const events = useQuery({
   queryKey: ['own-moderation', orgId],
@@ -21,14 +45,14 @@ const events = useQuery({
 })
 
 const records = useInfiniteQuery({
-  queryKey: ['usage', orgId],
+  queryKey: ['usage', orgId,keyId,at],
   initialPageParam: undefined as number | undefined,
   queryFn: ({ pageParam }) =>
     unwrap(
       api.GET('/api/v1/customer-orgs/{org_id}/usage-records', {
         params: {
           path: { org_id: orgId.value as string },
-          query: { limit: PAGE, ...(pageParam ? { before_id: pageParam } : {}) }
+          query: { limit: PAGE, token_id:keyId.value || undefined, observed_at:at.value, ...(pageParam ? { before_id: pageParam } : {}) }
         }
       })
     ),
@@ -70,6 +94,30 @@ function outcome(row: Row): string {
       <h1 class="text-xl font-semibold">调用明细</h1>
       <p class="text-sm text-muted-foreground">近 90 天，按时间倒序。时间为北京时间。</p>
     </div>
+    <div class="flex flex-wrap items-center gap-3">
+      <label class="text-sm">按令牌筛选
+        <select v-model="keyId" class="ml-1 max-w-52 border rounded p-2">
+          <option value="">全部可见令牌</option>
+          <option v-for="t in tokensList.data.value" :key="t.id" :value="t.id">{{t.alias}}</option>
+        </select>
+      </label>
+      <RouterLink v-if="isAdmin" class="text-sm text-primary" to="/admin/my/notifications">查看分级提醒</RouterLink>
+      <RouterLink v-if="at" class="text-sm text-primary" :to="{query:{token:keyId}}">返回实时用量</RouterLink>
+    </div>
+    <SAlert v-if="tokensList.error.value || activity.error.value" color="destructive" :description="errorText(tokensList.error.value || activity.error.value)" />
+    <SCard v-if="keyId && activity.data.value" title="单令牌用量 · 最近 24 小时">
+      <p class="text-sm">按小时统计调用次数，最高 {{ Math.max(...activity.data.value.map(i=>i.calls)) }} 次。
+        {{at ? '截至告警发生时 ' + formatTime(at) : ''}}
+        {{rows.length ? '最近调用 ' + formatTime(rows[0].occurred_at) : '当前范围暂无调用'}}
+      </p>
+      <div class="spark" role="img" :aria-label="activity.data.value.map(i=>i.calls+' 次').join('、')">
+        <div v-for="i in activity.data.value" :key="i.hour" :style="{height: (i.calls / highest * 100)+'%'}"
+             :title="formatTime(i.hour) + ' 起 · ' + i.calls + ' 次 · ' + i.failed + ' 次失败'" />
+      </div>
+      <details class="text-sm"><summary>逐小时用量与费用</summary>
+        <p v-for="i in activity.data.value" :key="i.hour">{{formatTime(i.hour)}} 起 · {{i.calls}} 次 · 失败 {{i.failed}} 次 · {{formatMicros(i.micros)}}</p>
+      </details>
+    </SCard>
     <div v-if="isAdmin" class="flex flex-col gap-3">
       <SButton class="self-start" variant="outline" :aria-expanded="showEvents" @click="showEvents = !showEvents">
         {{ showEvents ? '收起违规记录' : '查看违规记录' }}
@@ -110,3 +158,9 @@ function outcome(row: Row): string {
     </SButton>
   </section>
 </template>
+
+<style scoped>
+.spark { display:grid; grid-template-columns: repeat(24, minmax(0,1fr)); gap:3px; align-items:end; height:90px; margin:12px 0; border-bottom:1px solid hsl(var(--border)) }
+.spark div { background:hsl(var(--primary)); border-radius:2px 2px 0 0 }
+summary { cursor:pointer }
+</style>

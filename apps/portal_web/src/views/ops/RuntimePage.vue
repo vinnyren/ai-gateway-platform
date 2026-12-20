@@ -10,6 +10,7 @@ import ActionDialog from '../../staff/ActionDialog.vue'
 import { useStaff } from '../../staff/perms'
 import ServiceStatus from '../ServiceStatus.vue'
 import IncidentDesk from './IncidentDesk.vue'
+import DutyDesk from './DutyDesk.vue'
 import ProbeResults from './ProbeResults.vue'
 
 type Job = Schemas['TaskStatus']
@@ -119,6 +120,7 @@ const retryLabel = (j: Job) => {
       </SButton>
     </div>
     <IncidentDesk />
+    <DutyDesk />
     <SAlert v-if="services.isError.value" color="destructive" :description="errorText(services.error.value)" />
     <div v-else class="services">
       <span v-if="!portal.isPending.value">

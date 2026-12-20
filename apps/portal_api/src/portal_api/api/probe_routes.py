@@ -7,8 +7,8 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from gw_domain.plans import BILLING_TZ
-from portal_api import audit
-from portal_api.api.deps import ActorDep, PrincipalDep, SessionDep, require
+from portal_api import audit, channels, supply_guard
+from portal_api.api.deps import ActorDep, LiteLLMDep, PrincipalDep, SessionDep, require
 from portal_api.auth import STAFF_REALM
 from portal_api.models import AuditLog
 from portal_api.probes import service
@@ -91,6 +91,8 @@ async def _change(
     actor: ActorDep,
     channel_id: uuid.UUID,
     body: ProfileIn | ProbeRunIn | ProbeReviewIn,
+    request: Request | None = None,
+    admin: LiteLLMDep | None = None,
 ) -> int:
     channel = await service.target(session, channel_id, lock=True)
     at = datetime.now(BILLING_TZ)
@@ -104,7 +106,18 @@ async def _change(
             event = await service.review(session, actor, state, body)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
+    isolate = False
+    if isinstance(body, ProbeRunIn):
+        updated = await service.board(session, channel, at)
+        if event in updated.pending and updated.profile:
+            isolate = await supply_guard.verification(
+                session, channel.id, event, updated.profile.sandbox
+            )
     await session.commit()
+    if isolate and request and admin:
+        await channels.project(
+            request.app.state.sessionmaker, admin, request.app.state.channel_box, channel.id
+        )
     return event
 
 
@@ -117,9 +130,14 @@ async def probe_profile(
 
 @router.post("/{channel_id}/runs", status_code=201)
 async def probe_run(
-    session: SessionDep, actor: ActorDep, channel_id: uuid.UUID, body: ProbeRunIn
+    session: SessionDep,
+    actor: ActorDep,
+    channel_id: uuid.UUID,
+    body: ProbeRunIn,
+    request: Request,
+    admin: LiteLLMDep,
 ) -> int:
-    return await _change(session, actor, channel_id, body)
+    return await _change(session, actor, channel_id, body, request, admin)
 
 
 @router.post("/{channel_id}/reviews", status_code=201)

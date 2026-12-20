@@ -60,6 +60,7 @@ TEMPLATES: dict[str, tuple[str, str]] = {
         "充值 ¥{amount} 已到账",
         "{org}：充值 ¥{amount} 已到账，可在控制台「充值与账单」查看余额与流水。",
     ),
+    "usage_risk": ("{level} · {subject}", "{org}：{detail}"),
     "balance_low": (
         "余额不足 ¥{threshold}",
         "{org}：可用余额 ¥{balance}，已低于提醒阈值 ¥{threshold}。余额用尽后调用将被拒绝，"
@@ -119,7 +120,9 @@ async def notify(
             attempts=0,
         )
     )
-    await sms.notify(session, org, kind, values)
+    message = await sms.notify(session, org, kind, values)
+    if message is not None:
+        message.notification_id = notification.id
     await session.flush()
     return notification
 

@@ -117,6 +117,14 @@ async def publish(
         },
         note=body.note,
     )
+    await session.execute(
+        text("""
+        INSERT INTO customer_notification(id,customer_org_id,kind,title,body)
+        SELECT gen_random_uuid(),id,'status_bulletin',:title,:message
+        FROM customer_org WHERE status='active'
+    """),
+        {"title": f"{body.component} · {body.state}", "message": body.message},
+    )
     await session.commit()
     return {"revision": revision + 1}
 

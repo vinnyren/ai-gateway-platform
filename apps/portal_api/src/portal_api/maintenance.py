@@ -464,9 +464,16 @@ async def project_channels_task(settings: Settings) -> int:
         settings.litellm_base_url, settings.litellm_master_key.get_secret_value()
     )
     try:
-        errors = await channels.project_all(
-            sessionmaker, litellm, channels.SecretBox.from_settings(settings)
+        from portal_api import supply_guard
+
+        box = channels.SecretBox.from_settings(settings)
+        await supply_guard.scheduled(
+            sessionmaker,
+            box,
+            settings.env == "prod",
+            settings.gateway_valkey_url or settings.valkey_url,
         )
+        errors = await channels.project_all(sessionmaker, litellm, box)
         fixed = await sync_team_models(sessionmaker, litellm)
     finally:
         await litellm.aclose()

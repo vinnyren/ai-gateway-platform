@@ -11,11 +11,12 @@ from sqlalchemy import text
 
 from gw_contracts import valkey
 from portal_api import run_center, scaling
-from portal_api.api import incident_routes
+from portal_api.api import duty_routes, incident_routes
 from portal_api.api.deps import ActorDep, PrincipalDep, SessionDep, require
 
 router = APIRouter(prefix="/api/v1/operations")
 router.include_router(incident_routes.router)
+router.include_router(duty_routes.router)
 
 
 class RetryRequest(BaseModel):

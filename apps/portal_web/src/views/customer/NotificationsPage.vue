@@ -5,6 +5,7 @@ import { useMutation, useQueryClient } from '@tanstack/vue-query'
 
 import { errorText } from '../../api/client'
 import { useNotifications } from '../../composables/notifications'
+import RiskAlerts from './RiskAlerts.vue'
 import AlertSettingsCard from './AlertSettingsCard.vue'
 import { useOrg } from '../../composables/org'
 import { formatTime } from '../../format'
@@ -16,7 +17,7 @@ const email = computed(() => me.data.value?.member?.email ?? null)
 
 const read = useMutation({
   mutationFn: markRead,
-  onSettled: () => queryClient.invalidateQueries({ queryKey: ['notifications'] })
+  onSettled: () => Promise.all(['notifications','risk-alerts'].map(k => queryClient.invalidateQueries({ queryKey: [k] })))
 })
 </script>
 
@@ -26,9 +27,9 @@ const read = useMutation({
       <div>
         <h1 class="text-xl font-semibold">通知</h1>
         <p class="text-sm text-muted-foreground">
-          <template v-if="isAdmin && email">通知同时发送到你的邮箱 {{ email }}。</template>
+          <template v-if="isAdmin && email">支持邮件的通知会投递到 {{ email }}。</template>
           <template v-else-if="isAdmin">你的登录邮箱尚未验证，验证后会同时收到通知邮件。</template>
-          <template v-else>账单与组织状态通知，组织管理员会同时收到邮件。</template>
+          <template v-else>查看本组织的账单与状态通知。</template>
         </p>
       </div>
       <SButton
@@ -41,6 +42,7 @@ const read = useMutation({
       </SButton>
     </div>
     <AlertSettingsCard />
+    <RiskAlerts v-if="isAdmin" />
     <SAlert v-if="list.isError.value" color="destructive" :description="errorText(list.error.value)" />
     <SAlert v-if="read.isError.value" color="destructive" :description="errorText(read.error.value)" />
     <div v-if="list.isPending.value" class="flex justify-center py-8"><SSpinner /></div>

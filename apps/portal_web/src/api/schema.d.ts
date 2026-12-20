@@ -233,6 +233,75 @@ export interface paths {
         patch: operations["update_channel_api_v1_channels__channel_id__patch"];
         trace?: never;
     };
+    "/api/v1/channels/{channel_id}/guard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Guard Board */
+        get: operations["guard_board_api_v1_channels__channel_id__guard_get"];
+        /** Guard Edit */
+        put: operations["guard_edit_api_v1_channels__channel_id__guard_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channel_id}/guard/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Guard Check */
+        post: operations["guard_check_api_v1_channels__channel_id__guard_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channel_id}/guard/orders/{order_id}/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Guard Resolve */
+        post: operations["guard_resolve_api_v1_channels__channel_id__guard_orders__order_id__resolve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/channels/{channel_id}/guard/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Guard Resume */
+        post: operations["guard_resume_api_v1_channels__channel_id__guard_resume_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/channels/{channel_id}/health": {
         parameters: {
             query?: never;
@@ -1313,6 +1382,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/customer-orgs/{org_id}/risk-alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Risk Board */
+        get: operations["risk_board_api_v1_customer_orgs__org_id__risk_alerts_get"];
+        /** Update Risk */
+        put: operations["update_risk_api_v1_customer_orgs__org_id__risk_alerts_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/customer-orgs/{org_id}/risk-alerts/drill": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Drill Notice */
+        post: operations["drill_notice_api_v1_customer_orgs__org_id__risk_alerts_drill_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/customer-orgs/{org_id}/risk-alerts/scan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Scan Risk */
+        post: operations["scan_risk_api_v1_customer_orgs__org_id__risk_alerts_scan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/customer-orgs/{org_id}/sampling": {
         parameters: {
             query?: never;
@@ -1413,6 +1534,23 @@ export interface paths {
         put?: never;
         /** Issue Token */
         post: operations["issue_token_api_v1_customer_orgs__org_id__tokens_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/customer-orgs/{org_id}/tokens/{token_id}/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Token Activity */
+        get: operations["token_activity_api_v1_customer_orgs__org_id__tokens__token_id__activity_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3226,6 +3364,91 @@ export interface paths {
         /** Set Onboarding */
         put: operations["set_onboarding_api_v1_onboarding_put"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/duty": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Board */
+        get: operations["board_api_v1_operations_duty_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/duty/drill": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Drill */
+        post: operations["drill_api_v1_operations_duty_drill_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/duty/receipts/{receipt_id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Confirm */
+        post: operations["confirm_api_v1_operations_duty_receipts__receipt_id__confirm_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/duty/shifts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add Shift */
+        post: operations["add_shift_api_v1_operations_duty_shifts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/duty/shifts/{shift_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel Shift */
+        post: operations["cancel_shift_api_v1_operations_duty_shifts__shift_id__cancel_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6703,6 +6926,88 @@ export interface components {
          * @enum {string}
          */
         Dimension: "department" | "project" | "token" | "employee" | "model" | "channel" | "day";
+        /** DutyAction */
+        DutyAction: {
+            /** Note */
+            note: string;
+        };
+        /** DutyBoard */
+        DutyBoard: {
+            /** Receipts */
+            receipts: components["schemas"]["DutyReceipt"][];
+            /** Shifts */
+            shifts: components["schemas"]["DutySlot"][];
+        };
+        /** DutyEdit */
+        DutyEdit: {
+            /** Backup Name */
+            backup_name: string;
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at: string;
+            /** Media */
+            media: ("邮件" | "IM" | "电话" | "Webhook")[];
+            /** Note */
+            note: string;
+            /** Primary Name */
+            primary_name: string;
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+        };
+        /** DutyReceipt */
+        DutyReceipt: {
+            /** Confirmed At */
+            confirmed_at: string | null;
+            /** Confirmed By */
+            confirmed_by: string | null;
+            /** Event Key */
+            event_key: string;
+            /** Id */
+            id: number;
+            /** Label */
+            label: string;
+            /** Level */
+            level: string;
+            /** Medium */
+            medium: string;
+            /**
+             * Received At
+             * Format: date-time
+             */
+            received_at: string;
+            /** Recipient */
+            recipient: string;
+            /** Source */
+            source: string;
+            /** Summary */
+            summary: string;
+        };
+        /** DutySlot */
+        DutySlot: {
+            /** Backup Name */
+            backup_name: string;
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at: string;
+            /** Id */
+            id: number;
+            /** Media */
+            media: ("邮件" | "IM" | "电话" | "Webhook")[];
+            /** Primary Name */
+            primary_name: string;
+            /**
+             * Starts At
+             * Format: date-time
+             */
+            starts_at: string;
+        };
         /** EmailMessageOut */
         EmailMessageOut: {
             /** Attempts */
@@ -7051,6 +7356,116 @@ export interface components {
             name: string;
             /** Note */
             note: string;
+        };
+        /** GuardAction */
+        GuardAction: {
+            /** Note */
+            note: string;
+            /** Revision */
+            revision: number;
+        };
+        /** GuardBoard */
+        GuardBoard: {
+            /** Orders */
+            orders: components["schemas"]["SupplyOrder"][];
+            status: components["schemas"]["GuardStatus"];
+        };
+        /** GuardEdit */
+        GuardEdit: {
+            /**
+             * Automatic
+             * @default false
+             */
+            automatic: boolean;
+            /** Contract End */
+            contract_end?: string | null;
+            /**
+             * Fail Limit
+             * @default 3
+             */
+            fail_limit: number;
+            /** Note */
+            note: string;
+            /**
+             * Notice Days
+             * @default 7
+             */
+            notice_days: number;
+            /**
+             * Pass Limit
+             * @default 2
+             */
+            pass_limit: number;
+            /** Revision */
+            revision: number;
+            /**
+             * Verify Hold
+             * @default false
+             */
+            verify_hold: boolean;
+        };
+        /** GuardStatus */
+        GuardStatus: {
+            /**
+             * Automatic
+             * @default false
+             */
+            automatic: boolean;
+            /** Contract End */
+            contract_end?: string | null;
+            /**
+             * Fail Limit
+             * @default 3
+             */
+            fail_limit: number;
+            /**
+             * Failures
+             * @default 0
+             */
+            failures: number;
+            /** Guard Reason */
+            guard_reason?: string | null;
+            /** Last Call */
+            last_call?: number | null;
+            /** Last Check */
+            last_check?: string | null;
+            /** Last Probe */
+            last_probe?: number | null;
+            /** Last Result */
+            last_result?: string | null;
+            /**
+             * Notice Days
+             * @default 7
+             */
+            notice_days: number;
+            /** Observed Since */
+            observed_since?: string | null;
+            /**
+             * Pass Limit
+             * @default 2
+             */
+            pass_limit: number;
+            /**
+             * Revision
+             * @default 0
+             */
+            revision: number;
+            /**
+             * State
+             * @default normal
+             * @enum {string}
+             */
+            state: "normal" | "open" | "observing" | "held";
+            /**
+             * Successes
+             * @default 0
+             */
+            successes: number;
+            /**
+             * Verify Hold
+             * @default false
+             */
+            verify_hold: boolean;
         };
         /** GuardTest */
         GuardTest: {
@@ -9141,6 +9556,35 @@ export interface components {
             /** Note */
             note: string;
         };
+        /** NoticeReceipt */
+        NoticeReceipt: {
+            /** Audience */
+            audience: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Email */
+            email: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Local Media */
+            local_media: string[];
+            /** Observed At */
+            observed_at: string | null;
+            /** Readers */
+            readers: number;
+            /** Sms */
+            sms: string | null;
+            /** Title */
+            title: string;
+            /** Token Id */
+            token_id: string | null;
+        };
         /** NotificationOut */
         NotificationOut: {
             /** Body */
@@ -11220,6 +11664,75 @@ export interface components {
             /** Onboarding Closed */
             onboarding_closed: boolean;
         };
+        /** RiskBoard */
+        RiskBoard: {
+            /** Active */
+            active: boolean;
+            /** Receipts */
+            receipts: components["schemas"]["NoticeReceipt"][];
+            rule: components["schemas"]["RiskRule"];
+            /** Samples */
+            samples: components["schemas"]["RiskSample"][];
+        };
+        /** RiskRule */
+        RiskRule: {
+            /**
+             * Burst
+             * @default 1000
+             */
+            burst: number;
+            /**
+             * Critical
+             * @default 95
+             */
+            critical: number;
+            /**
+             * Days
+             * @default 7
+             */
+            days: number;
+            /** Media */
+            media?: ("邮件" | "短信" | "Webhook")[];
+            /**
+             * Revision
+             * @default 0
+             */
+            revision: number;
+            /**
+             * Urgent
+             * @default 85
+             */
+            urgent: number;
+            /** Wallet Micros */
+            wallet_micros?: number | null;
+            /**
+             * Warning
+             * @default 70
+             */
+            warning: number;
+        };
+        /** RiskSample */
+        RiskSample: {
+            /** Cycle */
+            cycle: string;
+            /** Detail */
+            detail: string;
+            /** Label */
+            label: string;
+            /** Level */
+            level: string;
+            /** Stage */
+            stage: number;
+            /** Subject */
+            subject: string;
+            /** Token Id */
+            token_id?: string | null;
+            /**
+             * Webhook
+             * @default false
+             */
+            webhook: boolean;
+        };
         /** RoleBindingIn */
         RoleBindingIn: {
             /**
@@ -12147,6 +12660,30 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** SupplyOrder */
+        SupplyOrder: {
+            /** Category */
+            category: string;
+            /** Closed At */
+            closed_at: string | null;
+            /** Evidence */
+            evidence: string;
+            /** Id */
+            id: number;
+            /**
+             * Opened At
+             * Format: date-time
+             */
+            opened_at: string;
+            /** Resolution */
+            resolution: string | null;
+            /** Resolved By */
+            resolved_by: string | null;
+            /** Severity */
+            severity: string;
+            /** Summary */
+            summary: string;
+        };
         /** SupportTicket */
         SupportTicket: {
             /** Approval Id */
@@ -12253,6 +12790,20 @@ export interface components {
             from_staff: boolean;
             /** Note */
             note: string;
+        };
+        /** TokenActivityHour */
+        TokenActivityHour: {
+            /** Calls */
+            calls: number;
+            /** Failed */
+            failed: number;
+            /**
+             * Hour
+             * Format: date-time
+             */
+            hour: string;
+            /** Micros */
+            micros: number;
         };
         /** TokenCidrsIn */
         TokenCidrsIn: {
@@ -13155,6 +13706,178 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChannelOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    guard_board_api_v1_channels__channel_id__guard_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuardBoard"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    guard_edit_api_v1_channels__channel_id__guard_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GuardEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuardStatus"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    guard_check_api_v1_channels__channel_id__guard_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GuardAction"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuardStatus"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    guard_resolve_api_v1_channels__channel_id__guard_orders__order_id__resolve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+                order_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GuardAction"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": number;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    guard_resume_api_v1_channels__channel_id__guard_resume_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GuardAction"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuardStatus"];
                 };
             };
             /** @description Validation Error */
@@ -15472,6 +16195,134 @@ export interface operations {
             };
         };
     };
+    risk_board_api_v1_customer_orgs__org_id__risk_alerts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiskBoard"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_risk_api_v1_customer_orgs__org_id__risk_alerts_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RiskRule"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RiskRule"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    drill_notice_api_v1_customer_orgs__org_id__risk_alerts_drill_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    scan_risk_api_v1_customer_orgs__org_id__risk_alerts_scan_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": number;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     sample_request_api_v1_customer_orgs__org_id__sampling_post: {
         parameters: {
             query?: never;
@@ -15706,6 +16557,40 @@ export interface operations {
             };
         };
     };
+    token_activity_api_v1_customer_orgs__org_id__tokens__token_id__activity_get: {
+        parameters: {
+            query?: {
+                observed_at?: string | null;
+            };
+            header?: never;
+            path: {
+                org_id: string;
+                token_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenActivityHour"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     set_token_limits_api_v1_customer_orgs__org_id__tokens__token_id__limits_put: {
         parameters: {
             query?: never;
@@ -15781,6 +16666,7 @@ export interface operations {
         parameters: {
             query?: {
                 token_id?: string | null;
+                observed_at?: string | null;
                 before_id?: number | null;
                 limit?: number;
             };
@@ -19383,6 +20269,162 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OnboardingOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    board_api_v1_operations_duty_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DutyBoard"];
+                };
+            };
+        };
+    };
+    drill_api_v1_operations_duty_drill_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DutyAction"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    confirm_api_v1_operations_duty_receipts__receipt_id__confirm_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                receipt_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DutyAction"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": number;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_shift_api_v1_operations_duty_shifts_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DutyEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": number;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_shift_api_v1_operations_duty_shifts__shift_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                shift_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DutyAction"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": number;
                 };
             };
             /** @description Validation Error */

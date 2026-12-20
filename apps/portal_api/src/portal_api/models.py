@@ -1195,6 +1195,9 @@ class SmsMessage(Timestamped, Base):
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
     customer_org_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("customer_org.id"))
+    notification_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("customer_notification.id")
+    )
     # 业务模板名（verify_code、statement_issued…），各厂商在配置里换算成自己的模板 ID
     template: Mapped[str] = mapped_column(String(50))
     # 投递完成后清空，只留 phone_masked

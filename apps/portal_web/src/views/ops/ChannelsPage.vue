@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** 渠道：上游供应商账号与路由权重（ADR-0018）。名称、模型、合规等级、供应商建后不可改。 */
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 
 import { api, errorText, unwrap } from '../../api/client'
@@ -10,6 +10,7 @@ import ActionDialog from '../../staff/ActionDialog.vue'
 import { staffStatus, statusColor } from '../../staff/labels'
 import { customBase, exampleRequest, kindLabels, limits, modelPath, providers } from '../../modelKinds'
 import ChannelLimits from './ChannelLimits.vue'
+import SupplyGuard from './SupplyGuard.vue'
 import ReleasePanel from './ReleasePanel.vue'
 import { plans } from './probe'
 import { useStaff } from '../../staff/perms'
@@ -37,6 +38,15 @@ const queryClient = useQueryClient()
 const { can } = useStaff()
 const channels = useQuery({ queryKey: ['channels'], queryFn: () => unwrap(api.GET('/api/v1/channels')) })
 const releases = useQuery({ queryKey: ['model-releases'], queryFn: () => unwrap(api.GET('/api/v1/model-releases')) })
+const guardId = ref('')
+const guarded = computed(() => channels.data.value?.find(c => c.id === guardId.value))
+const guardPanel = ref<HTMLElement>()
+async function showGuard(id: string) {
+  guardId.value = id
+  await nextTick()
+  guardPanel.value?.focus()
+  guardPanel.value?.scrollIntoView({block: 'nearest'})
+}
 const releaseId = ref('')
 const selected = computed(() => channels.data.value?.find(c => c.id === releaseId.value))
 const managed = (c: Channel) => releases.data.value?.bindings.find(b => b.channel_id === c.id)
@@ -205,6 +215,9 @@ const columns = [
       <SInput v-model="filter" placeholder="按名称或模型筛选" class="w-64" aria-label="筛选" clearable />
       <SSelect v-model="kind" aria-label="模型类型" :items="[{ label: '全部类型', value: '' }, ...kinds]" class="w-40" />
     </div>
+    <div v-if="guarded" ref="guardPanel" tabindex="-1">
+      <SupplyGuard :key="guarded.id" :channel="guarded" :manage="manageable(guarded)" @close="guardId = ''" />
+    </div>
     <SDialog :open="!!sample" title="调用示例" @update:open="(v: boolean) => { if (!v) sample = null }">
       <div v-if="sample" class="flex flex-col gap-3 text-sm">
         <p>{{ kindLabels[sample.model_kind] }} · {{ sample.model }}</p>
@@ -263,6 +276,7 @@ const columns = [
       <template #id="{ row }">
         <div class="flex flex-wrap gap-1">
           <SButton size="sm" variant="ghost" @click="checkHealth(row)">健康</SButton>
+          <SButton size="sm" variant="ghost" @click="showGuard(row.id)">渠道预案</SButton>
           <SButton v-if="row.status === 'active'" size="sm" variant="ghost" @click="sample = row; copied = ''">调用示例</SButton>
           <template v-if="manageable(row) && row.status !== 'archived'">
             <SButton v-if="row.status === 'active' && releases.data.value" size="sm" variant="ghost" @click="releaseId = row.id">模型发布</SButton>

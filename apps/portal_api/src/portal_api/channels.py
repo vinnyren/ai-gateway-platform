@@ -18,7 +18,7 @@ from urllib.parse import urlsplit
 
 from cryptography.exceptions import InvalidTag
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from gw_contracts.clickhouse import ClickHouse
@@ -276,6 +276,22 @@ async def project(
         if binding:
             binding.observed = binding.read_at = None
         try:
+            guard = (
+                await session.execute(
+                    text("""
+                SELECT guard_reason,contract_end FROM supply_monitor WHERE channel_id=:key
+                AND (state IN ('open','held') OR contract_end<=now())
+            """),
+                    {"key": channel_id},
+                )
+            ).first()
+            if channel.status is ChannelStatus.ACTIVE and guard:
+                if not verify_only:
+                    await admin.delete_deployment(channel.name)
+                if await admin.deployment(channel.name) is not None:
+                    raise ChannelError(502, "渠道摘除未通过回读，请重试")
+                reason = guard.guard_reason or "折扣合同已到期"
+                raise ChannelError(409, f"渠道已摘除，{reason}。请在渠道预案中核查")
             if channel.status is ChannelStatus.ACTIVE:
                 if channel.secret_expires_at and channel.secret_expires_at <= datetime.now(UTC):
                     if not verify_only:
