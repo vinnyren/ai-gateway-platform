@@ -365,13 +365,22 @@ async def consume(
 async def expire(db: Db, org: uuid.UUID, at: datetime) -> int:
     await lock(db, org)
     # 预扣期间的到期批次须保留至在途调用结清，网关已按到期时刻停止新分配。
-    last_safe = await db.scalar(
-        text("""
-        SELECT CASE WHEN held>0 OR revision<>synced THEN '-infinity'::timestamptz
-                    WHEN enabled THEN observed_at END FROM point_policy WHERE org=:org
-    """),
-        {"org": org},
-    )
+    # 不用 PostgreSQL 的 -infinity 表示暂停。驱动可能把它解码成无时区的 datetime.min。
+    policy = (
+        await db.execute(
+            text("""
+        SELECT held, revision, synced, enabled, observed_at FROM point_policy WHERE org=:org
+        """),
+            {"org": org},
+        )
+    ).one_or_none()
+    if policy and (
+        policy.held
+        or policy.revision != policy.synced
+        or (policy.enabled and not policy.observed_at)
+    ):
+        return 0
+    last_safe = policy.observed_at if policy and policy.enabled else None
     count = 0
     for b in await batches(db, org):
         if last_safe and b.expires and b.expires > last_safe:

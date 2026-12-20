@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from test_customer_org import _opened
 from test_price_book_api import _content, _publish
 
+from gw_contracts import point_store
 from portal_api import point_maintenance
 
 
@@ -60,6 +61,25 @@ async def test_staff_trial_permissions_refund_expiry_and_monitoring(
     async with sessionmaker() as session:
         engine = session.bind
         assert isinstance(engine, AsyncEngine)
+        # 在途、未同步、无水位和水位过早均不得过期。每次回滚，保留原始批次供定时任务重放。
+        future = now + timedelta(days=4)
+        for held, synced, watermark, expired in [
+            (1, 1, future, 0),
+            (0, 0, future, 0),
+            (0, 1, None, 0),
+            (0, 1, now, 0),
+            (0, 1, future, 1),
+        ]:
+            await session.execute(
+                text("""
+            INSERT INTO point_policy(org,revision,enabled,fallback,addon_first,
+                                     concurrency,rpm,held,synced,observed_at)
+            VALUES (:org,1,true,'block',false,0,0,:held,:synced,:observed_at)
+            """),
+                {"org": org["id"], "held": held, "synced": synced, "observed_at": watermark},
+            )
+            assert await point_store.expire(session, uuid.UUID(org["id"]), future) == expired
+            await session.rollback()
         for _ in range(2):
             assert await point_maintenance.run(engine, now) == 0
         assert await point_maintenance.run(engine, now + timedelta(days=4)) == 0
