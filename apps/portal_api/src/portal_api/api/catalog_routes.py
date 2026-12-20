@@ -34,6 +34,7 @@ async def web_config(request: Request) -> WebConfigOut:
     settings = request.app.state.settings
     return WebConfigOut(
         client_id=settings.web_client_id,
+        report_timezone=settings.report_timezone,
         staff_issuer=settings.oidc_issuer,
         recovery_issuer=settings.recovery_issuer or None,
         customer_issuer=settings.oidc_customer_issuer or None,

@@ -356,14 +356,18 @@ const main = async () => {
   await p.getByLabel('统计范围').selectOption('personal')
   const result = await snapshot()
   if (blocked) expect(result.history).toHaveLength(start.history.length)
-  const calls = result.history.filter((r) => !!r.tokens)
-  const range =
-    '?start=' +
-    new Date(Date.now() - 13 * 86400000).toISOString().slice(0, 10) +
-    '&end=' +
-    new Date(Date.now() + 86400000).toISOString().slice(0, 10)
+  // Use the selected reporting calendar, including its final local day.
+  const startDay = await p.getByLabel('开始日期', {exact:true}).inputValue()
+  const lastDay = await p.getByLabel('结束日期', {exact:true}).inputValue()
+  const endDay = new Date(Date.parse(lastDay) + 86400000).toISOString().slice(0, 10)
+  const range = '?start=' + startDay + '&end=' + endDay
   const all = await (await api(p, auth, '/api/v1/insights' + range)).json()
   const scoped = await (await api(p, auth, '/api/v1/insights' + range + '&personal_only=true')).json()
+  const localDay = new Intl.DateTimeFormat('sv-SE', { timeZone: scoped.timezone })
+  const calls = result.history.filter((r) => {
+    const day = localDay.format((r.meteredAt ?? r.end ?? r.start) / 1e6)
+    return !!r.tokens && day >= startDay && day < endDay
+  })
   const live = all.rows.filter((row) =>
     Object.values(result.config.channels).some((c) => c.name === row.channel_id)
   )

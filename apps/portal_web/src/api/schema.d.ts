@@ -16527,6 +16527,8 @@ export interface components {
             payment_channels: string[];
             /** Recovery Issuer */
             recovery_issuer?: string | null;
+            /** Report Timezone */
+            report_timezone: string;
             /** Staff Issuer */
             staff_issuer: string;
         };

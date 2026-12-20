@@ -46,6 +46,7 @@ async def test_web_config_and_marketplace(
 ) -> None:
     r = await client.get("/api/v1/web-config")  # 公开
     assert r.status_code == 200
+    assert r.json()["report_timezone"] == "Asia/Shanghai"
     assert (r.json()["client_id"], r.json()["payment_channels"]) == ("portal-web", [])
     empty = (await client.get("/api/v1/marketplace")).json()
     assert (empty["price_version"], empty["models"]) == (None, [])

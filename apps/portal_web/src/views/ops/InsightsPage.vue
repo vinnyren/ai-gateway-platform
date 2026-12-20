@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { site } from '../../site'
+import { reportDay, receiptDay } from './reportDay'
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useQuery } from '@tanstack/vue-query'
@@ -30,7 +32,7 @@ const permitted = computed(() => can('observability:read'))
 const dayMs = 86_400_000
 const shift = (day: string, n: number) => new Date(Date.parse(day) + dayMs * n).toISOString().slice(0, 10)
 function defaults() {
-  const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date())
+  const today = reportDay(site.reportTimezone, Date.now())
   return { start: shift(today, -6), last: today, model: '', channel_id: '', personal:false }
 }
 const { day, metric: initialMetric } = useRoute().query
@@ -111,7 +113,7 @@ function search() {
 const scope=computed(()=>draft.value.personal?(draft.value.channel_id||'personal'):'all')
 const filteredCalls=computed(()=>records.value.filter(row=>{
  const f=applied.value
- const date=new Date((row.end??row.start)/1e6+8*3600*1000).toISOString().slice(0,10)
+ const date=receiptDay(report.data.value?.timezone ?? site.reportTimezone, row)
  return date>=f.start&&date<=f.last&&(!f.model||row.route===f.model)&&(!f.channel_id||row.channel===f.channel_id)
 }))
 function setScope(event:Event){
@@ -188,7 +190,7 @@ function selectDay(day: string) {
       <div>
         <h1>模型用量观测</h1>
         <p class="text-muted-foreground">
-          入口请求按最终结果统计，每次上游重试单列。下方费用和趋势仅含已计量调用。
+          入口请求按最终结果统计，每次上游重试单列。下方费用和趋势仅含已计量调用，按 {{ report.data.value?.timezone ?? site.reportTimezone }} 自然日汇总。
         </p>
       </div>
       <SButton variant="outline" :loading="exporting" :disabled="!total?.calls || dirty || report.isFetching.value" @click="exportCsv">导出 CSV</SButton>

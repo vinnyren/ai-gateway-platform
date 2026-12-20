@@ -45,6 +45,7 @@ export type Config = {
 }
 type Interval = { start: number; end: number }
 export type Receipt = Interval & {
+  meteredAt?: number
   id: string
   callRef?: string
   action: 'test' | 'play'

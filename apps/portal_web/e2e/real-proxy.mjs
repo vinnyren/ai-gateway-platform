@@ -52,9 +52,12 @@ async function modal(p, scope, label, title = label) {
 }
 async function send(p, scope, label) {
   const [response] = await Promise.all([
+    // Publication waits for both durable approval and gateway synchronization.
+    // A timeout must not cause a second submission of a committed mutation.
     p.waitForResponse(
       (r) =>
-        r.url().startsWith(baseURL + '/api/') && ['PATCH', 'POST', 'PUT', 'DELETE'].includes(r.request().method())
+        r.url().startsWith(baseURL + '/api/') && ['PATCH', 'POST', 'PUT', 'DELETE'].includes(r.request().method()),
+      { timeout: 45000 }
     ),
     click(scope, label)
   ])
@@ -378,7 +381,22 @@ async function play() {
       await expect(p.getByText(receipt,{exact:false}).first()).toBeVisible()
       const line = row(p,alias)
       await expect(line).toBeVisible({timeout:18000})
-      await expect(line).toContainText(rank?'1 次':image?'1 张':'6 秒')
+      if (rank || image) {
+        await expect(line).toContainText(rank ? '1 次' : '1 张')
+      } else {
+        const sample = spawnSync('python', [
+          '-c',
+          'import sys,wave; f=wave.open(sys.argv[1]); print(f.getnframes(), f.getframerate())',
+          process.env.TEST_SPEECH_FILE
+        ], { encoding: 'utf8', timeout: 5000 })
+        expect(sample.status).toBe(0)
+        const [frames, rate] = sample.stdout.trim().split(' ').map(Number)
+        const seconds = Math.ceil(frames / rate)
+        expect(seconds).toBeGreaterThan(0)
+        expect(answer.headers()['x-shuheng-usage-quantity']).toBe(String(seconds))
+        await expect(line).toContainText(seconds + ' 秒')
+        console.log('PASS measured audio', frames, rate, seconds)
+      }
       console.log('PASS scoped receipt',receipt)
       return
     }
@@ -451,8 +469,13 @@ async function play() {
   } finally {
     await p.goto('/admin/my/tokens')
     await click(row(p, tokenName), '吊销')
+    const revoked = p.waitForResponse(
+      r => r.request().method() === 'POST' && new URL(r.url()).pathname.endsWith('/revoke'),
+      { timeout: 45000 }
+    )
     await btn(p, '吊销').last().click()
-    await expect(btn(row(p, tokenName), '吊销')).toHaveCount(0)
+    expect((await revoked).ok()).toBe(true)
+    await expect(btn(row(p, tokenName), '吊销')).toHaveCount(0, { timeout: 15000 })
     console.log('PASS test token revoked')
   }
 }

@@ -690,6 +690,7 @@ class WebConfigOut(BaseModel):
     staff_issuer: str
     customer_issuer: str | None
     payment_channels: list[str]  # 已启用的线上支付渠道（alipay / wechat / sandbox）
+    report_timezone: str
     gateway_simulated: bool = False
     gateway_base_url: str | None  # 客户调用网关的公开地址（OpenAI 兼容 base URL）
     internal_control_enabled: bool  # 白牌实例为 false：前端不显示内控后台

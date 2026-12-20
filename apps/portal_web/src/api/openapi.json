@@ -29886,6 +29886,10 @@
             ],
             "title": "Recovery Issuer"
           },
+          "report_timezone": {
+            "title": "Report Timezone",
+            "type": "string"
+          },
           "staff_issuer": {
             "title": "Staff Issuer",
             "type": "string"
@@ -29896,6 +29900,7 @@
           "staff_issuer",
           "customer_issuer",
           "payment_channels",
+          "report_timezone",
           "gateway_base_url",
           "internal_control_enabled"
         ],

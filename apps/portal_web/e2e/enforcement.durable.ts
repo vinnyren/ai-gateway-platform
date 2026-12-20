@@ -67,13 +67,17 @@ test("真实令牌命中注入规则及独立回环审核，回退后恢复", as
         expect(await run("Good day")).toBe(200);
         if(process.env.TEST_REVIEW_TIMEOUT === "1"){
           const docker=(...args:string[])=>execFileSync("docker",args,{encoding:"utf8",timeout:15000}).trim();
-          const replica=docker("inspect","--format","{{.Id}}","shz64-spare");
-          expect(docker("inspect","--format","{{.HostConfig.NetworkMode}}","shz64-rev2")).toEqual("container:"+replica);
-          docker("pause","shz64-rev2");
+          // Only pause the isolated sidecar joined to this rehearsal's proxy.
+          const proxy = process.env.TEST_REVIEW_PROXY ?? "shz64-spare";
+          const sidecar = process.env.TEST_REVIEW_SIDECAR ?? "shz64-rev2";
+          for (const name of [proxy, sidecar]) expect(name).toMatch(/^sh[a-z0-9]+-[a-z0-9-]+$/);
+          const replica=docker("inspect","--format","{{.Id}}",proxy);
+          expect(docker("inspect","--format","{{.HostConfig.NetworkMode}}",sidecar)).toEqual("container:"+replica);
+          docker("pause",sidecar);
           try {
             expect(await run("Review timeout check")).toBe(503);
           } finally {
-            docker("unpause","shz64-rev2");
+            docker("unpause",sidecar);
           }
           expect(await run("Review restored")).toBe(200);
         }
