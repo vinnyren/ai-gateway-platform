@@ -2,9 +2,9 @@
 
 链接旁列出可查看说明的演示账号。demo 从客户入口登录，其余从员工入口登录。用例列定位同域浏览器场景，不能证明该行所有分支均已通过。原清单保留流程、验收用例和代码锚点。
 
-[可筛选清单](shuheng-items.html) · [测试结论](shuheng-completion.md) · [原清单](../proposals/shuheng-v1.9/matrix.md)
+[可筛选清单](shuheng-items.html) · [21 项联调与实测](integration21.md) · [前轮验证](shuheng-completion.md) · [原清单](../proposals/shuheng-v1.9/matrix.md)
 
-| 优先级 | 总计 | 本地 | 部分 | 兼容 | 沙箱 | 外验 | 隔离 |
+| 优先级 | 总计 | 本地 | 部分 | 联测 | 沙箱 | 外验 | 隔离 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | P0 | 59 | 49 | 0 | 8 | 1 | 1 | 0 |
 | P1 | 78 | 61 | 0 | 12 | 4 | 1 | 0 |
@@ -13,15 +13,15 @@
 
 - 本地　已落地的本地业务路径，限说明所列范围
 - 部分　有入口或部分逻辑，仍缺具体行为
-- 兼容　已有接入路径，需要目标系统或实际提供商联试
+- 联测　已开展 SDK、真实套餐或隔离服务联测。范围见联调报告，生产条件另验
 - 沙箱　模拟资金或模拟外部依赖
 - 外验　依赖真实集群、故障域或恢复演练
 - 隔离　仅内部实验边界，未开放生产能力
 
 | 编号 | 功能 | 优先级 | 边界 | 本机入口 | 操作及验证范围 | 同域场景 |
 | --- | --- | --- | --- | --- | --- | --- |
-| GW-01 | OpenAI 兼容接口 | P0 | 兼容 | [/admin/gateway](http://localhost:8890/admin/gateway?topic=GW-01) · `admin` | 选公开模型，预检对话字段。向量、重排与模型列表在接口目录核对，正式接入前用目标 SDK 验证。 | [protocol](../../apps/portal_web/e2e/protocol.e2e.ts) |
-| GW-02 | Anthropic 兼容接口 | P0 | 兼容 | [/admin/gateway](http://localhost:8890/admin/gateway?topic=GW-02) · `admin` | 选择消息协议，预检系统提示、停止序列和工具。核对用量与流式停止事件，外部客户端需联试。 | [protocol](../../apps/portal_web/e2e/protocol.e2e.ts) |
+| GW-01 | OpenAI 兼容接口 | P0 | 联测 | [/admin/gateway](http://localhost:8890/admin/gateway?topic=GW-01) · `admin` | 在网关选择公开模型，预检对话、向量及模型列表。运行中心按模型核对真实套餐回执。公开渠道须独立验收。 | [protocol](../../apps/portal_web/e2e/protocol.e2e.ts) |
+| GW-02 | Anthropic 兼容接口 | P0 | 联测 | [/admin/gateway](http://localhost:8890/admin/gateway?topic=GW-02) · `admin` | 预检消息、系统提示和停止序列，确认路由启用消息到对话转换。核对返回用量和工具块。已用 Anthropic SDK 与本地上游联测。 | [protocol](../../apps/portal_web/e2e/protocol.e2e.ts) |
 | GW-03 | 协议转换引擎 | P0 | 本地 | [/admin/gateway](http://localhost:8890/admin/gateway?topic=GW-03) · `admin` | 分别预检消息和对话入口，核对工具、图像、停止序列与增量映射。新增适配器由部署者登记。 | [protocol](../../apps/portal_web/e2e/protocol.e2e.ts) |
 | GW-04 | 流式转发 | P0 | 本地 | [/admin/gateway](http://localhost:8890/admin/gateway?topic=GW-04) · `admin` | 勾选流式转发，核对首包附加耗时、中断次数和已产出用量。启用出站审核时会缓冲输出。 | [protocol](../../apps/portal_web/e2e/protocol.e2e.ts) |
 | GW-05 | 模型别名服务 | P0 | 本地 | [/admin/routing](http://localhost:8890/admin/routing?topic=GW-05) · `admin` | 配置虚拟模型及目标，仿真后复核发布，核对回读和回退版本。 | [protocol](../../apps/portal_web/e2e/protocol.e2e.ts) |
@@ -31,7 +31,7 @@
 | GW-09 | 请求规范化 | P0 | 本地 | [/admin/gateway](http://localhost:8890/admin/gateway?topic=GW-09) · `admin` | 选模型并填写参数，预检上下文和输出上限。只验协议字段时不会检查实际模型窗口。 | [protocol](../../apps/portal_web/e2e/protocol.e2e.ts) |
 | GW-10 | 统一错误码与响应头规范 | P0 | 本地 | [/admin/gateway](http://localhost:8890/admin/gateway?topic=GW-10) · `admin` | 按最近错误及请求号下钻，查看上游状态和处理建议。限流遵循 Retry-After，敏感错误正文不回传。 | [protocol](../../apps/portal_web/e2e/protocol.e2e.ts) |
 | GW-11 | 请求幂等 | P1 | 本地 | [/admin/routing](http://localhost:8890/admin/routing?topic=GW-11) · `admin` | 设置 60 至 86400 秒幂等窗口。相同令牌、路径和请求使用相同幂等键，重复请求返回 409 和原状态，避免重复计费。 | [routing](../../apps/portal_web/e2e/routing.e2e.ts) |
-| GW-12 | 结构化输出与工具调用一致性 | P1 | 兼容 | [/admin/gateway](http://localhost:8890/admin/gateway?topic=GW-12) · `admin` | 选择指定工具或结构化输出，按目标协议预检。能力不匹配时先调整模型，真实供应商需另测。 | [protocol](../../apps/portal_web/e2e/protocol.e2e.ts) |
+| GW-12 | 结构化输出与工具调用一致性 | P1 | 联测 | [/admin/gateway](http://localhost:8890/admin/gateway?topic=GW-12) · `admin` | 选择指定工具或结构化输出并预检。核对工具名称、入参与输出类型。SDK 联测使用本地上游，目标模型须单独试跑。 | [protocol](../../apps/portal_web/e2e/protocol.e2e.ts) |
 | GW-13 | 批量与异步任务 | P2 | 本地 | [/admin/my/overview](http://localhost:8890/admin/my/overview?topic=GW-13) · `demo` | 上传批次，核对逐行状态与用量，用原令牌取回加密保存的结果。取消只影响未执行项，批次文件限 50 行。 | [batch](../../apps/portal_web/e2e/batch.e2e.ts) |
 | GW-14 | 三路径接入 | P1 | 本地 | [/admin/gateway](http://localhost:8890/admin/gateway?topic=GW-14) · `admin` | 在协议目录预检转换和原生请求。Google 原生限单候选非流式文本。透传须绑定已登记资源、授权标签与按次售价，按请求号核对用量。 | [zz-gateway](../../apps/portal_web/e2e/zz-gateway.e2e.ts) |
 | GW-15 | MCP/Agent 网关接入 | P2 | 本地 | [/admin/gateway](http://localhost:8890/admin/gateway?topic=GW-15) · `admin` | 查看 MCP、A2A 及智能体的调用数、失败和用量。仅开放受控文本工具，最近记录按进程统计，模型用量不重复加计。 | [protocol](../../apps/portal_web/e2e/protocol.e2e.ts) |
@@ -40,13 +40,13 @@
 | CH-02 | 渠道健康探测 | P0 | 本地 | [/admin/channels](http://localhost:8890/admin/channels?topic=CH-02) · `admin` | 在渠道预案设置失败摘除、恢复观察次数和提醒。巡检后查看投影与工单，恢复后反复失败交人工核查。 | [alert-dispatch](../../apps/portal_web/e2e/alert-dispatch.e2e.ts) |
 | CH-03 | 模型目录 | P0 | 本地 | [/admin/catalog](http://localhost:8890/admin/catalog?topic=CH-03) · `admin` | 从渠道与价目中选择候选模型。核对能力、上下文、输出上限与接入文档。向量模型用文本输入和向量输出，重排模型需增加文档列表并输出评分。 | [zzzz-product](../../apps/portal_web/e2e/zzzz-product.e2e.ts) |
 | CH-04 | 双轨凭据建档 | P1 | 本地 | [/admin/channels](http://localhost:8890/admin/channels?topic=CH-04) · `admin` | 按量和套餐分别登记连接与凭据，核对订阅端点和模型。未获部署授权的套餐地址不能提交。 | [supply-control](../../apps/portal_web/e2e/supply-control.e2e.ts) |
-| CH-05 | 上游凭证管理 | P0 | 兼容 | [/admin/channels](http://localhost:8890/admin/channels?topic=CH-05) · `admin` | 登记或轮换凭据，在预案设临期提醒并核对巡检工单。密钥仅显示掩码，生产密钥托管需单独联验。 | [staff-products](../../apps/portal_web/e2e/staff-products.e2e.ts) |
-| CH-06 | 渠道测试台 | P0 | 兼容 | [/admin/channels](http://localhost:8890/admin/channels?topic=CH-06) · `admin` | 选择绑定版本试跑固定样本，核对协议、用量和报价。演练结果不能作为正式渠道准入证据。 | [model-releases](../../apps/portal_web/e2e/model-releases.e2e.ts) |
+| CH-05 | 上游凭证管理 | P0 | 联测 | [/admin/channels](http://localhost:8890/admin/channels?topic=CH-05) · `admin` | 登记凭据，设临期提醒。轮换后试跑并核对旧版读取。托管模式先由部署方接入 OpenBao，管理页只显示掩码。 | [staff-products](../../apps/portal_web/e2e/staff-products.e2e.ts) |
+| CH-06 | 渠道测试台 | P0 | 联测 | [/admin/channels](http://localhost:8890/admin/channels?topic=CH-06) · `admin` | 选择绑定版本试跑固定样本，核对协议和实际用量。运行中心可按任务查看套餐回执与试算，个人套餐不得用于公开上架。 | [plan-receipts](../../apps/portal_web/e2e/plan-receipts.e2e.ts) |
 | CH-07 | 验真准入卡点 | P1 | 本地 | [/admin/channels](http://localhost:8890/admin/channels?topic=CH-07) · `admin` | 在供应商准入启用门禁，完成当前版本试跑、验真和独立复核再放行。正式新渠道默认启用，存量渠道需逐一开启。 | [supply-control](../../apps/portal_web/e2e/supply-control.e2e.ts) |
 | CH-08 | 模型上下架流程 | P1 | 本地 | [/admin/catalog](http://localhost:8890/admin/catalog?topic=CH-08) · `admin` | 填写版本、授权单编号、变更和公告。通过检查后提交，另一位运营人员在待复核中发布。目录灰度只影响展示，流量比例请在渠道页设置。下架前填写迁移方案。 | [zzzz-product](../../apps/portal_web/e2e/zzzz-product.e2e.ts) |
-| CH-09 | 自托管渠道纳管 | P1 | 兼容 | [/admin/channels](http://localhost:8890/admin/channels?topic=CH-09) · `admin` | 登记自托管兼容端点并试跑，在供应商快照查看并发与排队。未接采集器时缺失值不代表零。 | [supply-control](../../apps/portal_web/e2e/supply-control.e2e.ts) |
-| CH-10 | 上游余额/配额同步 | P1 | 兼容 | [/admin/channels](http://localhost:8890/admin/channels?topic=CH-10) · `admin` | 设置余额及配额阈值并同步。核查预警、权重和摘除原因，正式快照取自受信采集服务。 | [supply-control](../../apps/portal_web/e2e/supply-control.e2e.ts) |
-| CH-11 | 上游价格同步 | P1 | 兼容 | [/admin/channels](http://localhost:8890/admin/channels?topic=CH-11) · `admin` | 同步上游报价，核对人民币平价成本差异并提交调价。报价再次变化时先撤回过期提案，外币与阶梯价人工核查。 | [supply-control](../../apps/portal_web/e2e/supply-control.e2e.ts) |
+| CH-09 | 自托管渠道纳管 | P1 | 联测 | [/admin/channels](http://localhost:8890/admin/channels?topic=CH-09) · `admin` | 登记自托管端点，在供应商快照刷新并发与排队。采集器按模型匹配指标。缺失值不能当零，采集失败请检查服务和证书。 | [supply-control](../../apps/portal_web/e2e/supply-control.e2e.ts) |
+| CH-10 | 上游余额/配额同步 | P1 | 联测 | [/admin/channels](http://localhost:8890/admin/channels?topic=CH-10) · `admin` | 设余额与配额阈值并同步，在供应商快照核对权重和摘除原因。部署方须登记可信余额源，套餐回执不含余额。 | [supply-control](../../apps/portal_web/e2e/supply-control.e2e.ts) |
+| CH-11 | 上游价格同步 | P1 | 联测 | [/admin/channels](http://localhost:8890/admin/channels?topic=CH-11) · `admin` | 同步报价并核对人民币平价差异，再提交调价。报价变化后须撤回过期提案。演示使用测试报价，外币与阶梯价须人工核查。 | [supply-control](../../apps/portal_web/e2e/supply-control.e2e.ts) |
 | CH-12 | 上架 SKU 管理 | P1 | 本地 | [/admin/catalog](http://localhost:8890/admin/catalog?topic=CH-12) · `admin` | 选单模型、组合或套餐，设置顺序、价目、毛利门槛和范围，检查试跑与验真，再提交复核、灰度。下架套餐时逐项处理迁移名单。 | [zzzz-product](../../apps/portal_web/e2e/zzzz-product.e2e.ts) |
 | CH-13 | 提供商日预算与动态限流 | P1 | 本地 | [/admin/channels](http://localhost:8890/admin/channels?topic=CH-13) · `admin` | 选择日成本范围、预算和借用份额，核对同步后的权重与请求速率。超限摘除按同步周期执行，逐次硬限制在预算策略中配置。 | [supply-control](../../apps/portal_web/e2e/supply-control.e2e.ts) |
 | RT-01 | 路由策略引擎 | P0 | 本地 | [/admin/routing](http://localhost:8890/admin/routing?topic=RT-01) · `admin` | 按业务目标配置选路，先仿真，审批后检查生效版本。 | [routing](../../apps/portal_web/e2e/routing.e2e.ts) |
@@ -57,7 +57,7 @@
 | RT-06 | 路由档位与标签路由 | P1 | 本地 | [/admin/routing](http://localhost:8890/admin/routing?topic=RT-06) · `admin` | 设置质量、成本或均衡偏好，要求目标标签并检查候选。仿真确认地域与预算约束后送审。 | [routing](../../apps/portal_web/e2e/routing.e2e.ts) |
 | RT-07 | 会话亲和 | P1 | 本地 | [/admin/routing](http://localhost:8890/admin/routing?topic=RT-07) · `admin` | 启用会话亲和，用同一令牌、模型及会话号重复调用。核对共享存储与实际渠道，原渠道不可用会重新选路。 | [routing](../../apps/portal_web/e2e/routing.e2e.ts) |
 | RT-08 | 灰度分流 | P1 | 本地 | [/admin/channels](http://localhost:8890/admin/channels?topic=RT-08) · `admin` | 从测试组逐步放量，按阶段回读。此处控制真实流量，目录展示另设。 | [routing](../../apps/portal_web/e2e/routing.e2e.ts) |
-| RT-09 | 语义缓存 | P2 | 兼容 | [/admin/routing](http://localhost:8890/admin/routing?topic=RT-09) · `admin` | 核查授权后选缓存后端并发布。仅适用显式启用缓存的单轮非流式文本请求，命中按缓存读取价核算，语义后端需预置。 | [routing](../../apps/portal_web/e2e/routing.e2e.ts) |
+| RT-09 | 语义缓存 | P2 | 联测 | [/admin/routing](http://localhost:8890/admin/routing?topic=RT-09) · `admin` | 核查授权，选择已登记的语义后端，设相似度和有效期。仿真后由他人审批。只对已授权的单轮非流式文本生效，检查命中与等待统计。 | [routing](../../apps/portal_web/e2e/routing.e2e.ts) |
 | RT-10 | 排队与削峰 | P1 | 本地 | [/admin/routing](http://localhost:8890/admin/routing?topic=RT-10) · `admin` | 设置并发饱和时快速失败或限时排队，核对等待上限和队列深度。超时后按错误建议退避。 | [routing](../../apps/portal_web/e2e/routing.e2e.ts) |
 | RT-11 | 超时预算编排 | P1 | 本地 | [/admin/routing](http://localhost:8890/admin/routing?topic=RT-11) · `admin` | 分别设连接、首包与总时限，模拟多次尝试。重试和退避共用剩余总预算。 | [routing](../../apps/portal_web/e2e/routing.e2e.ts) |
 | RT-12 | 成本感知路由 | P0 | 本地 | [/admin/routing](http://localhost:8890/admin/routing?topic=RT-12) · `admin` | 按质量门槛过滤候选，比较预估成本与失败重试影响，可查选路依据。 | [routing](../../apps/portal_web/e2e/routing.e2e.ts) |
@@ -65,15 +65,15 @@
 | RT-14 | 质量-成本联合优化 | P2 | 本地 | [/admin/routing](http://localhost:8890/admin/routing?topic=RT-14) · `admin` | 结合质量评分设置实验分流与成本溢价上限，比较两组效果后由人工复核调整。不会自动改写已发布策略。 | [routing](../../apps/portal_web/e2e/routing.e2e.ts) |
 | RT-15 | 路由分组与虚拟模型 | P1 | 本地 | [/admin/routing](http://localhost:8890/admin/routing?topic=RT-15) · `admin` | 选择分组和别名目标，预览生效配置后复核发布。 | [routing](../../apps/portal_web/e2e/routing.e2e.ts) |
 | IAM-01 | 租户体系 | P0 | 本地 | [/admin/customer-management](http://localhost:8890/admin/customer-management?topic=IAM-01) · `admin` | 新建客户组织，核查成员和账务归属。在客户组织详情冻结，完成未结事项后关闭组织，历史记录保留。 | [customer-management](../../apps/portal_web/e2e/customer-management.e2e.ts) |
-| IAM-02 | 认证中心 | P0 | 兼容 | [/admin/system/accounts](http://localhost:8890/admin/system/accounts?topic=IAM-02) · `admin` | 员工与客户使用独立身份域，核对登录、二次认证和账号状态。企业 SAML、LDAP 联合登录依赖外部身份源。 | [identity](../../apps/portal_web/e2e/identity.e2e.ts) |
+| IAM-02 | 认证中心 | P0 | 联测 | [/admin/system/accounts](http://localhost:8890/admin/system/accounts?topic=IAM-02) · `admin` | 区分员工和客户身份域，登录后核对账号与二次认证。已联测本机 Keycloak 与 LDAP，企业 SAML 需对接实际身份源。 | [identity](../../apps/portal_web/e2e/identity.e2e.ts) |
 | IAM-03 | RBAC 角色模型 | P0 | 本地 | [/admin/system/roles](http://localhost:8890/admin/system/roles?topic=IAM-03) · `admin` | 检查角色功能点与资源范围，登录后按授权显示菜单和操作。 | [identity](../../apps/portal_web/e2e/identity.e2e.ts) |
 | IAM-04 | ABAC 策略引擎 | P0 | 本地 | [/admin/key-policies](http://localhost:8890/admin/key-policies?topic=IAM-04) · `admin` | 按部门、模型与签发条件仿真，逐层核对上级限制。时段和网段结合令牌及路由策略判断，功能权限由角色控制。 | [identity](../../apps/portal_web/e2e/identity.e2e.ts) |
 | IAM-05 | 用户管理界面 | P0 | 本地 | [/admin/my/members](http://localhost:8890/admin/my/members?topic=IAM-05) · `demo` | 按角色或状态筛选成员，核对月用量和令牌限额。批量停用后可只重试仍勾选的失败成员。 | [detail-controls](../../apps/portal_web/e2e/detail-controls.e2e.ts) |
 | IAM-06 | 组织层级 | P1 | 本地 | [/admin/departments](http://localhost:8890/admin/departments?topic=IAM-06) · `admin` | 从部门树逐层检查上级、项目、人员和应用令牌。调岗前核对原项目授权，签发及修改时同时校验祖先限制。 | [staff-control](../../apps/portal_web/e2e/staff-control.e2e.ts) |
-| IAM-07 | 实名与目录同步 | P0 | 兼容 | [/admin/employees](http://localhost:8890/admin/employees?topic=IAM-07) · `admin` | 先预览目录增量，再核对身份与变更序号。离职冻结账号并回收令牌，调岗后须重新授权。外部实名、SCIM 与联合目录需联验。 | [staff-control](../../apps/portal_web/e2e/staff-control.e2e.ts) |
+| IAM-07 | 实名与目录同步 | P0 | 联测 | [/admin/employees](http://localhost:8890/admin/employees?topic=IAM-07) · `admin` | 预览目录增量，核对身份与序号。离职冻结账号并回收令牌，调岗后重新授权。已联测合成 SCIM 身份，真实实名源另验。 | [staff-control](../../apps/portal_web/e2e/staff-control.e2e.ts) |
 | IAM-08 | 权限审计与复核 | P0 | 本地 | [/admin/system/roles](http://localhost:8890/admin/system/roles?topic=IAM-08) · `admin` | 查看角色和授权复核，导出权限快照，对照令牌范围和审计记录。 | [identity](../../apps/portal_web/e2e/identity.e2e.ts) |
-| IAM-09 | 会话与设备管理 | P1 | 兼容 | [/admin/system/accounts](http://localhost:8890/admin/system/accounts?topic=IAM-09) · `admin` | 顶部设备入口核对来源变化、信任或撤销设备及远程下线。门户会话与上游身份源的全局退出需分别确认。 | [identity](../../apps/portal_web/e2e/identity.e2e.ts) |
-| IAM-10 | JWT 认证与 break-glass | P1 | 兼容 | [/admin/system/accounts](http://localhost:8890/admin/system/accounts?topic=IAM-10) · `admin` | 登记备用身份，主身份源故障时由另一人复核限时授权，恢复后收回。演练使用隔离身份源，正式多因素认证需外验。 | [identity](../../apps/portal_web/e2e/identity.e2e.ts) |
+| IAM-09 | 会话与设备管理 | P1 | 联测 | [/admin/system/accounts](http://localhost:8890/admin/system/accounts?topic=IAM-09) · `admin` | 在顶部设备入口核对身份域及认证状态，可信任或撤销设备、远程下线。门户下线只影响门户，全局退出需身份源送达注销事件。 | [identity](../../apps/portal_web/e2e/identity.e2e.ts) |
+| IAM-10 | JWT 认证与 break-glass | P1 | 联测 | [/admin/system/accounts](http://localhost:8890/admin/system/accounts?topic=IAM-10) · `admin` | 登记两名备用管理员。主域故障时登录备用域并完成多因素认证，由另一人限时复核。恢复后终止授权并验证访问已收回。 | [identity](../../apps/portal_web/e2e/identity.e2e.ts) |
 | KEY-01 | Key 生命周期 | P0 | 本地 | [/admin/my/tokens](http://localhost:8890/admin/my/tokens?topic=KEY-01) · `demo` | 签发后仅显示一次原文，查看有效期与范围，可停用、恢复或吊销。 | [identity](../../apps/portal_web/e2e/identity.e2e.ts) |
 | KEY-02 | Key 级策略 | P0 | 本地 | [/admin/my/tokens](http://localhost:8890/admin/my/tokens?topic=KEY-02) · `demo` | 按模型、来源、调用端点、时间、预算和速率设置令牌限制。 | [identity](../../apps/portal_web/e2e/identity.e2e.ts) |
 | KEY-03 | Key 监控告警 | P0 | 本地 | [/admin/my/notifications](http://localhost:8890/admin/my/notifications?topic=KEY-03) · `demo` | 在分级提醒中开启单钥突增和地区变化预警，执行检查，结合用量页小时曲线复核。地区判断依赖受信网段。 | [alert-dispatch](../../apps/portal_web/e2e/alert-dispatch.e2e.ts) |
@@ -93,7 +93,7 @@
 | BIL-09 | 调账工作台 | P1 | 本地 | [/admin/customer-orgs](http://localhost:8890/admin/customer-orgs?topic=BIL-09) · `admin` | 核实账单和凭证后申请调账，由另一人复核并检查余额记录。 | [staff-products](../../apps/portal_web/e2e/staff-products.e2e.ts) |
 | BIL-10 | 每日对账 | P0 | 本地 | [/admin/statements](http://localhost:8890/admin/statements?topic=BIL-10) · `admin` | 每天核对调用和分录，差异按组织挂起出账，修正后在运行中心重试。 | [closing](../../apps/portal_web/e2e/closing.e2e.ts) |
 | BIL-11 | 计费规则规范 | P0 | 本地 | [/admin/price-books](http://localhost:8890/admin/price-books?topic=BIL-11) · `admin` | 按价目版本配置币种、失败计费和舍入，零价与缺价分开核对。 | [staff-products](../../apps/portal_web/e2e/staff-products.e2e.ts) |
-| BIL-12 | 账单订阅与预算预测 | P1 | 兼容 | [/admin/my/billing](http://localhost:8890/admin/my/billing?topic=BIL-12) · `demo` | 选择账单频率、提醒阈值、管理员邮件和签名回调，查看投递记录与近 7 天、30 天消耗预测。正式送达需联验。 | [commerce](../../apps/portal_web/e2e/commerce.e2e.ts) |
+| BIL-12 | 账单订阅与预算预测 | P1 | 联测 | [/admin/my/billing](http://localhost:8890/admin/my/billing?topic=BIL-12) · `demo` | 选择账单频率、管理员邮件和签名回调，查看近 7 天、30 天预测。最近投递记录显示次数和应答，受理后仍需核实终端收件。 | [commerce](../../apps/portal_web/e2e/commerce.e2e.ts) |
 | BIL-13 | 计费↔点点换算规则引擎 | P0 | 本地 | [/admin/price-books](http://localhost:8890/admin/price-books?topic=BIL-13) · `admin` | 按时段、模型和客户组试算点数，查看费率版本、实算和舍入尾差。 | [staff-products](../../apps/portal_web/e2e/staff-products.e2e.ts) |
 | BIL-14 | 组合模型计费 | P1 | 本地 | [/admin/catalog](http://localhost:8890/admin/catalog?topic=BIL-14) · `admin` | 选择组合策略与成员顺序，试算阶段失败和毛利。发布后按实际产出阶段核对成本与差额，限非流式文本对话。 | [zzzz-product](../../apps/portal_web/e2e/zzzz-product.e2e.ts) |
 | BIL-15 | 点点价目与汇率管理 | P0 | 本地 | [/admin/price-books](http://localhost:8890/admin/price-books?topic=BIL-15) · `admin` | 设置点点价格、兑换比例和生效版本，回放用量并核对灰度及退回版本。历史分录使用结算时的汇率。 | [point-gateway](../../apps/portal_web/e2e/point-gateway.e2e.ts) |
@@ -117,8 +117,8 @@
 | SEC-01 | 速率限制配置台 | P0 | 本地 | [/admin/routing](http://localhost:8890/admin/routing?topic=SEC-01) · `admin` | 仿真和复核限流规则，结合网关拒绝记录核实范围、速率和并发。 | [staff-system](../../apps/portal_web/e2e/staff-system.e2e.ts) |
 | SEC-02 | 访问管控策略 | P0 | 本地 | [/admin/routing](http://localhost:8890/admin/routing?topic=SEC-02) · `admin` | 配置可信地址段、区域及接口范围，结合令牌的来源和时段限制试算。核对拒绝日志，未知来源不能冒用已登记区域。 | [routing](../../apps/portal_web/e2e/routing.e2e.ts) |
 | SEC-03 | 加密与脱敏 | P0 | 本地 | [/admin/content-access](http://localhost:8890/admin/content-access?topic=SEC-03) · `compliance` | 按授权范围申请正文，双人批准后限时查看，审计留痕。 | [staff-system](../../apps/portal_web/e2e/staff-system.e2e.ts) |
-| SEC-04 | 内容审核联动 | P0 | 兼容 | [/admin/moderation](http://localhost:8890/admin/moderation?topic=SEC-04) · `admin` | 分别选输入与输出处置，先做脱敏试验再发布，核对送达版本和命中记录。启用外审前须登记服务并核准数据范围。 | [staff-organizations](../../apps/portal_web/e2e/staff-organizations.e2e.ts) |
-| SEC-05 | 注入与 DLP | P1 | 兼容 | [/admin/moderation](http://localhost:8890/admin/moderation?topic=SEC-05) · `admin` | 勾选提示注入、手机、邮箱、证件或姓名字段，试验替换并核查告警。姓名字段依赖固定模式，更广的实体识别需接入审核服务。 | [staff-organizations](../../apps/portal_web/e2e/staff-organizations.e2e.ts) |
+| SEC-04 | 内容审核联动 | P0 | 联测 | [/admin/moderation](http://localhost:8890/admin/moderation?topic=SEC-04) · `admin` | 分别选择输入与输出处置。外审先核准送审范围、探测服务并设故障策略。试验脱敏后发布，核对版本、命中与申诉。 | [services](../../apps/portal_web/e2e/services.e2e.ts) |
+| SEC-05 | 注入与 DLP | P1 | 联测 | [/admin/moderation](http://localhost:8890/admin/moderation?topic=SEC-05) · `admin` | 勾选注入、手机、邮箱、证件或姓名，验证替换并查看告警。检查流式输出截断与降级记录。姓名匹配限已设模式。 | [staff-organizations](../../apps/portal_web/e2e/staff-organizations.e2e.ts) |
 | SEC-06 | 合规义务台账 | P0 | 本地 | [/admin/compliance](http://localhost:8890/admin/compliance?topic=SEC-06) · `admin` | 维护合规依据和有效期，到期检查开户开关及异常记录。 | [staff-system](../../apps/portal_web/e2e/staff-system.e2e.ts) |
 | SEC-07 | 风控引擎 | P1 | 本地 | [/admin/moderation](http://localhost:8890/admin/moderation?topic=SEC-07) · `admin` | 按注册来源、邀请及充值账号设置十分钟限额，按需开启一次性算术核验、多因素认证及限制名单。调用频控在路由页。 | [staff-organizations](../../apps/portal_web/e2e/staff-organizations.e2e.ts) |
 | SEC-08 | 合规报表 | P1 | 本地 | [/admin/governance](http://localhost:8890/admin/governance?topic=SEC-08) · `admin` | 选择监管、等保或 ISO 取证口径，核对导出时间与范围。下载的是核验底表，正式报送和认证由责任人办理。 | [governance](../../apps/portal_web/e2e/governance.e2e.ts) |
@@ -127,7 +127,7 @@
 | OBS-01 | 调用日志检索 | P0 | 本地 | [/admin/insights](http://localhost:8890/admin/insights?topic=OBS-01) · `admin` | 按请求、租户、模型和渠道查找调用，区分成功、失败和未知。 | [insights](../../apps/portal_web/e2e/insights.e2e.ts) |
 | OBS-02 | 指标看板 | P0 | 本地 | [/admin/insights](http://localhost:8890/admin/insights?topic=OBS-02) · `admin` | 对比用量、吞吐、延迟及错误，按授权维度下钻并查看样本数。 | [insights](../../apps/portal_web/e2e/insights.e2e.ts) |
 | OBS-03 | 操作审计日志 | P0 | 本地 | [/admin/system/audit](http://localhost:8890/admin/system/audit?topic=OBS-03) · `admin` | 按对象、操作或人员筛选，查看变更前后字段与复核原因。 | [insights](../../apps/portal_web/e2e/insights.e2e.ts) |
-| OBS-04 | OTel 追踪 | P1 | 兼容 | [/admin/lens](http://localhost:8890/admin/lens?topic=OBS-04) · `admin` | 按会话查追踪，展开网关与上游步骤。核对归属后再取证。外部采集器和提供商的实际埋点需联验。 | [lens](../../apps/portal_web/e2e/lens.e2e.ts) |
+| OBS-04 | OTel 追踪 | P1 | 联测 | [/admin/lens](http://localhost:8890/admin/lens?topic=OBS-04) · `admin` | 按会话或追踪号查询，展开网关和上游步骤。运行中心的套餐回执可直达按实际耗时重建的时间线，费用只记在父步骤。 | [lens](../../apps/portal_web/e2e/lens.e2e.ts) |
 | OBS-05 | 留存策略引擎 | P0 | 本地 | [/admin/governance](http://localhost:8890/admin/governance?topic=OBS-05) · `admin` | 对照六类留存期限并申请变更，核查保全、签核和归档证据。调用与审核清理由后台执行，其余受保护记录只读核查。 | [governance](../../apps/portal_web/e2e/governance.e2e.ts) |
 | OBS-06 | 回放与导出 | P1 | 本地 | [/admin/lens](http://localhost:8890/admin/lens?topic=OBS-06) · `admin` | 打开脱敏步骤回放，按需申请证据，独立复核后本人可在 24 小时内加密导出一次。旧追踪缺少归属时须重新导入。 | [lens](../../apps/portal_web/e2e/lens.e2e.ts) |
 | OBS-07 | 质量抽检 | P2 | 本地 | [/admin/intelligence](http://localhost:8890/admin/intelligence?topic=OBS-07) · `admin` | 查看质量抽检结果，选择实际渠道并人工标注。核对综合分后仿真路由变化，复核前不影响线上分流。 | [lens](../../apps/portal_web/e2e/lens.e2e.ts) |
@@ -137,7 +137,7 @@
 | OBS-11 | 智能观测层（Lens 净室复刻） | P1 | 本地 | [/admin/lens-insights](http://localhost:8890/admin/lens-insights?topic=OBS-11) · `admin` | 按会话和模型过滤信号，查看四类检测结果与相关步骤。无数据时先核对采集范围和时间窗。 | [lens](../../apps/portal_web/e2e/lens.e2e.ts) |
 | OBS-12 | 观测-策略闭环 | P1 | 本地 | [/admin/intelligence](http://localhost:8890/admin/intelligence?topic=OBS-12) · `admin` | 从异常证据仿真护栏、路由评分或调价，送审后核对生效记录。对比前后窗口，登记复核结论，样本不足时暂缓判断。 | [intelligence](../../apps/portal_web/e2e/intelligence.e2e.ts) |
 | OPS-01 | 失败分析面板 | P0 | 本地 | [/admin/insights](http://localhost:8890/admin/insights?topic=OPS-01) · `admin` | 按错误和版本查失败请求，沿尝试记录定位异常渠道。 | [incident](../../apps/portal_web/e2e/incident.e2e.ts) |
-| OPS-02 | 告警中心 | P0 | 兼容 | [/admin/runtime](http://localhost:8890/admin/runtime?topic=OPS-02) · `admin` | 设置级别、静默、主备班次及通知渠道，发起演练并核验回执。演练记录只证明已进入本地队列。 | [alert-dispatch](../../apps/portal_web/e2e/alert-dispatch.e2e.ts) |
+| OPS-02 | 告警中心 | P0 | 联测 | [/admin/runtime](http://localhost:8890/admin/runtime?topic=OPS-02) · `admin` | 安排主备班次，设置级别、静默及渠道。演练后刷新回执，对失败项补发并核验。协议受理不等于值班人已读。 | [alert-dispatch](../../apps/portal_web/e2e/alert-dispatch.e2e.ts) |
 | OPS-03 | 自动诊断与预案 | P1 | 本地 | [/admin/channels](http://localhost:8890/admin/channels?topic=OPS-03) · `admin` | 配置异常摘除与回切条件，核对失败次数、恢复观察和升级工单。运行中心仅允许符合条件的重试，基础设施只读。 | [alert-dispatch](../../apps/portal_web/e2e/alert-dispatch.e2e.ts) |
 | OPS-04 | 多活部署 | P0 | 外验 | [/admin/runtime](http://localhost:8890/admin/runtime?topic=OPS-04) · `admin` | 查看服务状态和任务历史。单机验证了副本复制和主从切换，仍需独立可用区演练跨站转移。 | [platform](../../apps/portal_web/e2e/platform.e2e.ts) |
 | OPS-05 | 弹性伸缩 | P1 | 外验 | [/admin/runtime](http://localhost:8890/admin/runtime?topic=OPS-05) · `admin` | 展开弹性伸缩，核对负载、期望副本、当前副本与采集时间。演示快照为模拟，须在真实集群验收扩缩容。 | [platform](../../apps/portal_web/e2e/platform.e2e.ts) |
@@ -149,7 +149,7 @@
 | POR-03 | Playground | P1 | 沙箱 | [/admin/my/overview](http://localhost:8890/admin/my/overview?topic=POR-03) · `demo` | 在试用区选模型和参数，对比返回内容、用量和费用。演示使用模拟响应，不能据此评价真实模型。 | [playground](../../apps/portal_web/e2e/playground.e2e.ts) |
 | POR-04 | 文档中心 | P1 | 本地 | [/admin/my/overview](http://localhost:8890/admin/my/overview?topic=POR-04) · `demo` | 按模型查看命令行、Python 与 Node 示例，令牌只用占位符。 | [playground](../../apps/portal_web/e2e/playground.e2e.ts) |
 | POR-05 | 审批流引擎 | P1 | 本地 | [/admin/approvals](http://localhost:8890/admin/approvals?topic=POR-05) · `admin` | 按业务设置一人或两人复核及处理时限。提交后按当时规则执行，申请人不能自批，双人复核要求不同账号。 | [staff-control](../../apps/portal_web/e2e/staff-control.e2e.ts) |
-| POR-06 | 消息中心 | P1 | 兼容 | [/admin/my/notifications](http://localhost:8890/admin/my/notifications?topic=POR-06) · `demo` | 设置分级提醒、接收渠道和测试回执，查看站内已读统计。实际邮件、短信及外部回调的送达需联验。 | [alert-dispatch](../../apps/portal_web/e2e/alert-dispatch.e2e.ts) |
+| POR-06 | 消息中心 | P1 | 联测 | [/admin/my/notifications](http://localhost:8890/admin/my/notifications?topic=POR-06) · `demo` | 配置分级提醒，勾选接收渠道并检查回执。测试接收仅写本地，实际风险任务按设置投递。分别核对站内已读与外发应答。 | [alert-dispatch](../../apps/portal_web/e2e/alert-dispatch.e2e.ts) |
 | POR-07 | 全局命令面板 | P2 | 本地 | [/admin/overview](http://localhost:8890/admin/overview?topic=POR-07) · `admin` | 用 ⌘K 或 Ctrl+K 搜索授权页面、功能编号、模型或令牌。按回车进入首项，结果受权限和已加载记录范围限制。 | [layout](../../apps/portal_web/e2e/layout.e2e.ts) |
 | POR-08 | 新手引导与任务清单 | P1 | 本地 | [/admin/my/overview](http://localhost:8890/admin/my/overview?topic=POR-08) · `demo` | 按开户、模型、临时令牌、首次请求和用量记录逐项检查接入。 | [playground](../../apps/portal_web/e2e/playground.e2e.ts) |
 | POR-09 | 统一管理后台扩展 | P1 | 本地 | [/admin/gateway](http://localhost:8890/admin/gateway?topic=POR-09) · `admin` | 在统一工作台按角色进入网关、追踪分析和客户管理。先核对菜单权限，再核对资源范围和提交权限。 | [zz-gateway](../../apps/portal_web/e2e/zz-gateway.e2e.ts) |
@@ -161,8 +161,8 @@
 | FIN-06 | 优化建议引擎 | P1 | 本地 | [/admin/cost-report](http://localhost:8890/admin/cost-report?topic=FIN-06) · `lead1` | 查看高成本应用、闲置令牌与降档试算，结合命中和异常清单核查节省空间。测算不会直接改价或改路由。 | [staff-control](../../apps/portal_web/e2e/staff-control.e2e.ts) |
 | FIN-07 | 预算审批流 | P1 | 本地 | [/admin/departments](http://localhost:8890/admin/departments?topic=FIN-07) · `admin` | 提交预算调整，核对新旧限额和范围。在审批中心按固化的复核人数完成签核，回读预算及生效记录。 | [staff-control](../../apps/portal_web/e2e/staff-control.e2e.ts) |
 | VER-01 | 探针题库管理 | P1 | 本地 | [/admin/runtime](http://localhost:8890/admin/runtime?topic=VER-01) · `admin` | 在五库验真选择题库和题目，修改后交独立人员审题。通过后重新建档，驳回可更正再提交。 | [supply-control](../../apps/portal_web/e2e/supply-control.e2e.ts) |
-| VER-02 | 准入测试流水线 | P1 | 兼容 | [/admin/runtime](http://localhost:8890/admin/runtime?topic=VER-02) · `admin` | 查看候选版本与对照样本，完成建档和正式抽检，再到渠道页独立复核。演练结果不用于正式放行。 | [supply-control](../../apps/portal_web/e2e/supply-control.e2e.ts) |
-| VER-03 | 持续抽检调度 | P1 | 兼容 | [/admin/runtime](http://localhost:8890/admin/runtime?topic=VER-03) · `admin` | 设置巡检或发起事件抽检，核对执行记录、异常及复测结果。生产自动采集依赖受信探针服务。 | [supply-control](../../apps/portal_web/e2e/supply-control.e2e.ts) |
+| VER-02 | 准入测试流水线 | P1 | 联测 | [/admin/runtime](http://localhost:8890/admin/runtime?topic=VER-02) · `admin` | 对同版本配置独立对照样本与授权基线，建档后派发全量任务。核对 530 题回执再独立复核。演练和个人套餐均不可作为准入证据。 | [supply-control](../../apps/portal_web/e2e/supply-control.e2e.ts) |
+| VER-03 | 持续抽检调度 | P1 | 联测 | [/admin/runtime](http://localhost:8890/admin/runtime?topic=VER-03) · `admin` | 检查每周全量和每日抽检，必要时发起事件抽检。采集异常时核查工单并补录授权证据，跨月及变更版本需重新建档。 | [supply-control](../../apps/portal_web/e2e/supply-control.e2e.ts) |
 | VER-04 | 混入检测 | P1 | 本地 | [/admin/channels](http://localhost:8890/admin/channels?topic=VER-04) · `admin` | 查看混入信号和对照结论，对异常发起复核与重测。 | [probes](../../apps/portal_web/e2e/probes.e2e.ts) |
 | VER-05 | 处置联动 | P1 | 本地 | [/admin/channels](http://localhost:8890/admin/channels?topic=VER-05) · `admin` | 开启验真异常摘除，在预案核对工单与门禁。异常经复核、复测和放行后人工恢复，演练只建演练工单。 | [supply-control](../../apps/portal_web/e2e/supply-control.e2e.ts) |
 | VER-06 | 验真公示页 | P2 | 本地 | [/admin/catalog](http://localhost:8890/admin/catalog?topic=VER-06) · `admin` | 从广场进入服务状态页查看正式结论和最近抽检时间。沙箱不显示通过。 | [incident](../../apps/portal_web/e2e/incident.e2e.ts) |

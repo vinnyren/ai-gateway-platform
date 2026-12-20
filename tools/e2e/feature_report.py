@@ -107,7 +107,8 @@ BROWSER = {
     "VER-06": "incident",
     "OBS-11": "lens",
     "OBS-12": "intelligence",
-    "SEC-04": "staff-organizations",
+    "CH-06": "plan-receipts",
+    "SEC-04": "services",
     "FIN-01": "routing",
 }
 DOC = (
@@ -118,7 +119,7 @@ DOC = (
 KEYS = {
     "本地": "已落地的本地业务路径，限说明所列范围",
     "部分": "有入口或部分逻辑，仍缺具体行为",
-    "兼容": "已有接入路径，需要目标系统或实际提供商联试",
+    "联测": "已开展 SDK、真实套餐或隔离服务联测。范围见联调报告，生产条件另验",
     "沙箱": "模拟资金或模拟外部依赖",
     "外验": "依赖真实集群、故障域或恢复演练",
     "隔离": "仅内部实验边界，未开放生产能力",
@@ -147,7 +148,8 @@ def main() -> None:
         "",
         DOC,
         "",
-        "[可筛选清单](shuheng-items.html) · [测试结论](shuheng-completion.md) · "
+        "[可筛选清单](shuheng-items.html) · [21 项联调与实测](integration21.md) · "
+        "[前轮验证](shuheng-completion.md) · "
         "[原清单](../proposals/shuheng-v1.9/matrix.md)",
         "",
         "| 优先级 | 总计 | " + " | ".join(KEYS) + " |",

@@ -4,7 +4,7 @@
 
 ## 文档
 
-- [枢衡 v1.9 本轮实现与验证](docs/verification/shuheng-completion.md) · [按优先级、角色筛选 164 项](docs/verification/shuheng-items.html) · [逐项范围与差距](docs/verification/shuheng-items.md) · [本机演示](http://localhost:8890/demo)
+- [枢衡 v1.9 的 21 项联调与模型实测](docs/verification/integration21.md) · [前轮实现与验证](docs/verification/shuheng-completion.md) · [按优先级、角色筛选 164 项](docs/verification/shuheng-items.html) · [逐项范围与差距](docs/verification/shuheng-items.md) · [本机演示](http://localhost:8890/demo)
 
 - [枢衡 v1.9 重构与升级](docs/proposals/shuheng-v1.9/README.md) · [164 项功能与验收索引](docs/proposals/shuheng-v1.9/matrix.md) · [测试与页面截图](docs/verification/shuheng-v19.md)
 - [客户管理和共享预算](docs/customer-management.md) · [智能观测和护栏](docs/ops/lens-intelligence.md)
