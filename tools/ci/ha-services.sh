@@ -28,6 +28,7 @@ configs:
     content: |
       <clickhouse>
         <logger><level>warning</level></logger>
+        <background_schedule_pool_size>16</background_schedule_pool_size>
         <remote_servers replace="replace">
           <ha><shard>
             <internal_replication>true</internal_replication>
@@ -79,6 +80,7 @@ services:
     image: clickhouse/clickhouse-server:25.8
     pull_policy: never
     hostname: keeper
+    tmpfs: [/tmp/keeper]
     entrypoint: [clickhouse, keeper, --config-file=/tmp/keeper.xml]
     configs:
       - source: keeper
@@ -201,6 +203,47 @@ case "${1:-}" in
       packages/contracts/tests/test_valkey.py::test_writes_survive_failover
     ha_ready
     ;;
+  full)
+    # Keep the two replicas and Keeper alive only for the files using them.
+    # Other service tests run separately with the same deadlines and fixtures.
+    : "${PORTAL_TEST_ADMIN_URL:?disposable PostgreSQL required}"
+    : "${WORKER_TEST_VALKEY_URL:?disposable Valkey required}"
+    : "${WORKER_TEST_CLICKHOUSE_URL:?disposable ClickHouse required}"
+    : "${LITELLM_CONTRACT_URL:?disposable LiteLLM required}"
+    : "${LITELLM_CONTRACT_KEY:?missing test proxy credential}"
+    : "${TEST_S3_URL:?disposable S3 required}"
+    : "${VALKEY_FAULT_TEST_URL:?dedicated fault-injection Valkey required}"
+    .venv/bin/python - <<'PYTHON'
+import os
+import redis
+with redis.from_url(os.environ["VALKEY_FAULT_TEST_URL"], socket_timeout=3) as fault:
+    if fault.config_get("min-replicas-to-write").get("min-replicas-to-write") != "1":
+        raise SystemExit("故障专用 Valkey 须独立启动，使用 --min-replicas-to-write 1 且无副本")
+PYTHON
+    if [[ -n $(ha_compose ps -aq) ]]; then
+      echo "专用 HA 环境已被占用，保留已有容器。" >&2
+      exit 1
+    fi
+    export PORTAL_REQUIRE_DB=1 WORKER_REQUIRE_SERVICES=1
+    export LITELLM_LOCAL_MODEL_COST_MAP=True
+    tests=(packages/contracts/tests/test_clickhouse_migrate.py packages/contracts/tests/test_valkey.py)
+    run_suite() {
+      .venv/bin/python -m pytest -q -rfs "$@" | awk '
+        /^SKIPPED / { skipped=1 }
+        { print; fflush() }
+        END { if (skipped) exit 1 }
+      '
+    }
+    (
+      trap 'ha_compose down --volumes' EXIT
+      ha_compose up -d --pull never
+      ha_ready
+      run_suite "${tests[@]}"
+      ha_ready
+    )
+    unset CLICKHOUSE_TEST_REPLICA_URLS CLICKHOUSE_TEST_CLUSTER VALKEY_TEST_SENTINEL_URL
+    run_suite "${tests[@]/#/--ignore=}"
+    ;;
   down) ha_compose down --volumes ;;
-  *) echo "用法 $0 {up|env|test|down}" >&2; exit 2 ;;
+  *) echo "用法 $0 {up|env|test|full|down}" >&2; exit 2 ;;
 esac
