@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { useRoute } from 'vue-router'
 /** 模型广场上架：价目表里有售价的模型才能上架，展示信息在这里维护。 */
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 
 import { api, errorText, unwrap } from '../../api/client'
@@ -30,7 +31,9 @@ const queryClient = useQueryClient()
 const { can } = useStaff()
 const listings = useQuery({ queryKey: ['model-listings'], queryFn: () => unwrap(api.GET('/api/v1/model-listings')) })
 const desk=useQuery({queryKey:['product-desk'],queryFn:()=>unwrap(api.GET('/api/v1/catalog/products'))})
+const route=useRoute()
 const selected=ref('')
+watch(()=>route.query.model, model=>{selected.value=typeof model==='string'?model:''},{immediate:true})
 const stage=ref('all')
 type Row=Schemas['ProductLine']&{listing:Listing|null}
 const rows=computed<Row[]>(()=> (desk.data.value?.lines??[]).map(line=>({...line,listing:listings.data.value?.find(m=>m.model===line.model)??null})))

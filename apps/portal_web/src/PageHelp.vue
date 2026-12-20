@@ -1,18 +1,22 @@
 <script setup lang="ts">
 import { computed,ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { topics } from './featureGuide'
 import { useStaff } from './staff/perms'
 import { pageGuides } from './pageGuides'
 const props=defineProps<{path:string}>()
 const {can}=useStaff()
-const open=ref(false)
+const route=useRoute()
+const open=ref(!!route.query.topic)
 const sections=computed(()=>topics.filter(([,,,page,scope])=>'/admin/'+page===props.path&&(scope!=='隔离'||can('channel:manage_experiment'))))
+const focus=computed(()=>sections.value.find(s=>s[0]===route.query.topic))
 const guide=computed(()=>pageGuides[props.path.replace(/^\/admin\//,'')])
 </script>
 <template>
-  <details v-if="guide" class="help" @toggle="open=($event.target as HTMLDetailsElement).open">
+  <details v-if="guide" class="help" :open="open" @toggle="open=($event.target as HTMLDetailsElement).open">
     <summary>操作说明</summary>
     <div v-if="open">
+      <section v-if="focus" class="rounded bg-muted p-3"><strong>{{focus[0]}} · {{focus[1]}}</strong><p>{{focus[5]}}</p></section>
       <section><strong>如何操作</strong><p>{{guide[0]}}</p></section>
       <section><strong>影响与核对</strong><p>{{guide[1]}}</p></section>
       <dl v-if="sections.length">

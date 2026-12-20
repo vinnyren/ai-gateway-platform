@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watchEffect } from 'vue'
+import { useCommands } from './useCommands'
 import PageHelp from './PageHelp.vue'
 import WorkspaceNav from './WorkspaceNav.vue'
 import NavLink from './NavLink.vue'
@@ -33,6 +34,8 @@ const menus = useMenus()
 const search = ref('')
 const groups = computed(() => groupMenus(menus.data.value ?? []))
 const matches = computed(() => groupMenus(menus.data.value ?? [], search.value))
+const paths=computed(()=>new Set(groups.value.flatMap(g=>g.items.map(i=>i.path))))
+const commands=useCommands(search,paths,orgId)
 const searchBox = ref<HTMLInputElement>()
 function focusSearch(event: KeyboardEvent) {
   if (!event.repeat && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k' && searchBox.value?.offsetWidth) {
@@ -42,7 +45,11 @@ function focusSearch(event: KeyboardEvent) {
 }
 function jump() {
   const first = matches.value[0]?.items[0]
-  if (first && search.value) {
+  if (!first && commands.value[0]) {
+    const {path,query}=commands.value[0]
+    void router.push({path,query})
+    search.value=''
+  } else if (first && search.value) {
     void router.push(first.path)
     search.value = ''
   }
@@ -138,11 +145,14 @@ const signup = useMutation({
   <div v-else class="workspace">
     <WorkspaceNav title="管理工作台">
       <div v-if="customer" class="org-name">{{ org.data.value?.name ?? '…' }}</div>
-      <div v-else class="nav-search">
-        <input ref="searchBox" v-model.trim="search" @keydown.enter="!$event.isComposing && jump()" type="search" aria-label="搜索菜单" placeholder="搜索菜单" @keydown.esc="search = ''" />
+      <div class="nav-search">
+        <input ref="searchBox" v-model.trim="search" @keydown.enter="!$event.isComposing && jump()" type="search" aria-label="搜索菜单" placeholder="菜单、模型、令牌或功能编号" @keydown.esc="search = ''" />
         <kbd v-if="!search">⌘ K</kbd>
       </div>
-      <p v-if="!matches.length" class="nav-section">未找到匹配的功能</p>
+      <RouterLink v-for="r in commands" :key="r.path+r.label+Object.values(r.query)" :to="{path:r.path,query:r.query}" class="flex gap-2 rounded-md px-2 py-2 text-sm hover:bg-muted" @click="search=''">
+        <span class="text-muted-foreground shrink-0">{{r.kind}}</span><span class="truncate">{{r.label}}</span>
+      </RouterLink>
+      <p v-if="!matches.length && !commands.length" class="nav-section">未找到匹配的功能</p>
       <template v-for="group in matches" :key="group.key">
         <div v-if="group.heading" class="nav-section">{{ group.heading }}</div>
         <NavLink v-for="item in group.items" :key="item.key" :to="item.path" :label="item.label" @click="search = ''">
@@ -158,7 +168,7 @@ const signup = useMutation({
         :title="statusLabel(org.data.value.status)"
         :description="NOTICES[org.data.value.status]"
       />
-      <PageHelp v-if="allowed" :key="route.path" :path="route.path"/>
+      <PageHelp v-if="allowed" :key="route.fullPath" :path="route.path"/>
       <RouterView v-if="allowed" />
       <SEmpty v-else-if="route.path !== '/admin'" title="没有访问此页面的权限" description="请选择菜单中的其他功能，或联系管理员。" />
     </div>

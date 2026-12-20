@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useRoute } from 'vue-router'
 import ModelScope from "../ModelScope.vue"
 import { computed, ref } from 'vue'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
@@ -16,6 +17,7 @@ import TokenCidrsAction from '../TokenCidrsAction.vue'
 
 type Token = Schemas['CustomerTokenOut']
 
+const route=useRoute()
 const queryClient = useQueryClient()
 const { org, orgId, isAdmin } = useOrg()
 
@@ -162,7 +164,7 @@ async function copyKey() {
 
     <SAlert v-if="revoke.isError.value" color="destructive" :description="errorText(revoke.error.value)" />
     <SAlert v-if="tokens.isError.value" color="destructive" :description="errorText(tokens.error.value)" />
-    <STable v-else :columns="columns" :data="tokens.data.value ?? []" :row-key="(row: Token) => row.id" :multiple="false">
+    <STable v-else :columns="columns" :data="(tokens.data.value ?? []).filter(t=>!route.query.token||route.query.token===t.id)" :row-key="(row: Token) => row.id" :multiple="false">
       <template #alias="{ row }">
         {{ row.alias }}
         <p class="text-xs text-muted-foreground">{{ row.environment === 'test' ? '测试' : row.environment === 'prod' ? '生产' : '未分类' }} {{ row.group_name }} {{ row.temporary ? '· 临时' : '' }}</p>
@@ -213,6 +215,7 @@ async function copyKey() {
       </template>
       <template #empty><SEmpty title="还没有令牌" /></template>
     </STable>
+    <RouterLink v-if="route.query.token" class="underline" to="/admin/my/tokens">查看全部令牌</RouterLink>
 
     <SDialog
       :open="issuedKey !== null"

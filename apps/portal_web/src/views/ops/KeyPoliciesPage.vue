@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useRoute } from 'vue-router'
 import { computed, ref, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { api, unwrap, errorText, type Schemas } from '../../api/client'
@@ -16,7 +17,12 @@ const index = useQuery({
     unwrap(api.GET('/api/v1/gateway/keys', { params: { query: { q: q.value, offset: offset.value } } })),
   retry: false
 })
-const directory = computed(() => index.data.value)
+const route=useRoute()
+const directory = computed(() => {
+  const raw=index.data.value
+  const token=route.query.token
+  return !raw||!token||q.value ? raw : {...raw,tokens:raw.tokens.filter(t=>t.id===token)}
+})
 const choice = ref<Schemas['KeyChoice']>()
 const info = ref<Schemas['GatewayKeyInfo']>()
 const values = ref<Schemas['PolicyValues']>()
@@ -198,6 +204,7 @@ async function revoke() {
             >搜索令牌</SButton
           >
         </form>
+        <RouterLink v-if="route.query.token" class="underline" to="/admin/key-policies">返回全部令牌</RouterLink>
         <p v-if="!directory?.tokens.length" class="py-5">没有匹配的令牌</p>
         <div class="max-h-[60vh] overflow-y-auto">
           <article v-for="k in directory?.tokens" :key="k.id" class="line">
