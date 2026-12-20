@@ -365,7 +365,7 @@ const columns = [
               :action="(n: string) => saveEdit(row, n)"
               @open="prepare(row)"
             >
-              <p class="text-sm">{{ row.model }} · {{ kindLabels[row.model_kind as Kind] }} · {{ row.provider }}。优先级数字越小越先使用，同级权重越大分配越多。提交后请在模型发布中核对回读结果。</p>
+              <p class="text-sm">{{ row.model }} · {{ kindLabels[row.model_kind as Kind] }} · {{ row.provider }}。优先级数字越小越先使用，同级权重越大分配越多。提交后请在模型发布中核对回读结果。<strong v-if="managed(row)" class="block mt-2 text-warning">若此渠道用于组合模型，调整权重或优先级会使原绑定失效。请先安排变更窗口，提交后在模型上架页重新检查并交另一人复核。</strong></p>
               <label v-if="!managed(row)" class="flex flex-col gap-1 text-sm">上游模型名<SInput v-model="edit.upstream_model" :maxlength="200" /></label>
               <label v-if="!managed(row)" class="flex flex-col gap-1 text-sm">Base URL（{{ customBase(row.provider) ? '必填' : '留空则清除' }}）<SInput v-model="edit.base_url" :maxlength="500" /></label>
               <label class="flex flex-col gap-1 text-sm">权重<SInputNumber v-model="edit.weight" :min="1" :max="1000" /></label>

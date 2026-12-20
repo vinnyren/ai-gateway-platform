@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chatBody, exampleCode, gatewayBase, issueFor, readChat, retryDelay, type StreamDelta } from './playground'
+import { chatBody, exampleCode, gatewayBase, issueFor, readChat, readCompletion, retryDelay, type StreamDelta } from './playground'
 
 const base = 'https://gateway.example/v1'
 const params = { model: 'chat-1', max_tokens: 80, temperature: 0.5 }
@@ -58,5 +58,30 @@ describe('流式网关分片', () => {
     'data: {"choices":[{"finish_reason":"content_filter"}]}\n\n' + end])
   ('拒绝残缺、空输出、拦截或异常响应 %#，不回显上游内容', async source => {
     await expect(readChat(bytes(source), () => {})).rejects.toThrow(/^incomplete response$/)
+  })
+})
+
+describe('组合模型的非流式响应与接入示例', () => {
+  it('仅发送单次文本请求，三个客户端都读取完整回答', () => {
+    const config = {...params, stream:false}
+    const body = chatBody(config, '问题')
+    expect(body.stream).toBe(false)
+    expect(body).not.toHaveProperty('stream_options')
+    for (const language of ['curl', 'Python', 'Node.js'] as const) {
+      const example = exampleCode(base, config, language)
+      expect(example).not.toMatch(/stream_options|delta|for await/)
+      expect(example).toContain(language === 'Python' ? 'stream=False' : '"stream": false')
+      if (language !== 'curl') expect(example).toContain('message.content')
+    }
+  })
+  it('有用量才标为返回值，缺失用量时保留估算', async () => {
+    const choices = [{message:{content:'完整结果'}}]
+    const usage = {prompt_tokens:12,completion_tokens:8}
+    const read = (data: unknown) => readCompletion(new Response(JSON.stringify(data)).body!)
+    expect(await read({choices,usage})).toEqual({content:'完整结果',input:12,output:8})
+    expect(await read({choices})).toEqual({content:'完整结果'})
+    await expect(read({error:{message:'保密内容'},choices})).rejects.toThrow('incomplete response')
+    await expect(read({choices:[]})).rejects.toThrow('incomplete response')
+    await expect(readCompletion(new Response('x'.repeat(4_000_001)).body!)).rejects.toThrow('too large')
   })
 })

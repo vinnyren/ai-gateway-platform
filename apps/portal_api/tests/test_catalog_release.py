@@ -88,6 +88,29 @@ def test_member_and_coverage() -> None:
     assert not any(release.exposure("doc", spec, o) for o in orgs)
 
 
+def test_bundle_needs_new_review_when_alias_or_member_changes() -> None:
+    board, spec = _fixtures()
+    spec.kind = "bundle"
+    spec.members = ["translate", "summary"]
+    published = release.bundle_manifest(board, "doc", spec)
+    board.lines[1].feeds[0].evidence = "5:9"
+    assert not release.bundle_changes(board, "doc", spec, published)
+    assert release.bundle_changes(board, "doc", spec, None)
+    for row in board.lines:
+        row.feeds[0].evidence = "6:9"
+        message = release.bundle_changes(board, "doc", spec, published)
+        assert row.feeds[0].channel in message and "重新" in message
+        assert not release.checks(board, "doc", spec)
+        assert not release.bundle_changes(
+            board, "doc", spec, release.bundle_manifest(board, "doc", spec)
+        )
+        row.feeds[0].evidence = "5"
+    board.lines[1].feeds[0].channel = "replacement"
+    assert "replacement" in release.bundle_changes(board, "doc", spec, published)
+    board.lines[2].feeds.clear()
+    assert "supply-summary" in release.bundle_changes(board, "doc", spec, published)
+
+
 async def test_release_revision_and_separation(
     client: httpx.AsyncClient, idp: FakeIdP, monkeypatch: pytest.MonkeyPatch
 ) -> None:

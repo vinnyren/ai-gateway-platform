@@ -64,7 +64,7 @@ const language = ref<Language>('curl')
 const languages: Language[] = ['curl', 'Python', 'Node.js']
 const options = ref({ max_tokens: 256, temperature: 0.7 })
 const snippet = computed(() => props.gateway && selected.value ?
-  exampleCode(props.gateway, { ...options.value, model: selected.value }, language.value) : '')
+  exampleCode(props.gateway, { ...options.value, model: selected.value, stream: models.value.find(m => m.model === selected.value)?.product_kind !== 'bundle' }, language.value) : '')
 const note = ref('')
 const locked = ref(false)
 const draft = ref(false)

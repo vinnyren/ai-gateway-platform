@@ -11,14 +11,14 @@ export function gatewayBase(config: string | null | undefined, origin: string): 
   }
 }
 
-export type Params = { model: string; temperature: number; max_tokens: number }
+export type Params = { model: string; temperature: number; max_tokens: number; stream?: boolean }
 export type Language = 'curl' | 'Python' | 'Node.js'
 
-export function chatBody({ model, temperature, max_tokens }: Params, content: string) {
+export function chatBody({ model, temperature, max_tokens, stream = true }: Params, content: string) {
   return {
     model, temperature, max_tokens,
     messages: [{ role: 'user', content }],
-    stream: true, stream_options: { include_usage: true }
+    stream, ...(stream ? { stream_options: { include_usage: true } } : {})
   }
 }
 
@@ -30,24 +30,24 @@ export function exampleCode(base: string, params: Params, language: Language) {
 from openai import OpenAI
 
 client = OpenAI(base_url=${JSON.stringify(base)}, api_key=os.environ["API_KEY"])
-stream = client.chat.completions.create(
+${params.stream === false ? 'reply' : 'stream'} = client.chat.completions.create(
     model=${JSON.stringify(params.model)},
     messages=[{"role": "user", "content": "你好"}],
     temperature=${params.temperature},
     max_tokens=${params.max_tokens},
-    stream=True,
+    ${params.stream === false ? 'stream=False,\n)\nprint(reply.choices[0].message.content)' : `stream=True,
     stream_options={"include_usage": True},
 )
 for chunk in stream:
     if chunk.choices:
-        print(chunk.choices[0].delta.content or "", end="", flush=True)`
+        print(chunk.choices[0].delta.content or "", end="", flush=True)`}`
   if (language === 'Node.js') return `import OpenAI from "openai"
 
 const client = new OpenAI({ baseURL: ${JSON.stringify(base)}, apiKey: process.env.API_KEY })
-const stream = await client.chat.completions.create(${body})
-for await (const part of stream) {
+const ${params.stream === false ? 'reply' : 'stream'} = await client.chat.completions.create(${body})
+${params.stream === false ? 'console.log(reply.choices[0].message.content)' : `for await (const part of stream) {
   process.stdout.write(part.choices[0]?.delta?.content ?? "")
-}`
+}`}`
   return `curl -N ${quote(base + '/chat/completions')} \\
   -H "Authorization: Bearer $API_KEY" \\
   -H "Content-Type: application/json" \\
@@ -69,6 +69,33 @@ export function issueFor(status: number) {
   if (message) return { ...message, code: status }
   if (status === 0) return { code: '连接中断', title: '未收到完整结果', reason: '网络中断、超时、浏览器跨域限制或返回格式异常', action: '核对网关地址和调用明细，避免重复发送。' }
   return { code: status, title: '调用未完成', reason: '网关没有接受本次请求', action: '核对请求参数，携请求编号联系管理员。' }
+}
+
+/** Bundle endpoints return one JSON document. Do not display a provider error body. */
+export async function readCompletion(stream: ReadableStream<Uint8Array>): Promise<StreamDelta> {
+  const reader = stream.getReader()
+  const decoder = new TextDecoder('utf-8', { fatal: true })
+  let bytes = 0
+  let body = ''
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      bytes += value.byteLength
+      if (bytes > 4_000_000) throw Error('response too large')
+      body += decoder.decode(value, { stream: true })
+    }
+    const result = JSON.parse(body + decoder.decode())
+    const content = result?.choices?.[0]?.message?.content
+    if (result?.error || typeof content !== 'string' || !content.trim()) throw Error('incomplete response')
+    const input = result.usage?.prompt_tokens
+    const output = result.usage?.completion_tokens
+    if (![input, output].every(n => Number.isSafeInteger(n) && n >= 0)) return { content }
+    return { content, input, output }
+  } finally {
+    await reader.cancel().catch(() => undefined)
+    reader.releaseLock()
+  }
 }
 
 export type StreamDelta = { content?: string; input?: number; output?: number }

@@ -226,7 +226,7 @@ async function direct(action:'check'|'save') {
         </div>
         <div class="ds-panel">
           <h3>发布检查</h3>
-          <p v-if="line.live_problems?.length" class="warn">线上版本需复查 · {{line.live_problems.join('，')}}</p>
+          <p v-if="line.live?.kind==='bundle'">复核后，网关会在下一次同步时加载组合。请先核对分摊记录。如果提示绑定已变化，请刷新目录核查，避免重复提交。</p><p v-if="line.live_problems?.length" class="warn">线上版本需复查 · {{line.live_problems.join('，')}}</p>
           <p v-if="line.author">申请人 {{line.author}} · 修订 {{line.revision}}</p>
           <p v-if="line.message">{{line.message}}</p>
           <p v-if="info" role="status">{{info}}</p>

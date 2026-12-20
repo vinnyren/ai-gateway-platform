@@ -7,7 +7,7 @@ import { estimate } from '../../estimate'
 import { formatMicros } from '../../format'
 import {usePlans,paths} from '../ops/personal/usePlans'
 import {reason,money,elapsed,type Receipt} from '../ops/personal/api'
-import { chatBody, issueFor, readChat, retryDelay, type Params } from '../../playground'
+import { chatBody, issueFor, readChat, readCompletion, retryDelay, type StreamDelta, type Params } from '../../playground'
 
 type Model = Schemas['MarketplaceModelOut']
 type Run = {
@@ -67,7 +67,7 @@ const ready = computed(() =>
   Number.isFinite(temperature.value) && temperature.value >= 0 && temperature.value <= 2 &&
   Number.isInteger(maximum.value) && maximum.value >= 1 && maximum.value <= 4096)
 function params(m: Model): Params {
-  return { model: m.model, temperature: temperature.value, max_tokens: maximum.value }
+  return { model: m.model, stream: m.product_kind !== 'bundle', temperature: temperature.value, max_tokens: maximum.value }
 }
 function cost(m: Model, input: number, output: number) {
   const amount = estimate(m.price, input, output)
@@ -113,10 +113,10 @@ async function request(run: Run, base: string, content: string, secret: string, 
       return
     }
     if (!response.body) throw new Error()
-    await readChat(response.body, part => {
+    const update = (part: StreamDelta) => {
       run.elapsed = elapsed()
       if (part.content) {
-        run.first ??= run.elapsed
+        if (run.params.stream) run.first ??= run.elapsed
         run.text += part.content
         if (!run.measured) run.output += Array.from(part.content).length
       }
@@ -125,7 +125,9 @@ async function request(run: Run, base: string, content: string, secret: string, 
         run.output = part.output
         run.measured = true
       }
-    })
+    }
+    if (run.params.stream === false) update(await readCompletion(response.body))
+    else await readChat(response.body, update)
     if (signal.aborted) throw new Error()
     run.status = '完成'
     emit('success')
@@ -197,6 +199,7 @@ async function copyId(id: string) {
             <option v-for="m in models" :key="m.model" :value="m.model">{{ m.model }}</option>
           </select>
         </label>
+        <p v-if="selectedModels.some(m => m.product_kind === 'bundle')" class="text-sm text-muted-foreground">组合模型按非流式文本请求，一次返回完整结果。各阶段计费以结算记录为准。</p>
         <SCheckbox v-model="compare" :disabled="running || !candidates.length" label="对比模式" />
         <p class="text-xs text-muted-foreground">
           {{ candidates.length ? '同一问题会分别请求两个模型，令牌须同时有权使用两个模型。' : '当前仅一个对话模型，开放更多模型后可对比。' }}
@@ -255,7 +258,7 @@ async function copyId(id: string) {
     <div v-else class="min-w-0 space-y-3">
       <div v-if="!results.length" class="rounded border border-dashed p-5">
         <strong>等待首次对话</strong>
-        <p class="mt-2">选择模型并输入令牌，确认计费后运行。流式回答、首字延迟和费用会显示在这里。</p>
+        <p class="mt-2">选择模型并输入令牌，确认计费后运行。结果、耗时和费用会显示在这里。</p>
       </div>
       <div class="grid gap-3" :class="results.length === 2 ? 'xl:grid-cols-2' : ''">
         <article v-for="r in results" :key="r.model.model" class="flex min-w-0 flex-col gap-3 rounded border p-3">
@@ -276,7 +279,7 @@ async function copyId(id: string) {
           </div>
           <div class="mt-auto grid gap-1 border-t pt-3 text-xs tabular-nums">
             <p>{{ r.measured ? '返回用量' : '估算用量' }} · 输入 {{ r.input }} / 输出 {{ r.output }} Token</p>
-            <p>首字延迟 {{ r.first === null ? '—' : r.first + ' ms' }} · 耗时 {{ r.elapsed }} ms</p>
+            <p><template v-if="r.params.stream">首字延迟 {{ r.first === null ? '—' : r.first + ' ms' }}</template><template v-else>非流式</template> · 耗时 {{ r.elapsed }} ms</p>
             <p>估算费用 {{ r.text ? cost(r.model, r.input, r.output) : '—' }}</p>
           </div>
           <SButton variant="outline" size="sm" :disabled="running" @click="emit('docs', r.params)">生成接入代码</SButton>

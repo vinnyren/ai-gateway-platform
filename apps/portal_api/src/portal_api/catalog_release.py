@@ -309,6 +309,41 @@ def checks(desk: ProductDesk, model: str, spec: ProductSpec) -> list[str]:
     return list(dict.fromkeys(issues))
 
 
+def bundle_manifest(board: ProductDesk, model: str, spec: ProductSpec) -> BundleConfig:
+    names = {model, *spec.members}
+    rows = [row for row in board.lines if row.model in names]
+    return BundleConfig(
+        version=spec.version,
+        members=spec.members,
+        channels={row.model: [f.channel for f in row.feeds] for row in rows},
+        revisions={f.channel: f.evidence.split(":", 1)[0] for row in rows for f in row.feeds},
+        combination=spec.combination,
+        threshold_bps=spec.threshold_bps,
+        rollout=spec.rollout,
+        audience=spec.audience,
+    )
+
+
+def bundle_changes(
+    board: ProductDesk, model: str, spec: ProductSpec, published: BundleConfig | None
+) -> str:
+    """Compare the *live* routing snapshot only. A corrected draft must still be approvable."""
+    if published is None:
+        return "缺少组合发布记录，请检查配置并重新提交复核"
+    current = bundle_manifest(board, model, spec)
+    changed: set[str] = set()
+    for name in current.channels.keys() | published.channels.keys():
+        changed.update(set(current.channels.get(name, [])) ^ set(published.channels.get(name, [])))
+    for channel, revision in current.revisions.items():
+        # Empty evidence is already explained by the admission checks.
+        if revision and published.revisions.get(channel) != revision:
+            changed.add(channel)
+    if not changed:
+        return ""
+    affected = "、".join(sorted(changed))
+    return f"组合绑定已变化（{affected}），调用可能被拒绝。请核对路由与试跑，重新检查配置并提交复核"
+
+
 async def desk(session: AsyncSession) -> ProductDesk:
     latest = await price_book.latest(session)
     book = PriceBook.parse(latest.content) if latest else None
@@ -369,11 +404,19 @@ async def desk(session: AsyncSession) -> ProductDesk:
         lines=lines,
         plans=plans,
     )
+    manifests: dict[str, BundleConfig] = {}
+    if any(line.live and line.live.kind == "bundle" for line in lines):
+        snapshots = await session.execute(text("SELECT model, config FROM bundle_manifest"))
+        manifests = {model: BundleConfig.model_validate(config) for model, config in snapshots}
     for line in lines:
         if line.draft:
             line.problems = checks(result, line.model, line.draft)
         if line.live:
             line.live_problems = checks(result, line.model, line.live)
+            if line.live.kind == "bundle":
+                warning = bundle_changes(result, line.model, line.live, manifests.get(line.model))
+                if warning:
+                    line.live_problems.insert(0, warning)
     return result
 
 
@@ -500,25 +543,7 @@ async def change(session: AsyncSession, actor: audit.Actor, body: ProductChange)
             text("DELETE FROM bundle_manifest WHERE model=:model"), {"model": line.model}
         )
         if published.kind == "bundle":
-            manifest = BundleConfig(
-                version=published.version,
-                members=published.members,
-                channels={
-                    row.model: [f.channel for f in row.feeds]
-                    for row in board.lines
-                    if row.model == line.model or row.model in published.members
-                },
-                revisions={
-                    f.channel: f.evidence.split(":", 1)[0]
-                    for row in board.lines
-                    if row.model == line.model or row.model in published.members
-                    for f in row.feeds
-                },
-                combination=published.combination,
-                threshold_bps=published.threshold_bps,
-                rollout=published.rollout,
-                audience=published.audience,
-            )
+            manifest = bundle_manifest(board, line.model, published)
             await session.execute(
                 text(
                     "INSERT INTO bundle_manifest(model,config) VALUES(:model,CAST(:cfg AS jsonb))"
