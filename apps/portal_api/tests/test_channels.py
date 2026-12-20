@@ -474,6 +474,8 @@ async def test_experiment_guard(
     ("kind", "provider", "mode", "extra"),
     [
         ("small_chat", "deepseek", "chat", {}),
+        ("image_generation", "openai", "image_generation", {}),
+        ("transcription", "openai_compatible", "audio_transcription", {}),
         ("embedding", "openai_compatible", "embedding", {"dimensions": 1024}),
         ("rerank", "hosted_vllm", "rerank", {"max_documents": 32}),
     ],

@@ -4997,7 +4997,7 @@ export interface components {
             /** End */
             end?: string | null;
             /** Endpoints */
-            endpoints?: ("chat" | "messages" | "responses" | "embedding" | "rerank" | "text")[];
+            endpoints?: ("chat" | "messages" | "responses" | "embedding" | "rerank" | "text" | "image_generation" | "audio_transcription")[];
             /** Regions */
             regions?: string[];
             /** Start */
@@ -5522,7 +5522,7 @@ export interface components {
              * Unit
              * @enum {string}
              */
-            unit: "tokens" | "request";
+            unit: "tokens" | "request" | "image" | "second";
         };
         /** BindingOut */
         BindingOut: {
@@ -7549,7 +7549,7 @@ export interface components {
              * Endpoint
              * @enum {string}
              */
-            endpoint: "chat/completions" | "completions" | "messages" | "responses" | "embeddings" | "rerank";
+            endpoint: "chat/completions" | "completions" | "messages" | "responses" | "embeddings" | "rerank" | "images/generations" | "audio/transcriptions";
             /**
              * Retire
              * @default false
@@ -9864,11 +9864,11 @@ export interface components {
          * ModelKind
          * @enum {string}
          */
-        ModelKind: "large_chat" | "small_chat" | "embedding" | "rerank";
+        ModelKind: "large_chat" | "small_chat" | "embedding" | "rerank" | "image_generation" | "transcription";
         /** ModelListingIn */
         ModelListingIn: {
             /** Capabilities */
-            capabilities?: ("chat" | "vision" | "tools" | "reasoning" | "json" | "embedding" | "audio" | "rerank")[];
+            capabilities?: ("chat" | "vision" | "tools" | "reasoning" | "json" | "embedding" | "audio" | "rerank" | "image_generation" | "audio_transcription")[];
             /** Context Tokens */
             context_tokens?: number | null;
             /**
@@ -11386,7 +11386,7 @@ export interface components {
              *       "text"
              *     ]
              */
-            outputs: ("text" | "audio" | "vector" | "scores")[];
+            outputs: ("text" | "audio" | "vector" | "scores" | "image")[];
             /**
              * Plan Code
              * @default
@@ -13645,6 +13645,11 @@ export interface components {
             latest_error: string;
             /** Mean Ms */
             mean_ms: number;
+            /**
+             * Media Quantity
+             * @default 0
+             */
+            media_quantity: number;
             /** Overhead P99 Ms */
             overhead_p99_ms: number | null;
             /** Path */

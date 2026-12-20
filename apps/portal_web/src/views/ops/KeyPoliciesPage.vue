@@ -20,7 +20,7 @@ const directory = computed(() => index.data.value)
 const choice = ref<Schemas['KeyChoice']>()
 const info = ref<Schemas['GatewayKeyInfo']>()
 const values = ref<Schemas['PolicyValues']>()
-const endpoints = {chat:'对话', text:'文本补全', messages:'Anthropic 消息', responses:'Responses', embedding:'向量', rerank:'重排'}
+const endpoints = {chat:'对话', text:'文本补全', messages:'Anthropic 消息', responses:'Responses', embedding:'向量', rerank:'重排', image_generation:'图片生成', audio_transcription:'音频转写'}
 const blockedNets = ref('')
 const regions = ref('')
 const tags = ref(''),

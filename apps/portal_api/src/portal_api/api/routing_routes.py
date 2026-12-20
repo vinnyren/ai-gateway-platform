@@ -119,6 +119,7 @@ class TrafficSummary(BaseModel):
     requests: int
     streamed: int
     cache_hits: int = 0
+    media_quantity: int = 0
     interrupted: int
     failed: int
     fallbacks: int

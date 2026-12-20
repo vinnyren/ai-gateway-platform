@@ -255,7 +255,7 @@ const columns = [
         {{ row.weight }} / {{ row.priority }}
         <div v-if="row.rpm || row.tpm" class="text-xs text-muted-foreground">{{ row.rpm ?? '默认' }} RPM · {{ row.tpm ?? '默认' }} TPM</div>
         <div v-if="row.timeout_seconds || row.max_retries != null" class="text-xs text-muted-foreground">超时 {{ row.timeout_seconds ? row.timeout_seconds + ' 秒' : '默认' }} · 重试 {{ row.max_retries ?? '默认' }}</div>
-        <div v-if="row.context_tokens" class="text-xs text-muted-foreground">上下文 {{ row.context_tokens }} token</div>
+        <div v-if="row.context_tokens" class="text-xs text-muted-foreground">{{ row.model_kind === 'image_generation' ? '单次上限 ' + row.context_tokens + ' 张' : row.model_kind === 'transcription' ? '单次上限 ' + row.context_tokens + ' 秒' : '上下文 ' + row.context_tokens + ' token' }}</div>
       </template>
       <template #status="{ row }">
         <STag size="sm" variant="soft" :color="statusColor(row.status)" :content="staffStatus(row.status)" />

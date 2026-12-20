@@ -221,3 +221,20 @@ async def test_trial_denies_unconfigured_base(monkeypatch: pytest.MonkeyPatch) -
         Channel(base_url="https://invalid.test"), "v2", "test", PriceRule(TokenPrices(0, 0))
     )
     assert not result.ok and "未获" in result.summary
+
+
+@pytest.mark.parametrize("kind", [ModelKind.IMAGE, ModelKind.AUDIO])
+async def test_media_trial(kind: ModelKind) -> None:
+    c = Channel(id=uuid.uuid4(), model_kind=kind, base_url="https://controlled.invalid/v1")
+
+    def reply(req: httpx.Request) -> httpx.Response:
+        if kind == ModelKind.AUDIO:
+            assert req.url.path == "/v1/audio/transcriptions" and b"RIFF" in req.content
+            return httpx.Response(200, json={"text": ""})
+        assert req.url.path == "/v1/images/generations"
+        return httpx.Response(200, json={"data": [{"url": "https://controlled.invalid/image.png"}]})
+
+    result = await run_trial(
+        c, "next", "test", PriceRule(TokenPrices(30_000_000_000, 0)), httpx.MockTransport(reply)
+    )
+    assert result.ok and result.estimated_micros == 30000

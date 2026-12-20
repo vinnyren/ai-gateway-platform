@@ -31,3 +31,28 @@ test('按模型类型配置重排渠道、修改限制并查看调用示例', as
   await close(sample)
   await submit(await open(channel, '归档'), '清理测试渠道')
 })
+
+test('建立图片和音频渠道，核对计量上限和客户端示例后归档', async ({ page }) => {
+  await login(page, 'admin', '/admin/channels')
+  for (const [kind, label, path, sample, limit] of [
+    ['image_generation', '图片生成', '/v1/images/generations', '"n":1', '单次图片上限'],
+    ['transcription', '音频转写', '/v1/audio/transcriptions', 'file=@sample.wav', '单次音频上限']
+  ] as const) {
+    const name = 'media-' + runId() + (kind === 'transcription' ? '-wav' : '-img')
+    const form = await open(page, '新建渠道')
+    await form.getByLabel('名称', { exact: true }).fill(name)
+    await form.getByLabel('对外模型名').fill(name)
+    await choose(form, '模型类型', label)
+    await expect(form.getByText('按 1 个输入单位结算', { exact: false })).toBeVisible()
+    await numberField(form, limit, 5)
+    await form.getByLabel('上游模型名').fill('media-sandbox')
+    const response = await submit(form, undefined, '创建')
+    expect(await response.json()).toMatchObject({ model_kind: kind, context_tokens: 5 })
+    const channel = row(page, name)
+    await expect(channel).toContainText(path)
+    const example = await open(channel, '调用示例')
+    await expect(example.locator('pre')).toContainText(sample)
+    await close(example)
+    await submit(await open(channel, '归档'), '清理测试渠道')
+  }
+})

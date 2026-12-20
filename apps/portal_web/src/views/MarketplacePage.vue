@@ -21,6 +21,7 @@ const CAPABILITIES: Record<string, string> = {
   reasoning: '深度思考',
   json: '结构化输出',
   embedding: '向量',
+  image_generation: '图片生成', audio_transcription: '音频转写',
   rerank: '重排',
   audio: '语音'
 }
@@ -94,7 +95,7 @@ function reset() {
   vendor.value = '全部'
 }
 const quoted = computed(() =>
-  models.value.map((m) => ({ m, amount: estimate(m.price, inputs.value, m.capabilities.some(c => ['embedding', 'rerank'].includes(c)) ? 0 : outputs.value) }))
+  models.value.map((m) => ({ m, amount: estimate(m.price, inputs.value, m.capabilities.some(c => ['embedding', 'rerank', 'image_generation', 'audio_transcription'].includes(c)) ? 0 : outputs.value) }))
 )
 </script>
 
@@ -195,7 +196,7 @@ const quoted = computed(() =>
     <div v-if="estimating" class="estimate">
       <label>输入 token <SInputNumber v-model="inputs" :min="0" :max="100000000" /></label>
       <label>输出 token <SInputNumber v-model="outputs" :min="0" :max="100000000" /></label>
-      <p>按每次调用估算，包含阶梯价与按次费，未计缓存、思考和套餐抵扣。</p>
+      <p>图片或音频模型在输入框填写张数或向上取整的秒数，忽略输出。按每次调用估算，包含阶梯价与按次费，未计缓存、思考和套餐抵扣。</p>
     </div>
     <p v-if="feedback" class="feedback" role="status">{{ feedback }}</p>
     <SAlert v-if="market.isError.value" color="destructive" :description="errorText(market.error.value)" />
@@ -244,20 +245,25 @@ const quoted = computed(() =>
               v-if="m.context_tokens"
               size="sm"
               variant="outline"
-              :content="'上下文 ' + formatTokens(m.context_tokens)"
+              :content="m.model_kind === 'image_generation' ? '单次最多 ' + m.context_tokens + ' 张' : m.model_kind === 'transcription' ? '单次最多 ' + m.context_tokens + ' 秒' : '上下文 ' + formatTokens(m.context_tokens)"
             />
           </div>
         </div>
         <div class="prices">
-          <dl>
+          <dl v-if="m.model_kind === 'image_generation' || m.model_kind === 'transcription'">
+            <dt>每{{ m.model_kind === 'image_generation' ? '张' : '秒' }}</dt><dd>¥{{ m.price.input / 1e12 }}</dd>
+            <template v-if="m.price.per_request"><dt>按次</dt><dd>{{ formatMicros(m.price.per_request) }}</dd></template>
+          </dl>
+          <dl v-else>
             <template v-for="[label, value] in priceRows(m.price)" :key="label">
               <dt>{{ label }}</dt>
               <dd>{{ value }}</dd>
             </template>
           </dl>
           <p v-for="t in m.price.tiers" :key="t.when_input_tokens_gt">
-            输入超过 {{ formatTokens(t.when_input_tokens_gt) }} token 时，输入 {{ formatUnitPrice(t.input) }}，输出
-            {{ formatUnitPrice(t.output) }}
+            <template v-if="m.model_kind === 'image_generation' || m.model_kind === 'transcription'">超过 {{ t.when_input_tokens_gt }} {{ m.model_kind === 'image_generation' ? '张' : '秒' }}，单价 ¥{{ t.input / 1e12 }}</template>
+            <template v-else>输入超过 {{ formatTokens(t.when_input_tokens_gt) }} token 时，输入 {{ formatUnitPrice(t.input) }}，输出
+            {{ formatUnitPrice(t.output) }}</template>
           </p>
           <strong v-if="estimating"
             >预估费用 {{ amount == null ? '请检查用量' : formatMicros(amount) + ' / 次' }}</strong

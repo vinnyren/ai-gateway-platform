@@ -319,6 +319,10 @@ class Reserver:
 
 def _prompt_bytes(data: dict[str, Any]) -> int:
     """输入上界：请求正文（messages / input / prompt 等）序列化后的 UTF-8 字节数。"""
+    from gateway_ext.media_meter import units
+
+    if count := units(data):
+        return count
     body = {
         k: data[k]
         for k in (

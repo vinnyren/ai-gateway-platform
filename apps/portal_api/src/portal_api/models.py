@@ -1095,7 +1095,8 @@ class Channel(Base):
     secret_version: Mapped[int] = mapped_column(Integer, server_default="0", default=0)
     __table_args__ = (
         CheckConstraint(
-            "model_kind IN ('large_chat', 'small_chat', 'embedding', 'rerank')",
+            "model_kind IN ('large_chat', 'small_chat', 'embedding', 'rerank', "
+            "'image_generation', 'transcription')",
             name="channel_model_kind",
         ),
         CheckConstraint("rpm IS NULL OR (rpm BETWEEN 1 AND 10000000)", name="channel_rpm_range"),

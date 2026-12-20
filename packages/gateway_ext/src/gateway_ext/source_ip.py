@@ -182,6 +182,10 @@ def access(
     if rules.endpoints:
         endpoint = {
             "acompletion": "chat",
+            "image_generation": "image_generation",
+            "aimage_generation": "image_generation",
+            "transcription": "audio_transcription",
+            "atranscription": "audio_transcription",
             "completion": "chat",
             "anthropic_messages": "messages",
             "aanthropic_messages": "messages",

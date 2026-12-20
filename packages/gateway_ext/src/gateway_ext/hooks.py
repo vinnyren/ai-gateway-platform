@@ -18,6 +18,7 @@ from collections.abc import Callable, Mapping
 from contextvars import ContextVar
 from datetime import UTC, datetime
 from functools import partial
+from types import SimpleNamespace
 from typing import Any
 
 from fastapi import APIRouter
@@ -30,6 +31,7 @@ from gateway_ext import (
     cost_routing,
     downstream,
     experiment,
+    media_meter,
     project_budget,
     release_routing,
     routing,
@@ -118,8 +120,8 @@ class GatewayHooks(CustomLogger):
         if isinstance(self.trace_publisher, TracePublisher):
             await self.trace_publisher.drain()
 
-    async def _emit(self, kwargs: dict[str, Any]) -> None:
-        event = build_usage_event(kwargs)
+    async def _emit(self, kwargs: dict[str, Any], response: Any = None) -> None:
+        event = build_usage_event(kwargs, response)
         if event is not None:
             await self.publisher.publish(event)
         else:
@@ -171,6 +173,10 @@ class GatewayHooks(CustomLogger):
             if ctx := current.get():
                 ctx.stream = data.get("stream") is True
                 ctx.alias = str(data.get("model") or "")
+                if call_type in media_meter.MODES:
+                    ctx.media_unit = (
+                        "image" if media_meter.MODES[call_type] == "image_generation" else "second"
+                    )
                 await ctx.check(user_api_key_dict, limits)
             if limits.projects or limits.ceilings or limits.require_project:
                 self.project.set(
@@ -195,7 +201,9 @@ class GatewayHooks(CustomLogger):
                     )
                     if not input_only:
                         tokens += self.reserver._max_output(data)
-                await admission.acquire(limits, user_api_key_dict, data, tokens)
+                await admission.acquire(
+                    limits, user_api_key_dict, data, media_meter.units(data) or tokens
+                )
             await routing_capacity.acquire(self.proxy)
             mark_retention(user_api_key_dict, data)
             stage = "input"
@@ -401,19 +409,42 @@ class GatewayHooks(CustomLogger):
         if trace:
             trace.finish("complete")
 
+    async def async_post_call_response_headers_hook(
+        self,
+        data: dict[str, Any],
+        user_api_key_dict: Any,
+        response: Any,
+        request_headers: dict[str, str] | None = None,
+        litellm_call_info: dict[str, Any] | None = None,
+    ) -> dict[str, str] | None:
+        # LiteLLM 转写入口只调用响应头钩子。若审核失败，ASGI 合约会拒绝未确认的正文。
+        if (ctx := current.get()) and ctx.media_unit == "second" and ctx.media_quantity is None:
+            await self.async_post_call_success_hook(data, user_api_key_dict, response)
+        return None
+
     async def async_post_call_success_hook(
         self, data: dict[str, Any], user_api_key_dict: Any, response: Any
     ) -> Any:
         await routing_capacity.release()
+        ctx = current.get()
+        quantity = media_meter.units(data)
+        if ctx and ctx.media_unit == "image" and quantity:
+            quantity = media_meter.image_count(response, quantity)
         if project := self.project.get():
-            await project.settle(response)
+            await project.settle(
+                SimpleNamespace(usage={"prompt_tokens": quantity, "completion_tokens": 0})
+                if quantity
+                else response
+            )
         trace = self.trace.get()
-        if ctx := current.get():
+        if ctx:
             ctx.cached = Trace.cached(data, response)
         if trace:
             trace.check_cache(data, response)
         try:
             await self.moderation.check_output(user_api_key_dict, data, response)
+            if ctx and ctx.media_unit and quantity:
+                ctx.media_quantity = quantity
         except (Exception, asyncio.CancelledError) as exc:
             if trace:
                 trace.finish("output", failure_code(exc))
@@ -513,7 +544,7 @@ class GatewayHooks(CustomLogger):
     async def async_log_success_event(
         self, kwargs: dict[str, Any], response_obj: Any, start_time: Any, end_time: Any
     ) -> None:
-        await self._emit(kwargs)
+        await self._emit(kwargs, response_obj)
 
     async def async_log_failure_event(
         self, kwargs: dict[str, Any], response_obj: Any, start_time: Any, end_time: Any

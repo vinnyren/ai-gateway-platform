@@ -52,7 +52,7 @@ const { can, me } = useStaff()
 const circuitStates = { closed:'正常', open:'熔断', half_open:'半开待探测', probing:'半开探测中' }
 const healthLabels = { healthy: '健康', unhealthy: '异常', partial: '部分异常' }
 const client = useQueryClient()
-const endpoints: Schemas['EndpointVersion']['endpoint'][] = ['chat/completions', 'completions', 'messages', 'responses', 'embeddings', 'rerank']
+const endpoints: Schemas['EndpointVersion']['endpoint'][] = ['chat/completions', 'completions', 'messages', 'responses', 'embeddings', 'rerank', 'images/generations', 'audio/transcriptions']
 function addVersion(p: Policy) {
   const rows = p.admission.endpoints ??= []
   const endpoint = endpoints.find(path => !rows.some(r => r.endpoint === path))

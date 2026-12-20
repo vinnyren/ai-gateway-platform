@@ -687,7 +687,18 @@ class WebConfigOut(BaseModel):
     internal_control_enabled: bool  # 白牌实例为 false：前端不显示内控后台
 
 
-Capability = Literal["chat", "vision", "tools", "reasoning", "json", "embedding", "audio", "rerank"]
+Capability = Literal[
+    "chat",
+    "vision",
+    "tools",
+    "reasoning",
+    "json",
+    "embedding",
+    "audio",
+    "rerank",
+    "image_generation",
+    "audio_transcription",
+]
 
 
 class ModelListingIn(BaseModel):

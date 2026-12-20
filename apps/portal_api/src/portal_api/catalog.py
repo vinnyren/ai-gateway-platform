@@ -78,7 +78,22 @@ async def marketplace(
             mode = group.model_kind.mode
             if mode == "chat":
                 caps = list(
-                    dict.fromkeys(["chat", *(c for c in caps if c not in ("rerank", "embedding"))])
+                    dict.fromkeys(
+                        [
+                            "chat",
+                            *(
+                                c
+                                for c in caps
+                                if c
+                                not in (
+                                    "rerank",
+                                    "embedding",
+                                    "image_generation",
+                                    "audio_transcription",
+                                )
+                            ),
+                        ]
+                    )
                 )
             else:
                 caps = [mode]

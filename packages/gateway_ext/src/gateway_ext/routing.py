@@ -7,6 +7,7 @@ from typing import Any
 from fastapi import APIRouter, Request
 from fastapi.routing import APIRoute
 
+from gateway_ext import media_meter
 from gateway_ext.billing import _reject
 from gw_contracts.inference import normalize_chat
 from gw_domain.catalog import ModelKind
@@ -122,7 +123,10 @@ def check_request(
 ) -> bool:
     """返回是否只预扣输入。类型来自代理分发，限制来自门户投影，不信任请求中的 model_info。"""
     model = str(data.get("model") or "")
-    if call_type in ("embedding", "aembedding"):
+    media_meter.clear(data)
+    if call_type in media_meter.MODES:
+        mode = media_meter.MODES[call_type]
+    elif call_type in ("embedding", "aembedding"):
         mode = "embedding"
     elif call_type in ("rerank", "arerank"):
         mode = "rerank"
@@ -134,6 +138,8 @@ def check_request(
         entries = router.registry().deployments(model_name=model, source="routing_groups")
     infos = [e.get("model_info") or {} for e in entries or ()]
     managed = [info for info in infos if info.get("gw_model_kind")]
+    if not managed and mode in media_meter.MODES.values():
+        raise _reject(400, "model_endpoint_mismatch", "请先绑定专用的图片生成或转写渠道")
     if managed:
         if mode == "chat" and call_type not in {
             "completion",
@@ -170,6 +176,13 @@ def check_request(
     def minimum(name: str) -> int | None:
         return min((i[name] for i in managed if i.get(name) is not None), default=None)
 
+    if mode in media_meter.MODES.values():
+        try:
+            quantity = media_meter.normalize(data, mode, minimum("gw_context_tokens"))
+        except ValueError as exc:
+            raise _reject(400, "invalid_request_error", str(exc)) from exc
+        media_meter.stamp(data, quantity)
+        return True
     if mode == "chat" and managed:
         try:
             normalize_chat(data, call_type, default_output)

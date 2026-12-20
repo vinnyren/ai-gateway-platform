@@ -21,6 +21,7 @@ const CAPABILITIES: Record<Capability, string> = {
   reasoning: '深度思考',
   json: '结构化输出',
   embedding: '向量',
+  image_generation: '图片生成', audio_transcription: '音频转写',
   rerank: '重排',
   audio: '语音'
 }
@@ -73,7 +74,7 @@ function prepare(row: Row) {
   })
 }
 function toggleCap(c: Capability, on: boolean | 'indeterminate') {
-  const retrieval = (value: Capability) => value === 'embedding' || value === 'rerank'
+  const retrieval = (value: Capability) => ['embedding','rerank','image_generation','audio_transcription'].includes(value)
   if (on !== true) form.capabilities = form.capabilities.filter(x => x !== c)
   else if (retrieval(c)) form.capabilities = [c]
   else form.capabilities = [...form.capabilities.filter(x => !retrieval(x)), c]

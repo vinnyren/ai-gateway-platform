@@ -8,7 +8,16 @@ from gw_domain.network import normalize_cidrs
 
 Hour = Annotated[str, Field(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")]
 Region = Annotated[str, Field(pattern=r"^[A-Z][A-Z0-9_-]{1,23}$")]
-Endpoint = Literal["chat", "messages", "responses", "embedding", "rerank", "text"]
+Endpoint = Literal[
+    "chat",
+    "messages",
+    "responses",
+    "embedding",
+    "rerank",
+    "text",
+    "image_generation",
+    "audio_transcription",
+]
 
 
 class AccessPolicy(BaseModel):

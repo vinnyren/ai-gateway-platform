@@ -1,10 +1,12 @@
 """发布前仅对服务端允许的兼容接口发送固定合成样本，无自定义提示词、请求头或跳转。"""
 
 import asyncio
+import io
 import json
 import math
 import os
 import time
+import wave
 from datetime import UTC, datetime
 from typing import Any
 
@@ -24,6 +26,14 @@ class TrialResult(BaseModel):
 
 
 def _request(c: Channel, model: str) -> tuple[str, dict[str, Any]]:
+    if c.model_kind.mode == "image_generation":
+        return "images/generations", {
+            "model": model,
+            "prompt": "A single blue square on white.",
+            "n": 1,
+        }
+    if c.model_kind.mode == "audio_transcription":
+        return "audio/transcriptions", {"model": model, "response_format": "json"}
     if c.model_kind.mode == "embedding":
         return "embeddings", {"model": model, "input": ["a", "b"], "dimensions": c.dimensions}
     if c.model_kind.mode == "rerank":
@@ -68,6 +78,19 @@ def _check(c: Channel, data: bytes, model: str) -> tuple[str, Usage]:
     result = json.loads(data)
     if result.get("model", model) != model:
         raise ValueError
+    if c.model_kind.mode == "image_generation":
+        images = result.get("data")
+        if (
+            not isinstance(images, list)
+            or len(images) != 1
+            or not (images[0].get("url") or images[0].get("b64_json"))
+        ):
+            raise ValueError
+        return "成功生成 1 张图片，按张计量", Usage(input_tokens=1)
+    if c.model_kind.mode == "audio_transcription":
+        if not isinstance(result.get("text"), str):
+            raise ValueError
+        return "1 秒合成静音样本转写完成，按秒计量", Usage(input_tokens=1)
     embedding = c.model_kind.mode == "embedding"
     rows = result["data" if embedding else "results"]
     indices = [r["index"] for r in rows]
@@ -111,6 +134,13 @@ async def run_trial(
         summary = "试跑地址未获服务端授权，请检查 PORTAL_MODEL_TRIAL_BASES"
     else:
         path, body = _request(channel, model)
+        payload: dict[str, Any] = {"json": body}
+        if path == "audio/transcriptions":
+            buf = io.BytesIO()
+            with wave.open(buf, "wb") as audio:
+                audio.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
+                audio.writeframes(bytes(16000))
+            payload = {"data": body, "files": {"file": ("sample.wav", buf.getvalue(), "audio/wav")}}
         try:
             async with (
                 asyncio.timeout(min(10, channel.timeout_seconds or 10)),
@@ -120,7 +150,7 @@ async def run_trial(
                 client.stream(
                     "POST",
                     f"{base}/{path}",
-                    json=body,
+                    **payload,
                     headers={"Authorization": f"Bearer {secret}"},
                 ) as response,
             ):

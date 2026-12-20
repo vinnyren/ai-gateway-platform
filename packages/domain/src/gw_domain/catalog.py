@@ -34,9 +34,13 @@ class ModelKind(StrEnum):
     SMALL_CHAT = "small_chat"
     EMBEDDING = "embedding"
     RERANK = "rerank"
+    IMAGE = "image_generation"
+    AUDIO = "transcription"
 
     @property
     def mode(self) -> str:
+        if self is self.AUDIO:
+            return "audio_transcription"
         return "chat" if self in (self.LARGE_CHAT, self.SMALL_CHAT) else self.value
 
 
@@ -135,6 +139,11 @@ def check_protocol(
 ) -> None:
     if provider in (Provider.OPENAI_COMPATIBLE, Provider.HOSTED_VLLM) and not base_url:
         raise ChannelRuleError("自定义上游必须填写 Base URL")
+    if kind in (ModelKind.AUDIO, ModelKind.IMAGE) and provider not in (
+        Provider.OPENAI,
+        Provider.OPENAI_COMPATIBLE,
+    ):
+        raise ChannelRuleError("图片生成和转写仅支持 OpenAI 及其兼容渠道")
     if kind is ModelKind.RERANK and provider not in (
         Provider.COHERE,
         Provider.HOSTED_VLLM,

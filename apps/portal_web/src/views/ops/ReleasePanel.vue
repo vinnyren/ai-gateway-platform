@@ -27,7 +27,8 @@ const poolName = ref('')
 const rpm = ref(props.channel.rpm ?? 60)
 const tpm = ref(props.channel.tpm ?? 100000)
 const contract = ref(binding.value?.contract ?? props.channel.model_kind)
-const unit = ref<'tokens' | 'request'>(props.channel.model_kind === 'rerank' ? 'request' : 'tokens')
+const media = props.channel.model_kind === 'image_generation' ? 'image' : props.channel.model_kind === 'transcription' ? 'second' : null
+const unit = ref<'tokens' | 'request' | 'image' | 'second'>(media ?? (props.channel.model_kind === 'rerank' ? 'request' : 'tokens'))
 const candidate = ref(binding.value?.candidate ?? '')
 const group = ref('')
 const percent = ref(5)
@@ -129,7 +130,8 @@ const stage = (action: Action) => perform(() => unwrap(api.POST('/api/v1/model-r
       <div v-if="pool" class="grid grid-cols-2 gap-2">
         <label>契约名（同名复用）<SInput v-model="contract" /></label>
         <label>计费单位
-          <SSelect v-model="unit" :items="[{ label: '按 Token',value: 'tokens' },{ label: '含按次费用',value: 'request' }]" />
+          <p v-if="media">{{ media === 'image' ? '每张图片' : '每个音频秒' }}记 1 个输入单位，单独计价，按次费用填 0。</p>
+          <SSelect v-else v-model="unit" :items="[{ label: '按 Token',value: 'tokens' },{ label: '含按次费用',value: 'request' }]" />
         </label>
       </div>
       <p v-if="catalog.contracts.length" class="text-xs text-muted-foreground">已有契约　{{ catalog.contracts.map(c => c.name).join('、') }}</p>

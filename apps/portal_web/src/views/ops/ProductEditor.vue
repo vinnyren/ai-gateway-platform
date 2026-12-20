@@ -12,9 +12,9 @@ type Capability=NonNullable<Spec['listing']['capabilities']>[number]
 const props = defineProps<{line:Line,desk:Schemas['ProductDesk'],material?:Schemas['ModelListingOut']}>()
 const emit=defineEmits<{changed:[line:Line],back:[]}>()
 const { can, me }=useStaff()
-const caps:Record<Capability,string>={chat:'对话',vision:'图像理解',tools:'工具调用',reasoning:'深度思考',json:'结构化输出',embedding:'向量',audio:'语音',rerank:'重排'}
+const caps:Record<Capability,string>={chat:'对话',vision:'图像理解',tools:'工具调用',reasoning:'深度思考',json:'结构化输出',embedding:'向量',audio:'语音',rerank:'重排',image_generation:'图片生成',audio_transcription:'音频转写'}
 const kinds = {single:'单模型',bundle:'组合模型',plan:'订阅套餐'}
-const modeLabels:Record<string,string>={chat:'对话',embedding:'向量',rerank:'重排'}
+const modeLabels:Record<string,string>={chat:'对话',embedding:'向量',rerank:'重排',image_generation:'图片生成',audio_transcription:'音频转写'}
 const clone=(x:Spec):Spec=>({...x,inputs:[...(x.inputs??[])],outputs:[...(x.outputs??[])],members:[...(x.members??[])],languages:[...(x.languages??[])],fallback:[...(x.fallback??[])],
   listing:{...x.listing,capabilities:[...(x.listing.capabilities??[])]}})
 function initial():Spec {
@@ -22,11 +22,11 @@ function initial():Spec {
   if (draft || live) return clone((draft||live)!)
   const m=props.material
   const mode=feeds?.[0]?.mode ?? 'chat'
-  const inputs:Spec['inputs']=['text']
+  const inputs:Spec['inputs']=mode==='audio_transcription'?['audio']:['text']
   if(mode==='rerank')inputs.push('documents')
   if(m?.capabilities?.includes('vision'))inputs.push('image')
   if(m?.capabilities?.includes('audio'))inputs.push('audio')
-  return {kind:'single', inputs,outputs:[mode==='rerank'?'scores':mode==='embedding'?'vector':'text'], members:[], combination:'router',threshold_bps:-1500,languages:['zh'], plan_code:'',fallback:['block'],
+  return {kind:'single', inputs,outputs:[mode==='image_generation'?'image':mode==='rerank'?'scores':mode==='embedding'?'vector':'text'], members:[], combination:'router',threshold_bps:-1500,languages:['zh'], plan_code:'',fallback:['block'],
     listing:{display_name:m?.display_name ?? model, vendor:m?.vendor??'', description:m?.description??'',
       sort_order:m?.sort_order??0,hidden:false,context_tokens:m?.context_tokens??feeds?.[0]?.limits??null,
       capabilities:(m?.capabilities?.length?m.capabilities:[mode]) as Capability[]},
@@ -158,7 +158,7 @@ async function direct(action:'check'|'save') {
             <h3>输入模态</h3>
             <div class="options"><label v-for="(title,k) in {text:'文本',image:'图片',audio:'音频',documents:'文档列表'}" :key="k"><input type="checkbox" v-model="form.inputs" :value="k" :aria-label="'输入'+title"/>{{title}}</label></div>
             <h3>输出模态</h3>
-            <div class="options"><label v-for="(title,k) in {text:'文本',audio:'音频',vector:'向量',scores:'相关性评分'}" :key="k"><input type="checkbox" v-model="form.outputs" :value="k" :aria-label="'输出'+title"/>{{title}}</label></div>
+            <div class="options"><label v-for="(title,k) in {text:'文本',audio:'音频',vector:'向量',scores:'相关性评分',image:'图片'}" :key="k"><input type="checkbox" v-model="form.outputs" :value="k" :aria-label="'输出'+title"/>{{title}}</label></div>
             <p>按已验证协议声明。向量接口接收文本并返回向量，重排接口接收查询和文档并返回评分。多模态对话需要同时勾选相应能力。</p>
             <h3>支持语言</h3>
             <div class="options"><label v-for="(title,k) in {zh:'中文',en:'英语',ja:'日语',multilingual:'多语言'}" :key="k"><input type="checkbox" v-model="form.languages" :value="k"/>{{title}}</label></div>

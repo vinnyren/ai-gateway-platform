@@ -17,6 +17,7 @@ class Sample:
     overhead: float | None
     code: str
     cached: bool = False
+    media_quantity: int = 0
 
 
 samples: deque[Sample] = deque(maxlen=2048)
@@ -33,6 +34,7 @@ def summary() -> list[dict[str, Any]]:
             {
                 "path": path,
                 "requests": len(rows),
+                "media_quantity": sum(r.media_quantity for r in rows),
                 "cache_hits": sum(r.cached for r in rows),
                 "streamed": sum(r.stream for r in rows),
                 "interrupted": sum(r.status == "interrupted" for r in rows),

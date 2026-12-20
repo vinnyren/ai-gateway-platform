@@ -358,6 +358,16 @@ class ModerationGate:
         key = customer_key(user_api_key_dict)
         if key is None or not self.enabled:
             return
+        from gateway_ext.media_meter import units
+
+        if units(data) and isinstance(text := getattr(response, "text", None), str):
+            try:
+                result = await self._moderate(text, Stage.OUTPUT)
+            except ModerationUnavailable as exc:
+                raise _reject(503, "moderation_unavailable", "转写结果审核暂不可用") from exc
+            if result.blocked:
+                await self._record(key, data, Stage.OUTPUT, result)
+                raise _reject(400, "content_policy_violation", "转写输出未通过内容审核")
         for choice in getattr(response, "choices", None) or []:
             message = getattr(choice, "message", None)
             if message is None:

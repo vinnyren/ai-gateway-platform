@@ -25,6 +25,8 @@ _ENDPOINTS = {
     "/chat/completions",
     "/completions",
     "/messages",
+    "/images/generations",
+    "/audio/transcriptions",
     "/embeddings",
     "/models",
     "/responses",
@@ -53,6 +55,8 @@ class RequestContext:
     local_error: tuple[str, str] | None = None
     local_status: int | None = None
     upstream_status: int | None = None
+    media_unit: str = ""
+    media_quantity: int | None = None
     cached: bool = False
     fallback: bool = False
     attempts: int = 0
@@ -243,6 +247,13 @@ class InferenceContract:
                 # Router 可能把本地预算拒绝包装为通用的「无可用部署」。
                 if status >= 400 and ctx.local_status is not None:
                     status = ctx.local_status
+                if 200 <= status < 300 and ctx.media_unit:
+                    if not ctx.media_quantity:
+                        status = 502
+                        ctx.local_error = ("media_unverified", "未得到可核验的媒体计量或审核结果")
+                    else:
+                        headers["x-shuheng-usage-unit"] = ctx.media_unit
+                        headers["x-shuheng-usage-quantity"] = str(ctx.media_quantity)
                 final_status = str(status)
                 if status >= 400:
                     replaced = True
@@ -328,6 +339,7 @@ class InferenceContract:
                     overhead,
                     "stream_interrupted" if final_status == "interrupted" else code,
                     cached=ctx.cached,
+                    media_quantity=ctx.media_quantity or 0,
                 )
             )
             current.reset(token)

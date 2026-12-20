@@ -43,7 +43,7 @@ class ProductSpec(BaseModel):
     inputs: list[Literal["text", "image", "audio", "documents"]] = Field(
         default=["text"], max_length=4
     )
-    outputs: list[Literal["text", "audio", "vector", "scores"]] = Field(
+    outputs: list[Literal["text", "audio", "vector", "scores", "image"]] = Field(
         default=["text"], max_length=4
     )
     languages: list[Literal["zh", "en", "ja", "multilingual"]] = Field(
@@ -183,7 +183,13 @@ def checks(desk: ProductDesk, model: str, spec: ProductSpec) -> list[str]:
     caps = set(spec.listing.capabilities)
     if len(inputs) != len(spec.inputs) or len(outputs) != len(spec.outputs):
         issues.append("输入和输出模态不可重复")
-    if "embedding" in caps:
+    if "image_generation" in caps:
+        if inputs != {"text"} or outputs != {"image"}:
+            issues.append("图片生成须使用文本输入和图片输出")
+    elif "audio_transcription" in caps:
+        if inputs != {"audio"} or outputs != {"text"}:
+            issues.append("转写须使用音频输入和文本输出")
+    elif "embedding" in caps:
         if inputs != {"text"} or outputs != {"vector"}:
             issues.append("向量模型须设置文本输入和向量输出")
     elif "rerank" in caps:
@@ -254,7 +260,12 @@ def checks(desk: ProductDesk, model: str, spec: ProductSpec) -> list[str]:
                 caps = set(spec.listing.capabilities)
                 if (item.mode != "chat" and caps != {item.mode}) or (
                     item.mode == "chat"
-                    and ("chat" not in caps or caps.intersection({"embedding", "rerank"}))
+                    and (
+                        "chat" not in caps
+                        or caps.intersection(
+                            {"embedding", "rerank", "image_generation", "audio_transcription"}
+                        )
+                    )
                 ):
                     issues.append(f"{item.channel} 声明能力与协议不一致")
                 if item.limits and (spec.listing.context_tokens or 0) > item.limits:

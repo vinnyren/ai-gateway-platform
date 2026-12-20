@@ -125,6 +125,10 @@ class CostFilter:
         tags = policy.get("tags", []) if isinstance(policy, dict) else []
         if not isinstance(tags, list) or not all(isinstance(t, str) for t in tags):
             raise _reject(403, "invalid_routing_tags", "请联系管理员核对令牌标签")
+        from gateway_ext.media_meter import units
+
+        if quantity := units(data):
+            return cls(plan, quantity, 0, tags=frozenset(tags))
         return cls(
             plan, inputs, outputs * (count if type(count) is int else 1), tags=frozenset(tags)
         )

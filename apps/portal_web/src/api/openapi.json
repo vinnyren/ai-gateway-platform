@@ -32,7 +32,9 @@
                 "responses",
                 "embedding",
                 "rerank",
-                "text"
+                "text",
+                "image_generation",
+                "audio_transcription"
               ],
               "type": "string"
             },
@@ -1368,7 +1370,9 @@
           "unit": {
             "enum": [
               "tokens",
-              "request"
+              "request",
+              "image",
+              "second"
             ],
             "title": "Unit",
             "type": "string"
@@ -7436,7 +7440,9 @@
               "messages",
               "responses",
               "embeddings",
-              "rerank"
+              "rerank",
+              "images/generations",
+              "audio/transcriptions"
             ],
             "title": "Endpoint",
             "type": "string"
@@ -13726,7 +13732,9 @@
           "large_chat",
           "small_chat",
           "embedding",
-          "rerank"
+          "rerank",
+          "image_generation",
+          "transcription"
         ],
         "title": "ModelKind",
         "type": "string"
@@ -13743,7 +13751,9 @@
                 "json",
                 "embedding",
                 "audio",
-                "rerank"
+                "rerank",
+                "image_generation",
+                "audio_transcription"
               ],
               "type": "string"
             },
@@ -17867,7 +17877,8 @@
                 "text",
                 "audio",
                 "vector",
-                "scores"
+                "scores",
+                "image"
               ],
               "type": "string"
             },
@@ -24356,6 +24367,11 @@
           "mean_ms": {
             "title": "Mean Ms",
             "type": "number"
+          },
+          "media_quantity": {
+            "default": 0,
+            "title": "Media Quantity",
+            "type": "integer"
           },
           "overhead_p99_ms": {
             "anyOf": [

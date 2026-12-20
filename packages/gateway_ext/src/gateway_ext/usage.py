@@ -11,6 +11,7 @@ StandardLoggingPayload（kwargs["standard_logging_object"]）。字段来源由 
 from datetime import UTC, datetime
 from typing import Any
 
+from gateway_ext import media_meter
 from gateway_ext.billing import billing_stash
 from gw_contracts.events import (
     CUSTOMER_ORG_FIELD,
@@ -44,7 +45,7 @@ def _timestamp(value: object) -> float | None:
     return None
 
 
-def build_usage_event(kwargs: dict[str, Any]) -> UsageEvent | None:
+def build_usage_event(kwargs: dict[str, Any], response: Any = None) -> UsageEvent | None:
     """返回结算事件；非门户签发的 key 或不可计量的调用返回 None。"""
     payload = kwargs.get("standard_logging_object")
     if not isinstance(payload, dict):
@@ -67,6 +68,13 @@ def build_usage_event(kwargs: dict[str, Any]) -> UsageEvent | None:
             + tokens.cache_read_tokens
             + tokens.cache_write_tokens
         )
+    if mode := media_meter.MODES.get(str(payload.get("call_type"))):
+        quantity = media_meter.units(kwargs.get("litellm_params") or {})
+        if not succeeded or not quantity:
+            return None
+        if mode == "image_generation":
+            quantity = media_meter.image_count(response, quantity)
+        tokens = UsageTokens(input_tokens=quantity)
     if not is_metered_call(tokens, payload.get("call_type"), succeeded=succeeded):
         return None
 

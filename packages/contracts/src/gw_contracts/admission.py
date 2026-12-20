@@ -26,7 +26,14 @@ class ProjectLimit(BaseModel):
 class EndpointVersion(BaseModel):
     model_config = ConfigDict(extra="forbid")
     endpoint: Literal[
-        "chat/completions", "completions", "messages", "responses", "embeddings", "rerank"
+        "chat/completions",
+        "completions",
+        "messages",
+        "responses",
+        "embeddings",
+        "rerank",
+        "images/generations",
+        "audio/transcriptions",
     ]
     v2: Literal["off", "pilot", "all"] = "off"
     tenants: list[UUID] = Field(default_factory=list, max_length=256)

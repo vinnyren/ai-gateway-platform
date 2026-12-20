@@ -76,7 +76,7 @@ class BindIn(Allocation):
     channel_id: uuid.UUID
     pool_id: uuid.UUID
     contract: Name
-    unit: Literal["tokens", "request"]
+    unit: Literal["tokens", "request", "image", "second"]
 
 
 class TrialIn(ReleaseInput):
@@ -397,6 +397,9 @@ async def bind(
         raise HTTPException(422, "向量试跑需要固定维度")
     if c.model_kind.mode == "rerank" and ((c.max_documents or 0) < 2 or body.unit != "request"):
         raise HTTPException(422, "重排需要按次计费，文档数上限至少为 2")
+    required = {"image_generation": "image", "audio_transcription": "second"}.get(c.model_kind.mode)
+    if (required and body.unit != required) or (not required and body.unit in ("image", "second")):
+        raise HTTPException(422, "渠道计价单位与模型协议不匹配")
     contract = await session.get(ReleaseContract, body.contract)
     spec = ContractOut(
         name=body.contract,
