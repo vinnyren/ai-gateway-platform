@@ -21522,9 +21522,21 @@
             "title": "Alias",
             "type": "string"
           },
+          "emergency_suffix": {
+            "anyOf": [
+              {
+                "pattern": "^[a-f0-9]{4}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Emergency Suffix"
+          },
           "hours": {
             "maximum": 168.0,
-            "minimum": 1.0,
+            "minimum": 0.0,
             "title": "Hours",
             "type": "integer"
           }

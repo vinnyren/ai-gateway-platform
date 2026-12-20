@@ -85,3 +85,29 @@ async def test_temporary_key(client: httpx.AsyncClient, idp: FakeIdP, litellm: F
         await client.post(f"/api/v1/tokens/{r.json()['id']}/revoke", headers=h)
     ).status_code == 200
     assert not litellm.keys
+
+
+async def test_no_grace_replacement(
+    client: httpx.AsyncClient, idp: FakeIdP, litellm: FakeLiteLLM
+) -> None:
+    dept, _, _ = await _setup_dept(client, idp)
+    h = idp.headers("alice")
+    key = (
+        await client.post(
+            f"/api/v1/departments/{dept}/tokens",
+            headers=h,
+            json={"alias": "urgent", "models": ["m"]},
+        )
+    ).json()
+    uid = key["id"]
+    url = f"/api/v1/tokens/{uid}/rotate"
+    body = {"alias": "new", "hours": 0}
+    assert (await client.post(url, headers=h, json=body)).status_code == 422
+    assert len(litellm.keys) == 1
+    replacement = await client.post(url, headers=h, json={**body, "emergency_suffix": uid[-4:]})
+    assert replacement.status_code == 201 and replacement.headers["cache-control"] == "no-store"
+    assert len(litellm.keys) == 1
+    assert next(iter(litellm.keys.values()))["key_alias"] == replacement.json()["id"]
+    assert (
+        await client.post(url, headers=h, json={**body, "emergency_suffix": uid[-4:]})
+    ).status_code == 409

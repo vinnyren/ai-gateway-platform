@@ -122,7 +122,7 @@ async def issue(
         await audit.append(
             session,
             actor,
-            "token.rotate",
+            "token.rotate" if plan.seconds else "token.emergency_replace",
             "api_token",
             str(old.id),
             after={"replacement": str(locked.id), "cutoff": old.expires_at},

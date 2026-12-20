@@ -405,7 +405,8 @@ async def member_metrics(
 
 
 class RotateKey(BaseModel):
-    hours: int = Field(ge=1, le=168)
+    hours: int = Field(ge=0, le=168)
+    emergency_suffix: str | None = Field(default=None, pattern=r"^[a-f0-9]{4}$")
     alias: str = Field(min_length=1, max_length=100, pattern=r"\S")
 
 
@@ -483,6 +484,8 @@ async def rotate_token(
     fuse = (
         request.app.state.settings.customer_key_daily_fuse_micros if old.customer_org_id else None
     )
+    if not body.hours and body.emergency_suffix != str(token_id)[-4:]:
+        raise HTTPException(422, "请核对待吊销令牌编号后四位")
     plan = await rotation.prepare(admin, old, body.hours, fuse)
     candidate = ApiToken(
         id=uuid.uuid4(),

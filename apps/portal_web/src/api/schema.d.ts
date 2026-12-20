@@ -13116,6 +13116,8 @@ export interface components {
         RotateKey: {
             /** Alias */
             alias: string;
+            /** Emergency Suffix */
+            emergency_suffix?: string | null;
             /** Hours */
             hours: number;
         };

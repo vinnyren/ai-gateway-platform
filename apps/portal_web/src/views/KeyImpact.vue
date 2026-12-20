@@ -12,12 +12,12 @@ const confirm = ref('')
 const nextName = ref('')
 const hours = ref(24)
 const issued = ref('')
-async function rotate() {
+async function rotate(immediate=false) {
   const result = await unwrap(api.POST('/api/v1/tokens/{token_id}/rotate', {
-    params: params.value, body: { alias: nextName.value.trim(), hours: hours.value }
+    params: params.value, body: { alias: nextName.value.trim(), hours: immediate?0:hours.value, emergency_suffix:immediate?confirm.value:null }
   }))
   issued.value = result.key
-  emit('done')
+  if (!immediate) emit('done')
   await impact.refetch()
 }
 const params = computed(() => ({ path: { token_id: props.token.id } }))
@@ -43,7 +43,7 @@ async function revoke() {
 
 <template>
   <SButton size="sm" variant="ghost" @click="open = true">监测与应急</SButton>
-  <SDrawer v-model:open="open" @update:open="(v: boolean) => { if (!v) issued = '' }" :title="'监测与应急 · ' + token.alias" side="right" class="w-full sm:max-w-xl" :show-confirm="false">
+  <SDrawer v-model:open="open" @update:open="(v: boolean) => { if (!v && issued) {issued = ''; emit('done')} }" :title="'监测与应急 · ' + token.alias" side="right" class="w-full sm:max-w-xl" :show-confirm="false">
     <div class="flex flex-col gap-3 overflow-auto text-sm">
       <p class="font-mono text-xs text-muted-foreground">{{ token.id }}</p>
       <SAlert v-if="impact.isError.value" color="destructive" :description="errorText(impact.error.value)" />
@@ -74,15 +74,24 @@ async function revoke() {
         <div v-if="issued" class="flex flex-col gap-2 rounded border p-3">
           <strong>请立即保存新凭据，关闭后无法再次查看</strong>
           <code class="select-all break-all">{{ issued }}</code>
-          <SButton size="sm" @click="issued = ''">已安全保存</SButton>
+          <SButton size="sm" @click="issued = ''; emit('done')">已安全保存</SButton>
         </div>
         <ActionDialog v-if="token.status === 'active' && details.can_manage && !details.replacement_id && !token.temporary && (!token.project_id || token.employee_id)"
-          label="双钥轮换" confirm-text="签发替换令牌" :field="null" :action="rotate"
+          label="双钥轮换" confirm-text="签发替换令牌" :field="null" :action="()=>rotate()"
           :ready="!!nextName.trim() && nextName.trim() !== token.alias && Number.isInteger(hours) && hours >= 1 && hours <= 168"
           description="新令牌继承持有人、来源、模型、环境和原有效期。宽限期内新旧令牌可并行调用，限流分别计数。旧令牌在宽限期结束后失效。">
           <label>替换令牌名称<SInput v-model="nextName" :maxlength="100" /></label>
           <label>宽限期（1 至 168 小时）<input class="block rounded border bg-card p-2" v-model.number="hours" type="number" min="1" max="168" /></label>
           <p class="text-xs text-muted-foreground">原令牌必须在宽限期后仍然有效。存在独立消费上限、临时增额或无法安全复制的网关配置时，系统会拒绝轮换。已泄露的令牌请直接吊销。</p>
+        </ActionDialog>
+        <ActionDialog
+          v-if="token.status === 'active' && details.can_manage && !details.replacement_id && !token.temporary && (!token.project_id || token.employee_id)"
+          label="立即吊销并换发" color="destructive" confirm-text="无宽限换发" :field="null"
+          :ready="confirm===token.id.slice(-4) && !!nextName.trim() && nextName.trim()!==token.alias"
+          :action="()=>rotate(true)" @open="confirm=''; nextName=''"
+          description="网关核实旧令牌消失后才交付新令牌。独立消费限额或特殊策略无法复制时，请单独紧急吊销。">
+          <label>应急换发名称<SInput v-model="nextName" :maxlength="100" /></label>
+          <label>核对编号后四位 {{token.id.slice(-4)}}<SInput v-model="confirm" :maxlength="4" /></label>
         </ActionDialog>
         <ActionDialog
           v-if="token.status === 'active' && details.can_manage"
@@ -92,7 +101,7 @@ async function revoke() {
         >
           <label>输入令牌 ID 后四位 {{ token.id.slice(-4) }}<SInput v-model="confirm" :maxlength="4" /></label>
         </ActionDialog>
-        <SAlert v-if="token.status === 'revoked'" description="旧令牌已吊销。请签发新令牌并更新应用配置，排查泄露来源后再恢复调用。" />
+        <SAlert v-if="token.status === 'revoked'" description="旧令牌已吊销。请确认新令牌已安全保存并更新应用配置，排查泄露来源后再恢复调用。" />
       </template>
     </div>
   </SDrawer>

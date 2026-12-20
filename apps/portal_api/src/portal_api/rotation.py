@@ -108,6 +108,17 @@ async def cutoff(admin: LiteLLMAdmin, old: ApiToken, plan: Rotation) -> datetime
     now = datetime.now(UTC)
     if old.expires_at and old.expires_at <= now + timedelta(seconds=plan.seconds + 30):
         raise HTTPException(409, "原令牌剩余有效期不足")
+    if plan.seconds == 0:
+        assert old.litellm_key_hash
+        try:
+            await admin.delete_keys([old.litellm_key_hash])
+            if await admin.find_key_hash(str(old.id)) is not None:
+                raise HTTPException(502, "网关仍能读到旧令牌，请立即核查并手动吊销")
+        except LiteLLMAdminError as exc:
+            raise HTTPException(502, "无法确认吊销，请核对原令牌状态") from exc
+        old.status = TokenStatus.REVOKED
+        old.revoked_at = now
+        return now
     await remote_call(
         admin,
         "POST",
