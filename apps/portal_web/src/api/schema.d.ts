@@ -1181,6 +1181,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/customer-orgs/{org_id}/moderation-events/{event_id}/appeal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Appeal */
+        post: operations["appeal_api_v1_customer_orgs__org_id__moderation_events__event_id__appeal_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/customer-orgs/{org_id}/notification-settings": {
         parameters: {
             query?: never;
@@ -3970,6 +3987,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/operations/duty/receipts/{receipt_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry Mail
+         * @description 人工补发仅适用于仍在班的失败或跳过记录。保留累计尝试次数。
+         */
+        post: operations["retry_mail_api_v1_operations_duty_receipts__receipt_id__retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/operations/duty/shifts": {
         parameters: {
             query?: never;
@@ -6176,10 +6213,20 @@ export interface components {
             at: string;
             /** Email */
             email: string | null;
+            /** Email Attempts */
+            email_attempts: number | null;
+            /** Email Retry */
+            email_retry: string | null;
+            /** Http Status */
+            http_status: number | null;
+            /** Period */
+            period: string | null;
             /** Title */
             title: string;
             /** Webhook */
             webhook: string | null;
+            /** Webhook Attempts */
+            webhook_attempts: number;
         };
         /** BindIn */
         BindIn: {
@@ -7974,6 +8021,8 @@ export interface components {
              * Format: date-time
              */
             last_seen: string;
+            /** Mfa */
+            mfa: boolean | null;
             /** Peer */
             peer: string;
             /** Stable */
@@ -8083,6 +8132,8 @@ export interface components {
              * Format: uuid
              */
             department_id: string;
+            /** Directory Id */
+            directory_id?: string | null;
             /** Displayname */
             displayName: string;
             /** Expected */
@@ -8176,6 +8227,8 @@ export interface components {
         };
         /** DutyBoard */
         DutyBoard: {
+            /** Mail Names */
+            mail_names: string[];
             /** Receipts */
             receipts: components["schemas"]["DutyReceipt"][];
             /** Shifts */
@@ -8197,6 +8250,11 @@ export interface components {
             /** Primary Name */
             primary_name: string;
             /**
+             * Send Mail
+             * @default false
+             */
+            send_mail: boolean;
+            /**
              * Starts At
              * Format: date-time
              */
@@ -8204,6 +8262,8 @@ export interface components {
         };
         /** DutyReceipt */
         DutyReceipt: {
+            /** Attempts */
+            attempts: number;
             /** Confirmed At */
             confirmed_at: string | null;
             /** Confirmed By */
@@ -8216,8 +8276,14 @@ export interface components {
             label: string;
             /** Level */
             level: string;
+            /** Mail Error */
+            mail_error: string | null;
+            /** Mail Status */
+            mail_status: string | null;
             /** Medium */
             medium: string;
+            /** Next Attempt At */
+            next_attempt_at: string | null;
             /**
              * Received At
              * Format: date-time
@@ -8225,6 +8291,10 @@ export interface components {
             received_at: string;
             /** Recipient */
             recipient: string;
+            /** Sent At */
+            sent_at: string | null;
+            /** Shift Id */
+            shift_id: number | null;
             /** Source */
             source: string;
             /** Summary */
@@ -8245,6 +8315,11 @@ export interface components {
             media: ("邮件" | "IM" | "电话" | "Webhook")[];
             /** Primary Name */
             primary_name: string;
+            /**
+             * Send Mail
+             * @default false
+             */
+            send_mail: boolean;
             /**
              * Starts At
              * Format: date-time
@@ -11200,6 +11275,7 @@ export interface components {
         };
         /** ModerationEventOut */
         ModerationEventOut: {
+            appeal?: components["schemas"]["ApprovalStatus"] | null;
             /** Call Id */
             call_id: string;
             /**
@@ -11365,6 +11441,12 @@ export interface components {
             created_at: string;
             /** Email */
             email: string | null;
+            /** Email Attempts */
+            email_attempts: number | null;
+            /** Email Retry */
+            email_retry: string | null;
+            /** Http Status */
+            http_status: number | null;
             /**
              * Id
              * Format: uuid
@@ -11378,10 +11460,18 @@ export interface components {
             readers: number;
             /** Sms */
             sms: string | null;
+            /** Sms Attempts */
+            sms_attempts: number | null;
+            /** Sms Retry */
+            sms_retry: string | null;
             /** Title */
             title: string;
             /** Token Id */
             token_id: string | null;
+            /** Webhook */
+            webhook: string | null;
+            /** Webhook Attempts */
+            webhook_attempts: number | null;
         };
         /** NotificationOut */
         NotificationOut: {
@@ -13807,6 +13897,14 @@ export interface components {
              * @default 7
              */
             days: number;
+            /**
+             * External Media
+             * @default [
+             *       "邮件",
+             *       "短信"
+             *     ]
+             */
+            external_media: ("邮件" | "短信" | "Webhook")[];
             /** Media */
             media?: ("邮件" | "短信" | "Webhook")[];
             /**
@@ -14050,6 +14148,7 @@ export interface components {
             rejected: number | null;
             /** Revision */
             revision: number;
+            semantic_metrics: components["schemas"]["SemanticMetrics"] | null;
             /** Semantic Opt Ins */
             semantic_opt_ins: number | null;
             /** Spend */
@@ -14471,6 +14570,8 @@ export interface components {
             labels: string[];
             /** Masked */
             masked: string;
+            /** Review Ms */
+            review_ms: number | null;
         };
         /** ScreeningRelease */
         ScreeningRelease: {
@@ -14520,6 +14621,17 @@ export interface components {
             reasoning: number | null;
             /** Tiers */
             tiers: components["schemas"]["PriceTierOut"][];
+        };
+        /** SemanticMetrics */
+        SemanticMetrics: {
+            /** Hits */
+            hits: number;
+            /** Queries */
+            queries: number;
+            /** Timed Out */
+            timed_out: number;
+            /** Waited */
+            waited: number;
         };
         /** ServiceStatus */
         ServiceStatus: {
@@ -18277,6 +18389,36 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ModerationEventOut"][];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    appeal_api_v1_customer_orgs__org_id__moderation_events__event_id__appeal_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+                event_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -24095,6 +24237,41 @@ export interface operations {
         };
     };
     confirm_api_v1_operations_duty_receipts__receipt_id__confirm_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                receipt_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DutyAction"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": number;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retry_mail_api_v1_operations_duty_receipts__receipt_id__retry_post: {
         parameters: {
             query?: never;
             header?: never;

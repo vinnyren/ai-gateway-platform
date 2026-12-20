@@ -712,6 +712,10 @@ async def main() -> int:
                 # 原 lifespan 建好数据库连接与支付渠道后，种子数据再走真实接口；完成前不接受请求
                 async with wrapped(app) as state:
                     await seed(app, idp)
+                    if os.getenv("E2E_PLAN_TRACES") == "1":
+                        from plan_meter import import_spans
+
+                        await import_spans(app, idp, base_url)
                     async with app.state.sessionmaker.begin() as session:
                         # 预置的是既有商品。后续新建的价格或展示资料仍须走正式发布流程。
                         await session.execute(

@@ -1722,6 +1722,51 @@
             ],
             "title": "Email"
           },
+          "email_attempts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email Attempts"
+          },
+          "email_retry": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email Retry"
+          },
+          "http_status": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Http Status"
+          },
+          "period": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -1736,13 +1781,22 @@
               }
             ],
             "title": "Webhook"
+          },
+          "webhook_attempts": {
+            "title": "Webhook Attempts",
+            "type": "integer"
           }
         },
         "required": [
           "title",
           "at",
           "email",
-          "webhook"
+          "webhook",
+          "period",
+          "email_attempts",
+          "email_retry",
+          "webhook_attempts",
+          "http_status"
         ],
         "title": "BillingDelivery",
         "type": "object"
@@ -7232,6 +7286,17 @@
             "title": "Last Seen",
             "type": "string"
           },
+          "mfa": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mfa"
+          },
           "peer": {
             "title": "Peer",
             "type": "string"
@@ -7246,6 +7311,7 @@
           }
         },
         "required": [
+          "mfa",
           "id",
           "current",
           "stable",
@@ -7490,6 +7556,18 @@
             "title": "Department Id",
             "type": "string"
           },
+          "directory_id": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_@-][A-Za-z0-9_.@-]{0,254}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Directory Id"
+          },
           "displayName": {
             "maxLength": 100,
             "minLength": 1,
@@ -7733,6 +7811,13 @@
       },
       "DutyBoard": {
         "properties": {
+          "mail_names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Mail Names",
+            "type": "array"
+          },
           "receipts": {
             "items": {
               "$ref": "#/components/schemas/DutyReceipt"
@@ -7749,6 +7834,7 @@
           }
         },
         "required": [
+          "mail_names",
           "shifts",
           "receipts"
         ],
@@ -7796,6 +7882,11 @@
             "title": "Primary Name",
             "type": "string"
           },
+          "send_mail": {
+            "default": false,
+            "title": "Send Mail",
+            "type": "boolean"
+          },
           "starts_at": {
             "format": "date-time",
             "title": "Starts At",
@@ -7815,6 +7906,10 @@
       },
       "DutyReceipt": {
         "properties": {
+          "attempts": {
+            "title": "Attempts",
+            "type": "integer"
+          },
           "confirmed_at": {
             "anyOf": [
               {
@@ -7854,9 +7949,43 @@
             "title": "Level",
             "type": "string"
           },
+          "mail_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mail Error"
+          },
+          "mail_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mail Status"
+          },
           "medium": {
             "title": "Medium",
             "type": "string"
+          },
+          "next_attempt_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Attempt At"
           },
           "received_at": {
             "format": "date-time",
@@ -7866,6 +7995,29 @@
           "recipient": {
             "title": "Recipient",
             "type": "string"
+          },
+          "sent_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sent At"
+          },
+          "shift_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shift Id"
           },
           "source": {
             "title": "Source",
@@ -7878,6 +8030,7 @@
         },
         "required": [
           "id",
+          "shift_id",
           "label",
           "source",
           "event_key",
@@ -7887,7 +8040,12 @@
           "recipient",
           "received_at",
           "confirmed_by",
-          "confirmed_at"
+          "confirmed_at",
+          "mail_status",
+          "mail_error",
+          "attempts",
+          "next_attempt_at",
+          "sent_at"
         ],
         "title": "DutyReceipt",
         "type": "object"
@@ -7929,6 +8087,11 @@
             "minLength": 1,
             "title": "Primary Name",
             "type": "string"
+          },
+          "send_mail": {
+            "default": false,
+            "title": "Send Mail",
+            "type": "boolean"
           },
           "starts_at": {
             "format": "date-time",
@@ -15695,6 +15858,16 @@
       },
       "ModerationEventOut": {
         "properties": {
+          "appeal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ApprovalStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "call_id": {
             "title": "Call Id",
             "type": "string"
@@ -16218,6 +16391,40 @@
             ],
             "title": "Email"
           },
+          "email_attempts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email Attempts"
+          },
+          "email_retry": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email Retry"
+          },
+          "http_status": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Http Status"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -16257,6 +16464,29 @@
             ],
             "title": "Sms"
           },
+          "sms_attempts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sms Attempts"
+          },
+          "sms_retry": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sms Retry"
+          },
           "title": {
             "title": "Title",
             "type": "string"
@@ -16272,6 +16502,28 @@
               }
             ],
             "title": "Token Id"
+          },
+          "webhook": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Webhook"
+          },
+          "webhook_attempts": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Webhook Attempts"
           }
         },
         "required": [
@@ -16281,6 +16533,13 @@
           "local_media",
           "email",
           "sms",
+          "email_attempts",
+          "sms_attempts",
+          "email_retry",
+          "sms_retry",
+          "webhook",
+          "webhook_attempts",
+          "http_status",
           "readers",
           "audience",
           "token_id",
@@ -22689,6 +22948,23 @@
             "title": "Days",
             "type": "integer"
           },
+          "external_media": {
+            "default": [
+              "邮件",
+              "短信"
+            ],
+            "items": {
+              "enum": [
+                "邮件",
+                "短信",
+                "Webhook"
+              ],
+              "type": "string"
+            },
+            "maxItems": 3,
+            "title": "External Media",
+            "type": "array"
+          },
           "media": {
             "items": {
               "enum": [
@@ -23466,6 +23742,16 @@
             "title": "Revision",
             "type": "integer"
           },
+          "semantic_metrics": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SemanticMetrics"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "semantic_opt_ins": {
             "anyOf": [
               {
@@ -23521,6 +23807,7 @@
           }
         },
         "required": [
+          "semantic_metrics",
           "harness",
           "affinity_shared",
           "affinity_ttl",
@@ -24691,9 +24978,21 @@
           "masked": {
             "title": "Masked",
             "type": "string"
+          },
+          "review_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Ms"
           }
         },
         "required": [
+          "review_ms",
           "labels",
           "masked",
           "historical_matches",
@@ -24862,6 +25161,38 @@
           "per_request"
         ],
         "title": "SellPriceOut",
+        "type": "object"
+      },
+      "SemanticMetrics": {
+        "properties": {
+          "hits": {
+            "minimum": 0.0,
+            "title": "Hits",
+            "type": "integer"
+          },
+          "queries": {
+            "minimum": 0.0,
+            "title": "Queries",
+            "type": "integer"
+          },
+          "timed_out": {
+            "minimum": 0.0,
+            "title": "Timed Out",
+            "type": "integer"
+          },
+          "waited": {
+            "minimum": 0.0,
+            "title": "Waited",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "queries",
+          "hits",
+          "waited",
+          "timed_out"
+        ],
+        "title": "SemanticMetrics",
         "type": "object"
       },
       "ServiceStatus": {
@@ -32207,6 +32538,51 @@
           }
         },
         "summary": "List Org Events",
+        "tags": [
+          "moderation"
+        ]
+      }
+    },
+    "/api/v1/customer-orgs/{org_id}/moderation-events/{event_id}/appeal": {
+      "post": {
+        "operationId": "appeal_api_v1_customer_orgs__org_id__moderation_events__event_id__appeal_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "title": "Event Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Appeal",
         "tags": [
           "moderation"
         ]
@@ -40709,6 +41085,57 @@
           }
         },
         "summary": "Confirm"
+      }
+    },
+    "/api/v1/operations/duty/receipts/{receipt_id}/retry": {
+      "post": {
+        "description": "人工补发仅适用于仍在班的失败或跳过记录。保留累计尝试次数。",
+        "operationId": "retry_mail_api_v1_operations_duty_receipts__receipt_id__retry_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "receipt_id",
+            "required": true,
+            "schema": {
+              "title": "Receipt Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DutyAction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Retry Mail Api V1 Operations Duty Receipts  Receipt Id  Retry Post",
+                  "type": "integer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Retry Mail"
       }
     },
     "/api/v1/operations/duty/shifts": {

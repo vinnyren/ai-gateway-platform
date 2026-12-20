@@ -7,6 +7,7 @@ import secrets
 import time
 import uuid
 from pathlib import Path
+from typing import Any
 
 import httpx
 import uvicorn
@@ -69,10 +70,10 @@ def federate(http: httpx.Client) -> str:
         .json()
     )
     assert frank["federationLink"] == provider
-    return frank["id"]
+    return str(frank["id"])
 
 
-def provision(url: str, realm: dict, people: dict, secret: str) -> None:
+def provision(url: str, realm: dict[str, Any], people: dict[str, Any], secret: str) -> None:
     name = realm["realm"]
     with httpx.Client(base_url=url, timeout=30) as http:
         for _ in range(120):
@@ -137,8 +138,8 @@ def provision(url: str, realm: dict, people: dict, secret: str) -> None:
         print("已导入", url, name, flush=True)
 
 
-def setup() -> dict:
-    def users(*names: str) -> dict:
+def setup() -> dict[str, Any]:
+    def users(*names: str) -> dict[str, Any]:
         return {
             n: {
                 "password": secrets.token_urlsafe(20),
@@ -148,7 +149,7 @@ def setup() -> dict:
             for n in names
         }
 
-    def templates() -> list:
+    def templates() -> list[dict[str, Any]]:
         return [
             d["spec"]["realm"]
             for d in yaml.safe_load_all((LAB / "realm.yaml").read_text())
@@ -166,7 +167,7 @@ def setup() -> dict:
     return {"staff": staff, "customer": retail, "recovery": fallback, "secret": secret}
 
 
-async def serve(profiles: dict) -> None:
+async def serve(profiles: dict[str, Any]) -> None:
     staff = MAIN + "/realms/staff"
     customer = MAIN + "/realms/customer"
     recovery = BACKUP + "/realms/staff"

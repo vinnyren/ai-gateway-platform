@@ -74,7 +74,7 @@ async def dispatch(
             return False
         task = next(e for e in state.history if e.id == job)
         dataset, items = await editor.snapshot(session, key, at.strftime("%Y-%m"))
-        payload = {
+        payload: dict[str, Any] = {
             "request_id": job,
             "channel_id": str(key),
             "model": task.model,

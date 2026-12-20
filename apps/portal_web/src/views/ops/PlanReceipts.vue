@@ -5,8 +5,10 @@ import { api, unwrap, type Schemas } from '../../api/client'
 import { formatTime } from '../../format'
 import { parseAmount } from '../../staff/money'
 import { plans } from './probe'
+import { useStaff } from '../../staff/perms'
 
 const route = useRoute()
+const { can } = useStaff()
 const region = ref<HTMLElement>()
 const rows = ref<Schemas['Receipt'][]>([])
 const input = ref('1')
@@ -59,7 +61,7 @@ void refresh()
       </div>
       <span>仅内部实验</span>
     </div>
-    <p>按需筛选模型与任务。填写每百万 Token 单价后重新试算，每次请求向上取整到微元。示例价格仅用于核算，不扣款，不代表供应商报价。查看追踪需有观测权限且记录仍在留存期内。</p>
+    <p>按需筛选模型与任务。填写每百万 Token 单价后重新试算，每次请求向上取整到微元。示例价格仅用于核算，不扣款，不代表供应商报价。演示追踪按网关实测时间重建，费用固定用示例价，修改试算单价不会改写历史记录。</p>
     <form @submit.prevent="refresh">
       <label>实验模型<select v-model="selected"><option value="">全部模型</option>
         <option v-for="p in plans" :key="p.name" :value="p.name">{{p.title}}</option></select></label>
@@ -88,7 +90,7 @@ void refresh()
               <td>{{r.usage.prompt_tokens}} / {{r.usage.completion_tokens}}</td>
               <td>{{r.duration_ms}} / {{r.supplier_ms}}</td><td>{{r.first_ms??'—'}}</td>
               <td>{{money(r.amount_micros)}}</td>
-              <td><RouterLink :to="{path:'/admin/lens',query:{trace:r.trace_id}}">查看追踪</RouterLink></td>
+              <td><RouterLink v-if="can('observability:read')" :to="{path:'/admin/lens',query:{trace:r.trace_id}}">查看追踪</RouterLink><span v-else>无观测权限</span></td>
             </tr>
           </tbody>
         </table>

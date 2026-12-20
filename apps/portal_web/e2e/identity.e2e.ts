@@ -99,3 +99,35 @@ test('测试分组的临时凭证须限定模型', async ({ page, request }) => 
   await close(issued)
   await expect(row(page, alias)).toContainText('测试 docs · 临时')
 })
+
+test('首次绑定后重新验证登录，回到员工页并清空目录锁定资料', async ({page}) => {
+  const path = '/admin/employees'
+  // 只模拟首次注册的待验证响应。独立 Keycloak 环境的真实绑定见 iam21.mjs。
+  await page.route('**/api/v1/me/sessions', route => route.fulfill({
+    status:403, json:{detail:'员工登录需要多因素认证。首次绑定动态码后，请点击顶部的重新验证登录。'}
+  }))
+  page.on('pageerror', error => expect.soft(error).toBeUndefined())
+  const enter = async () => {
+    await page.getByLabel('用户名').fill('admin')
+    await button(page,'登录').click()
+    await expect(page).toHaveURL(path)
+  }
+  await page.goto(path)
+  await button(page,'员工登录').click()
+  await enter()
+  await button(page,'重新验证登录').click({timeout:8000})
+  await page.unroute('**/api/v1/me/sessions')
+  await expect(page).toHaveURL(/prompt=login/)
+  await enter()
+  await page.getByText('目录增量同步',{exact:true}).click()
+  const form=page.locator('details').filter({hasText:'目录增量同步'})
+  await form.getByLabel('目录用户标识').fill(runId())
+  await button(form,'读取目录资料').click()
+  await expect(form.getByLabel('账号 ID')).not.toBeEditable()
+  await button(form,'清空并转为手工补录').click()
+  await expect(form.getByLabel('账号 ID')).toBeEditable()
+  for(const field of ['目录用户标识','账号 ID','员工姓名']){
+    await expect(form.getByLabel(field)).toHaveValue('')
+  }
+  await expect(button(page,'重新验证登录')).toHaveCount(0)
+})

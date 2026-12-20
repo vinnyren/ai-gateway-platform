@@ -203,7 +203,7 @@ test('客户从注册到调用计费的完整旅程', async ({ page, browser, re
   await expect(item).toContainText('组织已被冻结')
   await expect(item).toContainText('未读')
   await expect(page.getByRole('list', { name: '通知列表' })).toContainText('充值 ¥100.00 已到账')
-  await expect(page.getByText(`支持邮件的通知会投递到 customer-${RUN}@e2e.invalid。`)).toBeVisible()
+  await expect(page.getByText(`启用邮件投递的通知会发给 customer-${RUN}@e2e.invalid。`)).toBeVisible()
   await page.getByRole('button', { name: '全部标为已读' }).click()
   await expect(item).not.toContainText('未读')
   await expect(page.getByLabel('2 条未读')).toBeHidden()

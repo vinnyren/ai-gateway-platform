@@ -177,7 +177,7 @@ const stage = (action: Action) => perform(() => unwrap(api.POST('/api/v1/model-r
         <p class="text-xs text-muted-foreground">已开启准入门禁时，先试跑当前版本交独立管理员复核。切换版本前，请用同一连接、模型和契约建立独立渠道并通过候选版本准入。</p>
         <div v-if="binding.trial" class="rounded border p-2 text-xs">
           <strong>{{ binding.candidate }} · {{ binding.trial.ok ? '通过' : '失败' }}</strong> · {{ binding.trial.summary }}
-          <p>{{ formatTime(binding.trial.checked_at) }} · {{ binding.trial.duration_ms }} ms · 价目 v{{ binding.price_version }} · 样本预估 {{ binding.trial.estimated_micros == null ? '不可用' : binding.trial.estimated_micros + ' 微元' }}</p>
+          <p>{{ formatTime(binding.trial.checked_at) }} · {{ binding.trial.duration_ms }} ms · 价目 v{{ binding.price_version }} · 样本预估（优先标准售价，无售价时按渠道成本） {{ binding.trial.estimated_micros == null ? '不可用' : binding.trial.estimated_micros + ' 微元' }}</p>
         </div>
         <div v-if="!staged && candidate.trim() !== channel.upstream_model" class="flex items-end gap-2">
           <label class="min-w-0 grow">测试部门或客户组织 ID<SInput v-model="group" /></label>

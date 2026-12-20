@@ -63,8 +63,13 @@ function openEvidence(trace_id:string,span_id=''){
 watch(()=>[read.value,route.query.trace,route.query.span] as const,([ok,trace,span])=>{
   if(!ok) return
   void run(async()=>{
-    await load()
-    if(typeof trace==='string') await inspect(trace,typeof span==='string'?span:'')
+    if (typeof trace==='string' && /^[a-f0-9]{32}$/.test(trace)) {
+      filter.value={...defaults(),q:trace}
+      await inspect(trace,typeof span==='string'?span:'')
+      await load({...filter.value})
+    } else {
+      await load()
+    }
   })
 },{immediate:true})
 function flag(){

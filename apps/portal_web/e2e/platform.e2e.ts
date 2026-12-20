@@ -105,7 +105,7 @@ test('实验渠道仅导入本机报告，实际型号不同不得显示通过�
     mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify(example))
   })
-  await expect(row(page, 'deepseek-v4-1-flash-1214')).toContainText('版本不符')
+  await expect(row(page.getByRole('table').filter({hasText:'Flash 1017（历史）'}), 'deepseek-v4-1-flash-1214')).toContainText('版本不符')
   await expect(page.getByText(/Flash 1017（历史）/)).toBeVisible()
   await input.setInputFiles({
     name: 'new.jsonl',

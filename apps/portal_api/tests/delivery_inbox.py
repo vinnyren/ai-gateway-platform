@@ -28,7 +28,7 @@ from cryptography.x509.oid import NameOID
 HOST = "127.0.0.1"
 
 
-def tls_pair(directory: Path) -> tuple[ssl.SSLContext, ssl.SSLContext]:
+def tls_pair(directory: Path, ca: Path | None = None) -> tuple[ssl.SSLContext, ssl.SSLContext]:
     key = ec.generate_private_key(ec.SECP256R1())
     name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, HOST)])
     now = datetime.now(UTC)
@@ -46,6 +46,8 @@ def tls_pair(directory: Path) -> tuple[ssl.SSLContext, ssl.SSLContext]:
         .sign(key, hashes.SHA256())
     )
     pem = serialization.Encoding.PEM
+    if ca is not None:
+        ca.write_bytes(cert.public_bytes(pem))
     chain = directory / "inbox.pem"
     chain.write_bytes(
         cert.public_bytes(pem)
