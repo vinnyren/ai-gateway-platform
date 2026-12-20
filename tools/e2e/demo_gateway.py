@@ -2,6 +2,7 @@
 
 import hashlib
 import os
+import re
 import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -30,7 +31,34 @@ ENDPOINTS = {
     "images/generations",
     "audio/transcriptions",
 }
+ATTRIBUTION = {
+    f"x-{brand}-customer-{field}"
+    for brand in ("litellm", "shuheng")
+    for field in ("org-alias", "member-id", "team-id")
+}
+BATCH = "shuheng/batches"
+UUID_PATH = r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}"
+BATCH_ITEM = re.compile(rf"{BATCH}/{UUID_PATH}(?:/results)?")
+BATCH_SUBMIT = re.compile(rf"{BATCH}/files/{UUID_PATH}/submit")
+BATCH_CANCEL = re.compile(rf"{BATCH}/{UUID_PATH}/cancel")
+AGENT = re.compile(r"shuheng/a2a/[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,127}/message/send")
+
+
+def permitted(method: str, operation: str, v1: bool) -> bool:
+    if operation in ENDPOINTS:
+        return method == ("GET" if operation == "models" else "POST")
+    if not v1 or any(part in ("", ".", "..") for part in operation.split("/")):
+        return False
+    if method == "GET":
+        return BATCH_ITEM.fullmatch(operation) is not None
+    return method == "POST" and (
+        operation in {BATCH, BATCH + "/files", "shuheng/agent", "shuheng/mcp"}
+        or any(p.fullmatch(operation) for p in (BATCH_SUBMIT, BATCH_CANCEL, AGENT))
+    )
+
+
 FORWARD = {
+    *ATTRIBUTION,
     "authorization",
     "content-type",
     "anthropic-version",
@@ -41,6 +69,13 @@ FORWARD = {
     "x-api-key",
 }
 RETURN = {
+    "x-shuheng-api-version",
+    "x-shuheng-cache",
+    "x-shuheng-fallback",
+    "x-shuheng-usage-unit",
+    "x-shuheng-usage-quantity",
+    "x-shuheng-harness",
+    "x-shuheng-attempts",
     "content-type",
     "retry-after",
     "x-request-id",
@@ -131,7 +166,7 @@ async def connected(app: FastAPI) -> AsyncIterator[None]:
 
 def mount(app: FastAPI) -> None:
     async def forward(request: Request, operation: str) -> Response:
-        if operation not in ENDPOINTS or (request.method == "GET") != (operation == "models"):
+        if not permitted(request.method, operation, request.url.path.startswith("/v1/")):
             return Response(status_code=404)
         settings = request.app.state.settings
         master = settings.litellm_master_key.get_secret_value()
@@ -142,12 +177,23 @@ def mount(app: FastAPI) -> None:
                 for value in values
             ):
                 return Response(status_code=403)
+        if any(len(request.headers.getlist(name)) > 1 for name in ATTRIBUTION):
+            return Response(status_code=400)
+        params = {}
+        if operation == BATCH or BATCH_SUBMIT.fullmatch(operation):
+            for name in ("model", "max_tokens"):
+                supplied = request.query_params.getlist(name)
+                if len(supplied) > 1:
+                    return Response(status_code=400)
+                if supplied:
+                    params[name] = supplied[0]
         headers = {k: v for k, v in request.headers.items() if k in FORWARD}
         # No redirect following, cookie jar, master key fallback or caller-supplied destination.
         client: httpx.AsyncClient = request.app.state.inference_client
         upstream = httpx.Request(
             request.method,
-            client.base_url.join(request.url.path),
+            client.base_url.copy_with(path=request.url.path),
+            params=params or None,
             headers=headers,
             content=request.stream() if request.method == "POST" else None,
         )

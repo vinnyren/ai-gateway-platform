@@ -163,3 +163,40 @@ async def test_background_upload_run_once_and_retrieve_after_disconnect() -> Non
     finally:
         release.set()
         await cache.aclose()
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("POST", "batches/files"),
+        ("POST", "batches/files/id/submit"),
+        ("GET", "batches/id/results"),
+        ("POST", "batches"),
+        ("GET", "batches/id"),
+        ("POST", "batches/id/cancel"),
+        ("POST", "agent"),
+        ("POST", "mcp"),
+        ("POST", "a2a/chat/message/send"),
+    ],
+)
+async def test_customer_tools_require_one_direct_non_master_token(
+    method: str, path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from gateway_ext.launch import install_inference_tools
+
+    app = FastAPI()
+    install_inference_tools(app)
+    monkeypatch.setenv("LITELLM_MASTER_KEY", "sk-installation")
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://gateway"
+    ) as client:
+        url = "/v1/shuheng/" + path
+        token = ("authorization", "Bearer sk-client")
+        for headers, status in [
+            ([], 401),
+            ([token, token], 401),
+            ([token, ("x-api-key", "sk-other")], 401),
+            ([("authorization", "Bearer sk-installation")], 403),
+        ]:
+            response = await client.request(method, url, headers=headers, json={})
+            assert response.status_code == status

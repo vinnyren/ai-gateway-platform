@@ -1,6 +1,7 @@
 """派生镜像入口。执行许可守卫，在官方 CLI 启动 ASGI 服务前装配客户身份校验。"""
 
 import asyncio
+import hmac
 import os
 import sys
 from typing import Any
@@ -55,6 +56,26 @@ def install_budget_errors(app: Any) -> None:
     app.add_exception_handler(ProxyException, classify)
 
 
+def install_inference_tools(app: Any) -> None:
+    """用户路由使用原令牌进入本进程 /v1/models 和推理栈。回调路由只承载管理操作。"""
+    from fastapi import Depends, HTTPException, Request
+
+    from gateway_ext import agent_bridge, batches
+
+    async def direct_key(request: Request) -> None:
+        values = request.headers.getlist("authorization")
+        if len(values) != 1 or request.headers.getlist("x-api-key"):
+            raise HTTPException(401, "请只提供一个网关令牌")
+        scheme, _, token = values[0].partition(" ")
+        if scheme.lower() != "bearer" or not token.startswith("sk-"):
+            raise HTTPException(401, "请提供网关令牌")
+        if hmac.compare_digest(token.encode(), os.environ.get("LITELLM_MASTER_KEY", "").encode()):
+            raise HTTPException(403, "仅允许使用推理令牌")
+
+    for router in (batches.endpoints(), agent_bridge.endpoints()):
+        app.include_router(router, dependencies=[Depends(direct_key)])
+
+
 def main() -> None:
     enforce()
     if os.getenv("GATEWAY_REQUIRE_CONTENT_POLICY", "").lower() in ("true", "on", "1"):
@@ -77,6 +98,7 @@ def main() -> None:
     from gateway_ext.publication import install
 
     install(app)
+    install_inference_tools(app)
     install_budget_errors(app)
     app.add_middleware(CustomerGate)
     app.add_middleware(InferenceContract)
