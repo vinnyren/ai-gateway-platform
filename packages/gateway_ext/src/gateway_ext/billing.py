@@ -33,6 +33,8 @@ from gw_contracts.customer_management import attribution
 from gw_contracts.events import CUSTOMER_ORG_FIELD, USAGE_STREAM, Reservation
 from gw_contracts.price_snapshot import PriceSnapshot, current_version, load
 from gw_domain.billing import reserve_amount, snapshot_rule
+from gw_domain.plans import from_ms
+from gw_domain.points import PointPolicy
 
 logger = logging.getLogger("gateway_ext.billing")
 
@@ -140,7 +142,7 @@ class Reserver:
                 )
                 return None
             if snapshot is not None:
-                _stash(data, {"price_version": snapshot.version})
+                _stash(data, {"price_version": snapshot.effective().version})
             return None
         if key_meta.get("kind") != "customer":
             return None
@@ -163,6 +165,8 @@ class Reserver:
             raise _reject(503, "billing_unavailable", "计费系统暂不可用") from exc
         if snapshot is None:
             raise _reject(503, "billing_unavailable", "价目表尚未发布")
+        created_ms = time.time_ns() // 1_000_000
+        snapshot = snapshot.effective(org_id, created_ms)
         rule = snapshot_rule(snapshot.sell, model, tier, org_id)
         if rule is None:
             raise _reject(404, "model_not_found", f"模型 {model} 未上架")
@@ -183,7 +187,11 @@ class Reserver:
         ):
             raise _reject(403, "invalid_billing_tags", "请联系管理员核对令牌计费标签")
         tags = tuple(sorted(set(raw_tags)))
+        point_units = PointPolicy.parse(snapshot.sell.get("points", {})).reserve_units(
+            amount, model, tier, from_ms(created_ms)
+        )
         request = HoldRequest(
+            point_units=point_units,
             billing_tags=tags,
             hold_id=hold_id,
             org_id=org_id,
@@ -199,10 +207,15 @@ class Reserver:
             est_tokens=prompt_bytes + max_output,
         )
         try:
-            created_ms = time.time_ns() // 1_000_000
             result = await self._billing().reserve(request, now_ms=created_ms)
             # 普通预扣无额外查询。套餐必须保留已选中的桶及时间窗，迟到回调不得改扣现金。
-            plan = await self._billing().hold(hold_id) if result is ReserveResult.PLAN else None
+            plan = (
+                await self._billing().hold(hold_id)
+                if result in (ReserveResult.PLAN, ReserveResult.POINTS)
+                else None
+            )
+            if result is ReserveResult.POINTS and (not plan or plan.point_holds is None):
+                raise RuntimeError("point reservation missing")
             if result is ReserveResult.PLAN and not (
                 plan and plan.plan_bucket_id and plan.plan_field
             ):
@@ -210,6 +223,14 @@ class Reserver:
         except Exception as exc:
             logger.exception("reserve failed org=%s", org_id)
             raise _reject(503, "billing_unavailable", "计费系统暂不可用") from exc
+        if result is ReserveResult.PLAN_BUSY:
+            raise _reject(429, "plan_concurrency", "已达套餐并发上限，请稍后重试")
+        if result is ReserveResult.PLAN_RATE:
+            raise _reject(429, "plan_rate", "已达套餐每分钟请求上限")
+        if result is ReserveResult.POINT_FROZEN:
+            raise _reject(403, "point_frozen", "点点账户已冻结，请联系财务核对")
+        if result is ReserveResult.POINT_LIMIT:
+            raise _reject(402, "point_limit", "套餐与可用点点不足，未扣现金")
         if result is ReserveResult.INSUFFICIENT:
             raise _reject(402, "insufficient_quota", "余额不足")
         if result is ReserveResult.CUSTOMER_BUDGET:
@@ -222,7 +243,7 @@ class Reserver:
             raise _reject(402, "token_limit_exceeded", "已达令牌的消费限额")
         if result in (ReserveResult.INACTIVE, ReserveResult.NO_ACCOUNT):
             raise _reject(403, "account_inactive", "客户组织未开通或已停用")
-        if result not in (ReserveResult.OK, ReserveResult.PLAN):
+        if result not in (ReserveResult.OK, ReserveResult.PLAN, ReserveResult.POINTS):
             raise _reject(503, "billing_unavailable", "预扣失败，请重试")
         reservation = Reservation(
             billing_tags=tags,
@@ -230,16 +251,18 @@ class Reserver:
             created_ms=created_ms,
             plan_bucket_id=plan.plan_bucket_id if plan else None,
             plan_field=plan.plan_field if plan else None,
+            point_holds=plan.point_holds if plan else None,
+            addon_first=bool(plan and plan.addon_first),
         )
         _stash(
             data,
             {
                 "hold_id": hold_id,
                 "price_version": snapshot.version,
-                "reservation": reservation.model_dump(exclude_none=True),
+                "reservation": reservation.model_dump(exclude_none=True, exclude_defaults=True),
             },
         )
-        return "plan" if result is ReserveResult.PLAN else "ok"
+        return result.value.lower()
 
     async def release_unused(self, kwargs: dict[str, Any]) -> None:
         """调用结束却没有任何用量（上游报错、被拒）：不会有结算事件，直接释放预扣。

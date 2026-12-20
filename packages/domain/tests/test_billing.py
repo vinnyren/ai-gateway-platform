@@ -75,3 +75,14 @@ def test_reserve_never_below_actual_when_bounds_hold(
     )
     reserved = reserve_amount(rule, input_tokens + extra_bytes, output_tokens + reasoning_tokens)
     assert reserved >= actual
+
+
+def test_reserve_covers_reverse_tiers_and_cache_writes() -> None:
+    from gw_domain.pricing import Tier
+
+    rule = PriceRule(
+        TokenPrices(1_000_000, 1_000_000, cache_write=9_000_000),
+        tiers=(Tier(100, TokenPrices(1_000_000, 1_000_000)),),
+    )
+    assert reserve_amount(rule, 200, 20) == 920
+    assert compute_amount(rule, Usage(cache_write_tokens=100, output_tokens=20)) == 920

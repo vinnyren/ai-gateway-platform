@@ -65,7 +65,28 @@ class PointTransaction(BaseModel):
     entries: list[Entry]
 
 
+class PointGatewayPolicy(BaseModel, extra="forbid"):
+    revision: int = Field(ge=0)
+    enabled: bool
+    fallback: Literal["points", "points_cash", "block", "cash"]
+    addon_first: bool
+    concurrency: int = Field(ge=0, le=100000, strict=True)
+    rpm: int = Field(ge=0, le=1000000, strict=True)
+
+
+class PointPolicyChange(PointGatewayPolicy):
+    reason: str = Field(min_length=1, max_length=2000, pattern=r"\S")
+
+
+class PointGatewayState(PointGatewayPolicy):
+    synced: int
+    observed_at: datetime | None
+    held: int
+    reserved: dict[str, int]
+
+
 class PointWallet(BaseModel):
+    policy: PointGatewayState | None
     trial_enabled: bool
     current_version: int | None
     batches: list[Batch]
@@ -102,8 +123,12 @@ async def _snapshot(session: AsyncSession, org_id: uuid.UUID, request: Request) 
     """),
         args,
     )
-    version = await latest(session)
+    version = await latest(session, org_id)
+    policy = (
+        await session.execute(text("SELECT * FROM point_policy WHERE org=:org"), args)
+    ).first()
     return PointWallet(
+        policy=PointGatewayState.model_validate(policy, from_attributes=True) if policy else None,
         trial_enabled=_enabled(request),
         current_version=version.version if version else None,
         batches=await point_store.batches(session, org_id),
@@ -124,6 +149,56 @@ async def read_wallet(
     await require_org(request, session, principal, org_id, "ledger", "read")
     await customer.load_org(session, org_id)
     return await _snapshot(session, org_id, request)
+
+
+@router.put("/policy")
+async def set_policy(
+    org_id: uuid.UUID,
+    body: PointPolicyChange,
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    actor: ActorDep,
+) -> PointWallet:
+    await require(request, session, principal, None, "ledger", "adjust_request")
+    org = await customer.load_org(session, org_id, share=True)
+    if body.enabled and org.status != CustomerOrgStatus.ACTIVE:
+        raise HTTPException(409, "只能为正常组织启用点点预扣")
+    await point_store.lock(session, org_id)
+    prior = await _snapshot(session, org_id, request)
+    if (prior.policy.revision if prior.policy else 0) != body.revision:
+        raise HTTPException(409, "策略已变更，请刷新点账")
+    if body.enabled and (prior.frozen or not prior.current_version):
+        raise HTTPException(409, "请先解除点账冻结并发布价目")
+    if (
+        body.enabled
+        and not _enabled(request)
+        and any(b.id.startswith(("sub:", "trial:", "invite:", "refill:")) for b in prior.batches)
+    ):
+        raise HTTPException(409, "试运行批次不得用于生产调用")
+    await session.execute(
+        text("""
+        INSERT INTO point_policy(org,revision,enabled,fallback,addon_first,concurrency,rpm)
+        VALUES(:org,:revision+1,:enabled,:fallback,:addon_first,:concurrency,:rpm)
+        ON CONFLICT(org) DO UPDATE SET revision=EXCLUDED.revision,enabled=EXCLUDED.enabled,
+            fallback=EXCLUDED.fallback,addon_first=EXCLUDED.addon_first,
+            concurrency=EXCLUDED.concurrency,rpm=EXCLUDED.rpm
+    """),
+        {"org": org_id, **body.model_dump()},
+    )
+    result = await _snapshot(session, org_id, request)
+    await audit.append(
+        session,
+        actor,
+        "points.gateway",
+        "customer_org",
+        str(org_id),
+        before=prior.policy.model_dump(mode="json") if prior.policy else None,
+        after=body.model_dump(exclude={"reason"}) | {"revision": body.revision + 1},
+        note=body.reason,
+    )
+    await session.commit()
+    return result
 
 
 @router.post("/orders")
@@ -170,7 +245,7 @@ async def point_order(
                 at=now,
                 tokens=usage.total_tokens,
             )
-            current = await latest(session)
+            current = await latest(session, org_id)
             if (not current or current.version != body.version) and not await session.scalar(
                 text("SELECT 1 FROM point_txn WHERE org=:org AND key=:key"),
                 {"org": org_id, "key": key},
@@ -282,7 +357,7 @@ async def refill_config(
     if body.daily < body.amount:
         raise HTTPException(422, "每日上限不得小于单次补充")
     await point_store.lock(session, org_id)
-    current = await latest(session)
+    current = await latest(session, org_id)
     if not current or (body.enabled and current.version != body.version):
         raise HTTPException(409, "价目已更新，请重新确认")
     prior = await refill_state(org_id, request, session, principal)

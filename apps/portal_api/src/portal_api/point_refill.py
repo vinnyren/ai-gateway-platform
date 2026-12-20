@@ -7,6 +7,7 @@ from sqlalchemy import text
 
 from gw_contracts import point_store
 from gw_contracts.ledger_store import Db
+from gw_contracts.price_release import effective_version
 from gw_domain.plans import BILLING_TZ
 from gw_domain.point_wallet import WalletError
 
@@ -22,7 +23,7 @@ async def evaluate(db: Db, org: uuid.UUID, now: datetime) -> str:
         return "已关闭"
     start = now.astimezone(BILLING_TZ).replace(hour=0, minute=0, second=0, microsecond=0)
     params = {"org": org, "now": now, "start": start, "stop": start + timedelta(days=1)}
-    version = await db.scalar(text("SELECT max(version) FROM price_book"))
+    version = await effective_version(db, org)
     available = sum(
         b.remaining
         for b in await point_store.batches(db, org)

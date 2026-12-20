@@ -291,9 +291,9 @@ async def reconcile_ledger(settings: Settings) -> int:
             check = await reconcile_ledger_check(session)
             exceptions, delta = await closing.recheck(session, datetime.now(BILLING_TZ).date())
             await session.commit()
-        point_differences = 0
-        if settings.env in {"dev", "test", "e2e"}:
-            point_differences = await point_maintenance.run(engine, datetime.now(UTC))
+        point_differences = await point_maintenance.run(
+            engine, datetime.now(UTC), trial=settings.env in {"dev", "test", "e2e"}
+        )
     finally:
         await engine.dispose()
     FINDINGS.differences = len(check.drifted_accounts) + len(check.unbalanced_txns)

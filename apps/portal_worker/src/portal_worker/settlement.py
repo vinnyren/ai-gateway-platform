@@ -29,6 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from gw_contracts import ledger_store, point_store
 from gw_contracts.billing_state import BillingState, Hold
 from gw_contracts.events import PrincipalKind, Reservation, UsageEvent, hold_settle_key
+from gw_contracts.price_release import effective_version
 from gw_domain.money import MICRO_PER_YUAN
 from gw_domain.plans import Unit, actual_units, billing_date, from_ms
 from gw_domain.price_book import PriceBook
@@ -98,15 +99,14 @@ class Settler:
         return self._books[version]
 
     async def _fallback_version(
-        self, conn: AsyncConnection, at: datetime, *, customer: bool = True
+        self,
+        conn: AsyncConnection,
+        at: datetime,
+        *,
+        customer: bool = True,
+        org: uuid.UUID | None = None,
     ) -> int | None:
-        version = await conn.scalar(
-            text(
-                "SELECT version FROM price_book WHERE published_at <= :at"
-                " ORDER BY version DESC LIMIT 1"
-            ),
-            {"at": at},
-        )
+        version = await effective_version(conn, org, at)
         if version is None and customer:  # 调用早于第一个版本（时钟偏差）：用最早的版本
             version = await conn.scalar(text("SELECT min(version) FROM price_book"))
         return None if version is None else int(version)
@@ -150,7 +150,9 @@ class Settler:
             if org is None:
                 logger.error("usage for unknown customer org %s call=%s", org_id, event.call_id)
                 return None
-            if org_id in self.trial_point_orgs:
+            basis = hold or event.reservation
+            point_payment = basis is not None and basis.point_holds is not None
+            if org_id in self.trial_point_orgs or point_payment:
                 await point_store.lock(conn, org_id)
             done = (
                 await conn.execute(
@@ -176,7 +178,36 @@ class Settler:
                 )
             else:
                 settled = await self._settle_in_pg(conn, event, key, org, hold)
-        if event.hold_id and not foreign:
+            debits: dict[str, int] = {}
+            point_spend = 0
+            if point_payment:
+                debits = {
+                    e.batch: -e.units
+                    for e in await conn.execute(
+                        text("SELECT batch,units FROM point_entry WHERE org=:org AND key=:key"),
+                        {"org": org_id, "key": key},
+                    )
+                }
+                point_spend = int(
+                    await conn.scalar(
+                        text(
+                            "SELECT point_quote->>'sale_micros' FROM usage_record "
+                            "WHERE settle_key=:key"
+                        ),
+                        {"key": key},
+                    )
+                    or 0
+                )
+        if event.hold_id and not foreign and point_payment:
+            await self.state.settle(
+                event.principal_id,
+                event.hold_id,
+                settled.bill_micros,
+                settled.plan_units,
+                point_debits=debits,
+                point_spend=point_spend,
+            )
+        elif event.hold_id and not foreign:
             await self.state.settle(
                 event.principal_id, event.hold_id, settled.bill_micros, settled.plan_units
             )
@@ -190,7 +221,9 @@ class Settler:
             version: int | None = hold.price_version if hold else event.price_version
             tier: str = basis.tier
         else:
-            version = await self._fallback_version(conn, event.occurred_at)
+            version = await self._fallback_version(
+                conn, event.occurred_at, org=uuid.UUID(event.principal_id)
+            )
             tier = org.price_tier
         book = await self._book(conn, version) if version is not None else None
         usage = Usage(**event.usage.model_dump())
@@ -235,7 +268,7 @@ class Settler:
         org_id = uuid.UUID(event.principal_id)
         snapshot = asdict(quote) if quote else None
         if (
-            org_id in self.trial_point_orgs
+            (org_id in self.trial_point_orgs or (basis and basis.point_holds is not None))
             and plan_unit is None
             and quote
             and snapshot
@@ -250,6 +283,8 @@ class Settler:
                 event.model,
                 usage.total_tokens,
                 budget_at,
+                reserved=basis.point_holds if basis else None,
+                addon_first=basis.addon_first if basis else False,
                 usage=event.usage.model_dump(),
                 group=tier,
                 channel=event.channel_id,

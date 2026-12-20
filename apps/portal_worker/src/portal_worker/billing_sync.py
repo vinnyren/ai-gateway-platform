@@ -41,6 +41,7 @@ from gw_contracts.events import (
 from gw_contracts.litellm_admin import LiteLLMAdmin
 from gw_domain.plans import Window, spend_fields, window_fields
 from portal_worker.customer_management import project_customers
+from portal_worker.point_sync import point_projection, record_holds
 
 logger = logging.getLogger("portal_worker.billing_sync")
 
@@ -71,8 +72,9 @@ _TOKEN_LIMITS = text(
     " OR limit_total_micros IS NOT NULL)"
 )
 _TOKEN_SPEND = text(
-    "SELECT token_id, spend_day, sum(bill_micros) AS spent FROM usage_record"
-    " WHERE token_id = ANY(:ids) AND bill_micros > 0 GROUP BY token_id, spend_day"
+    "SELECT token_id, spend_day, sum(CASE WHEN point_quote->>'wallet'='true' "
+    " THEN (point_quote->>'sale_micros')::bigint ELSE bill_micros END) AS spent FROM usage_record"
+    " WHERE token_id = ANY(:ids) GROUP BY token_id, spend_day"
 )
 
 
@@ -173,6 +175,10 @@ class BillingSync:
         now = now or datetime.now(UTC)
         async with self.engine.connect() as conn:
             org_ids = [str(i) for i in await conn.scalars(text("SELECT id FROM customer_org"))]
+        generations = (
+            await self.valkey.mget(["gw:pointsgen:" + o for o in org_ids]) if org_ids else []
+        )
+        stamps = {o: str(int(g or 0)) for o, g in zip(org_ids, generations, strict=True)}
         open_holds = {org: await self.state.open_holds(org) for org in org_ids}
         listed = [h for holds in open_holds.values() for h in holds]
         conn_ro = await self.engine.connect()
@@ -187,6 +193,7 @@ class BillingSync:
                     )
                 )
                 quotas = await _quotas(conn_ro, now)
+                point_rules = await point_projection(conn_ro, now)
                 customers = await project_customers(conn_ro, now)
         finally:
             await conn_ro.close()
@@ -201,7 +208,8 @@ class BillingSync:
             )
             done = [h for h in open_holds.get(org, []) if h in settled]
             q = quotas.get(org, _OrgQuota())
-            await self.state.resync(
+            points = point_rules.get(org)
+            synced = await self.state.resync(
                 org,
                 state,
                 done,
@@ -210,7 +218,11 @@ class BillingSync:
                 token_limits=q.token_limits,
                 token_spend=q.token_spend,
                 customer=customers.get(org),
+                points=points,
+                generation=stamps.get(org) if points else None,
             )
+            if synced and points:
+                await record_holds(self.engine, self.state, org, points["revision"], now)
         return len(rows)
 
     async def sweep_due(self, now_ms: int | None = None, limit: int = 100) -> SweepResult:
@@ -230,10 +242,22 @@ class BillingSync:
         async with self.engine.connect() as conn:
             recorded = (
                 await conn.execute(
-                    text("SELECT bill_micros, plan_units FROM usage_record WHERE hold_id = :h"),
+                    text(
+                        "SELECT bill_micros, plan_units, point_quote, settle_key FROM usage_record "
+                        " WHERE hold_id = :h"
+                    ),
                     {"h": hold.hold_id},
                 )
             ).first()
+            debits = {}
+            if recorded and hold.point_holds is not None:
+                debits = {
+                    e.batch: -e.units
+                    for e in await conn.execute(
+                        text("SELECT batch,units FROM point_entry WHERE org=:org AND key=:key"),
+                        {"org": uuid.UUID(hold.org_id), "key": recorded.settle_key},
+                    )
+                }
             key_hash = None
             with contextlib.suppress(ValueError):
                 key_hash = await conn.scalar(
@@ -242,7 +266,12 @@ class BillingSync:
                 )
         if recorded is not None:
             await self.state.settle(
-                hold.org_id, hold.hold_id, int(recorded.bill_micros), int(recorded.plan_units)
+                hold.org_id,
+                hold.hold_id,
+                int(recorded.bill_micros),
+                int(recorded.plan_units),
+                point_debits=debits,
+                point_spend=(recorded.point_quote or {}).get("sale_micros", 0),
             )
             result.refunded += 1
             return

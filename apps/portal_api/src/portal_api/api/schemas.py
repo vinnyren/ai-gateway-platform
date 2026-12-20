@@ -16,6 +16,7 @@ from gw_domain.identity import SubjectType
 from gw_domain.network import MAX_CIDRS, CidrError, normalize_cidrs
 from gw_domain.points import PointQuote
 from portal_api.models import DataScope
+from portal_api.price_book import PriceWindow
 
 
 class _Out(BaseModel):
@@ -246,11 +247,13 @@ class RejectIn(BaseModel):
 
 
 class PriceBookRequestIn(BaseModel):
+    release: PriceWindow | None = None
     content: dict[str, object] = Field(description="完整的新价目表，格式见 gw_domain.price_book")
     reason: str = Field(min_length=1, max_length=2000)
 
 
 class PriceBookVersionOut(_Out):
+    active: bool | None = None
     version: int
     approval_id: uuid.UUID
     maker: str

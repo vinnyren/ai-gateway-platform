@@ -12,20 +12,28 @@ from typing import Any
 
 from gw_domain.money import Micro
 from gw_domain.price_book import parse_rule
-from gw_domain.pricing import PriceRule, Usage, compute_amount
+from gw_domain.pricing import PriceRule, TokenPrices, Usage, compute_amount
 
 
 def reserve_amount(rule: PriceRule, prompt_bytes: int, max_output_tokens: int) -> Micro:
     """预扣金额：输入按字节数、输出按上限，取可见输出与推理两种计价中较高者。"""
     if prompt_bytes < 0 or max_output_tokens < 0:
         raise ValueError("prompt_bytes and max_output_tokens must be non-negative")
-    as_output = compute_amount(
-        rule, Usage(input_tokens=prompt_bytes, output_tokens=max_output_tokens)
-    )
-    as_reasoning = compute_amount(
-        rule, Usage(input_tokens=prompt_bytes, reasoning_tokens=max_output_tokens)
-    )
-    return max(as_output, as_reasoning)
+    # 命中缓存写入或从高价阶梯进入低价阶梯时，只看估算长度所在档会少扣。
+    # 在每个可能命中的区间取其最大输入长度，再按本档最高输入和输出价取上界。
+    candidates = []
+    for length in [
+        prompt_bytes,
+        *(t.above_prompt_tokens for t in rule.tiers if 0 <= t.above_prompt_tokens < prompt_bytes),
+    ]:
+        prices = rule.prices_for(Usage(input_tokens=length))
+        peak = max(prices.input, prices.cache_read or 0, prices.cache_write or 0)
+        output = max(prices.output, prices.reasoning or 0)
+        bound = PriceRule(TokenPrices(peak, output), per_request=rule.per_request)
+        candidates.append(
+            compute_amount(bound, Usage(input_tokens=length, output_tokens=max_output_tokens))
+        )
+    return max(candidates)
 
 
 def snapshot_rule(sell: dict[str, Any], model: str, tier: str, org_id: str) -> PriceRule | None:

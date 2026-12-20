@@ -1193,6 +1193,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/customer-orgs/{org_id}/point-wallet/policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Policy */
+        put: operations["set_policy_api_v1_customer_orgs__org_id__point_wallet_policy_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/customer-orgs/{org_id}/point-wallet/reconcile": {
         parameters: {
             query?: never;
@@ -3627,6 +3644,23 @@ export interface paths {
         put?: never;
         /** Request Publish */
         post: operations["request_publish_api_v1_price_books_publish_requests_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/price-books/release/state": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Release State */
+        get: operations["release_state_api_v1_price_books_release_state_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -9143,8 +9177,26 @@ export interface components {
         };
         /** OfferIn */
         OfferIn: {
+            /**
+             * Addon First
+             * @default false
+             */
+            addon_first: boolean;
+            /**
+             * Concurrency
+             * @default 0
+             */
+            concurrency: number;
+            /**
+             * Fallback
+             * @default points
+             * @enum {string}
+             */
+            fallback: "points" | "points_cash" | "block" | "cash";
             /** Model */
             model: string;
+            /** Models */
+            models?: string[];
             /**
              * Months
              * @enum {integer}
@@ -9156,6 +9208,11 @@ export interface components {
             price_micros: number;
             /** Quantity */
             quantity: number;
+            /**
+             * Rpm
+             * @default 0
+             */
+            rpm: number;
             /** Trial Days */
             trial_days: number;
             /** Trial Quantity */
@@ -9169,12 +9226,30 @@ export interface components {
         /** OfferOut */
         OfferOut: {
             /**
+             * Addon First
+             * @default false
+             */
+            addon_first: boolean;
+            /**
+             * Concurrency
+             * @default 0
+             */
+            concurrency: number;
+            /**
+             * Fallback
+             * @default points
+             * @enum {string}
+             */
+            fallback: "points" | "points_cash" | "block" | "cash";
+            /**
              * Id
              * Format: uuid
              */
             id: string;
             /** Model */
             model: string;
+            /** Models */
+            models?: string[];
             /**
              * Months
              * @enum {integer}
@@ -9188,6 +9263,11 @@ export interface components {
             quantity: number;
             /** Retired */
             retired: boolean;
+            /**
+             * Rpm
+             * @default 0
+             */
+            rpm: number;
             /** Trial Days */
             trial_days: number;
             /** Trial Quantity */
@@ -9608,6 +9688,34 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** PointGatewayState */
+        PointGatewayState: {
+            /** Addon First */
+            addon_first: boolean;
+            /** Concurrency */
+            concurrency: number;
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Fallback
+             * @enum {string}
+             */
+            fallback: "points" | "points_cash" | "block" | "cash";
+            /** Held */
+            held: number;
+            /** Observed At */
+            observed_at: string | null;
+            /** Reserved */
+            reserved: {
+                [key: string]: number;
+            };
+            /** Revision */
+            revision: number;
+            /** Rpm */
+            rpm: number;
+            /** Synced */
+            synced: number;
+        };
         /** PointOut */
         PointOut: {
             /** Domain */
@@ -9652,6 +9760,26 @@ export interface components {
              * @default []
              */
             rules: components["schemas"]["PointRule"][];
+        };
+        /** PointPolicyChange */
+        PointPolicyChange: {
+            /** Addon First */
+            addon_first: boolean;
+            /** Concurrency */
+            concurrency: number;
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Fallback
+             * @enum {string}
+             */
+            fallback: "points" | "points_cash" | "block" | "cash";
+            /** Reason */
+            reason: string;
+            /** Revision */
+            revision: number;
+            /** Rpm */
+            rpm: number;
         };
         /** PointQuote */
         PointQuote: {
@@ -9764,6 +9892,7 @@ export interface components {
             monthly_residue: {
                 [key: string]: string;
             };
+            policy: components["schemas"]["PointGatewayState"] | null;
             /** Transactions */
             transactions: components["schemas"]["PointTransaction"][];
             /** Trial Enabled */
@@ -9859,6 +9988,8 @@ export interface components {
         };
         /** PriceBookOut */
         PriceBookOut: {
+            /** Active */
+            active?: boolean | null;
             /**
              * Approval Id
              * Format: uuid
@@ -9891,9 +10022,12 @@ export interface components {
             };
             /** Reason */
             reason: string;
+            release?: components["schemas"]["PriceWindow"] | null;
         };
         /** PriceBookVersionOut */
         PriceBookVersionOut: {
+            /** Active */
+            active?: boolean | null;
             /**
              * Approval Id
              * Format: uuid
@@ -9932,6 +10066,17 @@ export interface components {
             reasoning: number | null;
             /** When Input Tokens Gt */
             when_input_tokens_gt: number;
+        };
+        /** PriceWindow */
+        PriceWindow: {
+            /** Base */
+            base: number;
+            /** Ends */
+            ends?: string | null;
+            /** Orgs */
+            orgs?: string[];
+            /** Starts */
+            starts?: string | null;
         };
         /** ProbeBoard */
         ProbeBoard: {
@@ -10643,6 +10788,25 @@ export interface components {
             contracts: components["schemas"]["ContractOut"][];
             /** Pools */
             pools: components["schemas"]["PoolOut"][];
+        };
+        /** ReleaseState */
+        ReleaseState: {
+            /** Active */
+            active: number;
+            /** Base */
+            base: number | null;
+            /** Ends */
+            ends: string | null;
+            /** Orgs */
+            orgs: string[];
+            /** Rate */
+            rate: number;
+            /** Rate Version */
+            rate_version: number;
+            /** Starts */
+            starts: string | null;
+            /** Version */
+            version: number;
         };
         /** Replay */
         Replay: {
@@ -14985,6 +15149,41 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["PointCommand"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PointWallet"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_policy_api_v1_customer_orgs__org_id__point_wallet_policy_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PointPolicyChange"];
             };
         };
         responses: {
@@ -19918,6 +20117,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    release_state_api_v1_price_books_release_state_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReleaseState"] | null;
                 };
             };
         };

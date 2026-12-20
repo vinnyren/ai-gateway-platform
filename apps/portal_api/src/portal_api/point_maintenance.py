@@ -11,7 +11,7 @@ from gw_domain.plans import BILLING_TZ
 from portal_api import point_refill
 
 
-async def run(engine: AsyncEngine, now: datetime) -> int:
+async def run(engine: AsyncEngine, now: datetime, *, trial: bool = True) -> int:
     async with engine.connect() as db:
         orgs = list(
             await db.scalars(
@@ -26,7 +26,8 @@ async def run(engine: AsyncEngine, now: datetime) -> int:
                 differences += len(report.discrepancies)
                 continue
             await point_store.expire(db, org, now)
-            await point_refill.evaluate(db, org, now)
+            if trial:
+                await point_refill.evaluate(db, org, now)
             for b in await point_store.batches(db, org):
                 if (
                     b.source == "plan"
@@ -38,7 +39,7 @@ async def run(engine: AsyncEngine, now: datetime) -> int:
                     await db.execute(
                         text("""
                         INSERT INTO customer_notification(id,customer_org_id,kind,title,body)
-                        VALUES (:id,:org,'point_plan_expiring','试运行套餐即将到期',:body)
+                        VALUES (:id,:org,'point_plan_expiring','套餐即将到期',:body)
                         ON CONFLICT(id) DO NOTHING
                     """),
                         {
@@ -58,7 +59,7 @@ async def run(engine: AsyncEngine, now: datetime) -> int:
                     await db.execute(
                         text("""
                         INSERT INTO customer_notification(id,customer_org_id,kind,title,body)
-                        VALUES (:id,:org,'points_expiring','试运行赠点即将到期',:body)
+                        VALUES (:id,:org,'points_expiring','赠点即将到期',:body)
                         ON CONFLICT(id) DO NOTHING
                     """),
                         {
@@ -66,7 +67,7 @@ async def run(engine: AsyncEngine, now: datetime) -> int:
                             "org": org,
                             "body": f"{b.remaining // 100}.{b.remaining % 100:02d} 赠送点点"
                             f"将于 {b.expires.astimezone(BILLING_TZ):%Y-%m-%d %H:%M} 到期，"
-                            "仅限本地试运行。",
+                            "请及时查看可用批次。",
                         },
                     )
     return differences

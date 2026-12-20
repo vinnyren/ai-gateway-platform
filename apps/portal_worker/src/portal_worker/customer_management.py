@@ -31,7 +31,8 @@ _RULES = text("""
     )
     SELECT r.*, COALESCE(spent.total, 0) AS spent FROM rules r
     LEFT JOIN LATERAL (
-        SELECT SUM(u.bill_micros) AS total
+        SELECT SUM(CASE WHEN u.point_quote->>'wallet'='true'
+            THEN (u.point_quote->>'sale_micros')::bigint ELSE u.bill_micros END) AS total
         FROM usage_record u
         LEFT JOIN api_token k ON k.id::text = u.token_id AND k.customer_org_id = r.customer_org_id
         WHERE u.customer_org_id = r.customer_org_id

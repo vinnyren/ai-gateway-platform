@@ -3,10 +3,12 @@
 发布走通用审批（/api/v1/approvals/{id}/approve）；批准后生成新的不可变版本。
 """
 
+import uuid
 from datetime import datetime
 
 from fastapi import APIRouter, HTTPException, Request, status
-from sqlalchemy import select
+from pydantic import BaseModel
+from sqlalchemy import select, text
 
 from gw_domain.plans import BILLING_TZ
 from gw_domain.price_book import PriceBook, PriceBookError
@@ -39,7 +41,7 @@ async def request_publish(
 ) -> Approval:
     await require(request, session, principal, None, *PRICE_BOOK_PUBLISH.submit_permission)
     try:
-        payload = approvals.parse_payload(PRICE_BOOK_PUBLISH, {"content": body.content})
+        payload = approvals.parse_payload(PRICE_BOOK_PUBLISH, body.model_dump(exclude={"reason"}))
         approval = await approvals.submit(
             session, actor, PRICE_BOOK_PUBLISH, TARGET_ID, payload, body.reason
         )
@@ -52,15 +54,19 @@ async def request_publish(
 @router.get("/price-books", response_model=list[PriceBookVersionOut])
 async def list_versions(
     request: Request, session: SessionDep, principal: PrincipalDep
-) -> list[PriceBookVersion]:
+) -> list[PriceBookVersionOut]:
     await require(request, session, principal, None, "price_book", "read")
-    return list(
-        (
+    active = await latest(session)
+    return [
+        PriceBookVersionOut.model_validate(row).model_copy(
+            update={"active": active is not None and row.version == active.version}
+        )
+        for row in (
             await session.scalars(
                 select(PriceBookVersion).order_by(PriceBookVersion.version.desc()).limit(500)
             )
         ).all()
-    )
+    ]
 
 
 async def _version(
@@ -76,6 +82,44 @@ async def _version(
     if book is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "price book version not found")
     return book
+
+
+class ReleaseState(BaseModel):
+    version: int
+    active: int
+    base: int | None
+    orgs: list[uuid.UUID]
+    starts: datetime | None
+    ends: datetime | None
+    rate: int
+    rate_version: int
+
+
+@router.get("/price-books/release/state")
+async def release_state(
+    request: Request, session: SessionDep, principal: PrincipalDep
+) -> ReleaseState | None:
+    await require(request, session, principal, None, "price_book", "read")
+    active = await latest(session)
+    if not active:
+        return None
+    row = (
+        (
+            await session.execute(
+                text("""
+        SELECT b.version,r.base,coalesce(r.orgs,'{}') orgs,r.starts,r.ends,
+                fx.id rate_version,fx.rate
+        FROM price_book b LEFT JOIN price_release r USING(version)
+        JOIN LATERAL (SELECT id,rate FROM point_rate WHERE since_version<=b.version
+             ORDER BY since_version DESC LIMIT 1) fx ON true
+        ORDER BY b.version DESC LIMIT 1
+    """)
+            )
+        )
+        .mappings()
+        .one()
+    )
+    return ReleaseState(active=active.version, **row)
 
 
 @router.get("/price-books/{version}", response_model=PriceBookOut)
@@ -99,6 +143,13 @@ async def quote(
 ) -> QuoteOut:
     """试算：财务核对金标准账单、双周校准时对比新旧版本，用的就是结算同一套计算。"""
     book_row = await _version(request, session, principal, version)
+    if version == "current" and body.customer_org_id:
+        try:
+            org_id = uuid.UUID(body.customer_org_id)
+        except ValueError:
+            pass
+        else:
+            book_row = await latest(session, org_id) or book_row
     book = PriceBook.parse(book_row.content)
     usage = Usage(**body.usage.model_dump())
     sell = cost = None

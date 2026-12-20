@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /** 套餐：上新经审批；下架后不再售卖，已购的到期为止。 */
+import PointOffers from '../PointOffers.vue'
 import { computed, ref } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 
@@ -148,6 +149,7 @@ const columns = [
         />
       </template>
     </STable>
+    <PointOffers v-if="can('payment:read')" :publish="can('plan:request') && can('price_book:read')" :retire="can('plan:retire')" />
   </section>
 </template>
 

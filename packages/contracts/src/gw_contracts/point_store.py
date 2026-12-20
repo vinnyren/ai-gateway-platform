@@ -14,6 +14,7 @@ from typing import Any
 from sqlalchemy import text
 
 from gw_contracts.ledger_store import Db
+from gw_contracts.price_release import effective_version
 from gw_domain.plans import BILLING_TZ, billing_date
 from gw_domain.point_wallet import Batch, Entry, WalletError, allocate, value
 from gw_domain.points import PointQuote
@@ -162,6 +163,7 @@ class Order:
     model: str = "*"
     name: str = ""
     trial_days: int = 0
+    models: list[str] | None = None
 
 
 def _order(
@@ -207,7 +209,7 @@ def _order(
     elif source in ("plan", "renew", "downgrade", "upgrade", "addon"):
         if order.months not in (1, 3, 12) or order.price_micros < 0:
             raise WalletError("周期或套餐金额无效")
-        models = [order.model]
+        models = order.models or [order.model]
         funds = price = order.price_micros
         if source in ("renew", "downgrade"):
             assert target and target.expires
@@ -260,7 +262,9 @@ async def order(
     body = asdict(request)
     if not await _start(db, org, key, request.kind, body):
         return False
-    latest = await db.scalar(text("SELECT max(version) FROM price_book"))
+    if request.kind in ("upgrade", "refund", "cancel"):
+        await require_drained(db, org)
+    latest = await effective_version(db, org)
     if request.version != latest:
         raise WalletError("价目已变更，请刷新后确认")
     rate_id, rate = await _rate(db, request.version)
@@ -284,6 +288,16 @@ async def order(
     return True
 
 
+async def require_drained(db: Db, org: uuid.UUID) -> None:
+    if await db.scalar(
+        text("""
+        SELECT 1 FROM point_policy WHERE org=:org AND (enabled OR revision<>synced OR held>0)
+    """),
+        {"org": org},
+    ):
+        raise WalletError("请先在点点账户关闭预扣，待同步且在途请求结清后操作")
+
+
 async def consume(
     db: Db,
     org: uuid.UUID,
@@ -295,6 +309,8 @@ async def consume(
     at: datetime,
     *,
     trial: bool = False,
+    reserved: dict[str, int] | None = None,
+    addon_first: bool = False,
     usage: dict[str, int],
     group: str,
     channel: str,
@@ -310,21 +326,43 @@ async def consume(
         "group": group,
         "succeeded": succeeded,
     }
+    if reserved is not None:
+        body.update(reserved=reserved, addon_first=addon_first)
     if not await _start(db, org, key, kind, body):
         return False
     rate_id, rate = await _rate(db, version)
     if rate != quote.points_per_yuan:
         raise WalletError("计量汇率与价目不符")
+    if trial:
+        await require_drained(db, org)
     charged = int(Decimal(quote.charged) * 100)
-    entries = allocate(await batches(db, org), at, model, tokens, charged)
+    entries = allocate(
+        await batches(db, org),
+        at,
+        model,
+        tokens,
+        charged,
+        reserved=reserved,
+        addon_first=addon_first,
+    )
     await _post(db, org, key, kind, version, rate_id, at, body, entries, quote=quote)
     return True
 
 
 async def expire(db: Db, org: uuid.UUID, at: datetime) -> int:
     await lock(db, org)
+    # 预扣期间的到期批次须保留至在途调用结清，网关已按到期时刻停止新分配。
+    last_safe = await db.scalar(
+        text("""
+        SELECT CASE WHEN held>0 OR revision<>synced THEN '-infinity'::timestamptz
+                    WHEN enabled THEN observed_at END FROM point_policy WHERE org=:org
+    """),
+        {"org": org},
+    )
     count = 0
     for b in await batches(db, org):
+        if last_safe and b.expires and b.expires > last_safe:
+            continue
         if b.expires and b.expires <= at and b.remaining > 0:
             key = f"expiry:{b.id}"
             version = await db.scalar(
@@ -362,12 +400,13 @@ async def reconcile(db: Db, org: uuid.UUID, at: datetime, *, save: bool = False)
         text("""
         SELECT t.*,f.micros,r.residue,fx.rate,fx.id fx_id,
                u.point_quote,u.price_version,u.bill_micros,u.ledger_txn_id,u.usage,
-               u.model,u.channel_id,u.price_tier,u.succeeded,u.budget_at
+               u.model,u.channel_id,u.price_tier,u.succeeded,u.budget_at,archive.archived_at
         FROM point_txn t
         LEFT JOIN point_funds f USING(org,key)
         LEFT JOIN point_rounding r USING(org,key)
         JOIN LATERAL (SELECT * FROM point_rate
              WHERE since_version<=t.version ORDER BY since_version DESC LIMIT 1) fx ON true
+        LEFT JOIN point_archived archive ON archive.org=t.org AND archive.key=t.key
         LEFT JOIN usage_record u ON u.settle_key=t.key AND u.customer_org_id=t.org
         WHERE t.org=:org ORDER BY t.seq
     """),
@@ -385,7 +424,7 @@ async def reconcile(db: Db, org: uuid.UUID, at: datetime, *, save: bool = False)
             if kind in ("usage", "trial"):
                 if kind == "usage":
                     measured += 1
-                    if not (
+                    if not (row.archived_at and row.bill_micros is None) and not (
                         row.bill_micros == 0
                         and row.ledger_txn_id is None
                         and row.price_version == row.version
@@ -430,6 +469,8 @@ async def reconcile(db: Db, org: uuid.UUID, at: datetime, *, save: bool = False)
                     body["model"],
                     usage.total_tokens,
                     int(Decimal(quote.charged) * 100),
+                    reserved=body.get("reserved"),
+                    addon_first=body.get("addon_first", False),
                 )
             elif kind == "expiry":
                 target = seen[actual[0].batch]

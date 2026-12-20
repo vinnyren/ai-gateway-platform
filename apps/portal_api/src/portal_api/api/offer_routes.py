@@ -29,11 +29,22 @@ class OfferIn(BaseModel):
     quantity: int = Field(gt=0, le=10**10, strict=True)
     price_micros: int = Field(gt=0, le=10**12, strict=True)
     months: Literal[1, 3, 12]
+    models: list[str] = Field(default_factory=list, max_length=100)
+    concurrency: int = Field(default=0, ge=0, le=100000, strict=True)
+    rpm: int = Field(default=0, ge=0, le=1000000, strict=True)
+    addon_first: bool = False
+    fallback: Literal["points", "points_cash", "block", "cash"] = "points"
     trial_days: int = Field(ge=0, le=30, strict=True)
     trial_quantity: int = Field(ge=0, le=10**10, strict=True)
 
     @model_validator(mode="after")
     def valid(self) -> "OfferIn":
+        if self.models and (
+            self.models[0] != self.model
+            or len(self.models) != len(set(self.models))
+            or "*" in self.models
+        ):
+            raise ValueError("请选取无重复的已定价模型，或单独选择全部模型")
         if self.trial_quantity > self.quantity or bool(self.trial_quantity) != bool(
             self.trial_days
         ):
@@ -132,10 +143,11 @@ async def offers(
                     cancel_micros=lot.unused_credit if current else 0,
                 )
             )
-    current_book = await latest(session)
+    current_book = await latest(session, org_id)
     rows = await session.execute(
         text("""
-        SELECT id,name,model,unit,quantity,price_micros,months,trial_days,trial_quantity,retired
+        SELECT id,name,model,models,concurrency,rpm,addon_first,fallback,unit,
+               quantity,price_micros,months,trial_days,trial_quantity,retired
         FROM point_offer ORDER BY retired,created_at DESC
     """)
     )
@@ -164,16 +176,19 @@ async def publish_offer(
     _trial(request)
     await require(request, session, principal, None, "plan", "request")
     book = await latest(session)
-    if not book or (body.model != "*" and body.model not in PriceBook.parse(book.content).models):
+    if not book or (
+        body.model != "*"
+        and not set(body.models or [body.model]) <= PriceBook.parse(book.content).models.keys()
+    ):
         raise HTTPException(409, "请选择已定价的模型")
     id_ = uuid.uuid4()
     try:
         await session.execute(
             text("""
             INSERT INTO point_offer(id,name,model,unit,quantity,price_micros,months,
-                                    trial_days,trial_quantity)
+                                    trial_days,trial_quantity,models,concurrency,rpm,addon_first,fallback)
             VALUES(:id,:name,:model,:unit,:quantity,:price_micros,:months,
-                   :trial_days,:trial_quantity)
+                   :trial_days,:trial_quantity,:models,:concurrency,:rpm,:addon_first,:fallback)
         """),
             {"id": id_, **body.model_dump()},
         )
@@ -253,13 +268,13 @@ async def subscribe(
     ).first()
     if not sku or (sku.retired and body.action != "cancel"):
         raise HTTPException(409, "套餐已下架")
-    current = await latest(session)
+    current = await latest(session, org_id)
     if not current or current.version != body.version:
         raise HTTPException(409, "价目已更新，请刷新")
     if (
         body.action != "cancel"
         and sku.model != "*"
-        and sku.model not in PriceBook.parse(current.content).models
+        and not set(sku.models or [sku.model]) <= PriceBook.parse(current.content).models.keys()
     ):
         raise HTTPException(409, "模型已停止定价")
     trial = body.action == "trial"
@@ -301,6 +316,7 @@ async def subscribe(
         unit=sku.unit,
         name=sku.name,
         model=sku.model,
+        models=sku.models or None,
         batch=body.previous,
         months=sku.months,
         trial_days=sku.trial_days if trial else 0,

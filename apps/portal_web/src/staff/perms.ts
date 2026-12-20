@@ -34,7 +34,7 @@ export function useLatestPriceBook(enabled: () => boolean = () => true) {
     queryFn: () => unwrap(api.GET('/api/v1/price-books')),
     enabled: computed(enabled)
   })
-  const latest = computed(() => versions.data.value?.reduce<number | null>((m, v) => (m === null || v.version > m ? v.version : m), null) ?? null)
+  const latest = computed(() => versions.data.value?.find(row=>row.active)?.version ?? versions.data.value?.reduce<number | null>((m, v) => (m === null || v.version > m ? v.version : m), null) ?? null)
   const book = useQuery({
     queryKey: ['price-book', latest],
     queryFn: () => unwrap(api.GET('/api/v1/price-books/{version}', { params: { path: { version: String(latest.value) } } })),

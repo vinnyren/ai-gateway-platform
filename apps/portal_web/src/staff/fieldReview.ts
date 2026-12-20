@@ -10,6 +10,7 @@ const labels = new Map(Object.entries({
   request_id:'请求编号', token_id:'令牌', created_at:'创建时间', expires_at:'到期时间', effective_at:'生效时间', updated_at:'更新时间',
   rpm:'每分钟请求数', tpm:'每分钟 Token 数', weight:'权重', priority:'优先级', strategy:'策略', rules:'规则', config:'设置',
   type:'类型', mode:'模式', scope:'范围', policy:'策略', value:'数值', content:'内容', payload:'申请资料', messages:'消息',
+  release:'生效安排', base:'全量基线版本', orgs:'灰度客户组织', starts:'生效时间', ends:'自动回退时间', points_per_yuan:'每元点数',
   prompt:'提示词', response:'响应', request:'请求', actions:'操作', action:'操作', plan_code:'套餐编号', period:'周期', limit:'限额',
   published:'厂商报价', current:'当前值', before:'变更前', after:'变更后', operator:'操作人', note:'备注', ticket:'工单'
 }))

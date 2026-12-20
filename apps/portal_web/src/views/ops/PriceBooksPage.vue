@@ -1,5 +1,6 @@
 <script setup lang="ts">
 /** 价目表：版本只增不改；新版本经审批后发布，并下发快照到网关（方案 P2-1）。 */
+import PriceWindowFields, {type WindowDraft} from './PriceWindowFields.vue'
 import PriceBookFields from './PriceBookFields.vue'
 import PointWalletPanel from './PointWalletPanel.vue'
 import PointReplay from './PointReplay.vue'
@@ -12,7 +13,7 @@ import { formatMicros, formatTime } from '../../format'
 import ActionDialog from '../../staff/ActionDialog.vue'
 import CalibrationCard from './CalibrationCard.vue'
 import FieldReview from '../../staff/FieldReview.vue'
-import { fromBook, toBook, problem } from './priceForm'
+import { fromBook, toBook, problem, type Book } from './priceForm'
 import { useLatestPriceBook, useStaff } from '../../staff/perms'
 
 type Version = Schemas['PriceBookVersionOut']
@@ -27,10 +28,42 @@ const book = useQuery({
   enabled: computed(() => viewing.value !== null)
 })
 
+const scheduling=useQuery({
+  queryKey:['price-release',computed(()=>versions.data.value?.[0]?.version)],
+  queryFn:()=>unwrap(api.GET('/api/v1/price-books/release/state')),
+  enabled:computed(()=>latest.value!==null)
+})
+const release=computed(()=>scheduling.data.value)
+const dateValue=(s:string)=>s?new Date(s+':00+08:00').toISOString():null
+const blankWindow=():WindowDraft=>({start:'',end:'',selected:false,orgs:[]})
+const scope=ref(blankWindow())
+const windowIssue=computed(()=>{
+  const w=scope.value
+  if(w.selected&&!w.orgs.length)return '请至少选择一家灰度组织。'
+  if(w.end && Date.parse(dateValue(w.end)!)<=Math.max(Date.now(),Date.parse(dateValue(w.start)??'')||0))return '自动回退时间必须晚于生效时间和当前时间。'
+  return ''
+})
+const windowPayload=computed(()=>{
+  const w=scope.value
+  if(!latest.value||(!w.start&&!w.end&&!w.selected))return null
+  return {base:latest.value,orgs:w.selected?w.orgs:[],starts:dateValue(w.start),ends:dateValue(w.end)}
+})
+const rate=ref(100)
+const currentRate=computed(()=>(content.value as Book|null)?.points?.points_per_yuan??100)
+const sent=ref('')
+const proposedRate=computed(()=>({...content.value,points:{...(content.value as Book|null)?.points,points_per_yuan:rate.value}}))
 const draft = ref(fromBook(null))
 const draftProblem = computed(() => problem(draft.value))
 async function requestPublish(reason: string) {
-  await unwrap(api.POST('/api/v1/price-books/publish-requests', { body: { content: toBook(draft.value), reason } }))
+  await publish(toBook(draft.value),reason)
+}
+async function publish(book:Record<string,unknown>,reason:string,window=windowPayload.value) {
+  await unwrap(api.POST('/api/v1/price-books/publish-requests',{body:{content:book,reason,release:window}}))
+  sent.value='申请已提交，请由另一位财务复核人在审批中心核对生效范围和价目。'
+}
+async function restore(version:number,reason:string) {
+  const source=await unwrap(api.GET('/api/v1/price-books/{version}',{params:{path:{version:String(version)}}}))
+  await publish(source.content,reason,null)
 }
 
 // 试算
@@ -92,23 +125,55 @@ const columns = [
         variant="solid"
         title="提交价目表新版本"
         description="以当前版本为底稿修改；提交后需另一位有审批权限的同事批准。"
-        :ready="!draftProblem"
+        :ready="!draftProblem&&!windowIssue"
         :disabled="versions.isPending.value || (latest !== null && !content)"
         :action="requestPublish"
-        @open="draft = fromBook(content)"
+        @open="draft = fromBook(content);scope=blankWindow()"
       >
         <p class="text-sm">底稿版本 {{ latest ? 'v'+latest : '首版' }}。将发布 {{ draft.models.length }} 个模型、{{ draft.channels.length }} 条渠道成本、{{ draft.exclusive.length }} 条专属价。</p>
         <PriceBookFields v-model="draft" />
+        <PriceWindowFields v-if="latest" v-model="scope"/>
+        <span v-if="windowIssue" class="text-xs text-destructive">{{windowIssue}}</span>
         <span v-if="draftProblem" class="text-xs text-destructive">{{ draftProblem }}</span>
       </ActionDialog>
     </div>
+    <section v-if="latest" aria-label="汇率与灰度" class="work-panel p-4 text-sm flex flex-col gap-2">
+      <div class="flex flex-wrap items-center gap-3">
+        <b class="mr-auto">全量价目 v{{latest}} · 每元 {{currentRate}} 点</b>
+        <SButton variant="ghost" size="sm" @click="versions.refetch();scheduling.refetch()">刷新发布状态</SButton>
+        <ActionDialog v-if="can('price_book:request')" label="单独调整点点汇率"
+          description="保留全量版本的模型价格和倍率，只更改每元点数。新汇率不改变已有点数，退款按原批次汇率折算。"
+          :disabled="!content" :ready="!windowIssue&&rate>0&&rate!==currentRate"
+          @open="rate=currentRate;scope=blankWindow()" :action="reason=>publish(proposedRate,reason)">
+          <label class="text-sm">新汇率（点/元）<input v-model.number="rate" class="ml-2 p-2 rounded bg-muted" type="number" min="1" max="1000000" required/></label>
+          <span class="text-sm">按 ¥10.00 标准售价，调整前 {{currentRate*10}} 点，调整后 {{rate*10}} 点。最终扣点还会应用条件倍率。</span>
+          <PriceWindowFields v-model="scope"/>
+          <p v-if="windowIssue" class="text-destructive text-sm">{{windowIssue}}</p>
+        </ActionDialog>
+      </div>
+      <p v-if="release?.base" class="text-muted-foreground">
+        {{release.ends && Date.parse(release.ends)<=Date.now()?'已回退':release.starts && Date.parse(release.starts)>Date.now()?'待生效':release.orgs.length?'灰度中':'已全量'}}
+        · 价目 v{{release.version}}，汇率 v{{release.rate_version}}（{{release.rate}} 点/元） · {{release.orgs.length?release.orgs.length+' 家指定组织':'全部组织'}}
+        · {{release.starts && formatTime(release.starts)}} 生效{{release.ends?'，'+formatTime(release.ends)+' 回退至 v'+release.base:'，持续有效'}}。
+      </p>
+      <p v-else-if="release" class="text-muted-foreground">汇率 v{{release.rate_version}} · 暂无分批发布安排。可在提交新版本时指定组织和生效时间，或选历史版本申请回退。</p>
+      <p v-if="release?.orgs.length" class="text-muted-foreground break-all">灰度组织编号 {{release.orgs.join('、')}}</p>
+      <p v-if="sent" role="status">{{sent}}</p>
+      <SAlert v-if="scheduling.error.value" color="destructive" :description="errorText(scheduling.error.value)" />
+    </section>
     <SAlert v-if="versions.isError.value" color="destructive" :description="errorText(versions.error.value)" />
     <STable :columns="columns" :data="versions.data.value ?? []" :row-key="(row: Version) => String(row.version)" :multiple="false">
       <template #version="{ value }">v{{ value }}<STag v-if="value === latest" class="ml-1" size="xs" color="success" variant="soft" content="当前" /></template>
       <template #published_at="{ value }">{{ formatTime(value as string) }}</template>
       <template #maker="{ value }"><code class="text-xs">{{ String(value).slice(0, 8) }}</code></template>
       <template #checker="{ value }"><code class="text-xs">{{ String(value).slice(0, 8) }}</code></template>
-      <template #approval_id="{ row }"><SButton size="sm" variant="ghost" @click="viewing = String(row.version)">查看</SButton></template>
+      <template #approval_id="{ row }"><SButton size="sm" variant="ghost" @click="viewing = String(row.version)">查看</SButton>
+        <ActionDialog v-if="can('price_book:request') && (row.version!==latest || release?.base)"
+          :label="release?.base && row.version===release.version && row.version!==latest?'申请全量':'申请回退'"
+          :title="'按价目 v'+row.version+' 全量发布'"
+          :description="'复核通过后，所有组织按 v'+row.version+' 的价格、倍率和汇率结算新调用，同时结束原发布安排。历史账单不变。'"
+          :action="reason=>restore(row.version,reason)"/>
+      </template>
     </STable>
 
     <SCard v-if="latest !== null" title="试算" description="按当前版本计算一次调用的售价与成本。">

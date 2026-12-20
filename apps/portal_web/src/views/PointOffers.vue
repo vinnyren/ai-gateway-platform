@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import PointChainFields,{fallbacks} from './PointChainFields.vue'
+import { computed, ref, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { api, errorText, unwrap, type Schemas } from '../api/client'
 import { formatMicros, formatTime } from '../format'
@@ -24,10 +25,11 @@ function display(unit:string,n:number) {
   return unit==='points' ? (n/100).toFixed(2)+' 点' : n.toLocaleString()+(unit==='requests'?' 次':' token')
 }
 function defaults(): Schemas['OfferIn'] {
-  return {name:'',model:'*',unit:'requests',quantity:1000,price_micros:30000000,months:1,trial_days:7,trial_quantity:10}
+  return {addon_first:false,fallback:'points',concurrency:0,rpm:0,models:[],name:'',model:'*',unit:'requests',quantity:1000,price_micros:30000000,months:1,trial_days:7,trial_quantity:10}
 }
 const form = ref(defaults())
 const price = ref(30)
+watch(()=>form.value.model,model=>{form.value.models=model==='*'?[]:[model]})
 const error = computed(() => {
   const f=form.value
   if (!f.name.trim() || !(price.value>0) || !(f.quantity>0)) return '请填写名称、售价和正式额度。'
@@ -75,6 +77,12 @@ async function subscribe(o:Offer, action:Order['action']) {
           <label>模型范围<select v-model="form.model"><option value="*">全部已定价模型</option>
             <option v-for="m in Object.keys(content?.models ?? {})" :key="m" :value="m">{{ m }}</option>
           </select></label>
+          <details v-if="form.model!=='*'" class="extra-models">
+            <summary>另选适用模型（共 {{form.models?.length}} 个）</summary>
+            <label v-for="m in Object.keys(content?.models ?? {}).filter(m=>m!==form.model)" :key="m">
+              <input v-model="form.models" type="checkbox" :value="m" />{{m}}
+            </label>
+          </details>
           <label>计量单位<select v-model="form.unit">
             <option value="requests">调用次数</option><option value="tokens">Token</option><option value="points">点点</option>
           </select></label>
@@ -85,12 +93,13 @@ async function subscribe(o:Offer, action:Order['action']) {
           <label>正式额度<input v-model.number="form.quantity" type="number" required :min="form.unit==='points'?0.01:1" :step="form.unit==='points'?0.01:1" /></label>
           <label>试用天数<input v-model.number="form.trial_days" type="number" min="0" max="30" required /></label>
           <label>试用额度<input v-model.number="form.trial_quantity" type="number" min="0" :step="form.unit==='points'?0.01:1" required /></label>
+          <PointChainFields v-model="form" />
           <p>试用与正式额度使用相同单位。试用天数和额度都填 0 即不提供试用。套餐期满不滚存。</p>
           <span v-if="error" class="text-destructive">{{error}}</span>
         </div>
       </ActionDialog>
     </header>
-    <p>本地订阅只记录模拟收付，不会扣除现金。用完后依次扣加量包、赠送点点和付费点点。到期不滚存，续订或降级从下周期生效。</p>
+    <p>本地订阅只记录模拟收付，不会扣除现金。网关扣减需由财务在价目表的点点账户启用预扣。到期不滚存，续订或降级从下周期生效。</p>
     <SAlert v-if="shelf.error.value" color="destructive" :description="errorText(shelf.error.value)" />
     <p v-if="message" role="status">{{ message }}</p>
     <p v-if="next">下一周期已安排「{{ title(next.offer) }}」，{{ formatTime(next.starts) }} 生效。</p>
@@ -98,7 +107,9 @@ async function subscribe(o:Offer, action:Order['action']) {
       <article v-for="o in visible" :key="o.id" :aria-label="o.name">
         <h3>{{ o.name }} <span v-if="o.retired"> · 已下架</span></h3>
         <b>{{ formatMicros(o.price_micros) }} / {{ o.months }} 个月</b>
-        <p>{{ o.model==='*'?'全部模型':o.model }} · {{ display(o.unit,o.quantity) }}</p>
+        <p>{{ o.model==='*'?'全部模型':(o.models?.join('、')||o.model) }} · {{ display(o.unit,o.quantity) }}</p>
+        <p>并发 {{ o.concurrency || '不限' }} · 每分钟 {{ o.rpm || '不限' }}</p>
+        <p>{{ o.addon_first?'加量包 → 套餐':'套餐 → 加量包' }} → {{fallbacks[o.fallback]}}。同时遵守组织限制。</p>
         <p v-if="o.trial_days">试用 {{ o.trial_days }} 天 · {{ display(o.unit,o.trial_quantity) }}</p>
         <template v-if="orgId && shelf.data.value?.version">
           <div v-if="!active && !o.retired" class="buttons">
@@ -145,4 +156,7 @@ input,select {display:block;margin-top:4px;padding:7px;border:1px solid hsl(var(
 article {border:1px solid hsl(var(--border));border-radius:8px;padding:12px;display:grid;gap:8px;align-content:start}
 p {color:hsl(var(--muted-foreground))}
 progress {width:100%}
+.extra-models {max-height:10rem;overflow:auto;overflow-wrap:anywhere}
+.extra-models label {display:flex;align-items:center;gap:6px}
+.extra-models input {width:auto}
 </style>

@@ -165,13 +165,31 @@ async def _delete_batch(
             await session.execute(
                 delete(UsageRecord)
                 .where(UsageRecord.id.in_(ids), _free_to_delete(UsageRecord))
-                .returning(UsageRecord.token_id, UsageRecord.bill_micros)
+                .returning(
+                    UsageRecord.token_id,
+                    UsageRecord.bill_micros,
+                    UsageRecord.point_quote,
+                    UsageRecord.customer_org_id,
+                    UsageRecord.settle_key,
+                )
             )
         ).all()
         spent: dict[str, int] = defaultdict(int)
-        for token_id, bill in deleted:
+        archived = []
+        for token_id, bill, quote, org, key in deleted:
+            if quote and quote.get("wallet"):
+                bill = quote["sale_micros"]
+                archived.append({"org": org, "key": key})
             if bill > 0:
                 spent[token_id] += bill
+        if archived:
+            # 原始用量已确认归档，保留对账凭证而不延长请求明细的保存期限。
+            await session.execute(
+                text("""
+                INSERT INTO point_archived(org,key) VALUES(:org,:key) ON CONFLICT DO NOTHING
+            """),
+                archived,
+            )
         if spent:
             await session.execute(
                 _ADD_PRUNED_SPEND.bindparams(bindparam("token"), bindparam("spent")),

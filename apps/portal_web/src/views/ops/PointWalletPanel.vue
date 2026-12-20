@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import ActionDialog from '../../staff/ActionDialog.vue'
+import PointChainFields,{ fallbacks } from '../PointChainFields.vue'
 import PointRefill from '../customer/PointRefill.vue'
 import { computed, ref, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
@@ -18,6 +20,22 @@ const orgs = useQuery({
 const state = ref<Schemas['PointWallet']>()
 const check = ref<Schemas['PointCheck']>()
 const pending = ref(false)
+function getPolicy(): Schemas['PointPolicyChange'] {
+  const current=state.value?.policy
+  return {revision:current?.revision??0,enabled:current?.enabled??false,reason:'',
+    concurrency:current?.concurrency??0,rpm:current?.rpm??0,addon_first:current?.addon_first??false,
+    fallback:current?.fallback??'points'}
+}
+const policy=ref(getPolicy())
+async function changePolicy(reason:string) {
+  pending.value=true
+  try {
+    state.value=await unwrap(api.PUT('/api/v1/customer-orgs/{org_id}/point-wallet/policy',
+      {params:params(),body:{...policy.value,reason}}))
+    confirm.value=false
+    message.value=''
+  } finally {pending.value=false}
+}
 const error = ref('')
 const message = ref('')
 const confirm = ref(false)
@@ -153,9 +171,9 @@ async function reconcile() {
 </script>
 <template>
   <PointRefill v-if="canRefill&&orgId&&state?.trial_enabled&&state.current_version" :org-id="orgId" :version="state.current_version" @changed="load()" />
-  <section v-if="!orgId || state?.transactions.length || error" aria-label="点点账户" class="wallet work-panel p-5">
+  <section v-if="!orgId || state?.transactions.length || state?.policy || error" aria-label="点点账户" class="wallet work-panel p-5">
     <div class="flex items-center flex-wrap gap-2">
-      <h2 class="font-semibold text-base mr-auto">点点账户 · 本地试运行</h2>
+      <h2 class="font-semibold text-base mr-auto">点点账户{{ state?.trial_enabled ? " · 本地试运行" : "" }}</h2>
       <select v-if="!orgId" v-model="chosen" :disabled="pending" aria-label="点点客户组织">
         <option value="" disabled>选择客户组织</option>
         <option v-for="o in orgs.data.value" :key="o.id" :value="o.id">{{ o.name }} · {{ o.id.slice(0,8) }}</option>
@@ -163,7 +181,7 @@ async function reconcile() {
       <SButton v-if="org" size="sm" variant="outline" :disabled="pending" @click="load">刷新点账</SButton>
       <SButton v-if="state?.trial_enabled && writable" size="sm" variant="outline" :disabled="pending" @click="reconcile">三账核对</SButton>
     </div>
-    <p class="text-muted-foreground">扣减顺序为套餐 → 加量包 → 先到期的赠点 → 付费点点。试运行与现金分账，所有操作均不发起真实支付。</p>
+    <p class="text-muted-foreground">先选客户组织，再核对批次和网关预扣状态。试运行订单只记录模拟收付。</p>
     <SAlert v-if="error || orgs.error.value" color="destructive" :description="error || errorText(orgs.error.value)" />
     <SAlert v-if="state?.frozen" color="destructive" description="对账存在差异，点点账户已冻结。" />
     <div v-if="check" role="status" class="notice">
@@ -171,6 +189,24 @@ async function reconcile() {
       <strong>{{ check.discrepancies.length ? '差异流水 ' + check.discrepancies.join('、') : '三账一致' }}</strong>
     </div>
     <template v-if="state">
+      <div class="line">
+        <b>网关点点预扣 · {{state.policy?.enabled?'启用':'关闭'}}</b>
+        <template v-if="state.policy">
+          <span>策略 v{{state.policy.revision}} · {{state.policy.synced===state.policy.revision?'已同步':'待同步'}}</span>
+          <span v-if="state.policy.observed_at">采样于 {{formatTime(state.policy.observed_at)}} · 在途 {{state.policy.held}} 笔</span>
+          <span v-if="state.policy.enabled">{{state.policy.addon_first?'加量包 → 套餐':'套餐 → 加量包'}} → {{fallbacks[state.policy.fallback]}}</span>
+          <span v-if="state.policy.enabled">并发 {{state.policy.concurrency||'不限'}} · 每分钟 {{state.policy.rpm||'不限'}}</span>
+        </template>
+        <ActionDialog v-if="writable" label="设置网关预扣" :disabled="pending" :action="changePolicy"
+          @open="policy=getPolicy()" :description="'调整 '+(orgs.data.value?.find(o=>o.id===org)?.name||org)+' 的调用扣费方式。保存后请刷新点账确认同步状态。'">
+          <label class="switch"><input v-model="policy.enabled" type="checkbox" />启用点点预扣</label>
+          <PointChainFields v-if="policy.enabled" v-model="policy" />
+          <p v-else>关闭后，新请求使用普通套餐与现金账户。已预扣的请求继续按原批次结算。</p>
+          <p v-if="policy.enabled">普通套餐优先。其余调用先校验令牌、组织、成员与标签预算，再按以下规则分配额度。额度不足且未允许转现金时，网关拒绝本次请求。</p>
+          <p v-if="state.trial_enabled">本环境按试运行批次预扣，不会发起外部支付。</p>
+        </ActionDialog>
+      </div>
+      <p v-if="state.policy && (state.policy.enabled || state.policy.synced!==state.policy.revision || state.policy.held)" class="text-muted-foreground">退款、升级、退订及手工按量扣减前，请先关闭预扣，待同步且在途为零后再操作。下方余额为已入账数，展开批次可查看在途预扣。</p>
       <div class="balances">
         <div v-for="item in totals" :key="item.label">
           <span>{{ item.label }}</span><b>{{ item.value }}</b><span>≈ {{ formatMicros(item.micros) }}</span>
@@ -212,6 +248,7 @@ async function reconcile() {
         <div v-for="b in state.batches" :key="b.id" class="line">
           <b>{{ sources[b.source] }} · {{ b.id.slice(-8) }}</b>
           <span>{{ display(b.remaining,b.unit) }} / {{ display(b.quantity,b.unit) }}</span>
+          <span v-if="state.policy?.reserved[b.id]">预扣 {{display(state.policy.reserved[b.id],b.unit)}}</span>
           <span>汇率 v{{ b.rate_id }} · {{ b.rate }} 点/元</span>
           <span>{{ formatTime(b.starts) }} 至 {{ b.expires ? formatTime(b.expires) : '永久' }}</span>
           <span>{{ b.models.join('、') }} · {{ active(b) ? (b.remaining ? '生效中' : '已用尽') : Date.parse(b.starts) > Date.now() ? '待生效' : '已到期' }}</span>
@@ -241,6 +278,8 @@ async function reconcile() {
 select,input {display:block;min-width:0;max-width:100%;padding:6px;border-radius:6px;border:1px solid hsl(var(--input));background:hsl(var(--background))}
 label, .wallet > * {min-width:0;max-width:100%}
 label select,label input {width:100%;margin-top:4px}
+.switch {display:flex;gap:8px;align-items:center}
+.switch input {width:auto;margin:0}
 summary {cursor:pointer;font-weight:500}
 .line {display:flex;gap:6px 14px;flex-wrap:wrap;padding:10px 0;border-bottom:1px solid hsl(var(--border))}
 .notice {padding:8px 12px;background:hsl(var(--muted));border-radius:6px;margin-top:8px}

@@ -62,15 +62,23 @@ class Entry:
 
 
 def allocate(
-    batches: list[Batch], at: datetime, model: str, tokens: int, charged: int
+    batches: list[Batch],
+    at: datetime,
+    model: str,
+    tokens: int,
+    charged: int,
+    *,
+    reserved: dict[str, int] | None = None,
+    addon_first: bool = False,
 ) -> list[Entry]:
     """调用按请求数或 token 整笔覆盖。点数额度允许跨多个批次拆分。"""
+    order = ("addon", "plan", "gift", "paid") if addon_first else ("plan", "addon", "gift", "paid")
     selected: list[Entry] = []
     left = charged
     for lot in sorted(
         batches,
         key=lambda b: (
-            ("plan", "addon", "gift", "paid").index(b.source),
+            order.index(b.source),
             b.expires or b.starts,
             b.starts,
             b.id,
@@ -84,12 +92,17 @@ def allocate(
             or not ("*" in lot.models or model in lot.models)
         ):
             continue
+        available = (
+            lot.remaining if reserved is None else min(reserved.get(lot.id, 0), lot.remaining)
+        )
+        if available <= 0:
+            continue
         if lot.unit != "points":
             need = 1 if lot.unit == "requests" else tokens
-            if left != charged or not 0 < need <= lot.remaining:
+            if left != charged or not 0 < need <= available:
                 continue
             return [Entry(lot.id, -need, left)]
-        take = min(lot.remaining, left)
+        take = min(available, left)
         left -= take
         selected.append(Entry(lot.id, -take, take))
     if left:

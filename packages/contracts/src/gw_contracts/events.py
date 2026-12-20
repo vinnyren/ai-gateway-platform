@@ -108,6 +108,8 @@ class Reservation(BaseModel):
     billing_tags: tuple[str, ...] = Field(default=(), max_length=20)
     plan_bucket_id: str | None = None
     plan_field: str | None = None
+    point_holds: dict[str, int] | None = None
+    addon_first: bool = False
 
 
 class UsageEvent(BaseModel):

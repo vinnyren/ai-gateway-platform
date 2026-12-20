@@ -176,3 +176,26 @@ class PointPolicy:
                 tuple(hits),
                 safe != numerator,
             )
+
+    def reserve_units(self, sale_micros: int, model: str, group: str, at: datetime) -> int:
+        """未知渠道和实际用量时，按匹配时段、客户组与模型求安全上界（百分之一点）。"""
+        hour = at.astimezone(BILLING_TZ).hour
+        defaults = (self.contract_ppm, self.period_ppm, self.group_ppm, PPM, PPM)
+        candidates: list[int] = []
+        factor = 1
+        for i, (stage, default) in enumerate(zip(_STAGES, defaults, strict=True)):
+            applicable = [
+                r
+                for r in self.rules
+                if r.stage == stage and r.matches(model, r.channel, group, hour, r.minimum)
+            ]
+            if any(r.stop for r in applicable):
+                candidates.append(
+                    factor * max(r.ppm for r in applicable if r.stop) * PPM ** (4 - i)
+                )
+            factor *= max([default, *(r.ppm for r in applicable)])
+        scale = PPM**5
+        upper = min(10 * scale, max(scale // 10, factor, *candidates))
+        denominator = MICRO_PER_YUAN * scale
+        bias = denominator - 1 if self.rounding == "up" else denominator // 2
+        return (sale_micros * self.points_per_yuan * 100 * upper + bias) // denominator

@@ -20,7 +20,7 @@ async def marketplace(
     session: AsyncSession, tier: str, org_id: uuid.UUID | None = None
 ) -> MarketplaceOut:
     """tier 等级（及该客户组织的专属价）下可调用的模型与售价；hidden 的模型不列出。"""
-    row = await latest(session)
+    row = await latest(session, org_id)
     if row is None:
         return MarketplaceOut(price_version=None, price_tier=tier, models=[])
     book = PriceBook.parse(row.content)

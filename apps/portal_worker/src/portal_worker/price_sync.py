@@ -7,6 +7,7 @@
 import asyncio
 import contextlib
 import logging
+from typing import Any
 
 import redis.asyncio as redis
 from sqlalchemy import text
@@ -20,14 +21,44 @@ logger = logging.getLogger("portal_worker.price_sync")
 _LATEST = text("SELECT version, content FROM price_book ORDER BY version DESC LIMIT 1")
 
 
+def _sell(content: dict[str, Any]) -> dict[str, Any]:
+    return {**PriceBook.parse(content).sell_snapshot(), "points": content.get("points", {})}
+
+
 async def sync_once(engine: AsyncEngine, valkey: "redis.Redis") -> int | None:
     """确保 Valkey 快照是最新版本，返回本轮发布的版本号；已是最新或尚无价目表时返回 None。"""
     async with engine.connect() as conn:
         row = (await conn.execute(_LATEST)).mappings().first()
-    if row is None or await current_version(valkey) == row["version"]:
-        return None
-    book = PriceBook.parse(row["content"])
-    await publish(valkey, PriceSnapshot(version=row["version"], sell=book.sell_snapshot()))
+        if row is None:
+            return None
+        if await current_version(valkey) == row["version"]:
+            from gw_contracts.price_snapshot import load
+
+            prior = await load(valkey, row["version"])
+            if prior and "points" in prior.sell:
+                return None
+        window = None
+        if await conn.scalar(text("SELECT to_regclass('price_release') IS NOT NULL")):
+            rollout = (
+                await conn.execute(
+                    text("""
+               SELECT r.*,b.content FROM price_release r JOIN price_book b ON b.version=r.base
+               WHERE r.version=:version
+            """),
+                    {"version": row["version"]},
+                )
+            ).first()
+            if rollout:
+                window = {
+                    "base": rollout.base,
+                    "sell": _sell(rollout.content),
+                    "orgs": [str(org) for org in rollout.orgs],
+                    "starts": int(rollout.starts.timestamp() * 1000),
+                    "ends": int(rollout.ends.timestamp() * 1000) if rollout.ends else None,
+                }
+    await publish(
+        valkey, PriceSnapshot(version=row["version"], sell=_sell(row["content"]), window=window)
+    )
     logger.info("price snapshot published: version %s", row["version"])
     return int(row["version"])
 

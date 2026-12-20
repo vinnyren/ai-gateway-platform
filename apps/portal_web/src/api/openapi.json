@@ -13191,11 +13191,42 @@
       "OfferIn": {
         "additionalProperties": false,
         "properties": {
+          "addon_first": {
+            "default": false,
+            "title": "Addon First",
+            "type": "boolean"
+          },
+          "concurrency": {
+            "default": 0,
+            "maximum": 100000.0,
+            "minimum": 0.0,
+            "title": "Concurrency",
+            "type": "integer"
+          },
+          "fallback": {
+            "default": "points",
+            "enum": [
+              "points",
+              "points_cash",
+              "block",
+              "cash"
+            ],
+            "title": "Fallback",
+            "type": "string"
+          },
           "model": {
             "maxLength": 200,
             "minLength": 1,
             "title": "Model",
             "type": "string"
+          },
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Models",
+            "type": "array"
           },
           "months": {
             "enum": [
@@ -13222,6 +13253,13 @@
             "exclusiveMinimum": 0.0,
             "maximum": 10000000000.0,
             "title": "Quantity",
+            "type": "integer"
+          },
+          "rpm": {
+            "default": 0,
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Rpm",
             "type": "integer"
           },
           "trial_days": {
@@ -13262,6 +13300,29 @@
       "OfferOut": {
         "additionalProperties": false,
         "properties": {
+          "addon_first": {
+            "default": false,
+            "title": "Addon First",
+            "type": "boolean"
+          },
+          "concurrency": {
+            "default": 0,
+            "maximum": 100000.0,
+            "minimum": 0.0,
+            "title": "Concurrency",
+            "type": "integer"
+          },
+          "fallback": {
+            "default": "points",
+            "enum": [
+              "points",
+              "points_cash",
+              "block",
+              "cash"
+            ],
+            "title": "Fallback",
+            "type": "string"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -13272,6 +13333,14 @@
             "minLength": 1,
             "title": "Model",
             "type": "string"
+          },
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Models",
+            "type": "array"
           },
           "months": {
             "enum": [
@@ -13303,6 +13372,13 @@
           "retired": {
             "title": "Retired",
             "type": "boolean"
+          },
+          "rpm": {
+            "default": 0,
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Rpm",
+            "type": "integer"
           },
           "trial_days": {
             "maximum": 30.0,
@@ -14402,6 +14478,87 @@
         "title": "PointCommand",
         "type": "object"
       },
+      "PointGatewayState": {
+        "additionalProperties": false,
+        "properties": {
+          "addon_first": {
+            "title": "Addon First",
+            "type": "boolean"
+          },
+          "concurrency": {
+            "maximum": 100000.0,
+            "minimum": 0.0,
+            "title": "Concurrency",
+            "type": "integer"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "fallback": {
+            "enum": [
+              "points",
+              "points_cash",
+              "block",
+              "cash"
+            ],
+            "title": "Fallback",
+            "type": "string"
+          },
+          "held": {
+            "title": "Held",
+            "type": "integer"
+          },
+          "observed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observed At"
+          },
+          "reserved": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Reserved",
+            "type": "object"
+          },
+          "revision": {
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "rpm": {
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Rpm",
+            "type": "integer"
+          },
+          "synced": {
+            "title": "Synced",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "enabled",
+          "fallback",
+          "addon_first",
+          "concurrency",
+          "rpm",
+          "synced",
+          "observed_at",
+          "held",
+          "reserved"
+        ],
+        "title": "PointGatewayState",
+        "type": "object"
+      },
       "PointOut": {
         "properties": {
           "domain": {
@@ -14471,6 +14628,64 @@
           }
         },
         "title": "PointPolicy",
+        "type": "object"
+      },
+      "PointPolicyChange": {
+        "additionalProperties": false,
+        "properties": {
+          "addon_first": {
+            "title": "Addon First",
+            "type": "boolean"
+          },
+          "concurrency": {
+            "maximum": 100000.0,
+            "minimum": 0.0,
+            "title": "Concurrency",
+            "type": "integer"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "fallback": {
+            "enum": [
+              "points",
+              "points_cash",
+              "block",
+              "cash"
+            ],
+            "title": "Fallback",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Reason",
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "rpm": {
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Rpm",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "enabled",
+          "fallback",
+          "addon_first",
+          "concurrency",
+          "rpm",
+          "reason"
+        ],
+        "title": "PointPolicyChange",
         "type": "object"
       },
       "PointQuote": {
@@ -14710,6 +14925,16 @@
             "title": "Monthly Residue",
             "type": "object"
           },
+          "policy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PointGatewayState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "transactions": {
             "items": {
               "$ref": "#/components/schemas/PointTransaction"
@@ -14723,6 +14948,7 @@
           }
         },
         "required": [
+          "policy",
           "trial_enabled",
           "current_version",
           "batches",
@@ -15025,6 +15251,17 @@
       },
       "PriceBookOut": {
         "properties": {
+          "active": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active"
+          },
           "approval_id": {
             "format": "uuid",
             "title": "Approval Id",
@@ -15077,6 +15314,16 @@
             "minLength": 1,
             "title": "Reason",
             "type": "string"
+          },
+          "release": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PriceWindow"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -15088,6 +15335,17 @@
       },
       "PriceBookVersionOut": {
         "properties": {
+          "active": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Active"
+          },
           "approval_id": {
             "format": "uuid",
             "title": "Approval Id",
@@ -15200,6 +15458,54 @@
           "reasoning"
         ],
         "title": "PriceTierOut",
+        "type": "object"
+      },
+      "PriceWindow": {
+        "additionalProperties": false,
+        "properties": {
+          "base": {
+            "exclusiveMinimum": 0.0,
+            "title": "Base",
+            "type": "integer"
+          },
+          "ends": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ends"
+          },
+          "orgs": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "Orgs",
+            "type": "array"
+          },
+          "starts": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts"
+          }
+        },
+        "required": [
+          "base"
+        ],
+        "title": "PriceWindow",
         "type": "object"
       },
       "ProbeBoard": {
@@ -17255,6 +17561,81 @@
           "bindings"
         ],
         "title": "ReleaseCatalog",
+        "type": "object"
+      },
+      "ReleaseState": {
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "integer"
+          },
+          "base": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base"
+          },
+          "ends": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ends"
+          },
+          "orgs": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Orgs",
+            "type": "array"
+          },
+          "rate": {
+            "title": "Rate",
+            "type": "integer"
+          },
+          "rate_version": {
+            "title": "Rate Version",
+            "type": "integer"
+          },
+          "starts": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Starts"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "active",
+          "base",
+          "orgs",
+          "starts",
+          "ends",
+          "rate",
+          "rate_version"
+        ],
+        "title": "ReleaseState",
         "type": "object"
       },
       "Replay": {
@@ -26120,6 +26501,56 @@
         "summary": "Point Order"
       }
     },
+    "/api/v1/customer-orgs/{org_id}/point-wallet/policy": {
+      "put": {
+        "operationId": "set_policy_api_v1_customer_orgs__org_id__point_wallet_policy_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PointPolicyChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PointWallet"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Policy"
+      }
+    },
     "/api/v1/customer-orgs/{org_id}/point-wallet/reconcile": {
       "post": {
         "operationId": "check_points_api_v1_customer_orgs__org_id__point_wallet_reconcile_post",
@@ -33282,6 +33713,32 @@
           }
         },
         "summary": "Request Publish"
+      }
+    },
+    "/api/v1/price-books/release/state": {
+      "get": {
+        "operationId": "release_state_api_v1_price_books_release_state_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ReleaseState"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Release State Api V1 Price Books Release State Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Release State"
       }
     },
     "/api/v1/price-books/{version}": {
