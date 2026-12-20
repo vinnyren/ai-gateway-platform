@@ -265,3 +265,86 @@ async def test_usage_forecast_full_days_reset_and_budget_boundary(
         assert [p.actual_micros for p in projections] == [700, 1500]
         assert projections[0].projected_end == now + timedelta(days=3)
         assert projections[1].projected_end == now + timedelta(days=6)
+
+
+async def test_digest_thresholds_and_email_retry(
+    client: httpx.AsyncClient, idp: FakeIdP, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    from gw_domain.plans import BILLING_TZ
+    from portal_api.api.digest_routes import deliver
+    from portal_api.models import UsageRecord
+
+    org = uuid.UUID(await _org(client, idp, sessionmaker, "digest", 50000000))
+    own = idp.customer_headers("digest")
+    url = f"/api/v1/customer-orgs/{org}/billing-digest"
+    invalid = await client.put(url, headers=own, json={"frequency": "none", "thresholds": [90, 70]})
+    assert invalid.status_code == 422
+    pref = {"frequency": "daily", "by_email": True, "by_webhook": True, "thresholds": [70, 85, 95]}
+    assert (await client.put(url, headers=own, json=pref)).json() == pref
+    now = datetime.now(BILLING_TZ).replace(hour=12, minute=0) + timedelta(days=1)
+    async with sessionmaker.begin() as db:
+        await db.execute(
+            text("""
+            INSERT INTO customer_budget_version(customer_org_id,subject_id,version,
+              period,cap_micros,webhook,effective_at,operation_id)
+            VALUES(:org,:org,1,'daily',10000,false,now(),gen_random_uuid())
+        """),
+            {"org": org},
+        )
+        db.add(
+            UsageRecord(
+                settle_key="digest-points",
+                call_id="bill",
+                customer_org_id=org,
+                token_id="key",
+                model="doc",
+                channel_id="summary",
+                usage={},
+                usage_source="real",
+                succeeded=True,
+                price_tier="standard",
+                bill_micros=0,
+                point_quote={"wallet": True, "sale_micros": 8600},
+                occurred_at=now - timedelta(minutes=10),
+                budget_at=now - timedelta(minutes=10),
+            )
+        )
+    await asyncio.gather(deliver(sessionmaker, now), deliver(sessionmaker, now))
+    await deliver(sessionmaker, now)
+    rows = (await client.get(url, headers=own)).json()["deliveries"]
+    assert len(rows) == 3 and {r["title"] for r in rows} == {
+        "用量账单订阅",
+        "组织预算用量已达到 70%",
+        "组织预算用量已达到 85%",
+    }
+    assert all(r["webhook"] == r["email"] == "pending" for r in rows)
+    assert (await client.get(url, headers=idp.customer_headers("other"))).status_code == 403
+
+
+async def test_digest_outbox_sends_and_records_acknowledgement(
+    client: httpx.AsyncClient, idp: FakeIdP, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    from unittest.mock import AsyncMock, patch
+
+    from gw_contracts import digest, valkey
+    from portal_api import billing_delivery
+
+    org = uuid.UUID(await _org(client, idp, sessionmaker, "signed", 50000000))
+    now = datetime.now(UTC)
+    async with sessionmaker.begin() as session:
+        await billing_delivery.enqueue(
+            session, org, now, "billing_digest", "周一", 300, None, None, False, True
+        )
+    fake = AsyncMock()
+    fake.get.return_value = None
+    fake.__aenter__.return_value = fake
+    with patch.object(valkey, "connect", return_value=fake):
+        await billing_delivery.publish(sessionmaker, "memory", now)
+        payload = next(iter(fake.zadd.call_args.args[1]))
+        assert digest.DigestEvent.model_validate_json(payload).org == org
+        fake.get.return_value = digest.DigestResult(
+            status="delivered", http_status=204
+        ).model_dump_json()
+        await billing_delivery.publish(sessionmaker, "memory", now)
+    async with sessionmaker() as session:
+        assert await session.scalar(text("SELECT status FROM billing_delivery")) == "delivered"

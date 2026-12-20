@@ -192,6 +192,24 @@ async def test_budget_rbac_idempotent_reset_and_versioned_export(
         await client.get(url + "/usage", params={"month": month, "tag": "support"}, headers=fin)
     ).json() == []
     assert rows[-1]["org_version"] == 2 and rows[0]["org_version"] < 2
-    export = await client.get(url + "/usage.csv", params={"month": month}, headers=fin)
+    filters = {
+        "month": month,
+        "tag": "ops",
+        "token": "legacy",
+        "channel": "test",
+        "model": "=test",
+        "succeeded": "true",
+        "mode": "cash",
+    }
+    filtered = (await client.get(url + "/usage", params=filters, headers=fin)).json()
+    assert sum(r["budget_micros"] for r in filtered) == 200
+    for field, value in [("mode", "points"), ("channel", "missing"), ("succeeded", "false")]:
+        ans = await client.get(url + "/usage", params=filters | {field: value}, headers=fin)
+        assert ans.json() == []
+    bad = await client.get(
+        url + "/usage", params={"month": month, "since": "2000-01-01"}, headers=fin
+    )
+    assert bad.status_code == 422
+    export = await client.get(url + "/usage.csv", params=filters, headers=fin)
     data = list(csv.reader(io.StringIO(export.text)))
     assert len(data) == 3 and data[1][2] == "'=test" and data[2][8] == "100"

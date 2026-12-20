@@ -19,6 +19,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from gateway_ext.billing import _reject
 from gateway_ext.publisher import _shared_client
+from gw_contracts import digest
 from gw_contracts.customer_management import (
     AUTH_PREFIX,
     ISOLATION,
@@ -230,7 +231,8 @@ async def announce_signer() -> None:
         if webhook_config():
             try:
                 await _shared_client().set(READY_KEY, "1", ex=90)
-                if await dispatch_portal_event():
+                queued = await dispatch_digest()
+                if await dispatch_portal_event() or queued:
                     continue
             except Exception:
                 _logger.warning("customer webhook status unavailable")
@@ -255,7 +257,9 @@ async def budget_event(event: Any) -> None:
     await _deliver(event, result, DELIVERIES)
 
 
-async def _deliver(event: Any, result: CustomerDelivery, receipts: str) -> None:
+async def _deliver(
+    event: Any, result: CustomerDelivery | digest.DigestResult, receipts: str | None
+) -> None:
     client = _shared_client()
     if config := webhook_config():
         url, secret = config
@@ -284,6 +288,8 @@ async def _deliver(event: Any, result: CustomerDelivery, receipts: str) -> None:
                             break
                 except (httpx.HTTPError, TimeoutError):
                     result.http_status = None
+    if receipts is None:
+        return
     async with client.pipeline() as pipe:
         pipe.lpush(receipts, result.model_dump_json())
         pipe.ltrim(receipts, 0, 99)
@@ -316,4 +322,26 @@ async def dispatch_portal_event() -> bool:
     )
     await _deliver(event, receipt, RECEIPTS)
     await client.zrem(PENDING, data)
+    return True
+
+
+async def dispatch_digest() -> bool:
+    client = _shared_client()
+    now = int(time.time() * 1000)
+    data = await client.eval(_CLAIM, 1, digest.PENDING, now, now + 60000)
+    if not data:
+        return False
+    event = digest.DigestEvent.model_validate_json(data)
+    key = digest.RECEIPT + str(event.id)
+    result = digest.DigestResult()
+    if event.expires <= datetime.now(UTC):
+        result.status = "expired"
+    elif not await client.exists(key):
+        await _deliver(event, result, None)
+        if result.status == "unconfigured":
+            return False
+    async with client.pipeline() as pipe:
+        pipe.set(key, result.model_dump_json(), ex=10 * 86400, nx=True)
+        pipe.zrem(digest.PENDING, data)
+        await pipe.execute()
     return True

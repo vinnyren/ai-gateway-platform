@@ -1,7 +1,7 @@
 """P-27 客户管理。所有目录与预算变更和审计一同提交。"""
 
 from datetime import UTC, datetime
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID, uuid4, uuid5
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -32,6 +32,7 @@ from portal_api.customer_management import (
     ManagementNote,
     OrganizationCreate,
     OrganizationEdit,
+    SpendFilter,
     customer_usage,
     get_member,
     protect_admin,
@@ -531,11 +532,10 @@ async def budget_revision(
 async def usage(
     org_id: UUID,
     session: SessionDep,
-    month: str,
-    tag: str | None = Query(None, pattern=r"^[a-zA-Z0-9_.-]{1,64}$"),
+    filters: Annotated[SpendFilter, Query()],
 ) -> list[CustomerUsageLine]:
     await customer.load_org(session, org_id)
-    return await customer_usage(session, org_id, month, tag)
+    return await customer_usage(session, org_id, filters)
 
 
 @router.get("/{org_id}/usage.csv", response_class=Response, dependencies=[Depends(report)])
@@ -543,13 +543,17 @@ async def export_customer_usage(
     org_id: UUID,
     session: SessionDep,
     actor: ActorDep,
-    month: str,
-    tag: str | None = Query(None, pattern=r"^[a-zA-Z0-9_.-]{1,64}$"),
+    filters: Annotated[SpendFilter, Query()],
 ) -> Response:
     await customer.load_org(session, org_id)
-    rows = await customer_usage(session, org_id, month, tag)
+    rows = await customer_usage(session, org_id, filters)
     await _record(
-        session, actor, org_id, "export", month, {"month": month, "tag": tag, "rows": len(rows)}
+        session,
+        actor,
+        org_id,
+        "export",
+        filters.month,
+        {"filters": filters.model_dump(mode="json"), "rows": len(rows)},
     )
     return Response(
         usage_csv(rows),

@@ -6,12 +6,12 @@ from datetime import UTC, date, datetime, time, timedelta
 from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from gw_domain.plans import BILLING_TZ
-from portal_api import audit
+from portal_api import audit, billing_delivery
 from portal_api.api.credit_routes import XLSX, statement_file
 from portal_api.api.deps import ActorDep, PrincipalDep, SessionDep, require_org
 from portal_api.models import CustomerNotification, MonthlyStatement
@@ -22,6 +22,23 @@ logger = logging.getLogger(__name__)
 
 class DigestPreference(BaseModel):
     frequency: Literal["none", "daily", "weekly", "monthly"]
+    by_email: bool = False
+    by_webhook: bool = False
+    thresholds: list[int] = Field(default=[70, 85, 95], max_length=5)
+
+    @field_validator("thresholds")
+    @classmethod
+    def valid_thresholds(cls, values: list[int]) -> list[int]:
+        if any(x < 1 or x > 100 for x in values) or values != sorted(set(values)):
+            raise ValueError("预算提醒比例需在 1 至 100 之间，按从小到大排列且不可重复")
+        return values
+
+
+class BillingDelivery(BaseModel):
+    title: str
+    at: datetime
+    email: str | None
+    webhook: str | None
 
 
 class UsageEstimate(BaseModel):
@@ -47,6 +64,7 @@ class DigestBoard(DigestPreference):
     reset_at: datetime | None
     estimates: list[UsageEstimate]
     jobs: list[BillJob]
+    deliveries: list[BillingDelivery]
 
 
 def _start(today: date, frequency: str) -> date:
@@ -61,7 +79,9 @@ async def _usage(session: AsyncSession, org: uuid.UUID, start: datetime, stop: d
     return int(
         await session.scalar(
             text("""
-        SELECT coalesce(sum(bill_micros),0) FROM usage_record WHERE customer_org_id=:org
+        SELECT coalesce(sum(CASE WHEN point_quote->>'wallet'='true'
+                THEN (point_quote->>'sale_micros')::bigint ELSE bill_micros END),0)
+        FROM usage_record WHERE customer_org_id=:org
         AND coalesce(budget_at,occurred_at)>=:start AND coalesce(budget_at,occurred_at)<:stop
     """),
             {"org": org, "start": start, "stop": stop},
@@ -138,7 +158,20 @@ async def read_digest(
     """),
         args,
     )
+    recent = await session.execute(
+        text("""
+        SELECT n.title,d.created_at AS at,d.status AS webhook,e.status AS email
+        FROM billing_delivery d JOIN customer_notification n ON n.id=d.id
+        LEFT JOIN email_message e ON e.notification_id=d.id AND e.customer_org_id=d.org
+        WHERE d.org=:org ORDER BY d.created_at DESC LIMIT 20
+    """),
+        args,
+    )
     return DigestBoard(
+        deliveries=[BillingDelivery.model_validate(row) for row in recent.mappings()],
+        by_email=pref.by_email if pref else False,
+        by_webhook=pref.by_webhook if pref else False,
+        thresholds=pref.thresholds if pref else [70, 85, 95],
         frequency=pref.frequency if pref else "none",
         last_delivery=pref.last_delivery if pref else None,
         cap_micros=cap,
@@ -161,11 +194,17 @@ async def set_digest(
     await require_org(request, session, principal, org_id, "payment", "create_own")
     await session.execute(
         text("""
-        INSERT INTO billing_digest(org,frequency) VALUES(:org,:frequency)
-        ON CONFLICT(org) DO UPDATE SET frequency=excluded.frequency,changed_at=now(),
-          last_period=NULL WHERE billing_digest.frequency<>excluded.frequency
+        INSERT INTO billing_digest(org,frequency,by_email,by_webhook,thresholds)
+        VALUES(:org,:frequency,:by_email,:by_webhook,:thresholds)
+        ON CONFLICT(org) DO UPDATE SET frequency=excluded.frequency,
+          by_email=excluded.by_email,by_webhook=excluded.by_webhook,
+          thresholds=excluded.thresholds,
+          changed_at=CASE WHEN billing_digest.frequency<>excluded.frequency THEN now()
+                          ELSE billing_digest.changed_at END,
+          last_period=CASE WHEN billing_digest.frequency=excluded.frequency
+                           THEN billing_digest.last_period END
     """),
-        {"org": org_id, "frequency": body.frequency},
+        {"org": org_id, **body.model_dump()},
     )
     await audit.append(
         session,
@@ -197,8 +236,21 @@ async def deliver(factory: async_sessionmaker[AsyncSession], now: datetime) -> N
         """)
             )
         )
+        await session.execute(
+            text("""
+            INSERT INTO billing_digest(org,frequency)
+            SELECT DISTINCT customer_org_id,'none' FROM customer_budget_version
+            WHERE customer_org_id=subject_id AND cap_micros>0 AND tag IS NULL
+            ON CONFLICT DO NOTHING
+        """)
+        )
         orgs = list(
-            await session.scalars(text("SELECT org FROM billing_digest WHERE frequency<>'none'"))
+            await session.scalars(
+                text("""
+            SELECT d.org FROM billing_digest d JOIN customer_org o ON o.id=d.org
+            WHERE (frequency<>'none' OR cardinality(thresholds)>0) AND o.status='active'
+        """)
+            )
         )
     for job in jobs:
         await prepare(factory, job)
@@ -208,13 +260,32 @@ async def deliver(factory: async_sessionmaker[AsyncSession], now: datetime) -> N
             pref = (
                 await session.execute(
                     text("""
-                SELECT * FROM billing_digest WHERE org=:org AND frequency<>'none'
+                SELECT * FROM billing_digest WHERE org=:org
                 FOR UPDATE SKIP LOCKED
             """),
                     {"org": org},
                 )
             ).first()
             if not pref:
+                continue
+            if pref.thresholds:
+                cap, used, reset, _ = await outlook(session, org, now)
+                if cap and reset:
+                    for threshold in pref.thresholds:
+                        if used * 100 >= cap * threshold:
+                            await billing_delivery.enqueue(
+                                session,
+                                org,
+                                now,
+                                "budget_threshold",
+                                f"{reset.isoformat()}/{threshold}",
+                                used,
+                                cap,
+                                threshold,
+                                pref.by_email,
+                                pref.by_webhook,
+                            )
+            if pref.frequency == "none":
                 continue
             end = _start(today, pref.frequency)
             start = _start(end - timedelta(days=1), pref.frequency)
@@ -226,15 +297,17 @@ async def deliver(factory: async_sessionmaker[AsyncSession], now: datetime) -> N
                 datetime.combine(start, time(), BILLING_TZ),
                 datetime.combine(end, time(), BILLING_TZ),
             )
-            session.add(
-                CustomerNotification(
-                    customer_org_id=org,
-                    kind="billing_digest",
-                    title="用量账单订阅",
-                    body=f"{start} 至 {end - timedelta(days=1)}，已结算调用金额 "
-                    f"¥{total // 1000000}.{total % 1000000:06d}。"
-                    "按北京时间统计，月结应付额以正式账单为准。",
-                )
+            await billing_delivery.enqueue(
+                session,
+                org,
+                now,
+                "billing_digest",
+                f"{start} 至 {end - timedelta(days=1)}",
+                total,
+                None,
+                None,
+                pref.by_email,
+                pref.by_webhook,
             )
             await session.execute(
                 text("""

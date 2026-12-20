@@ -14,11 +14,26 @@ const info = useQuery({
 })
 const board = computed(() => info.data.value)
 const selected = ref<Schemas['DigestPreference']['frequency']>('none')
+const byEmail=ref(false)
+const byWebhook=ref(false)
+const thresholds=ref<number[]>([])
+const levels=computed(()=>[...new Set([70,85,95,100,...(board.value?.thresholds??[])])].sort((a,b)=>a-b))
+const ordered=computed(()=>[...thresholds.value].sort((a,b)=>a-b))
+const changed=computed(()=>board.value && (selected.value!==board.value.frequency||
+  byEmail.value!==board.value.by_email||byWebhook.value!==board.value.by_webhook||
+  ordered.value.join(',')!==board.value.thresholds.join(',')))
+const status:Record<string,string>={sent:'已发送',delivered:'已送达',skipped:'未配置或无收件人',pending:'等待投递',failed:'投递失败',expired:'已过期'}
 const bill = ref('')
 const error = ref('')
 const notice = ref('')
 const pending = ref(false)
-watch(() => board.value?.frequency, value => { if (value) selected.value = value }, {immediate:true})
+watch(()=>board.value && [board.value.frequency,board.value.by_email,board.value.by_webhook,board.value.thresholds.join(',')].join('/'),()=>{
+  if(!board.value)return
+  selected.value=board.value.frequency
+  byEmail.value=board.value.by_email
+  byWebhook.value=board.value.by_webhook
+  thresholds.value=[...board.value.thresholds]
+},{immediate:true})
 watch(() => props.bills, items => { bill.value = items?.[0]?.id ?? '' },{immediate:true})
 async function save(exporting:boolean) {
   pending.value = true
@@ -30,8 +45,8 @@ async function save(exporting:boolean) {
       }))
       notice.value='已提交后台导出，完成后会收到站内通知。'
     } else {
-      await unwrap(api.PUT(endpoint,{params:params.value,body:{frequency:selected.value}}))
-      notice.value='已更新站内订阅频率。'
+      await unwrap(api.PUT(endpoint,{params:params.value,body:{frequency:selected.value,by_email:byEmail.value,by_webhook:byWebhook.value,thresholds:ordered.value}}))
+      notice.value='已更新站内订阅频率和提醒设置。'
     }
     await info.refetch()
   } catch (e) {error.value=errorText(e)}
@@ -55,9 +70,29 @@ async function file(job:Schemas['BillJob']) {
           <option value="none">不订阅</option><option value="daily">每天</option>
           <option value="weekly">每周</option><option value="monthly">每月</option>
         </select>
-        <SButton size="sm" variant="outline" :disabled="pending || selected===board.frequency" @click="save(false)">保存订阅</SButton>
+        <label><input type="checkbox" v-model="byEmail"/>同时发给组织管理员邮箱</label>
+        <label><input type="checkbox" v-model="byWebhook"/>同时推送签名回调</label>
+      </div>
+      <div>
+        <strong>预算用量提醒</strong>
+        <label v-for="level in levels" :key="level"><input type="checkbox" v-model="thresholds" :value="level" :disabled="thresholds.length>=5&&!thresholds.includes(level)"/>达到 {{level}}%</label>
+      </div>
+      <p>阈值独立于账单频率。配置组织预算后，每个周期每档提醒一次。取消全部勾选即可关闭阈值提醒。</p>
+      <p>邮件只发给在职管理员的已验证邮箱。签名回调将组织编号、统计周期及用量金额发送至平台登记的接收端，七天内未投递则过期。保存设置不会立即外发。</p>
+      <div>
+        <SButton size="sm" variant="outline" :disabled="pending || !changed" @click="save(false)">保存订阅</SButton>
         <span v-if="board.last_delivery">上次推送 {{ formatTime(board.last_delivery) }}</span>
       </div>
+      <details>
+        <summary>最近投递记录 · {{board.deliveries.length}}</summary>
+        <SButton variant="outline" size="sm" :loading="info.isFetching.value" @click="info.refetch()">刷新投递状态</SButton>
+        <p v-if="!board.deliveries.length">暂无记录，定时任务生成订阅摘要或预算提醒后可在此查看。</p>
+        <p v-for="(item,i) in board.deliveries" :key="i">
+          {{formatTime(item.at)}} · {{item.title}} · 站内已发送
+          <span v-if="item.email"> · 邮件{{status[item.email]}}</span>
+          <span v-if="item.webhook"> · 回调{{status[item.webhook]}}</span>
+        </p>
+      </details>
       <p v-if="board.cap_micros">本期组织预算已用 {{formatMicros(board.used_micros)}} / {{formatMicros(board.cap_micros)}}，{{ formatTime(board.reset_at) }} 重置。</p>
       <p v-else>尚未设置组织预算，仅显示日均消费。</p>
       <div v-for="e in board.estimates" :key="e.days">
@@ -65,7 +100,7 @@ async function file(job:Schemas['BillJob']) {
         <span>日均 {{ formatMicros(e.daily_micros) }}</span>
         <span v-if="board.cap_micros">{{ e.projected_end ? '预计 '+formatTime(e.projected_end)+' 耗尽' : e.actual_micros ? '按当前日均预计重置前不会耗尽' : '暂无消费，无法预测' }}</span>
       </div>
-      <p>预测仅按过去日均金额和本期剩余预算计算，未结算调用与后续调价可能影响结果。</p>
+      <p>预算含按量费用及点点抵扣前的计费金额。预测仅按过去日均金额和本期剩余预算计算，未结算调用与后续调价可能影响结果。</p>
       <div v-if="bills?.length">
         <select v-model="bill" aria-label="后台导出账期">
           <option v-for="b in bills" :key="b.id" :value="b.id">{{ b.period }} · {{ formatMicros(b.amount_due_micros) }}</option>
@@ -86,6 +121,9 @@ async function file(job:Schemas['BillJob']) {
 </template>
 <style scoped>
 .digest {display:grid;gap:10px;min-width:0;font-size:13px}
+.digest summary{cursor:pointer;padding:6px 0;font-weight:600}
+.digest label{display:flex;align-items:center;gap:5px;cursor:pointer}
+.digest input{accent-color:hsl(var(--primary))}
 .digest div {display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap}
 p {color:hsl(var(--muted-foreground))}
 select {padding:7px 10px;background:hsl(var(--background));border:1px solid hsl(var(--input));border-radius:6px}

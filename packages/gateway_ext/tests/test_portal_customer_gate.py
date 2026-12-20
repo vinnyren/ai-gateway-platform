@@ -174,3 +174,59 @@ async def test_proxy_errors_and_signed_budget_receipt(monkeypatch: pytest.Monkey
     receipt = CustomerDelivery.model_validate_json(await client.lindex(RECEIPTS, 0) or b"")
     assert receipt.entity_id == member and receipt.status == "delivered"
     await client.aclose()
+
+
+async def test_signed_digest_delivery_deduplicated(monkeypatch: pytest.MonkeyPatch) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from gw_contracts import digest
+
+    client = redis.from_url(os.environ.get("WORKER_TEST_VALKEY_URL", "redis://localhost:6379/15"))
+    try:
+        await client.ping()
+    except (OSError, redis.ConnectionError):
+        await client.aclose()
+        if os.environ.get("WORKER_REQUIRE_SERVICES") == "1":
+            raise
+        pytest.skip("Valkey 未运行")
+    monkeypatch.setattr(downstream, "_shared_client", lambda: client)
+    monkeypatch.setenv("GATEWAY_CUSTOMER_WEBHOOK_URL", "https://local.invalid/digest")
+    monkeypatch.setenv("GATEWAY_CUSTOMER_WEBHOOK_SECRET", "q" * 32)
+    messages = []
+
+    def collect(req: httpx.Request) -> httpx.Response:
+        assert "x-gateway-signature" in req.headers
+        assert "idempotency-key" in req.headers
+        assert json.loads(req.content)["spend_micros"] == 1000000
+        messages.append(req)
+        return httpx.Response(204)
+
+    original = httpx.AsyncClient
+
+    def fake(**kwargs: Any) -> httpx.AsyncClient:
+        return original(transport=httpx.MockTransport(collect), **kwargs)
+
+    monkeypatch.setattr(httpx, "AsyncClient", fake)
+    event = digest.DigestEvent(
+        id=uuid4(),
+        org=uuid4(),
+        event="billing_digest",
+        period="2026-11",
+        spend_micros=1000000,
+        budget_micros=None,
+        threshold=None,
+        expires=datetime.now(UTC) + timedelta(days=2),
+    )
+    receipt = digest.RECEIPT + str(event.id)
+    try:
+        for _ in range(2):
+            await client.zadd(digest.PENDING, {event.model_dump_json(): 0})
+            assert await downstream.dispatch_digest()
+        assert len(messages) == 1
+        assert (
+            digest.DigestResult.model_validate_json(await client.get(receipt) or b"").status
+            == "delivered"
+        )
+    finally:
+        await client.delete(receipt)
+        await client.aclose()

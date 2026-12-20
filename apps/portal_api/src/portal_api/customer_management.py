@@ -2,7 +2,7 @@
 
 import csv
 import io
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -146,6 +146,25 @@ class CustomerUsageLine(BaseModel):
     tags: str
     shadow_points: str | None
     points_missing: int
+    channel: str
+    token: str
+    succeeded: bool
+    mode: Literal["cash", "points", "plan"]
+    budget_micros: int
+    tag_version: int | None
+
+
+class SpendFilter(BaseModel, extra="forbid"):
+    month: str = Field(pattern=r"^[0-9]{4}-[0-9]{2}$")
+    tag: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9_.-]{1,64}$")
+    token: str | None = Field(default=None, min_length=1, max_length=64)
+    member: UUID | None = None
+    model: str | None = Field(default=None, min_length=1, max_length=200)
+    channel: str | None = Field(default=None, min_length=1, max_length=200)
+    mode: Literal["cash", "points", "plan"] | None = None
+    succeeded: bool | None = None
+    since: date | None = None
+    through: date | None = None
 
 
 async def get_member(session: AsyncSession, org: CustomerOrg, member_id: UUID) -> Member:
@@ -184,8 +203,22 @@ _USAGE = text("""
         count(*) FILTER (WHERE u.cost_micros IS NULL) AS missing_cost,
         array_to_string(u.billing_tags, ',') AS tags,
         cast(sum(cast(u.point_quote->>'charged' as numeric)) as text) AS shadow_points,
-        count(*) FILTER (WHERE u.point_quote IS NULL) AS points_missing
+        count(*) FILTER (WHERE u.point_quote IS NULL) AS points_missing,
+        u.channel_id AS channel,u.token_id AS token,u.succeeded,pay.mode,
+        sum(CASE WHEN pay.mode='points' THEN (u.point_quote->>'sale_micros')::bigint
+            ELSE u.bill_micros END) budget_micros,
+        tag.version AS tag_version
     FROM usage_record u
+    CROSS JOIN LATERAL (
+        SELECT CASE WHEN u.plan_bucket_id IS NOT NULL THEN 'plan'
+            WHEN u.point_quote->>'wallet'='true' THEN 'points' ELSE 'cash' END AS mode
+    ) pay
+    LEFT JOIN LATERAL (
+        SELECT version FROM customer_budget_version
+        WHERE customer_org_id=u.customer_org_id AND tag=CAST(:tag AS text)
+          AND effective_at <= coalesce(u.budget_at,u.occurred_at)
+        ORDER BY version DESC LIMIT 1
+    ) tag ON true
     LEFT JOIN api_token k ON k.id::text=u.token_id AND k.customer_org_id=u.customer_org_id
     LEFT JOIN member m ON m.id=k.member_id AND m.customer_org_id=u.customer_org_id
     LEFT JOIN LATERAL (
@@ -201,22 +234,41 @@ _USAGE = text("""
         ORDER BY version DESC LIMIT 1
     ) b ON true
     WHERE u.customer_org_id=:org
+      AND (CAST(:model AS text) IS NULL OR u.model=:model)
+      AND (CAST(:member AS uuid) IS NULL OR k.member_id=:member)
+      AND (CAST(:channel AS text) IS NULL OR u.channel_id=:channel)
+      AND (CAST(:token AS text) IS NULL OR u.token_id=:token)
+      AND (CAST(:succeeded AS boolean) IS NULL OR u.succeeded=:succeeded)
+      AND (CAST(:mode AS text) IS NULL OR pay.mode=:mode)
       AND (CAST(:tag AS text) IS NULL OR CAST(:tag AS text) = ANY(u.billing_tags))
       AND coalesce(u.budget_at, u.occurred_at) >= CAST(:start AS date) AT TIME ZONE 'Asia/Shanghai'
       AND coalesce(u.budget_at, u.occurred_at) < CAST(:stop AS date) AT TIME ZONE 'Asia/Shanghai'
-    GROUP BY 1, 2, 3, 4, 5, 6, 12 ORDER BY 2, 1, 3, 4, 5, 6, 12
+    GROUP BY 1,2,3,4,5,6,12,u.channel_id,u.token_id,u.succeeded,pay.mode,tag.version
+    ORDER BY 2,1,3,4,5,6,12,u.channel_id,u.token_id,u.succeeded,pay.mode,tag.version
 """)
 
 
 async def customer_usage(
-    session: AsyncSession, org_id: UUID, month: str, tag: str | None = None
+    session: AsyncSession, org_id: UUID, filters: SpendFilter
 ) -> list[CustomerUsageLine]:
     try:
-        start = datetime.strptime(month, "%Y-%m").date()
+        start = datetime.strptime(filters.month, "%Y-%m").date()
         stop = start.replace(year=start.year + start.month // 12, month=start.month % 12 + 1)
     except ValueError as exc:
         raise HTTPException(422, "月份应为 YYYY-MM") from exc
-    rows = await session.execute(_USAGE, {"org": org_id, "start": start, "stop": stop, "tag": tag})
+    since = filters.since or start
+    through = filters.through or stop - timedelta(days=1)
+    if not start <= since <= through < stop:
+        raise HTTPException(422, "起止日需在所选月份内，且结束日不早于开始日")
+    rows = await session.execute(
+        _USAGE,
+        {
+            "org": org_id,
+            "start": since,
+            "stop": through + timedelta(days=1),
+            **filters.model_dump(),
+        },
+    )
     return [CustomerUsageLine.model_validate(r) for r in rows.mappings()]
 
 
@@ -239,13 +291,22 @@ def usage_csv(rows: list[CustomerUsageLine]) -> str:
             "请求时标签",
             "影子计价（点）",
             "缺少点数快照的请求",
+            "渠道",
+            "令牌编号",
+            "调用成功",
+            "扣费方式",
+            "预算用量（微元）",
+            "所选标签预算版本",
         ]
     )
     for row in rows:
+        values = row.model_dump()
+        values["mode"] = {"points": "点点", "cash": "现金", "plan": "套餐"}[row.mode]
+        values["succeeded"] = "是" if row.succeeded else "否"
         writer.writerow(
             [
                 "'" + v if isinstance(v, str) and v.lstrip().startswith(("=", "-", "+", "@")) else v
-                for v in row.model_dump().values()
+                for v in values.values()
             ]
         )
     return "\ufeff" + data.getvalue()

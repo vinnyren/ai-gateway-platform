@@ -5486,6 +5486,20 @@ export interface components {
             /** Ready At */
             ready_at: string | null;
         };
+        /** BillingDelivery */
+        BillingDelivery: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Email */
+            email: string | null;
+            /** Title */
+            title: string;
+            /** Webhook */
+            webhook: string | null;
+        };
         /** BindIn */
         BindIn: {
             /**
@@ -7059,8 +7073,12 @@ export interface components {
         CustomerUsageLine: {
             /** Bill Micros */
             bill_micros: number;
+            /** Budget Micros */
+            budget_micros: number;
             /** Calls */
             calls: number;
+            /** Channel */
+            channel: string;
             /** Cost Micros */
             cost_micros: number | null;
             /** Member Id */
@@ -7069,6 +7087,11 @@ export interface components {
             member_version: number;
             /** Missing Cost */
             missing_cost: number;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "cash" | "points" | "plan";
             /** Model */
             model: string;
             /** Name */
@@ -7081,8 +7104,14 @@ export interface components {
             price_version: number | null;
             /** Shadow Points */
             shadow_points: string | null;
+            /** Succeeded */
+            succeeded: boolean;
+            /** Tag Version */
+            tag_version: number | null;
             /** Tags */
             tags: string;
+            /** Token */
+            token: string;
             /** Tokens */
             tokens: number;
         };
@@ -7212,8 +7241,20 @@ export interface components {
         };
         /** DigestBoard */
         DigestBoard: {
+            /**
+             * By Email
+             * @default false
+             */
+            by_email: boolean;
+            /**
+             * By Webhook
+             * @default false
+             */
+            by_webhook: boolean;
             /** Cap Micros */
             cap_micros: number | null;
+            /** Deliveries */
+            deliveries: components["schemas"]["BillingDelivery"][];
             /** Estimates */
             estimates: components["schemas"]["UsageEstimate"][];
             /**
@@ -7227,16 +7268,44 @@ export interface components {
             last_delivery: string | null;
             /** Reset At */
             reset_at: string | null;
+            /**
+             * Thresholds
+             * @default [
+             *       70,
+             *       85,
+             *       95
+             *     ]
+             */
+            thresholds: number[];
             /** Used Micros */
             used_micros: number;
         };
         /** DigestPreference */
         DigestPreference: {
             /**
+             * By Email
+             * @default false
+             */
+            by_email: boolean;
+            /**
+             * By Webhook
+             * @default false
+             */
+            by_webhook: boolean;
+            /**
              * Frequency
              * @enum {string}
              */
             frequency: "none" | "daily" | "weekly" | "monthly";
+            /**
+             * Thresholds
+             * @default [
+             *       70,
+             *       85,
+             *       95
+             *     ]
+             */
+            thresholds: number[];
         };
         /**
          * Dimension
@@ -15297,6 +15366,14 @@ export interface operations {
             query: {
                 month: string;
                 tag?: string | null;
+                token?: string | null;
+                member?: string | null;
+                model?: string | null;
+                channel?: string | null;
+                mode?: ("cash" | "points" | "plan") | null;
+                succeeded?: boolean | null;
+                since?: string | null;
+                through?: string | null;
             };
             header?: never;
             path: {
@@ -15331,6 +15408,14 @@ export interface operations {
             query: {
                 month: string;
                 tag?: string | null;
+                token?: string | null;
+                member?: string | null;
+                model?: string | null;
+                channel?: string | null;
+                mode?: ("cash" | "points" | "plan") | null;
+                succeeded?: boolean | null;
+                since?: string | null;
+                through?: string | null;
             };
             header?: never;
             path: {

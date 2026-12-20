@@ -1290,6 +1290,49 @@
         "title": "BillJob",
         "type": "object"
       },
+      "BillingDelivery": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "webhook": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Webhook"
+          }
+        },
+        "required": [
+          "title",
+          "at",
+          "email",
+          "webhook"
+        ],
+        "title": "BillingDelivery",
+        "type": "object"
+      },
       "BindIn": {
         "additionalProperties": false,
         "properties": {
@@ -6123,9 +6166,17 @@
             "title": "Bill Micros",
             "type": "integer"
           },
+          "budget_micros": {
+            "title": "Budget Micros",
+            "type": "integer"
+          },
           "calls": {
             "title": "Calls",
             "type": "integer"
+          },
+          "channel": {
+            "title": "Channel",
+            "type": "string"
           },
           "cost_micros": {
             "anyOf": [
@@ -6157,6 +6208,15 @@
           "missing_cost": {
             "title": "Missing Cost",
             "type": "integer"
+          },
+          "mode": {
+            "enum": [
+              "cash",
+              "points",
+              "plan"
+            ],
+            "title": "Mode",
+            "type": "string"
           },
           "model": {
             "title": "Model",
@@ -6196,8 +6256,27 @@
             ],
             "title": "Shadow Points"
           },
+          "succeeded": {
+            "title": "Succeeded",
+            "type": "boolean"
+          },
+          "tag_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tag Version"
+          },
           "tags": {
             "title": "Tags",
+            "type": "string"
+          },
+          "token": {
+            "title": "Token",
             "type": "string"
           },
           "tokens": {
@@ -6219,7 +6298,13 @@
           "missing_cost",
           "tags",
           "shadow_points",
-          "points_missing"
+          "points_missing",
+          "channel",
+          "token",
+          "succeeded",
+          "mode",
+          "budget_micros",
+          "tag_version"
         ],
         "title": "CustomerUsageLine",
         "type": "object"
@@ -6575,6 +6660,16 @@
       },
       "DigestBoard": {
         "properties": {
+          "by_email": {
+            "default": false,
+            "title": "By Email",
+            "type": "boolean"
+          },
+          "by_webhook": {
+            "default": false,
+            "title": "By Webhook",
+            "type": "boolean"
+          },
           "cap_micros": {
             "anyOf": [
               {
@@ -6585,6 +6680,13 @@
               }
             ],
             "title": "Cap Micros"
+          },
+          "deliveries": {
+            "items": {
+              "$ref": "#/components/schemas/BillingDelivery"
+            },
+            "title": "Deliveries",
+            "type": "array"
           },
           "estimates": {
             "items": {
@@ -6634,6 +6736,19 @@
             ],
             "title": "Reset At"
           },
+          "thresholds": {
+            "default": [
+              70,
+              85,
+              95
+            ],
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 5,
+            "title": "Thresholds",
+            "type": "array"
+          },
           "used_micros": {
             "title": "Used Micros",
             "type": "integer"
@@ -6646,13 +6761,24 @@
           "used_micros",
           "reset_at",
           "estimates",
-          "jobs"
+          "jobs",
+          "deliveries"
         ],
         "title": "DigestBoard",
         "type": "object"
       },
       "DigestPreference": {
         "properties": {
+          "by_email": {
+            "default": false,
+            "title": "By Email",
+            "type": "boolean"
+          },
+          "by_webhook": {
+            "default": false,
+            "title": "By Webhook",
+            "type": "boolean"
+          },
           "frequency": {
             "enum": [
               "none",
@@ -6662,6 +6788,19 @@
             ],
             "title": "Frequency",
             "type": "string"
+          },
+          "thresholds": {
+            "default": [
+              70,
+              85,
+              95
+            ],
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 5,
+            "title": "Thresholds",
+            "type": "array"
           }
         },
         "required": [
@@ -26914,6 +27053,7 @@
             "name": "month",
             "required": true,
             "schema": {
+              "pattern": "^[0-9]{4}-[0-9]{2}$",
               "title": "Month",
               "type": "string"
             }
@@ -26933,6 +27073,148 @@
                 }
               ],
               "title": "Tag"
+            }
+          },
+          {
+            "in": "query",
+            "name": "token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Token"
+            }
+          },
+          {
+            "in": "query",
+            "name": "member",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Member"
+            }
+          },
+          {
+            "in": "query",
+            "name": "model",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Model"
+            }
+          },
+          {
+            "in": "query",
+            "name": "channel",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Channel"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mode",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "cash",
+                    "points",
+                    "plan"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mode"
+            }
+          },
+          {
+            "in": "query",
+            "name": "succeeded",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Succeeded"
+            }
+          },
+          {
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Since"
+            }
+          },
+          {
+            "in": "query",
+            "name": "through",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Through"
             }
           }
         ],
@@ -26984,6 +27266,7 @@
             "name": "month",
             "required": true,
             "schema": {
+              "pattern": "^[0-9]{4}-[0-9]{2}$",
               "title": "Month",
               "type": "string"
             }
@@ -27003,6 +27286,148 @@
                 }
               ],
               "title": "Tag"
+            }
+          },
+          {
+            "in": "query",
+            "name": "token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Token"
+            }
+          },
+          {
+            "in": "query",
+            "name": "member",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Member"
+            }
+          },
+          {
+            "in": "query",
+            "name": "model",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Model"
+            }
+          },
+          {
+            "in": "query",
+            "name": "channel",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Channel"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mode",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "cash",
+                    "points",
+                    "plan"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Mode"
+            }
+          },
+          {
+            "in": "query",
+            "name": "succeeded",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Succeeded"
+            }
+          },
+          {
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Since"
+            }
+          },
+          {
+            "in": "query",
+            "name": "through",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Through"
             }
           }
         ],
