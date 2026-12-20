@@ -112,6 +112,18 @@ test('网关配置仿真、双人审批、路由分组、降级、缓存和预�
   await page.getByLabel('v1 预计弃用日期').fill('2028-01-01')
   await page.getByLabel('幂等窗口（秒）').fill('7200')
   await page.getByLabel('v2 开放范围').selectOption('all')
+  await click('刷新预算执行')
+  await click('添加联动额度')
+  await page.getByRole('combobox',{name:'预算层级',exact:true}).selectOption('team')
+  await page.getByRole('combobox',{name:'预算主体',exact:true}).selectOption({index:1})
+  await page.getByRole('combobox',{name:'预算周期',exact:true}).selectOption('week')
+  await page.getByLabel('周期额度（元）').fill('125.9')
+  await page.getByLabel('拒绝无项目归属的内控请求').check()
+  await click('添加地域网段')
+  await page.getByLabel('地区编码').fill('CN_BJ')
+  await page.getByLabel('地域网段').fill('192.0.2.0/24')
+  await page.getByText('归属与访问记录',{exact:true}).click()
+  await page.getByLabel('筛选访问结果').selectOption('attribution_required')
   await click('添加项目预算')
   await page.getByLabel('项目日上限（微元）').fill('5000000')
   await click('添加限流维度')
@@ -138,7 +150,7 @@ test('网关配置仿真、双人审批、路由分组、降级、缓存和预�
   const next = await save('发布容错策略')
   expect(next.policy).toMatchObject({
     key_rules: { style: 'ascii', prefix: 'svc-', rpm: 120, tpm: 32000, parallel: 6, pseudonym: true },
-    admission: {idempotency_seconds:7200, endpoints:[{endpoint:'messages',v2:'all',sunset:'2028-01-01'}],wait_ms:150, projects:[{daily_micros:5000000}], scopes:[{scope:'ip',rpm:60,parallel:8}]},
+    admission: {networks:[{code:"CN_BJ",cidr:"192.0.2.0/24"}],ceilings:[{level:"team",period:"week",micros:125900000}],require_project:true,idempotency_seconds:7200, endpoints:[{endpoint:'messages',v2:'all',sunset:'2028-01-01'}],wait_ms:150, projects:[{daily_micros:5000000}], scopes:[{scope:'ip',rpm:60,parallel:8}]},
     global_limit: 18, dynamic: true, borrow: ['team'], split: ['key'], saturation: 78,
     cache_plan: 'valkey-semantic', similarity: 93,
     strategy: 'latency-based-routing', weighted: false, sticky: true, cache: 'redis',
@@ -146,7 +158,7 @@ test('网关配置仿真、双人审批、路由分组、降级、缓存和预�
   })
   await expect(page.getByText(/实际用量 0.5/)).toBeVisible()
   await click('编辑策略')
-  for (const label of ['移除分组', '移除重试', '移除降级', '移除预算', '移除项目预算', '移除接口登记', '移除限流维度']) await click(label)
+  for (const label of ['移除地域网段','移除联动额度','移除分组', '移除重试', '移除降级', '移除预算', '移除项目预算', '移除接口登记', '移除限流维度']) await click(label)
   await click('取消')
   for (const backend of ['s3', 'gcs', 'redis-semantic', 'valkey-semantic', 'qdrant-semantic']) {
     await click('编辑策略')

@@ -6,6 +6,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from gw_contracts.governance import Ceiling, RegionNetwork, check_networks
+
 
 class ScopeLimit(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -41,6 +43,9 @@ class EndpointVersion(BaseModel):
 
 class AdmissionLimits(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    networks: list[RegionNetwork] = Field(default_factory=list, max_length=512)
+    ceilings: list[Ceiling] = Field(default_factory=list, max_length=1024)
+    require_project: bool = Field(default=False, strict=True)
     endpoints: list[EndpointVersion] = Field(default_factory=list, max_length=6)
     idempotency_seconds: int = Field(default=3600, ge=60, le=86400, strict=True)
     scopes: list[ScopeLimit] = Field(default_factory=list, max_length=4)
@@ -49,6 +54,16 @@ class AdmissionLimits(BaseModel):
 
     @model_validator(mode="after")
     def unique(self) -> Self:
+        check_networks(self.networks)
+        if len({(c.level, c.subject, c.period) for c in self.ceilings}) != len(self.ceilings):
+            raise ValueError("同一层级、主体和周期只能设置一个额度")
+        if any(
+            c.level == "project"
+            and c.period == "day"
+            and any(p.project == c.subject for p in self.projects)
+            for c in self.ceilings
+        ):
+            raise ValueError("请保留一条项目日预算")
         if len({r.endpoint for r in self.endpoints}) != len(self.endpoints):
             raise ValueError("不能重复登记接口")
         if len(self.projects) != len({row.project for row in self.projects}):

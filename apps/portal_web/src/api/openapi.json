@@ -172,6 +172,14 @@
       "AdmissionLimits": {
         "additionalProperties": false,
         "properties": {
+          "ceilings": {
+            "items": {
+              "$ref": "#/components/schemas/Ceiling"
+            },
+            "maxItems": 1024,
+            "title": "Ceilings",
+            "type": "array"
+          },
           "endpoints": {
             "items": {
               "$ref": "#/components/schemas/EndpointVersion"
@@ -187,6 +195,14 @@
             "title": "Idempotency Seconds",
             "type": "integer"
           },
+          "networks": {
+            "items": {
+              "$ref": "#/components/schemas/RegionNetwork"
+            },
+            "maxItems": 512,
+            "title": "Networks",
+            "type": "array"
+          },
           "projects": {
             "items": {
               "$ref": "#/components/schemas/ProjectLimit"
@@ -194,6 +210,11 @@
             "maxItems": 256,
             "title": "Projects",
             "type": "array"
+          },
+          "require_project": {
+            "default": false,
+            "title": "Require Project",
+            "type": "boolean"
           },
           "scopes": {
             "items": {
@@ -1942,6 +1963,23 @@
         "title": "CallLookup",
         "type": "object"
       },
+      "CapUsage": {
+        "properties": {
+          "cap": {
+            "$ref": "#/components/schemas/Ceiling"
+          },
+          "used": {
+            "title": "Used",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cap",
+          "used"
+        ],
+        "title": "CapUsage",
+        "type": "object"
+      },
       "Capture": {
         "properties": {
           "event_id": {
@@ -2066,6 +2104,56 @@
           "internal_control"
         ],
         "title": "CatalogMenuOut",
+        "type": "object"
+      },
+      "Ceiling": {
+        "additionalProperties": false,
+        "properties": {
+          "level": {
+            "enum": [
+              "organization",
+              "team",
+              "project",
+              "key"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "micros": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 1000000000000000.0,
+            "title": "Micros",
+            "type": "integer"
+          },
+          "period": {
+            "enum": [
+              "day",
+              "week",
+              "month",
+              "year"
+            ],
+            "title": "Period",
+            "type": "string"
+          },
+          "subject": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subject"
+          }
+        },
+        "required": [
+          "level",
+          "period",
+          "micros"
+        ],
+        "title": "Ceiling",
         "type": "object"
       },
       "Chain": {
@@ -11058,6 +11146,71 @@
         "title": "LensTrace",
         "type": "object"
       },
+      "LimitsSnapshot": {
+        "properties": {
+          "counters": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/CapUsage"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Counters"
+          },
+          "events": {
+            "default": [],
+            "items": {
+              "maxItems": 4,
+              "minItems": 4,
+              "prefixItems": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "type": "array"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "matched": {
+            "default": 0,
+            "title": "Matched",
+            "type": "integer"
+          },
+          "targets": {
+            "items": {
+              "$ref": "#/components/schemas/Subject"
+            },
+            "title": "Targets",
+            "type": "array"
+          },
+          "unassigned": {
+            "default": 0,
+            "title": "Unassigned",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "targets"
+        ],
+        "title": "LimitsSnapshot",
+        "type": "object"
+      },
       "ManagedGroup": {
         "properties": {
           "code": {
@@ -16767,6 +16920,26 @@
         "title": "RefundRequestIn",
         "type": "object"
       },
+      "RegionNetwork": {
+        "additionalProperties": false,
+        "properties": {
+          "cidr": {
+            "title": "Cidr",
+            "type": "string"
+          },
+          "code": {
+            "pattern": "^[A-Z][A-Z0-9_-]{1,23}$",
+            "title": "Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "cidr"
+        ],
+        "title": "RegionNetwork",
+        "type": "object"
+      },
       "RejectIn": {
         "properties": {
           "note": {
@@ -20256,6 +20429,59 @@
           "events"
         ],
         "title": "StatusOverview",
+        "type": "object"
+      },
+      "Subject": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "level": {
+            "enum": [
+              "team",
+              "project",
+              "key"
+            ],
+            "title": "Level",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "parent": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project"
+          }
+        },
+        "required": [
+          "level",
+          "id",
+          "name"
+        ],
+        "title": "Subject",
         "type": "object"
       },
       "SubjectType": {
@@ -33683,6 +33909,24 @@
           }
         },
         "summary": "Publish Routing"
+      }
+    },
+    "/api/v1/routing/governance": {
+      "get": {
+        "operationId": "capacity_snapshot_api_v1_routing_governance_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LimitsSnapshot"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Capacity Snapshot"
       }
     },
     "/api/v1/routing/reject": {

@@ -147,9 +147,8 @@ class GatewayHooks(CustomLogger):
         release_routing.assign(user_api_key_dict)
         stage = "source_ip"
         try:
-            source_ip.check(user_api_key_dict, data)
-            stage = "access"
-            source_ip.access(user_api_key_dict, data, call_type)
+            limits = admission.config(self.proxy)
+            await source_ip.authorize(user_api_key_dict, data, call_type, limits)
             stage = "key_grant"
             check_grant(user_api_key_dict, data)
             stage = "customer"
@@ -166,10 +165,9 @@ class GatewayHooks(CustomLogger):
                     router, data, 0 if input_only else self.reserver.default_max_output_tokens
                 )
             )
-            limits = admission.config(self.proxy)
             if ctx := current.get():
                 await ctx.check(user_api_key_dict, limits)
-            if limits.projects:
+            if limits.projects or limits.ceilings or limits.require_project:
                 self.project.set(
                     project_budget.ProjectBudget.begin(
                         user_api_key_dict, router, data, limits, input_only

@@ -3994,6 +3994,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/routing/governance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Capacity Snapshot */
+        get: operations["capacity_snapshot_api_v1_routing_governance_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/routing/reject": {
         parameters: {
             query?: never;
@@ -4545,6 +4562,8 @@ export interface components {
         };
         /** AdmissionLimits */
         AdmissionLimits: {
+            /** Ceilings */
+            ceilings?: components["schemas"]["Ceiling"][];
             /** Endpoints */
             endpoints?: components["schemas"]["EndpointVersion"][];
             /**
@@ -4552,8 +4571,15 @@ export interface components {
              * @default 3600
              */
             idempotency_seconds: number;
+            /** Networks */
+            networks?: components["schemas"]["RegionNetwork"][];
             /** Projects */
             projects?: components["schemas"]["ProjectLimit"][];
+            /**
+             * Require Project
+             * @default false
+             */
+            require_project: boolean;
             /** Scopes */
             scopes?: components["schemas"]["ScopeLimit"][];
             /**
@@ -5199,6 +5225,12 @@ export interface components {
              */
             kind: "organization" | "team" | "member" | "legacy";
         };
+        /** CapUsage */
+        CapUsage: {
+            cap: components["schemas"]["Ceiling"];
+            /** Used */
+            used: number;
+        };
         /** Capture */
         Capture: {
             /** Event Id */
@@ -5243,6 +5275,23 @@ export interface components {
             path: string | null;
             /** Points */
             points: components["schemas"]["PointOut"][];
+        };
+        /** Ceiling */
+        Ceiling: {
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "organization" | "team" | "project" | "key";
+            /** Micros */
+            micros: number;
+            /**
+             * Period
+             * @enum {string}
+             */
+            period: "day" | "week" | "month" | "year";
+            /** Subject */
+            subject?: string | null;
         };
         /** Chain */
         Chain: {
@@ -8368,6 +8417,33 @@ export interface components {
             /** Trace Id */
             trace_id: string;
         };
+        /** LimitsSnapshot */
+        LimitsSnapshot: {
+            /** Counters */
+            counters?: components["schemas"]["CapUsage"][] | null;
+            /**
+             * Events
+             * @default []
+             */
+            events: [
+                string,
+                string,
+                string,
+                string
+            ][];
+            /**
+             * Matched
+             * @default 0
+             */
+            matched: number;
+            /** Targets */
+            targets: components["schemas"]["Subject"][];
+            /**
+             * Unassigned
+             * @default 0
+             */
+            unassigned: number;
+        };
         /** ManagedGroup */
         ManagedGroup: {
             /** Code */
@@ -10412,6 +10488,13 @@ export interface components {
              */
             route: "original" | "bank_transfer";
         };
+        /** RegionNetwork */
+        RegionNetwork: {
+            /** Cidr */
+            cidr: string;
+            /** Code */
+            code: string;
+        };
         /** RejectIn */
         RejectIn: {
             /** Note */
@@ -11652,6 +11735,25 @@ export interface components {
             events: components["schemas"]["PublicEvent"][];
             /** Revision */
             revision: number;
+        };
+        /** Subject */
+        Subject: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "team" | "project" | "key";
+            /** Name */
+            name: string;
+            /** Parent */
+            parent?: string | null;
+            /** Project */
+            project?: string | null;
         };
         /**
          * SubjectType
@@ -20338,6 +20440,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    capacity_snapshot_api_v1_routing_governance_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LimitsSnapshot"];
                 };
             };
         };

@@ -20,7 +20,7 @@ from gw_contracts.routing import (
     fingerprint,
 )
 from gw_domain.catalog import ComplianceLevel, Provider
-from portal_api import audit
+from portal_api import audit, limits_board
 from portal_api.api.deps import ActorDep, LiteLLMDep, PrincipalDep, SessionDep, require
 from portal_api.auth import STAFF_REALM
 from portal_api.key_rules import REVISION
@@ -436,6 +436,20 @@ async def _board(
     )
 
 
+@router.get("/governance")
+async def capacity_snapshot(
+    request: Request, session: SessionDep, principal: PrincipalDep
+) -> limits_board.LimitsSnapshot:
+    await require(request, session, principal, None, "integration", "manage")
+    history = await _history(session)
+    settings = request.app.state.settings
+    return await limits_board.snapshot(
+        session,
+        settings.gateway_valkey_url or settings.valkey_url,
+        (history[0].policy if history else RoutingPolicy()).admission,
+    )
+
+
 @router.get("")
 async def routing_state(request: Request, session: SessionDep, litellm: LiteLLMDep) -> RoutingBoard:
     return await _board(session, litellm, request.app.state.settings.env == "prod")
@@ -468,6 +482,13 @@ async def _validate(
         await session.scalars(select(Project.id).where(Project.id.in_(projects)))
     ):
         raise HTTPException(422, "项目预算引用了不存在的项目")
+    if policy.admission.ceilings:
+        subjects = {(s.level, s.id) for s in await limits_board.targets(session)}
+        if any(
+            c.level != "organization" and (c.level, c.subject) not in subjects
+            for c in policy.admission.ceilings
+        ):
+            raise HTTPException(422, "预算主体不存在或令牌已停用，请移除失效行")
     remote.check(body.observed, policy, deployments)
     return history[0].policy if history else RoutingPolicy(), policy, remote, deployments
 

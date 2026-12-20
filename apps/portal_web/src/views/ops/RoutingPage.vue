@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import ActionDialog from '../../staff/ActionDialog.vue'
+import HierarchyLimits from './HierarchyLimits.vue'
 import RoutingSimulation from './RoutingSimulation.vue'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { RouterLink } from 'vue-router'
@@ -391,6 +392,7 @@ function newBudget(p: Policy) {
             <div class="switches"><label><input v-model="policy.key_rules.pseudonym" type="checkbox" />用令牌 ID 摘要替换上游 user</label></div>
           </div>
         </fieldset>
+        <HierarchyLimits v-if="can('integration:manage')" :limits="policy.admission" :editable="editable && !busy" :revision="board.revision"/>
         <fieldset :disabled="!editable || busy" class="work-panel block-panel">
           <div class="bar"><h2>接口版本与请求幂等</h2>
             <SButton v-if="editable" size="sm" type="button" variant="outline"
@@ -553,24 +555,8 @@ function newBudget(p: Policy) {
 </template>
 
 <style scoped>
+@import "./routing-fields.css";
 .routing, form { min-width: 0; scroll-margin-top: 90px; overflow-wrap: anywhere }
-h2, strong { color: var(--ink); font-weight: 600; font-size: 15px }
-p { color: hsl(var(--muted-foreground)); line-height: 1.6 }
-.bar, .actions { display:flex; flex-wrap: wrap; align-items:center; gap: 10px }
-.bar { justify-content: space-between }
-.bar > *, .fields > * { min-width: 0; max-width: 100% }
-.status, .fields { display:grid; grid-template-columns: repeat(auto-fit, minmax(min(180px,100%),1fr)); gap:14px; align-items:end }
-.status, .block-panel { padding: 18px; min-width: 0 }
-.block-panel, .rule { display: grid; grid-template-columns:minmax(0,1fr); gap: 13px }
-.rule { border-radius:8px; padding:12px; background:hsl(var(--muted) / .48) }
-.rule.fields, .rule.bar { display:flex; flex-wrap:wrap; align-items:end }
-.rule.fields label { flex: 1 1 160px }
-.subsection { border-top:1px solid hsl(var(--border)); padding-top:18px; margin-top:6px }
-label { display:grid; gap:6px; font-size:13px; min-width:0 }
-input:not([type=checkbox]), select { border:1px solid hsl(var(--border)); border-radius:7px; background:white; padding:8px 10px; min-width:0; width:100%; height:38px }
-input:disabled, select:disabled { opacity: 1; background: hsl(var(--muted) / .4); color:var(--ink) }
-.switches label { display:flex; align-items:center; margin-right:10px }
-input[type=checkbox], progress { accent-color: hsl(var(--primary)) }
 .related a { color:hsl(var(--primary)); margin-right:10px }
 .related a:hover { text-decoration:underline }
 .matched, [role=status] { color: #047857 }

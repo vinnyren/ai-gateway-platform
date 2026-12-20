@@ -139,7 +139,9 @@ class RoutingPolicy(Rule):
                 if cost_rule.priority in priorities:
                     raise ValueError("选路规则优先级不可重复")
                 priorities.add(cost_rule.priority)
-                if cost_rule.remaining_below and not self.admission.projects:
+                if cost_rule.remaining_below and not (
+                    self.admission.projects or self.admission.ceilings
+                ):
                     raise ValueError("使用剩余预算条件前需先登记内控项目日预算")
                 eligible = {
                     d.name

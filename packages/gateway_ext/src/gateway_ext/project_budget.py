@@ -5,37 +5,41 @@ import logging
 import math
 import uuid
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
 from gateway_ext.billing import _prompt_bytes, _reject
 from gateway_ext.publisher import _shared_client
 from gw_contracts.admission import AdmissionLimits
+from gw_contracts.governance import Ceiling
 
 logger = logging.getLogger(__name__)
-# Valkey 时钟对齐北京时间。分日总额与幂等标记同键，次日不影响前日流式结算。
+# 先验证全部计数器，再写入。每次尝试的结算只修改原周期，重复回调无副作用。
 _RESERVE = """
-local now = tonumber(redis.call('TIME')[1])
-local day = math.floor((now + 28800) / 86400)
-local key = KEYS[1] .. ':' .. day
-if redis.call('HEXISTS', key, ARGV[1]) == 1 then return day end
-local spent = tonumber(redis.call('HGET', key, 'spent') or '0')
-if spent + tonumber(ARGV[2]) > tonumber(ARGV[3]) then return 0 end
-redis.call('HINCRBY', key, 'spent', ARGV[2])
-redis.call('HSET', key, ARGV[1], ARGV[2])
-redis.call('EXPIRE', key, 172800)
-return day
-"""
-_BALANCE = """
-local now = tonumber(redis.call('TIME')[1])
-local day = math.floor((now + 28800) / 86400)
-return redis.call('HGET', KEYS[1] .. ':' .. day, 'spent') or '0'
+for i,key in ipairs(KEYS) do
+    local spent=tonumber(redis.call('HGET',key,'spent') or '0')
+    if not spent or spent<0 or spent~=math.floor(spent) then return -1 end
+    if redis.call('HEXISTS',key,ARGV[1])==0 and spent+tonumber(ARGV[2])>tonumber(ARGV[2*i+1]) then
+        return i
+    end
+end
+for i,key in ipairs(KEYS) do
+    if redis.call('HSETNX',key,ARGV[1],ARGV[2])==1 then
+        redis.call('HINCRBY',key,'spent',ARGV[2])
+        redis.call('EXPIRE',key,ARGV[2*i+2])
+    end
+end
+return 0
 """
 _SETTLE = """
-local prev = redis.call('HGET', KEYS[1], ARGV[1])
-if not prev then return 0 end
-redis.call('HINCRBY', KEYS[1], 'spent', tonumber(ARGV[2]) - tonumber(prev))
-redis.call('HDEL', KEYS[1], ARGV[1])
+for i,key in ipairs(KEYS) do
+    local prev=redis.call('HGET',key,ARGV[1])
+    if prev then
+        redis.call('HINCRBY',key,'spent',tonumber(ARGV[2])-tonumber(prev))
+        redis.call('HDEL',key,ARGV[1])
+    end
+end
 return 1
 """
 
@@ -56,6 +60,8 @@ class ProjectBudget:
     inputs: int
     outputs: int
     quotes: dict[str, dict[str, Any]]
+    tiers: tuple[Ceiling, ...] = ()
+    settled_keys: tuple[str, ...] = ()
     hold: tuple[str, str, Decimal, Decimal] | None = None
 
     @classmethod
@@ -63,13 +69,26 @@ class ProjectBudget:
         cls, auth: Any, router: Any, data: dict[str, Any], limits: AdmissionLimits, input_only: bool
     ) -> "ProjectBudget | None":
         key = getattr(auth, "metadata", None)
-        if not isinstance(key, dict) or key.get("kind") != "internal" or not key.get("project_id"):
+        if not isinstance(key, dict) or key.get("kind") != "internal":
             return None
-        project = str(key["project_id"])
+        if limits.require_project and not key.get("project_id"):
+            raise _reject(403, "attribution_required", "令牌尚未归属项目，请联系部门管理员")
+        project = str(key.get("project_id") or "")
+        subjects = {
+            "team": key.get("department_id"),
+            "project": project,
+            "key": key.get("token_id"),
+        }
+        tiers = tuple(
+            c
+            for c in limits.ceilings
+            if c.level == "organization" or str(c.subject) == subjects.get(c.level)
+        )
+
         limit = next(
             (item.daily_micros for item in limits.projects if str(item.project) == project), None
         )
-        if limit is None:
+        if limit is None and not tiers:
             return None
         output = next(
             (
@@ -97,18 +116,32 @@ class ProjectBudget:
             raise _reject(503, "project_cost_unknown", "项目预算无法核验部署报价")
         return cls(
             f"gw:project:daily:{project}",
-            limit,
+            limit or 0,
             _prompt_bytes(data),
             0 if input_only else output * (data.get("n") or 1),
             quotes,
+            tiers,
         )
 
+    def buckets(self, now: datetime) -> list[tuple[str, int, int]]:
+        old = (
+            [(self.key + ":" + str((int(now.timestamp()) + 28800) // 86400), self.limit, 172800)]
+            if self.limit
+            else []
+        )
+        return old + [(c.key(now), c.micros, c.ttl) for c in self.tiers]
+
     async def remaining(self) -> int | None:
-        # 选路提示仅用于预算降档，真正的硬上限在 reserve 内原子校验。
         try:
-            async with asyncio.timeout(0.05):
-                spent = int(await _shared_client().eval(_BALANCE, 1, self.key))
-            return max(0, (self.limit - spent) * 100 // self.limit)
+            async with asyncio.timeout(0.15):
+                cache = _shared_client()
+                now = datetime.fromtimestamp(int((await cache.time())[0]), UTC)
+                buckets = self.buckets(now)
+                used = await asyncio.gather(*(cache.hget(k, "spent") for k, _, _ in buckets))
+                return min(
+                    max(0, (limit - int(amount or 0)) * 100 // limit)
+                    for (_, limit, _), amount in zip(buckets, used, strict=True)
+                )
         except Exception:
             logger.warning("project routing balance unavailable")
             return None
@@ -131,16 +164,28 @@ class ProjectBudget:
         item = uuid.uuid4().hex
         try:
             async with asyncio.timeout(0.5):
-                day = await _shared_client().eval(
-                    _RESERVE, 1, self.key, item, str(amount), str(self.limit)
+                cache = _shared_client()
+                now = datetime.fromtimestamp(int((await cache.time())[0]), UTC)
+                rows = self.buckets(now)
+                keys = tuple(k for k, _, _ in rows)
+                args = [str(v) for _, cap, ttl in rows for v in (cap, ttl)]
+                blocked = int(
+                    await cache.eval(_RESERVE, len(keys), *keys, item, str(amount), *args)
                 )
+                if blocked < 0:
+                    raise ValueError("预算计数异常")
         except Exception as exc:
-            raise _reject(503, "project_budget_unavailable", "项目预算服务暂不可用") from exc
-        if not day:
+            raise _reject(503, "project_budget_unavailable", "预算服务暂不可用") from exc
+        if blocked:
+            levels = (["project"] if self.limit else []) + [c.level for c in self.tiers]
+            label = {"organization": "组织", "team": "团队", "project": "项目", "key": "令牌"}[
+                levels[blocked - 1]
+            ]
             raise _reject(
-                402, "project_budget_exceeded", "项目日预算不足，请调整输出上限或申请调额"
+                402, "project_budget_exceeded", label + "预算不足，请调整输出上限或申请调额"
             )
-        self.hold = (self.key + ":" + str(day), item, incoming, outgoing)
+        self.settled_keys = keys
+        self.hold = (keys[0], item, incoming, outgoing)
 
     async def settle(self, response: Any) -> None:
         usage = getattr(response, "usage", None)
@@ -161,11 +206,13 @@ class ProjectBudget:
             or inputs + outputs == 0
         ):
             return
-        key, item, incoming, outgoing = self.hold
+        _, item, incoming, outgoing = self.hold
         amount = math.ceil(inputs * incoming + outputs * outgoing)
         try:
             async with asyncio.timeout(0.5):
-                await _shared_client().eval(_SETTLE, 1, key, item, str(amount))
+                await _shared_client().eval(
+                    _SETTLE, len(self.settled_keys), *self.settled_keys, item, str(amount)
+                )
             self.hold = None
         except Exception:
             logger.warning("project usage unavailable; retaining reservation")
