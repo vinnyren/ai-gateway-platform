@@ -221,6 +221,10 @@ class BudgetRequestIn(BaseModel):
 
 
 class ApprovalOut(_Out):
+    reviewers: int
+    review_hours: int
+    first_checker: str | None
+    first_note: str | None
     id: uuid.UUID
     type: str
     target_type: str

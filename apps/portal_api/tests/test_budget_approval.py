@@ -309,3 +309,31 @@ async def test_projection_holds_department_lock(
     )
     assert r.json()["status"] == "applied"
     assert observed == ["locked"]
+
+
+async def test_flow_snapshot_requires_two_distinct_reviewers(
+    client: httpx.AsyncClient, idp: FakeIdP
+) -> None:
+    dept = await _setup(client, idp)
+    h = idp.headers(ADMIN, ["platform_admin"])
+    url = "/api/v1/approval-flows"
+    policy = {"kind": "department_budget", "reviewers": 2, "review_hours": 3, "reason": "财务双审"}
+    assert (await client.put(url, headers=_finance(idp), json=policy)).status_code == 403
+    assert (await client.put(url, headers=h, json=policy)).status_code == 204
+    assert (await client.put(url, headers=h, json=policy)).status_code == 409
+    order = (await _request(client, idp, dept, {"amount_micros": 7000000, "period": "1mo"})).json()
+    rows = (await client.get(url, headers=h)).json()
+    old = next(r for r in rows if r["kind"] == "department_budget")
+    assert (
+        await client.put(url, headers=h, json={**old, "reviewers": 1, "reason": "还原"})
+    ).status_code == 204
+    action = f"/api/v1/approvals/{order['id']}/approve"
+    body = {"note": "已核对"}
+    assert (await client.post(action, headers=h, json={})).status_code == 422
+    check = (await client.post(action, headers=h, json=body)).json()
+    assert check["status"] == "pending" and check["first_checker"] == ADMIN
+    assert (await client.post(action, headers=h, json=body)).status_code == 403
+    final = (await client.post(action, headers=_finance(idp), json=body)).json()
+    assert (
+        final["status"] == "applied" and final["checker"] == FINANCE and final["review_hours"] == 3
+    )

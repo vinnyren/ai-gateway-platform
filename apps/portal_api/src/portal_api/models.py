@@ -497,6 +497,10 @@ class Approval(Base):
     """maker-checker 审批单（方案 5.10）。发起人与复核人必须不同，由数据库约束兜底。"""
 
     __tablename__ = "approval"
+    reviewers: Mapped[int] = mapped_column(Integer, server_default="1")
+    review_hours: Mapped[int] = mapped_column(Integer, server_default="48")
+    first_checker: Mapped[str | None] = mapped_column(String(255))
+    first_note: Mapped[str | None] = mapped_column(Text)
     __table_args__ = (
         CheckConstraint("checker IS NULL OR checker <> maker", name="maker_is_not_checker"),
         # 同一对象同一类型同时只能有一张待审单

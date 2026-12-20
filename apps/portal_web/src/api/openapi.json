@@ -570,6 +570,38 @@
         "title": "AnchorReportOut",
         "type": "object"
       },
+      "ApprovalFlow": {
+        "properties": {
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "review_hours": {
+            "default": 48,
+            "maximum": 720.0,
+            "minimum": 1.0,
+            "title": "Review Hours",
+            "type": "integer"
+          },
+          "reviewers": {
+            "default": 1,
+            "maximum": 2.0,
+            "minimum": 1.0,
+            "title": "Reviewers",
+            "type": "integer"
+          },
+          "revision": {
+            "default": 0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "ApprovalFlow",
+        "type": "object"
+      },
       "ApprovalItemOut": {
         "properties": {
           "applied_at": {
@@ -657,6 +689,28 @@
             ],
             "title": "Department Id"
           },
+          "first_checker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Checker"
+          },
+          "first_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Note"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -674,6 +728,14 @@
           "reason": {
             "title": "Reason",
             "type": "string"
+          },
+          "review_hours": {
+            "title": "Review Hours",
+            "type": "integer"
+          },
+          "reviewers": {
+            "title": "Reviewers",
+            "type": "integer"
           },
           "status": {
             "title": "Status",
@@ -693,6 +755,10 @@
           }
         },
         "required": [
+          "reviewers",
+          "review_hours",
+          "first_checker",
+          "first_note",
           "id",
           "type",
           "target_type",
@@ -789,6 +855,28 @@
             ],
             "title": "Department Id"
           },
+          "first_checker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Checker"
+          },
+          "first_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Note"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -806,6 +894,14 @@
           "reason": {
             "title": "Reason",
             "type": "string"
+          },
+          "review_hours": {
+            "title": "Review Hours",
+            "type": "integer"
+          },
+          "reviewers": {
+            "title": "Reviewers",
+            "type": "integer"
           },
           "status": {
             "title": "Status",
@@ -825,6 +921,10 @@
           }
         },
         "required": [
+          "reviewers",
+          "review_hours",
+          "first_checker",
+          "first_note",
           "id",
           "type",
           "target_type",
@@ -8438,6 +8538,46 @@
           "category"
         ],
         "title": "Finding",
+        "type": "object"
+      },
+      "FlowChange": {
+        "properties": {
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Reason",
+            "type": "string"
+          },
+          "review_hours": {
+            "default": 48,
+            "maximum": 720.0,
+            "minimum": 1.0,
+            "title": "Review Hours",
+            "type": "integer"
+          },
+          "reviewers": {
+            "default": 1,
+            "maximum": 2.0,
+            "minimum": 1.0,
+            "title": "Reviewers",
+            "type": "integer"
+          },
+          "revision": {
+            "default": 0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "reason"
+        ],
+        "title": "FlowChange",
         "type": "object"
       },
       "FollowUp": {
@@ -26758,6 +26898,57 @@
           }
         },
         "summary": "Access Review"
+      }
+    },
+    "/api/v1/approval-flows": {
+      "get": {
+        "operationId": "list_flows_api_v1_approval_flows_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ApprovalFlow"
+                  },
+                  "title": "Response List Flows Api V1 Approval Flows Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Flows"
+      },
+      "put": {
+        "operationId": "change_flow_api_v1_approval_flows_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FlowChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Flow"
       }
     },
     "/api/v1/approvals": {

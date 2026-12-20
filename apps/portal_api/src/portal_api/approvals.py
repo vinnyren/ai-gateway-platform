@@ -21,14 +21,14 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from gw_contracts.litellm_admin import LiteLLMAdmin, LiteLLMAdminError
 from portal_api import audit
-from portal_api.models import Approval, ApprovalStatus
+from portal_api.models import Approval, ApprovalStatus, AuditLog
 
 
 class ApprovalError(Exception):
@@ -95,6 +95,25 @@ def approval_snapshot(approval: Approval) -> dict[str, Any]:
     }
 
 
+class ApprovalFlow(BaseModel):
+    kind: str
+    review_hours: int = Field(ge=1, le=720, default=48)
+    reviewers: int = Field(ge=1, le=2, default=1)
+    revision: int = 0
+
+
+async def flow_of(session: AsyncSession, kind: str) -> ApprovalFlow:
+    event = await session.scalar(
+        select(AuditLog)
+        .where(AuditLog.resource_type == "approval_flow", AuditLog.resource_id == kind)
+        .order_by(AuditLog.id.desc())
+        .limit(1)
+    )
+    if not event:
+        return ApprovalFlow(kind=kind)
+    return ApprovalFlow.model_validate({**(event.after or {}), "revision": event.id})
+
+
 async def submit(
     session: AsyncSession,
     actor: audit.Actor,
@@ -103,7 +122,10 @@ async def submit(
     payload: BaseModel,
     reason: str,
 ) -> Approval:
+    flow = await flow_of(session, kind.type)
     approval = Approval(
+        reviewers=flow.reviewers,
+        review_hours=flow.review_hours,
         id=uuid.uuid4(),
         type=kind.type,
         target_type=kind.target_type,
@@ -153,6 +175,24 @@ async def approve(
     _require_pending(approval)
     if actor.subject == approval.maker:
         raise ApprovalError(403, "maker cannot approve their own request")
+    if approval.first_checker == actor.subject:
+        raise ApprovalError(403, "首位复核人不能重复审批")
+    if approval.reviewers == 2:
+        if not note or not note.strip():
+            raise ApprovalError(422, "两级复核必须填写意见")
+        if not approval.first_checker:
+            approval.first_checker = actor.subject
+            approval.first_note = note
+            await audit.append(
+                session,
+                actor,
+                "approval.first_review",
+                "approval",
+                str(approval.id),
+                after=approval_snapshot(approval),
+                note=note,
+            )
+            return
     kind = kind_of(approval)
     before_approval = approval_snapshot(approval)
     approval.checker = actor.subject
@@ -188,6 +228,8 @@ async def reject(session: AsyncSession, actor: audit.Actor, approval: Approval, 
     _require_pending(approval)
     if actor.subject == approval.maker:
         raise ApprovalError(403, "maker cannot reject their own request; cancel it instead")
+    if approval.first_checker == actor.subject:
+        raise ApprovalError(403, "首位复核人不能重复审批")
     before = approval_snapshot(approval)
     approval.status = ApprovalStatus.REJECTED
     approval.checker = actor.subject

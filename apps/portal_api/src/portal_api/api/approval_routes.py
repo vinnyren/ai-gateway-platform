@@ -4,9 +4,10 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
+from pydantic import Field
 from sqlalchemy import or_, select
 
-from portal_api import approvals, channels
+from portal_api import approvals, audit, channels, governance
 from portal_api.api.deps import (
     INTERNAL_CONTROL,
     ActorDep,
@@ -75,6 +76,54 @@ _DEPARTMENT_APPROVAL_POINTS = (
 )
 
 
+class FlowChange(approvals.ApprovalFlow):
+    reason: str = Field(min_length=1, max_length=500, pattern=r"\S")
+
+
+def allowed_kinds(request: Request) -> list[str]:
+    return [
+        name
+        for name in sorted(approvals.REGISTRY)
+        if request.app.state.settings.internal_control_enabled or not name.startswith("department_")
+    ]
+
+
+@router.get("/approval-flows")
+async def list_flows(
+    request: Request, session: SessionDep, principal: PrincipalDep
+) -> list[approvals.ApprovalFlow]:
+    await require(request, session, principal, None, "staff_role", "manage")
+    return [await approvals.flow_of(session, k) for k in allowed_kinds(request)]
+
+
+@router.put("/approval-flows", status_code=204)
+async def change_flow(
+    body: FlowChange,
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    actor: ActorDep,
+) -> None:
+    await require(request, session, principal, None, "staff_role", "manage")
+    if body.kind not in allowed_kinds(request):
+        raise HTTPException(422, "未知审批类型")
+    await governance.lock(session, "flow:" + body.kind)
+    current = await approvals.flow_of(session, body.kind)
+    if current.revision != body.revision:
+        raise HTTPException(409, "审批流程已调整，请刷新")
+    await audit.append(
+        session,
+        actor,
+        "approval.configure",
+        "approval_flow",
+        body.kind,
+        before=current.model_dump(),
+        after=body.model_dump(exclude={"revision", "reason"}),
+        note=body.reason,
+    )
+    await session.commit()
+
+
 class ApprovalItemOut(ApprovalOut):
     can_decide: bool = False
     can_cancel: bool = False
@@ -98,7 +147,7 @@ async def list_approvals(
     enforcer = request.app.state.enforcer
     # 智能观测的审批内容带跨组织追踪证据，须同时具备全局观测权限。
     if not allowed(enforcer, await roles_in(session, principal, None), "observability", "read"):
-        query = query.where(Approval.type != LENS_GUARD.type)
+        query = query.where(Approval.type.not_in((LENS_GUARD.type, "lens_export")))
     visible = await departments_allowing(session, enforcer, principal, "approval", "read")
     if visible is not None:
         account = await staff_account(session, principal)
@@ -131,8 +180,10 @@ async def list_approvals(
                 roles[department] = await roles_in(session, principal, department)
             kind = approvals.kind_of(approval)
             mine = approval.maker == principal.subject
-            item.can_decide = not mine and allowed(
-                enforcer, roles[department], *kind.decide_permission
+            item.can_decide = (
+                not mine
+                and approval.first_checker != principal.subject
+                and allowed(enforcer, roles[department], *kind.decide_permission)
             )
             item.can_cancel = mine and allowed(enforcer, roles[department], *kind.submit_permission)
         items.append(item)
@@ -158,7 +209,7 @@ async def _load_for(
         and not request.app.state.settings.internal_control_enabled
     ):
         raise HTTPException(404, "not found")
-    if approval.type == LENS_GUARD.type:
+    if approval.type in (LENS_GUARD.type, "lens_export"):
         await require(request, session, principal, None, "observability", "read")
     kind = approvals.kind_of(approval)
     obj, act = {
@@ -193,6 +244,8 @@ async def approve(
     except approvals.ApprovalError as exc:
         raise _http(exc) from exc
     await session.commit()
+    if approval.status == ApprovalStatus.PENDING:
+        return approval
     # 网关侧生效；失败时审批单停在 approved，由重放任务收尾，调用方从 status 得知
     settings = request.app.state.settings
     await approvals.project_and_mark_applied(

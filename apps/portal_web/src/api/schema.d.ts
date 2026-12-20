@@ -21,6 +21,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/approval-flows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Flows */
+        get: operations["list_flows_api_v1_approval_flows_get"];
+        /** Change Flow */
+        put: operations["change_flow_api_v1_approval_flows_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/approvals": {
         parameters: {
             query?: never;
@@ -5517,6 +5535,26 @@ export interface components {
             /** Problems */
             problems: string[];
         };
+        /** ApprovalFlow */
+        ApprovalFlow: {
+            /** Kind */
+            kind: string;
+            /**
+             * Review Hours
+             * @default 48
+             */
+            review_hours: number;
+            /**
+             * Reviewers
+             * @default 1
+             */
+            reviewers: number;
+            /**
+             * Revision
+             * @default 0
+             */
+            revision: number;
+        };
         /** ApprovalItemOut */
         ApprovalItemOut: {
             /** Applied At */
@@ -5548,6 +5586,10 @@ export interface components {
             decision_note: string | null;
             /** Department Id */
             department_id: string | null;
+            /** First Checker */
+            first_checker: string | null;
+            /** First Note */
+            first_note: string | null;
             /**
              * Id
              * Format: uuid
@@ -5561,6 +5603,10 @@ export interface components {
             };
             /** Reason */
             reason: string;
+            /** Review Hours */
+            review_hours: number;
+            /** Reviewers */
+            reviewers: number;
             /** Status */
             status: string;
             /** Target Id */
@@ -5591,6 +5637,10 @@ export interface components {
             decision_note: string | null;
             /** Department Id */
             department_id: string | null;
+            /** First Checker */
+            first_checker: string | null;
+            /** First Note */
+            first_note: string | null;
             /**
              * Id
              * Format: uuid
@@ -5604,6 +5654,10 @@ export interface components {
             };
             /** Reason */
             reason: string;
+            /** Review Hours */
+            review_hours: number;
+            /** Reviewers */
+            reviewers: number;
             /** Status */
             status: string;
             /** Target Id */
@@ -8220,6 +8274,28 @@ export interface components {
             model: string;
             /** Trace Id */
             trace_id: string;
+        };
+        /** FlowChange */
+        FlowChange: {
+            /** Kind */
+            kind: string;
+            /** Reason */
+            reason: string;
+            /**
+             * Review Hours
+             * @default 48
+             */
+            review_hours: number;
+            /**
+             * Reviewers
+             * @default 1
+             */
+            reviewers: number;
+            /**
+             * Revision
+             * @default 0
+             */
+            revision: number;
         };
         /** FollowUp */
         FollowUp: {
@@ -14864,6 +14940,57 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ReviewReport"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_flows_api_v1_approval_flows_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalFlow"][];
+                };
+            };
+        };
+    };
+    change_flow_api_v1_approval_flows_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FlowChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

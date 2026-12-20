@@ -248,3 +248,19 @@ test('目录增量预览、建档、调岗及离职', async ({page}) => {
   await choose(page,'状态','已停用')
   await expect(row(page,tag)).toContainText(target)
 })
+
+test('审批流程按业务配置并回读、还原',async({page})=>{
+  await login(page,'admin','/admin/approvals')
+  for(const [reviewers,hours] of [['2','24'],['1','48']]){
+    await page.getByText('审批节点与时限').click()
+    await page.getByLabel('业务类型').selectOption('department_budget')
+    await page.getByLabel('复核人数').selectOption(reviewers)
+    await page.getByLabel('处理时限（小时）').fill(hours)
+    await submit(await open(page,'更新审批流程'),'演练配置')
+    await page.reload()
+    await page.getByText('审批节点与时限').click()
+    await expect(page.getByLabel('复核人数')).toHaveValue(reviewers)
+    await expect(page.getByLabel('处理时限（小时）')).toHaveValue(hours)
+    await page.getByText('审批节点与时限').click()
+  }
+})
