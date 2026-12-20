@@ -100,7 +100,10 @@ def main() -> None:
     install(app)
     install_inference_tools(app)
     install_budget_errors(app)
+    from gateway_ext.chat_alias import ChatAlias
+
     app.add_middleware(CustomerGate)
+    app.add_middleware(ChatAlias)
     app.add_middleware(InferenceContract)
     run_server()
 

@@ -29,6 +29,7 @@ TASKS = {
     "reconcile-payments-manual": Task("指定账日对账", "资金与结算", 0),
     "reconcile": Task("审批投影同步", "网关与渠道", 30),
     "probe-schedule": Task("每日验真抽检", "网关与渠道", 1500),
+    "hosted-health": Task("自托管节点巡检", "网关与渠道", 10, retry=True),
     "project-channels": Task("渠道与成本同步", "网关与渠道", 30),
     "experiment-guard": Task("内部实验隔离巡检", "网关与渠道", 30),
     "reconcile-ledger": Task("账本对账", "资金与结算", 180, retry=True),

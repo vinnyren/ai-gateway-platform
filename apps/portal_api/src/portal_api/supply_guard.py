@@ -17,6 +17,7 @@ from gw_contracts import valkey
 from gw_domain.pricing import PriceRule, TokenPrices
 from portal_api import audit, channels, model_trial, service_endpoints
 from portal_api.models import Channel, ChannelStatus
+from portal_api.settings import HostedArtifact, match_hosted
 
 logger = logging.getLogger(__name__)
 SYSTEM = audit.Actor("system:supply-monitor", "system")
@@ -214,11 +215,21 @@ async def ping(
     transport: httpx.MockTransport | None,
     production: bool,
 ) -> tuple[bool | None, str]:
+    if channel.personal_connection_id is not None:
+        return None, "个人套餐仅允许本人手动调用"
     if not channel.base_url or not channel.secret_sealed or not box:
         return None, "需配置兼容地址及有效凭证"
     approved = await service_endpoints.bound(session, channel.id, "trial")
-    if not approved and not production and not isinstance(transport, httpx.MockTransport):
-        return None, "隔离环境未接入本地模拟上游"
+    local = match_hosted(
+        session.info.get("local_artifacts", ()), channel.base_url, channel.upstream_model
+    )
+    if (
+        not local
+        and not approved
+        and not production
+        and not isinstance(transport, httpx.MockTransport)
+    ):
+        return None, "未登记可拨测的服务，请核对试跑地址或自托管节点"
     try:
         secret = box.open(channel)
     except channels.ChannelError:
@@ -233,6 +244,7 @@ async def ping(
         PriceRule(TokenPrices(0, 0)),
         transport,
         approved=approved,
+        local_artifact=local,
     )
     if "未获服务端授权" in result.summary:
         return None, "未授权试跑地址，请在 Gateway 管理中申请复核"
@@ -355,12 +367,49 @@ async def circuit_order(session: AsyncSession, key: UUID, opened: int) -> None:
     )
 
 
+async def recheck_hosted(
+    sessions: async_sessionmaker[AsyncSession],
+    box: channels.SecretBox | None,
+    hosted: tuple[HostedArtifact, ...],
+) -> int:
+    """Read-only retry. Never re-project, rotate credentials or change circuit state."""
+    checked = 0
+    async with sessions() as session:
+        ids = (await session.execute(text("SELECT channel_id FROM supply_monitor"))).scalars().all()
+        for uid in ids:
+            channel = await session.get(Channel, uid)
+            if (
+                not channel
+                or channel.status != ChannelStatus.ACTIVE
+                or channel.personal_connection_id
+                or not match_hosted(hosted, channel.base_url, channel.upstream_model)
+            ):
+                continue
+            status = await current(session, uid)
+            if (
+                not status.automatic
+                or (status.contract_end and status.contract_end <= datetime.now(UTC))
+                or (channel.secret_expires_at and channel.secret_expires_at <= datetime.now(UTC))
+            ):
+                continue
+            session.info["local_artifacts"] = hosted
+            ok, _ = await ping(session, channel, box, None, False)
+            if not ok:
+                return 1
+            checked += 1
+    return 0 if checked else 1
+
+
 async def scheduled(
     sessions: async_sessionmaker[AsyncSession],
     box: channels.SecretBox | None,
     production: bool,
     cache_url: str,
-) -> None:
+    hosted: tuple[HostedArtifact, ...] = (),
+    *,
+    local_only: bool = False,
+) -> list[UUID]:
+    monitored: list[UUID] = []
     async with sessions() as session:
         records = (
             await session.execute(
@@ -376,9 +425,20 @@ async def scheduled(
             continue
         async with sessions.begin() as session:
             channel = await session.get(Channel, record.id, with_for_update=True)
-            if channel and channel.status != ChannelStatus.ARCHIVED:
+            if (
+                channel
+                and channel.status != ChannelStatus.ARCHIVED
+                and not channel.personal_connection_id
+            ):
+                if local_only and not match_hosted(
+                    hosted, channel.base_url, channel.upstream_model
+                ):
+                    continue
+                session.info["local_artifacts"] = hosted
+                monitored.append(channel.id)
                 if record.name in signals:
                     await circuit_order(session, record.id, signals[record.name])
                 await check(
                     session, channel, await current(session, record.id), box, production=production
                 )
+    return monitored

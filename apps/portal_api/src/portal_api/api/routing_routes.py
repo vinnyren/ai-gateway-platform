@@ -26,7 +26,7 @@ from portal_api import audit, internal_models, limits_board
 from portal_api.api.deps import ActorDep, LiteLLMDep, PrincipalDep, SessionDep, require
 from portal_api.auth import STAFF_REALM
 from portal_api.key_rules import REVISION
-from portal_api.models import AuditLog, Project
+from portal_api.models import AuditLog, CustomerOrg, CustomerOrgStatus, Project
 from portal_api.routing_policy import RouteDeployment, RoutingPolicy
 from portal_api.routing_policy import deployments as _deployments
 from portal_api.routing_simulation import (
@@ -173,6 +173,7 @@ class RoutingBoard(BaseModel):
     billing_circuit_open: bool | None
     queued: int | None
     rejected: int | None
+    semantic_customers: dict[str, str] = Field(default_factory=dict)
     semantic_opt_ins: int | None
     deployments: list[RouteDeployment]
     state: Literal["new", "matched", "drift", "unavailable"]
@@ -317,7 +318,13 @@ class Projection:
             raise HTTPException(409, "已接入外部响应缓存，请先迁移至隔离配置")
         if policy.cache in ADVANCED_CACHE and policy.cache not in self.profiles:
             raise HTTPException(409, "当前网关未批准该缓存后端")
-        if policy.cache.endswith("-semantic") and not _count(self.runtime.get("semantic_opt_ins")):
+        if (
+            policy.cache.endswith("-semantic")
+            and not policy.admission.semantic_customers
+            and not _count(
+                self.runtime.get("semantic_deployed_opt_ins", self.runtime.get("semantic_opt_ins"))
+            )
+        ):
             raise HTTPException(409, "网关尚未登记租户的语义缓存授权")
         if policy.cache == "redis" and self.runtime.get("redis_ready") is not True:
             raise HTTPException(409, "网关未预置响应缓存连接")
@@ -355,7 +362,13 @@ class Projection:
             "dynamic_settings"
         ) != fingerprint(policy.dynamic_settings()):
             diff.append("runtime.dynamic_settings")
-        if policy.cache.endswith("-semantic") and not _count(self.runtime.get("semantic_opt_ins")):
+        if (
+            policy.cache.endswith("-semantic")
+            and not policy.admission.semantic_customers
+            and not _count(
+                self.runtime.get("semantic_deployed_opt_ins", self.runtime.get("semantic_opt_ins"))
+            )
+        ):
             diff.append("runtime.semantic_opt_ins")
         if self.runtime.get("cache_enabled") is not (policy.cache != "off"):
             diff.append("runtime.cache_enabled")
@@ -520,6 +533,18 @@ async def routing_state(
     if scope and await internal_models.visible(request, session, principal):
         _, bindings = await scope.routes(session)
         board.internal_routes = {k: InternalTarget.model_validate(v) for k, v in bindings.items()}
+    try:
+        await require(request, session, principal, None, "customer_org", "read")
+    except HTTPException as exc:
+        if exc.status_code != 403:
+            raise
+    else:
+        active = (
+            select(CustomerOrg.id, CustomerOrg.name)
+            .where(CustomerOrg.status == CustomerOrgStatus.ACTIVE)
+            .order_by(CustomerOrg.name)
+        )
+        board.semantic_customers = {str(k): v for k, v in await session.execute(active)}
     return board
 
 
@@ -572,6 +597,15 @@ async def _validate(
         policy.check(deployments, production=production)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
+    tenants = policy.admission.semantic_customers
+    if tenants and set(tenants) != set(
+        await session.scalars(
+            select(CustomerOrg.id).where(
+                CustomerOrg.id.in_(tenants), CustomerOrg.status == CustomerOrgStatus.ACTIVE
+            )
+        )
+    ):
+        raise HTTPException(422, "仅允许已开户且不重复的语义缓存授权主体")
     projects = {p.project for p in policy.admission.projects}
     if projects and projects != set(
         await session.scalars(select(Project.id).where(Project.id.in_(projects)))

@@ -52,6 +52,14 @@ async function save(exporting:boolean) {
   } catch (e) {error.value=errorText(e)}
   finally {pending.value=false}
 }
+async function currentUsage() {
+  pending.value=true
+  error.value=notice.value=''
+  try {
+    await download('/api/v1/customer-orgs/'+props.orgId+'/statements/current/export','本月用量.xlsx')
+  } catch(e) {error.value=errorText(e)}
+  finally {pending.value=false}
+}
 async function file(job:Schemas['BillJob']) {
   try {
     await download('/api/v1/customer-orgs/'+props.orgId+'/billing-digest/exports/'+job.id,'billing-'+job.period+'.xlsx')
@@ -63,6 +71,10 @@ async function file(job:Schemas['BillJob']) {
   <section class="digest work-panel p-5" aria-label="账单订阅与预算预测">
     <h2 class="font-semibold text-base">账单订阅与预算预测</h2>
     <SAlert v-if="error || info.error.value" color="destructive" :description="error || errorText(info.error.value)" />
+    <div>
+      <SButton variant="outline" size="sm" :disabled="pending" @click="currentUsage">下载本月用量</SButton>
+      <span>按北京时间汇总本月已入账调用，供核对模型、次数和消费金额。正式金额以月结单为准。</span>
+    </div>
     <template v-if="board">
       <p>每期结束后通过站内信发送上期已结算的调用金额。按北京时间统计，周一开始新一周。正式月结单独出账。</p>
       <div>

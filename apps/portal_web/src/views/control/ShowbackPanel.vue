@@ -4,7 +4,12 @@ import { useQuery } from '@tanstack/vue-query'
 import { api, errorText, unwrap } from '../../api/client'
 const props=defineProps<{month:string; departmentId?:string}>()
 const cadence=ref<'month'|'week'>('month')
-const anchor=ref(props.month+'-01')
+function defaultAnchor(month:string) {
+  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai'}).format(new Date())
+  return today.startsWith(month+'-')?today:month+'-01'
+}
+const anchor=ref(defaultAnchor(props.month))
+watch(()=>props.month,month=>{anchor.value=defaultAnchor(month)})
 const discount=ref(20)
 const expanded=ref(false)
 const args=computed(()=>({anchor:anchor.value,cadence:cadence.value,discount:discount.value,department_id:props.departmentId}))
@@ -79,7 +84,7 @@ async function subscribe(){
             <p v-if="!report[kind].length" class="py-2 text-muted-foreground">本期没有汇总记录</p>
             <ul><li v-for="(r,i) in report[kind]" :key="i" class="flex flex-wrap justify-between gap-2 border-b py-2">
               <span>{{ r.name }} · {{ r.calls }} 次</span>
-              <span>¥{{ r.amount }} <span v-if="r.candidate" class="text-emerald-700">预计可省 ¥{{ r.candidate }}</span></span>
+              <span>¥{{ r.amount }} <span v-if="r.candidate" class="text-emerald-700">{{report.incomplete?'截至当前已入账用量，':''}}预计可省 ¥{{ r.candidate }}</span></span>
             </li></ul>
           </div>
         </div>

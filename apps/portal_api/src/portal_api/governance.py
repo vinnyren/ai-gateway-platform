@@ -67,13 +67,12 @@ class ReviewIn(BaseModel):
     note: str = Field(min_length=1, max_length=2000)
 
 
-class SharedFee(BaseModel):
+class FeeBasis(BaseModel):
     """独立于推理费的当月平台运营费，按已有调用的部门分摊。"""
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     amount: Amount
     basis: Literal["equal", "fixed", "usage"]
-    voucher: str = Field(min_length=1, max_length=120)
     bps: dict[str, int] = Field(default_factory=dict, max_length=5000)
 
     @model_validator(mode="after")
@@ -88,6 +87,14 @@ class SharedFee(BaseModel):
         return self
 
 
+class SharedFee(FeeBasis):
+    voucher: str = Field(min_length=1, max_length=120)
+
+
+class FeePreview(FeeBasis):
+    revision: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
 class FeeShare(BaseModel):
     department_id: str
     department: str
@@ -95,7 +102,7 @@ class FeeShare(BaseModel):
     amount_yuan: str
 
 
-def distribute(fee: SharedFee, rows: list[AllocationRow]) -> list[FeeShare]:
+def distribute(fee: FeeBasis, rows: list[AllocationRow]) -> list[FeeShare]:
     names = {r.department_id: r.department for r in rows}
     if not names or any(r.issue or r.cost_micros < 0 for r in rows):
         raise HTTPException(409, "请先核对部门归属与成本")

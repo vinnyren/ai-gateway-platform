@@ -35,7 +35,7 @@ from portal_api.models import (
     DepartmentStatus,
 )
 from portal_api.release_models import ProviderConnection, QuotaPool, ReleaseBinding, ReleaseContract
-from portal_api.settings import HostedArtifact
+from portal_api.settings import HostedArtifact, match_hosted
 
 
 class ReleaseRoute(APIRoute):
@@ -151,6 +151,7 @@ class BindingOut(BaseModel, from_attributes=True):
 
 class ReleaseCatalog(BaseModel):
     local_artifact: HostedArtifact | None = None
+    local_artifacts: tuple[HostedArtifact, ...] = ()
     connections: list[ConnectionOut]
     pools: list[PoolOut]
     contracts: list[ContractOut]
@@ -257,8 +258,10 @@ async def _project(
 @router.get("")
 async def catalog(request: Request, session: SessionDep, principal: PrincipalDep) -> ReleaseCatalog:
     await _access(request, session, principal, read=True)
+    local = session.info.get("local_artifacts", ())
     return ReleaseCatalog(
-        local_artifact=session.info.get("local_artifact"),
+        local_artifact=local[0] if local else None,
+        local_artifacts=local,
         connections=[
             ConnectionOut.model_validate(row)
             for row in await session.scalars(
@@ -441,6 +444,40 @@ async def rotate(
     return ProjectionOut(channels=list(affected), failures=failures)
 
 
+async def _contract(session: SessionDep, c: Channel, name: str, unit: str) -> None:
+    row = await price_book.latest(session)
+    if row:
+        book = PriceBook.parse(row.content)
+        rule = book.sell_rule(c.model, "standard") or book.cost_rule(c.name)
+        if rule and (unit == "request") != (rule.per_request > 0):
+            raise HTTPException(
+                422, "契约与当前价目不符。请选择匹配的计费单位，按次收费需使用含按次费用的契约"
+            )
+    if c.model_kind.mode == "embedding" and not c.dimensions:
+        raise HTTPException(422, "向量试跑需要固定维度")
+    if c.model_kind.mode == "rerank" and ((c.max_documents or 0) < 2 or unit != "request"):
+        raise HTTPException(422, "重排需要按次计费，文档数上限至少为 2")
+    required = {"image_generation": "image", "audio_transcription": "second"}.get(c.model_kind.mode)
+    if (required and unit != required) or (not required and unit in ("image", "second")):
+        raise HTTPException(422, "渠道计价单位与模型协议不匹配")
+    contract = await session.get(ReleaseContract, name)
+    spec = ContractOut(
+        name=name,
+        kind=c.model_kind.value,
+        dimensions=c.dimensions,
+        max_documents=c.max_documents,
+        unit=unit,
+    )
+    if contract and ContractOut.model_validate(contract) != spec:
+        raise HTTPException(409, "同名契约的类型、维度、文档数或计费单位不匹配")
+    if not contract:
+        session.add(ReleaseContract(**spec.model_dump()))
+        try:
+            await session.flush()
+        except IntegrityError as exc:
+            raise HTTPException(409, "契约已变更，请刷新") from exc
+
+
 @router.post("/bindings")
 async def bind(
     body: BindIn,
@@ -473,29 +510,7 @@ async def bind(
     ).one()
     if (rpm or 0) + body.rpm > pool.rpm or (tpm or 0) + body.tpm > pool.tpm:
         raise HTTPException(409, "分配量超过配额池剩余容量")
-    if c.model_kind.mode == "embedding" and not c.dimensions:
-        raise HTTPException(422, "向量试跑需要固定维度")
-    if c.model_kind.mode == "rerank" and ((c.max_documents or 0) < 2 or body.unit != "request"):
-        raise HTTPException(422, "重排需要按次计费，文档数上限至少为 2")
-    required = {"image_generation": "image", "audio_transcription": "second"}.get(c.model_kind.mode)
-    if (required and body.unit != required) or (not required and body.unit in ("image", "second")):
-        raise HTTPException(422, "渠道计价单位与模型协议不匹配")
-    contract = await session.get(ReleaseContract, body.contract)
-    spec = ContractOut(
-        name=body.contract,
-        kind=c.model_kind.value,
-        dimensions=c.dimensions,
-        max_documents=c.max_documents,
-        unit=body.unit,
-    )
-    if contract and ContractOut.model_validate(contract) != spec:
-        raise HTTPException(409, "同名契约的类型、维度、文档数或计费单位不匹配")
-    if not contract:
-        session.add(ReleaseContract(**spec.model_dump()))
-        try:
-            await session.flush()
-        except IntegrityError as exc:
-            raise HTTPException(409, "契约已变更，请刷新") from exc
+    await _contract(session, c, body.contract, body.unit)
     box = _box(request)
     try:
         secret = box.open(connection)
@@ -530,6 +545,48 @@ async def _binding(session: SessionDep, channel: Channel, revision: int) -> Rele
     if not binding or binding.revision != revision:
         raise HTTPException(409, "部署版本已变更，请刷新")
     return binding
+
+
+class ChangeContract(ReleaseInput):
+    revision: int
+    contract: Name
+    unit: Literal["tokens", "request", "image", "second"]
+
+
+@router.put("/bindings/{channel_id}/contract")
+async def correct_contract(
+    channel_id: uuid.UUID,
+    body: ChangeContract,
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    actor: ActorDep,
+    admin: LiteLLMDep,
+) -> ProjectionOut:
+    """只修正试跑前的绑定，不修改共享契约、凭证和配额。"""
+    await _access(request, session, principal)
+    c = await _channel(request, session, principal, channel_id)
+    binding = await _binding(session, c, body.revision)
+    if binding.stage != "stable" or (binding.trial and binding.trial.get("ok")):
+        raise HTTPException(409, "仅未通过初次试跑的渠道可修正契约")
+    if body.contract == binding.contract:
+        raise HTTPException(409, "请使用不同的契约名，已有契约不可原地修改")
+    await _contract(session, c, body.contract, body.unit)
+    before = {"contract": binding.contract, "revision": binding.revision}
+    binding.contract = body.contract
+    binding.revision += 1
+    binding.observed = binding.read_at = binding.trial = None
+    c.updated_at = datetime.now(UTC)
+    await _save(
+        session,
+        actor,
+        "correct_contract",
+        str(c.id),
+        {"contract": body.contract, "unit": body.unit, "revision": binding.revision},
+        before,
+    )
+    error = await _project(request, admin, c.id)
+    return ProjectionOut(channels=[c.name], failures={c.name: error} if error else {})
 
 
 @router.post("/bindings/{channel_id}/trial")
@@ -572,7 +629,9 @@ async def trial(
         rule,
         getattr(request.app.state, "model_trial_transport", None),
         approved=await service_endpoints.bound(session, c.id, "trial"),
-        local_artifact=session.info.get("local_artifact"),
+        local_artifact=match_hosted(
+            session.info.get("local_artifacts", ()), c.base_url, body.candidate
+        ),
     )
     b.trial = result.model_dump(mode="json")
     b.candidate = body.candidate

@@ -201,6 +201,14 @@ async def test_statement_settlement_and_overdue_suspension(
     book = load_workbook(io.BytesIO(r.content))
     assert list(book["调用汇总"].iter_rows(values_only=True)) == summary
     stranger = idp.customer_headers("someone-else")
+    preview = f"/api/v1/customer-orgs/{org_id}/statements/current/export"
+    assert (await client.get(preview, headers=stranger)).status_code == 403
+    current = await client.get(preview, headers=gus)
+    assert current.status_code == 200 and "no-store" in current.headers["cache-control"]
+    workbook = load_workbook(io.BytesIO(current.content))
+    assert workbook.sheetnames == ["本月用量"]
+    assert workbook.active["B2"].value == str(Period.of(credit.today_bj()))
+    assert workbook.active.max_row == 5
     r = await client.get(f"/api/v1/statements/{statement['id']}/export", headers=stranger)
     assert r.status_code == 403
 

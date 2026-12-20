@@ -101,7 +101,7 @@ async function resolve(order_id:number,note:string) {
               </div>
             </ActionDialog>
             <ActionDialog v-if="channel.status==='active'" label="执行巡检" @open="capture" :action="check"
-              description="用固定样本检查当前版本，同时读取最近已结算调用。隔离环境只使用本地模拟上游，生产环境会消耗已授权的上游额度。已开启的预案会立即生效。" />
+              description="用固定样本检查当前版本，同时读取最近已结算调用。已核验的自托管节点会执行真实推理。外部服务需授权并可能消耗额度。已开启的预案会立即生效。" />
             <ActionDialog v-if="['open','held'].includes(status.state) && channel.status==='active'" label="人工恢复" color="warning" @open="capture" :action="resume"
               description="确认故障已排除。恢复后该渠道可能立即承接新请求。因验真摘除的渠道必须先通过正式复测。" />
           </div>

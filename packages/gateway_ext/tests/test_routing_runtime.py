@@ -333,3 +333,23 @@ async def test_semantic_wait_timeout_does_not_pretend_to_hit(
     assert cache_flights.metrics.timed_out == 1 and cache_flights.metrics.hits == 0
     leader.cache_flight.finish(False)
     assert not cache_flights._active
+
+
+def test_semantic_customer_approval_and_withdrawal(monkeypatch: pytest.MonkeyPatch) -> None:
+    from uuid import uuid4
+
+    from gateway_ext.routing_policy import _semantic_opt_ins
+    from gw_contracts.admission import AdmissionLimits
+
+    uid = uuid4()
+    monkeypatch.setenv("GATEWAY_SEMANTIC_CACHE_TENANTS", "department:infra,customer_org:*")
+    policy = AdmissionLimits(semantic_customers=[uid])
+    args = {"gw_limits": policy.runtime()}
+    store = SimpleNamespace(source=lambda key: "db", get=lambda key: args)
+    proxy = SimpleNamespace(proxy_config=SimpleNamespace(router_settings=store))
+    assert _semantic_opt_ins(proxy) == {"department:infra", f"customer_org:{uid}"}
+    args["gw_limits"] = AdmissionLimits().runtime()
+    assert "semantic_customers" not in args["gw_limits"]
+    assert _semantic_opt_ins(proxy) == {"department:infra"}
+    with pytest.raises(ValueError):
+        AdmissionLimits(semantic_customers=[uid, uid])

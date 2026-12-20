@@ -9,7 +9,7 @@ import { RouterLink } from 'vue-router'
 import { api, errorText, unwrap, type Schemas } from '../../api/client'
 import { useStaff } from '../../staff/perms'
 import { formatTime } from '../../format'
-
+import SemanticConsent from './SemanticConsent.vue'
 type Policy = Required<Schemas['RoutingPolicy']>
 type Version = Schemas['RoutingVersion']
 const strategies: Record<Policy['strategy'], string> = {
@@ -177,6 +177,11 @@ function addCostRule(p: Policy) {
   let priority = 100
   while (rules.some(r => r.priority === priority)) priority--
   if (model) rules.push({priority, model, remaining_below:0, min_inputs:0, action:'prefer', targets:[], rollout:0, profile:null, tags:[], max_cost_micros:0})
+}
+function expose(p: Policy, name: string, first?: string) {
+  const routes=p.admission.chat_aliases??={}
+  if(first) routes[name]=first
+  else delete routes[name]
 }
 function newGroup(p: Policy) {
   p.groups.push({ name: '', strategy: 'priority', members: [] })
@@ -390,17 +395,19 @@ function newBudget(p: Policy) {
           <div class="bar"><h2>路由分组</h2>
             <SButton v-if="editable" size="sm" type="button" variant="outline" :disabled="!options.chat.length" @click="newGroup(policy)">添加分组</SButton>
           </div>
-          <p>分组按勾选顺序排列成员。优先级策略先尝试排在前面的模型。调用组名还需单独配置授权与计费。</p>
+          <p>分组按勾选顺序排列。优先级组可将组名作为对话别名，须先按相同顺序配置首选模型的常规降级链。启用后仍校验原模型的令牌权限、上架范围和价格，已启用时请先关闭别名再调整分组。</p>
           <p v-if="!options.chat.length">请先在渠道页面添加并同步公开对话模型。</p>
           <div v-for="(g,i) in policy.groups" :key="i" class="rule">
             <div class="fields">
-              <label>组名<input v-model.trim="g.name" required minlength="2" maxlength="63" placeholder="如 chat-primary" /></label>
-              <label>组内策略<select v-model="g.strategy"><option value="priority">按成员优先级</option><option v-for="(text,key) in strategies" :key="key" :value="key" :disabled="board.production && key.startsWith('usage-')">{{ text }}</option></select></label>
+              <label>组名<input :disabled="!!policy.admission.chat_aliases?.[g.name]" v-model.trim="g.name" required minlength="2" maxlength="63" placeholder="如 chat-primary" /></label>
+              <label>组内策略<select :disabled="!!policy.admission.chat_aliases?.[g.name]" v-model="g.strategy"><option value="priority">按成员优先级</option><option v-for="(text,key) in strategies" :key="key" :value="key" :disabled="board.production && key.startsWith('usage-')">{{ text }}</option></select></label>
             </div>
             <div v-if="editable" class="actions switches">
-              <label v-for="model in options.chat" :key="model"><input v-model="g.members" type="checkbox" :value="model" :aria-label="'组成员 ' + model" />{{ model }}</label>
+              <label v-for="model in options.chat" :key="model"><input :disabled="!!policy.admission.chat_aliases?.[g.name]" v-model="g.members" type="checkbox" :value="model" :aria-label="'组成员 ' + model" />{{ model }}</label>
             </div>
-            <div class="bar"><b>{{ g.members.join(' → ') || '请选择成员' }}</b><SButton v-if="editable" size="sm" type="button" variant="ghost" @click="policy.groups.splice(i,1)">移除分组</SButton></div>
+            <label v-if="g.strategy==='priority'" class="bar"><input type="checkbox" :checked="!!policy.admission.chat_aliases?.[g.name]" :disabled="!g.name||!g.members.length" @change="expose(policy,g.name,($event.target as HTMLInputElement).checked ? g.members[0] : undefined)" />允许通过组名调用对话接口</label>
+            <p v-if="policy.admission.chat_aliases?.[g.name]">对话入口 {{g.name}} · 首选 {{g.members[0]}} · 支持 OpenAI 兼容 chat/completions，响应保留实际模型。</p>
+            <div class="bar"><b>{{ g.members.join(' → ') || '请选择成员' }}</b><SButton v-if="editable" size="sm" type="button" variant="ghost" @click="expose(policy,g.name);policy.groups.splice(i,1)">移除分组</SButton></div>
           </div>
           <div class="bar subsection"><h2>跨模型降级</h2>
             <SButton v-if="editable" size="sm" type="button" variant="outline" :disabled="options.chat.length < 2" @click="newFallback(policy)">添加降级</SButton>
@@ -555,7 +562,7 @@ function newBudget(p: Policy) {
             </select></label>
             <label v-if="policy.cache !== 'off'">有效期（秒）<input v-model.number="policy.cache_ttl" type="number" min="1" max="86400" required /></label>
           </div>
-          <p>语义缓存须先登记租户授权。当前授权主体 {{ board.semantic_opt_ins ?? '未上报' }}。未授权的请求会跳过语义缓存。</p>
+          <SemanticConsent v-if="policy.cache_plan.endsWith('-semantic')" :customers="board.semantic_customers ?? {}" :editable="editable" :count="board.semantic_opt_ins" :model-value="policy.admission.semantic_customers ?? []" @update:model-value="policy.admission.semantic_customers=$event" />
           <p v-if="board.semantic_metrics">本进程累计 · 语义请求 {{ board.semantic_metrics.queries }} 次 · 命中 {{ board.semantic_metrics.hits }} 次 · 等待同题写入 {{ board.semantic_metrics.waited }} 次 · 等待超时 {{ board.semantic_metrics.timed_out }} 次</p>
           <p v-else-if="policy.cache_plan.endsWith('-semantic')">本进程尚未上报语义缓存统计。</p>
           <p v-if="policy.cache_plan.endsWith('-semantic')">同进程、同一隔离范围内的并发重复问题最多等待 2 秒，再各自查询。等待超时会正常请求上游。相似度须用同义及无关样本校准，阈值过低可能返回无关答案。有效期限制读取，存储清理须另设生命周期。</p>

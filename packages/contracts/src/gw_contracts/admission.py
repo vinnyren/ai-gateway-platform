@@ -53,6 +53,10 @@ class EndpointVersion(BaseModel):
 
 class AdmissionLimits(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    semantic_customers: list[UUID] = Field(default_factory=list, max_length=256)
+    chat_aliases: dict[str, str] = Field(
+        default_factory=dict, max_length=64, exclude_if=lambda v: not v
+    )
     networks: list[RegionNetwork] = Field(default_factory=list, max_length=512)
     ceilings: list[Ceiling] = Field(default_factory=list, max_length=1024)
     require_project: bool = Field(default=False, strict=True)
@@ -69,8 +73,16 @@ class AdmissionLimits(BaseModel):
     default_output: int = Field(default=0, ge=0, le=1000000, strict=True)
     wait_ms: int = Field(default=0, ge=0, le=30_000, strict=True)
 
+    def runtime(self) -> dict[str, object]:
+        # 保持没有新增授权的既有修订与网关指纹兼容。
+        return self.model_dump(
+            mode="json", exclude=set() if self.semantic_customers else {"semantic_customers"}
+        )
+
     @model_validator(mode="after")
     def unique(self) -> Self:
+        if len(self.semantic_customers) != len(set(self.semantic_customers)):
+            raise ValueError("语义缓存主体不能重复")
         check_networks(self.networks)
         if len({(c.level, c.subject, c.period) for c in self.ceilings}) != len(self.ceilings):
             raise ValueError("同一层级、主体和周期只能设置一个额度")

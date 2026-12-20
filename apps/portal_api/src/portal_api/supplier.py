@@ -22,7 +22,7 @@ from portal_api import audit, price_book, service_endpoints
 from portal_api.models import Channel, ChannelStatus
 from portal_api.probes import service
 from portal_api.release_models import ReleaseBinding
-from portal_api.settings import Settings
+from portal_api.settings import Settings, match_hosted
 
 
 def plan_bases(settings: Settings) -> set[str]:
@@ -434,14 +434,8 @@ def capacity(data: str, model: str) -> SupplierSample:
 
 def hosted_port(settings: Settings, channel: Channel) -> int | None:
     """Only an attested local deployment has a trusted loopback metrics endpoint."""
-    local = settings.local_artifact
-    if (
-        settings.env != "e2e"
-        or not local
-        or channel.personal_connection_id
-        or local.model != channel.upstream_model
-        or local.base_url != (channel.base_url or "").rstrip("/")
-    ):
+    local = match_hosted(settings.hosted(), channel.base_url, channel.upstream_model)
+    if not local or channel.personal_connection_id:
         return None
     target = urlsplit(local.base_url)
     if target.hostname != "host.docker.internal" or target.path != "/v1":

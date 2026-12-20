@@ -10,6 +10,19 @@ class HostedArtifact(BaseModel, frozen=True):
     digest: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
+def match_hosted(
+    registry: tuple[HostedArtifact, ...], address: str | None, model: str
+) -> HostedArtifact | None:
+    return next(
+        (
+            item
+            for item in registry
+            if item.base_url == (address or "").rstrip("/") and item.model == model
+        ),
+        None,
+    )
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="PORTAL_", env_file=".env", extra="ignore")
 
@@ -17,6 +30,12 @@ class Settings(BaseSettings):
     personal_opencode: str = ""
     personal_origin: str = ""
     local_artifact: HostedArtifact | None = None
+    local_replicas: tuple[HostedArtifact, ...] = ()
+
+    def hosted(self) -> tuple[HostedArtifact, ...]:
+        if self.env != "e2e" or not self.local_artifact:
+            return ()
+        return (self.local_artifact, *self.local_replicas)
 
     @property
     def simulated_gateway(self) -> bool:

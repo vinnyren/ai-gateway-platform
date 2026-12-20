@@ -105,6 +105,25 @@ def artifact() -> HostedArtifact | None:
     )
 
 
+def replicas(primary: HostedArtifact | None) -> tuple[HostedArtifact, ...]:
+    """Extra listeners share the verified installation, never trust a form-supplied host."""
+    ports = os.environ.get("E2E_WEIGHT_REPLICA_PORTS", "").strip()
+    if not ports:
+        return ()
+    if not primary:
+        raise ValueError("请先核验主节点权重")
+    result: list[HostedArtifact] = []
+    seen = {primary.base_url}
+    for item in ports.split(","):
+        port = int(item)
+        url = f"http://host.docker.internal:{port}/v1"
+        if not 1024 <= port <= 65535 or url in seen or len(result) >= 7:
+            raise ValueError("推理节点端口无效、重复或超过上限")
+        seen.add(url)
+        result.append(primary.model_copy(update={"base_url": url}))
+    return tuple(result)
+
+
 def credentials(origin: str, path: Path) -> tuple[str, str]:
     parts = urlsplit(origin)
     if (

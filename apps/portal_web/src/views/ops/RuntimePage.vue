@@ -201,10 +201,12 @@ const retryLabel = (j: Job) => {
     <details class="ds-panel p-4">
       <summary class="font-semibold cursor-pointer">账本恢复演练 · {{ drill.data.value?.status ?? '尚无结果' }}</summary>
       <div class="mt-3 space-y-2 text-sm">
-        <p>单机隔离库使用平台迁移和合成分录。核验全量备份后，通过预写日志恢复到指定标记，不接触在线账本。</p>
+        <p v-if="evidence?.target==='logical_snapshot'">在隔离库恢复逻辑备份，逐行核对交易、分录、账户和调用记录。演练仅覆盖报告中的数据库，未验证异地恢复。</p>
+        <p v-else-if="evidence">单机隔离库使用平台迁移和合成分录。核验全量备份后，通过预写日志恢复到指定标记，不接触在线账本。</p>
         <SAlert v-if="drill.isError.value" color="destructive" :description="errorText(drill.error.value)" />
         <template v-if="evidence">
           <p>{{ evidence.engine }} · {{ formatTime(evidence.at) }} · 演练耗时 {{ evidence.seconds }} 秒 · 下季度起点 {{ formatTime(drill.data.value?.due) }}</p>
+          <p v-if="evidence.target==='logical_snapshot'">调用记录 {{evidence.usage_rows}} 条 · 数据逐行{{evidence.matched_rows?'一致':'不一致'}} · 账户{{evidence.accounts_consistent?'平衡':'异常'}}</p>
           <p>备份校验{{ evidence.backup_verified?'成功':'失败' }} · 恢复前 {{ evidence.before }} 笔 · 恢复后 {{ evidence.after }} 笔 · 分录 {{ evidence.entries }} 条 · 余额差额 {{ evidence.difference }} 微元</p>
         </template>
         <SButton variant="outline" size="sm" :loading="drill.isFetching.value" @click="drill.refetch()">重读演练报告</SButton>

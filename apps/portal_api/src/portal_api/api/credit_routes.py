@@ -6,13 +6,14 @@
 import asyncio
 import io
 import uuid
-from datetime import UTC
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
 from openpyxl import Workbook
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from gw_domain.statements import Period
 from portal_api import approvals
 from portal_api.api.deps import ActorDep, PrincipalDep, SessionDep, require, require_org
 from portal_api.api.schemas import (
@@ -31,6 +32,7 @@ from portal_api.credit import (
     grace_days,
     load_statement,
     set_grace_days,
+    today_bj,
     usage_by_model,
 )
 from portal_api.customer import load_org
@@ -177,6 +179,39 @@ async def statement_file(session: AsyncSession, statement: MonthlyStatement) -> 
                 payment.bank_reference,
             )
         )
+    return await workbook_response(
+        book, f"statement-{statement.period}-{statement.customer_org_id}.xlsx"
+    )
+
+
+@router.get("/customer-orgs/{org_id}/statements/current/export")
+async def export_current(
+    org_id: uuid.UUID, request: Request, session: SessionDep, principal: PrincipalDep
+) -> Response:
+    """生成本月已入账用量快照，无关授信模式，不生成应收或更改结算状态。"""
+    org = await load_org(session, org_id)
+    await require_org(request, session, principal, org_id, "statement", "read")
+    now = datetime.now(UTC)
+    period = Period.of(today_bj(now))
+    usage = await usage_by_model(session, org_id, period.start, now)
+    book = Workbook()
+    sheet = book.active
+    assert sheet is not None
+    sheet.title = "本月用量"
+    sheet.append(("客户组织", org.name))
+    sheet.append(("账期（北京时间）", str(period)))
+    sheet.append(("统计截止（不含）", now.astimezone(period.start.tzinfo).isoformat()))
+    sheet.append(("仅供核对已入账用量，不作为应收凭证",))
+    sheet.append(("模型", "调用次数", "消费金额（元，含余额与套餐支付部分）"))
+    for line in usage:
+        sheet.append((line["model"], int(line["calls"]), int(line["bill_micros"]) / 1_000_000))
+    for col, width in (("A", 42), ("B", 39), ("C", 46)):
+        sheet.column_dimensions[col].width = width
+    sheet.freeze_panes = "A6"
+    return await workbook_response(book, f"current-{period}.xlsx")
+
+
+async def workbook_response(book: Workbook, name: str) -> Response:
     buffer = io.BytesIO()
     # 组织名、模型与核销凭据都来自外部输入，写为文本，避免打开账单时执行公式。
     for tab in book.worksheets:
@@ -185,11 +220,13 @@ async def statement_file(session: AsyncSession, statement: MonthlyStatement) -> 
                 if cell.data_type == "f":
                     cell.data_type = "s"
     await asyncio.to_thread(book.save, buffer)
-    name = f"statement-{statement.period}-{statement.customer_org_id}.xlsx"
     return Response(
         buffer.getvalue(),
         media_type=XLSX,
-        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+        headers={
+            "Cache-Control": "private, no-store",
+            "Content-Disposition": f'attachment; filename="{name}"',
+        },
     )
 
 

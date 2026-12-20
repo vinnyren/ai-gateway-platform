@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/vue-query'
 import { api, download, errorText, send, unwrap, type Schemas } from '../../api/client'
 import { formatMicros, formatTime } from '../../format'
 import { site } from '../../site'
+import FeePreview from './FeePreview.vue'
 import RetentionMatrix from './RetentionMatrix.vue'
 import ActionDialog from '../../staff/ActionDialog.vue'
 import { useStaff } from '../../staff/perms'
@@ -279,6 +280,7 @@ async function exportCsv(focus=false) {
                           <label v-for="[id,dept] in recipients" :key="id">{{dept}} · 分摊基点<input type="number" min="0" max="10000" step="1" v-model.number="weights[id]"/></label>
                           <p>已分配 {{bpsSum}} / 10000 基点。1 基点为 0.01%。</p>
                         </template>
+                        <FeePreview :month="month" :revision="revision" :amount="fee" :basis="basis" :weights="weights" :valid="money.test(fee)&&Number(fee)>0&&(basis!=='fixed'||bpsSum===10000)"/>
                       </fieldset>
                       <fieldset v-for="(group, k) in drafts" :key="k">
                         <legend>{{ group.department }} / {{ group.lines[0]?.channel_id }}</legend>

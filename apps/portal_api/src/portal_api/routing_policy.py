@@ -199,6 +199,16 @@ class RoutingPolicy(Rule):
                 if claimed.intersection(g.members):
                     raise ValueError("同一模型只能加入一个非优先级组")
                 claimed.update(g.members)
+        for name, target in self.admission.chat_aliases.items():
+            group = next((g for g in self.groups if g.name == name), None)
+            if not group or group.strategy != "priority" or target != group.members[0]:
+                raise ValueError("对话别名只能指向当前优先级分组的首选模型")
+            fallbacks = next(
+                (f.targets for f in self.fallback if f.source == target and f.kind == "fallbacks"),
+                [],
+            )
+            if group.members[1:] != fallbacks:
+                raise ValueError("启用对话别名前，请按成员顺序为首选模型配置一致的常规降级链")
         if self.sticky and "usage-based-routing" in (
             self.strategy,
             *(g.strategy for g in self.groups),
@@ -275,7 +285,7 @@ class RoutingPolicy(Rule):
             "content_policy_fallbacks": [],
         }
         if self.admission != AdmissionLimits():
-            result["routing_strategy_args"]["gw_limits"] = self.admission.model_dump(mode="json")
+            result["routing_strategy_args"]["gw_limits"] = self.admission.runtime()
         for group in self.groups:
             entry: dict[str, Any] = {
                 "group_name": group.name,

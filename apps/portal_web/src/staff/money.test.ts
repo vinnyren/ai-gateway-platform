@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { parseAmount, toYuanInput } from './money'
+import { parseAmount, parseUsageAmount, toYuanInput } from './money'
 
 describe('parseAmount', () => {
   it('parses yuan to micros', () => {
@@ -19,4 +19,12 @@ describe('parseAmount', () => {
     expect(toYuanInput(3_000_000)).toBe('3')
     expect(toYuanInput(null)).toBe('')
   })
+})
+
+it('渠道日预算支持微元精度，支付金额的精度不变',()=>{
+  expect(parseUsageAmount('0.000001')).toBe(1)
+  expect(parseUsageAmount('12.000778')).toBe(12000778)
+  expect(parseUsageAmount('')).toBeUndefined()
+  for(const s of ['0','0.0000001','-1','1e2','1000000000.000001'])expect(parseUsageAmount(s)).toBeNull()
+  expect(parseAmount('0.000001')).toBeNull()
 })

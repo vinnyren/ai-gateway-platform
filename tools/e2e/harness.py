@@ -31,6 +31,7 @@ import html
 import json
 import logging
 import os
+import re
 import secrets
 import signal
 import sys
@@ -676,6 +677,43 @@ def worker_env(
     }
 
 
+def archive_options(root: Path | None, store: str) -> dict[str, str]:
+    """本机 S3 由安装环境提供，账号、授权和采样仍由工作台管理。"""
+    if not root:
+        return {}
+    config = os.environ.get("E2E_ARCHIVE_CONFIG")
+    endpoint = os.environ.get("E2E_ARCHIVE_URL", "")
+    if config and os.environ.get("E2E_ARCHIVE_PORT"):
+        endpoint = "http://127.0.0.1:" + os.environ["E2E_ARCHIVE_PORT"]
+    if not endpoint:
+        return {}
+    url = endpoint
+    if not re.fullmatch(r"http://127[.]0[.]0[.]1:[0-9]{4,5}", url) or not urlsplit(url).port:
+        raise ValueError("本机归档只接收本机对象存储地址")
+    if config:
+        path = Path(config)
+        if path.is_symlink() or path.stat().st_mode & 0o077 or path.stat().st_uid != os.getuid():
+            raise PermissionError("本机归档凭据文件必须私有")
+        auth = json.loads(path.read_text())["identities"][0]["credentials"][0]
+        access, secret = auth["accessKey"], auth["secretKey"]
+    else:
+        access = os.environ["E2E_ARCHIVE_ACCESS"]
+        secret = os.environ["E2E_ARCHIVE_SECRET"]
+    if not access or not secret:
+        raise ValueError("未提供归档存储访问凭据")
+    if (root / "archive-enabled").exists() and not (root / "content.key").is_file():
+        raise RuntimeError("缺少归档密钥，请恢复原密钥")
+    kek = base64.b64encode(local_secret(root, "content.key")).decode()
+    (root / "archive-enabled").touch(mode=0o600)
+    return dict(
+        s3_endpoint=url,
+        s3_access_key=access,
+        s3_secret_key=secret,
+        s3_bucket="archive-" + store,
+        content_kek="local:" + kek,
+    )
+
+
 def local_secret(root: Path | None, filename: str) -> bytes:
     if not root:
         return secrets.token_bytes(32)
@@ -752,6 +790,13 @@ async def main() -> int:
         supervise(root, database_url, args.port, merchant_secret) as local,
     ):
         env = worker_env(database_url, valkey_url, clickhouse_url, ch_db)
+        if root:
+            # Keep the department dashboard current on a single local worker.
+            env["WORKER_ROLLUP_INTERVAL_S"] = "8"
+        archive = archive_options(root, store)
+        if archive:
+            env.update({"WORKER_" + k.upper(): v for k, v in archive.items()})
+            env["WORKER_CONTENT_ARCHIVE"] = "true"
         if proxy:
             env.update(WORKER_LITELLM_BASE_URL=proxy[0], WORKER_LITELLM_MASTER_KEY=proxy[1])
         worker_cmd = [sys.executable, "-m", "portal_worker"]
@@ -781,6 +826,7 @@ async def main() -> int:
                         "dimensions": 1024,
                     },
                 }
+            hosted = demo_gateway.artifact() if root else None
             settings = Settings(
                 # Archived probe runs have a different principal and no live channel.
                 probe_receipts_file=(
@@ -789,7 +835,8 @@ async def main() -> int:
                     else str(ROOT / "docs/verification/model-1214-live.jsonl")
                 ),
                 env="e2e",
-                local_artifact=demo_gateway.artifact() if root else None,
+                local_artifact=hosted,
+                local_replicas=demo_gateway.replicas(hosted) if root else (),
                 litellm_base_url=proxy[0] if proxy else "http://localhost:4000",
                 litellm_master_key=SecretStr(proxy[1] if proxy else ""),
                 subscription_bases=[] if root or empty else ["https://subscription.invalid/v1"],
@@ -805,8 +852,10 @@ async def main() -> int:
                         "guard.mask",
                     )
                 },
-                ledger_drill_file=""
-                if root or empty
+                ledger_drill_file=str(root / "ledger-restore.json")
+                if root
+                else ""
+                if empty
                 else str(ROOT / "docs/verification/ledger-restore.json"),
                 recovery_issuer=idp.issuer("recovery") if os.getenv("E2E_RECOVERY") == "1" else "",
                 recovery_accounts={
@@ -835,7 +884,11 @@ async def main() -> int:
                 sms_suppliers=SecretStr(""),
                 smtp_host="",
                 audit_anchor_bucket="",
-                content_kek=SecretStr(""),
+                s3_endpoint=archive.get("s3_endpoint", ""),
+                s3_access_key=archive.get("s3_access_key", ""),
+                s3_secret_key=SecretStr(archive.get("s3_secret_key", "")),
+                s3_bucket=archive.get("s3_bucket", "content"),
+                content_kek=SecretStr(archive.get("content_kek", "")),
                 payment_sandbox_secret=SecretStr(merchant_secret),
                 local_clearing_socket=str(local / "clearing") if local else "",
                 local_lab_socket=str(local / "controller") if local else "",

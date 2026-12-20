@@ -237,6 +237,14 @@
             "title": "Ceilings",
             "type": "array"
           },
+          "chat_aliases": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "maxProperties": 64,
+            "title": "Chat Aliases",
+            "type": "object"
+          },
           "connect_ms": {
             "default": 0,
             "maximum": 600000.0,
@@ -313,6 +321,15 @@
             },
             "maxItems": 4,
             "title": "Scopes",
+            "type": "array"
+          },
+          "semantic_customers": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 256,
+            "title": "Semantic Customers",
             "type": "array"
           },
           "wait_ms": {
@@ -3111,6 +3128,39 @@
           "tail_hash"
         ],
         "title": "ChainReportOut",
+        "type": "object"
+      },
+      "ChangeContract": {
+        "additionalProperties": false,
+        "properties": {
+          "contract": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[\\w.-]+$",
+            "title": "Contract",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "unit": {
+            "enum": [
+              "tokens",
+              "request",
+              "image",
+              "second"
+            ],
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "revision",
+          "contract",
+          "unit"
+        ],
+        "title": "ChangeContract",
         "type": "object"
       },
       "ChannelHealthOut": {
@@ -9352,6 +9402,45 @@
           "keys"
         ],
         "title": "FailureWindow",
+        "type": "object"
+      },
+      "FeePreview": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "pattern": "^[0-9]{1,12}(\\.[0-9]{1,6})?$",
+            "title": "Amount",
+            "type": "string"
+          },
+          "basis": {
+            "enum": [
+              "equal",
+              "fixed",
+              "usage"
+            ],
+            "title": "Basis",
+            "type": "string"
+          },
+          "bps": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "maxProperties": 5000,
+            "title": "Bps",
+            "type": "object"
+          },
+          "revision": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "amount",
+          "basis",
+          "revision"
+        ],
+        "title": "FeePreview",
         "type": "object"
       },
       "FeeShare": {
@@ -22411,6 +22500,14 @@
               }
             ]
           },
+          "local_artifacts": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/HostedArtifact"
+            },
+            "title": "Local Artifacts",
+            "type": "array"
+          },
           "pools": {
             "items": {
               "$ref": "#/components/schemas/PoolOut"
@@ -24526,6 +24623,13 @@
             "title": "Revision",
             "type": "integer"
           },
+          "semantic_customers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Semantic Customers",
+            "type": "object"
+          },
           "semantic_metrics": {
             "anyOf": [
               {
@@ -26123,7 +26227,6 @@
       },
       "SharedFee": {
         "additionalProperties": false,
-        "description": "独立于推理费的当月平台运营费，按已有调用的部门分摊。",
         "properties": {
           "amount": {
             "pattern": "^[0-9]{1,12}(\\.[0-9]{1,6})?$",
@@ -29524,6 +29627,11 @@
       "portal_api__restore_report__Drill": {
         "additionalProperties": false,
         "properties": {
+          "accounts_consistent": {
+            "default": false,
+            "title": "Accounts Consistent",
+            "type": "boolean"
+          },
           "after": {
             "title": "After",
             "type": "integer"
@@ -29546,7 +29654,10 @@
             "type": "integer"
           },
           "engine": {
-            "const": "PostgreSQL 17",
+            "enum": [
+              "PostgreSQL 16",
+              "PostgreSQL 17"
+            ],
             "title": "Engine",
             "type": "string"
           },
@@ -29554,15 +29665,35 @@
             "title": "Entries",
             "type": "integer"
           },
+          "matched_rows": {
+            "default": false,
+            "title": "Matched Rows",
+            "type": "boolean"
+          },
           "seconds": {
             "minimum": 0.0,
             "title": "Seconds",
             "type": "integer"
           },
           "target": {
-            "const": "ledger_checkpoint",
+            "enum": [
+              "ledger_checkpoint",
+              "logical_snapshot"
+            ],
             "title": "Target",
             "type": "string"
+          },
+          "usage_rows": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Usage Rows"
           }
         },
         "required": [
@@ -35031,6 +35162,48 @@
         ]
       }
     },
+    "/api/v1/customer-orgs/{org_id}/statements/current/export": {
+      "get": {
+        "description": "生成本月已入账用量快照，无关授信模式，不生成应收或更改结算状态。",
+        "operationId": "export_current_api_v1_customer_orgs__org_id__statements_current_export_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Current",
+        "tags": [
+          "credit"
+        ]
+      }
+    },
     "/api/v1/customer-orgs/{org_id}/tickets": {
       "post": {
         "operationId": "ticket_open_api_v1_customer_orgs__org_id__tickets_post",
@@ -37987,6 +38160,61 @@
           }
         },
         "summary": "Decide Allocation"
+      }
+    },
+    "/api/v1/governance/months/{month}/fee-preview": {
+      "post": {
+        "description": "使用相同的归属明细和尾差算法。不写入账单、分录或审批。",
+        "operationId": "preview_shared_fee_api_v1_governance_months__month__fee_preview_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "month",
+            "required": true,
+            "schema": {
+              "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$",
+              "title": "Month",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeePreview"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FeeShare"
+                  },
+                  "title": "Response Preview Shared Fee Api V1 Governance Months  Month  Fee Preview Post",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Shared Fee"
       }
     },
     "/api/v1/governance/months/{month}/invoice": {
@@ -41588,6 +41816,57 @@
           }
         },
         "summary": "Bind"
+      }
+    },
+    "/api/v1/model-releases/bindings/{channel_id}/contract": {
+      "put": {
+        "description": "只修正试跑前的绑定，不修改共享契约、凭证和配额。",
+        "operationId": "correct_contract_api_v1_model_releases_bindings__channel_id__contract_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "channel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Channel Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeContract"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Correct Contract"
       }
     },
     "/api/v1/model-releases/bindings/{channel_id}/stage": {

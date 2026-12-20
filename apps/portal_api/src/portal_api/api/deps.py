@@ -16,7 +16,7 @@ async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
     async with request.app.state.sessionmaker() as session:
         if getattr(request.app.state, "inference_client", None) is not None:
             session.info["real_gateway"] = True
-            session.info["local_artifact"] = request.app.state.settings.local_artifact
+            session.info["local_artifacts"] = request.app.state.settings.hosted()
         yield session
 
 

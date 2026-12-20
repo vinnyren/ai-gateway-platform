@@ -122,7 +122,9 @@ const create = reactive({
   weight: 1 as number | null,
   priority: 0 as number | null
 })
-const artifact = computed(() => releases.data.value?.local_artifact)
+const listener = ref('')
+const hosted = computed(() => releases.data.value?.local_artifacts ?? [])
+const artifact = computed(() => hosted.value.find(a=>a.base_url===listener.value) ?? hosted.value[0])
 function useHosted() {
   if(!artifact.value) return
   Object.assign(create, {model_kind:'small_chat', provider:'openai_compatible',
@@ -223,6 +225,11 @@ const columns = [
         <div class="grid grid-cols-2 gap-3">
           <section v-if="artifact" class="col-span-2 border p-3 rounded grid gap-2 min-w-0">
             <strong>本机自托管服务</strong>
+            <label v-if="hosted.length > 1" class="grid gap-1 min-w-0">已核验的推理节点
+              <select class="w-full min-w-0 rounded border p-2 bg-card" :value="artifact.base_url" @change="listener=($event.target as HTMLSelectElement).value">
+                <option v-for="item in hosted" :key="item.base_url" :value="item.base_url">{{item.model}} · {{item.base_url}}</option>
+              </select>
+            </label>
             <span class="break-all">{{artifact.model}} · 权重 SHA-256 {{artifact.digest}}</span>
             <span>选择后填写渠道名和对外别名。在模型发布中登记共享凭证、试跑并复核。仅供已登录的本地体验组织使用。</span>
             <SButton type="button" variant="outline" @click="useHosted">使用自托管地址</SButton>

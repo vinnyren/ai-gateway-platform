@@ -10,14 +10,35 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 class Drill(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     at: AwareDatetime
-    engine: Literal["PostgreSQL 17"]
+    engine: Literal["PostgreSQL 16", "PostgreSQL 17"]
     seconds: int = Field(ge=0)
     backup_verified: bool
     before: int
     after: int
     entries: int
     difference: int
-    target: Literal["ledger_checkpoint"]
+    target: Literal["ledger_checkpoint", "logical_snapshot"]
+    usage_rows: int | None = Field(default=None, ge=0)
+    matched_rows: bool = False
+    accounts_consistent: bool = False
+
+    def verified(self) -> bool:
+        if not self.backup_verified or self.difference != 0:
+            return False
+        if self.target == "ledger_checkpoint":
+            return self.engine == "PostgreSQL 17" and (self.before, self.after, self.entries) == (
+                2,
+                1,
+                2,
+            )
+        return bool(
+            self.before == self.after
+            and self.before > 0
+            and self.entries >= self.before * 2
+            and self.usage_rows
+            and self.matched_rows
+            and self.accounts_consistent
+        )
 
 
 class Readiness(BaseModel):
@@ -39,12 +60,7 @@ def read(path: str, now: datetime | None = None) -> Readiness:
         return Readiness(status="报告缺失或格式异常")
     q = (data.at.month - 1) // 3 + 1
     due = datetime(data.at.year + int(q == 4), 1 + 3 * (q % 4), 1, tzinfo=UTC)
-    passed = data.backup_verified and (data.before, data.after, data.entries, data.difference) == (
-        2,
-        1,
-        2,
-        0,
-    )
+    passed = data.verified()
     return Readiness(
         status=("通过" if now < due else "本季度待演练") if passed else "未通过",
         evidence=data,

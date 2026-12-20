@@ -475,6 +475,8 @@ async def project_channels_task(settings: Settings) -> int:
             box,
             settings.env == "prod",
             settings.gateway_valkey_url or settings.valkey_url,
+            settings.hosted(),
+            local_only=settings.env == "e2e" and not settings.simulated_gateway,
         )
         errors = await channels.project_all(sessionmaker, litellm, box)
         fixed = await sync_team_models(sessionmaker, litellm)
@@ -702,6 +704,19 @@ async def retry_checks(settings: Settings) -> int:
         if task == "reconcile-payments":
             day = original.astimezone(BILLING_TZ).date() - timedelta(days=1)
             return await reconcile_payments(settings, day)
+        if (
+            task == "hosted-health"
+            and settings.env == "e2e"
+            and not settings.simulated_gateway
+            and settings.hosted()
+        ):
+            from portal_api import supply_guard
+
+            return await supply_guard.recheck_hosted(
+                make_sessionmaker(engine),
+                channels.SecretBox.from_settings(settings),
+                settings.hosted(),
+            )
         raise ValueError("unexpected retry task")
 
     try:

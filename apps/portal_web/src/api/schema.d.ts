@@ -1609,6 +1609,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/customer-orgs/{org_id}/statements/current/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Current
+         * @description 生成本月已入账用量快照，无关授信模式，不生成应收或更改结算状态。
+         */
+        get: operations["export_current_api_v1_customer_orgs__org_id__statements_current_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/customer-orgs/{org_id}/tickets": {
         parameters: {
             query?: never;
@@ -2529,6 +2549,26 @@ export interface paths {
         put?: never;
         /** Decide Allocation */
         post: operations["decide_allocation_api_v1_governance_months__month__decision_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/governance/months/{month}/fee-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Shared Fee
+         * @description 使用相同的归属明细和尾差算法。不写入账单、分录或审批。
+         */
+        post: operations["preview_shared_fee_api_v1_governance_months__month__fee_preview_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3739,6 +3779,26 @@ export interface paths {
         put?: never;
         /** Bind */
         post: operations["bind_api_v1_model_releases_bindings_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/model-releases/bindings/{channel_id}/contract": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Correct Contract
+         * @description 只修正试跑前的绑定，不修改共享契约、凭证和配额。
+         */
+        put: operations["correct_contract_api_v1_model_releases_bindings__channel_id__contract_put"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5738,6 +5798,10 @@ export interface components {
             breaker_samples: number;
             /** Ceilings */
             ceilings?: components["schemas"]["Ceiling"][];
+            /** Chat Aliases */
+            chat_aliases?: {
+                [key: string]: string;
+            };
             /**
              * Connect Ms
              * @default 0
@@ -5781,6 +5845,8 @@ export interface components {
             require_project: boolean;
             /** Scopes */
             scopes?: components["schemas"]["ScopeLimit"][];
+            /** Semantic Customers */
+            semantic_customers?: string[];
             /**
              * Wait Ms
              * @default 0
@@ -6763,6 +6829,18 @@ export interface components {
             ok: boolean;
             /** Tail Hash */
             tail_hash: string;
+        };
+        /** ChangeContract */
+        ChangeContract: {
+            /** Contract */
+            contract: string;
+            /** Revision */
+            revision: number;
+            /**
+             * Unit
+             * @enum {string}
+             */
+            unit: "tokens" | "request" | "image" | "second";
         };
         /** ChannelHealthOut */
         ChannelHealthOut: {
@@ -8915,6 +8993,22 @@ export interface components {
             minutes: number;
             /** Recovered At */
             recovered_at: string | null;
+        };
+        /** FeePreview */
+        FeePreview: {
+            /** Amount */
+            amount: string;
+            /**
+             * Basis
+             * @enum {string}
+             */
+            basis: "equal" | "fixed" | "usage";
+            /** Bps */
+            bps?: {
+                [key: string]: number;
+            };
+            /** Revision */
+            revision: string;
         };
         /** FeeShare */
         FeeShare: {
@@ -13806,6 +13900,11 @@ export interface components {
             /** Contracts */
             contracts: components["schemas"]["ContractOut"][];
             local_artifact?: components["schemas"]["HostedArtifact"] | null;
+            /**
+             * Local Artifacts
+             * @default []
+             */
+            local_artifacts: components["schemas"]["HostedArtifact"][];
             /** Pools */
             pools: components["schemas"]["PoolOut"][];
         };
@@ -14568,6 +14667,10 @@ export interface components {
             rejected: number | null;
             /** Revision */
             revision: number;
+            /** Semantic Customers */
+            semantic_customers?: {
+                [key: string]: string;
+            };
             semantic_metrics: components["schemas"]["SemanticMetrics"] | null;
             /** Semantic Opt Ins */
             semantic_opt_ins: number | null;
@@ -15097,10 +15200,7 @@ export interface components {
             revision: string;
             values: components["schemas"]["PolicyValues"];
         };
-        /**
-         * SharedFee
-         * @description 独立于推理费的当月平台运营费，按已有调用的部门分摊。
-         */
+        /** SharedFee */
         SharedFee: {
             /** Amount */
             amount: string;
@@ -16301,6 +16401,11 @@ export interface components {
         };
         /** Drill */
         portal_api__restore_report__Drill: {
+            /**
+             * Accounts Consistent
+             * @default false
+             */
+            accounts_consistent: boolean;
             /** After */
             after: number;
             /**
@@ -16316,18 +16421,25 @@ export interface components {
             difference: number;
             /**
              * Engine
-             * @constant
+             * @enum {string}
              */
-            engine: "PostgreSQL 17";
+            engine: "PostgreSQL 16" | "PostgreSQL 17";
             /** Entries */
             entries: number;
+            /**
+             * Matched Rows
+             * @default false
+             */
+            matched_rows: boolean;
             /** Seconds */
             seconds: number;
             /**
              * Target
-             * @constant
+             * @enum {string}
              */
-            target: "ledger_checkpoint";
+            target: "ledger_checkpoint" | "logical_snapshot";
+            /** Usage Rows */
+            usage_rows?: number | null;
         };
         /** Drill */
         portal_api__scaling__Drill: {
@@ -19896,6 +20008,37 @@ export interface operations {
             };
         };
     };
+    export_current_api_v1_customer_orgs__org_id__statements_current_export_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     ticket_open_api_v1_customer_orgs__org_id__tickets_post: {
         parameters: {
             query?: never;
@@ -21891,6 +22034,41 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_shared_fee_api_v1_governance_months__month__fee_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                month: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeePreview"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeeShare"][];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -24275,6 +24453,41 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["BindIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    correct_contract_api_v1_model_releases_bindings__channel_id__contract_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeContract"];
             };
         };
         responses: {

@@ -20,6 +20,7 @@ from portal_api.api.schemas import ModelListingIn
 from portal_api.models import Channel, ChannelStatus, ModelListing, Plan
 from portal_api.probes import service
 from portal_api.release_models import ReleaseBinding
+from portal_api.settings import match_hosted
 
 
 class ProductSpec(BaseModel):
@@ -144,7 +145,9 @@ async def feed(
         evidence = str(b.revision)
         if mode == "chat":
             board = await service.board(session, c, now)
-            local = session.info.get("local_artifact")
+            local = match_hosted(
+                session.info.get("local_artifacts", ()), c.base_url, c.upstream_model
+            )
             verified_artifact = bool(
                 local
                 and not board.profile

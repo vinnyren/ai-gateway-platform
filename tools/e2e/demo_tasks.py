@@ -11,8 +11,9 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from gw_contracts import job_runs
+from gw_contracts.litellm_admin import LiteLLMAdmin
 from gw_domain.plans import BILLING_TZ
-from portal_api import maintenance, probe_schedule
+from portal_api import channels, maintenance, probe_schedule, supply_guard
 from portal_api.api.key_policy_routes import reconcile_grants
 from portal_api.db import make_engine, make_sessionmaker
 from portal_api.lens_worker import tick
@@ -32,6 +33,7 @@ SCHEDULE = {
     "reconcile": (300, "同步批准项、轮换到期及权限复核"),
     "budget-guard": (900, "核对部门额度及暂停状态"),
     "experiment-guard": (600, "核对实验渠道和部门使用范围"),
+    "hosted-health": (120, "仅巡检已核验且开启预案的本机节点，不调用个人套餐"),
     "probe-schedule": (900, "按日建单，正式档案等待授权采集"),
 }
 
@@ -41,6 +43,36 @@ def describe(seconds: int, note: str) -> str:
     if seconds >= 3600 and seconds % 3600 == 0:
         interval = f"{seconds // 3600} 小时"
     return f"本机每 {interval} · {note}"
+
+
+async def hosted_health(engine: AsyncEngine, settings: Settings) -> int:
+    if settings.env != "e2e" or not settings.hosted() or settings.simulated_gateway:
+        raise RuntimeError("缺少已核验的本机服务")
+    sessions = make_sessionmaker(engine)
+    box = channels.SecretBox.from_settings(settings)
+    watched = await supply_guard.scheduled(
+        sessions,
+        box,
+        False,
+        settings.gateway_valkey_url or settings.valkey_url,
+        settings.hosted(),
+        local_only=True,
+    )
+    admin = LiteLLMAdmin.create(
+        settings.litellm_base_url, settings.litellm_master_key.get_secret_value()
+    )
+    try:
+        failures = 0
+        for uid in watched:
+            async with sessions() as session:
+                status = await supply_guard.current(session, uid)
+            if status.automatic and status.state in ("held", "open"):
+                failures += 1
+            if await channels.project(sessions, admin, box, uid):
+                failures += 1
+        return int(bool(failures))
+    finally:
+        await admin.aclose()
 
 
 async def due(engine: AsyncEngine, settings: Settings, task: str, interval: timedelta) -> None:
@@ -87,6 +119,8 @@ async def due(engine: AsyncEngine, settings: Settings, task: str, interval: time
             code = await maintenance.budget_guard(settings)
         elif task == "experiment-guard":
             code = await maintenance.experiment_guard_task(settings)
+        elif task == "hosted-health":
+            code = await hosted_health(engine, settings)
         elif task == "probe-schedule":
             # Passing no supplier settings queues real profiles without external collection.
             code = int(
@@ -138,7 +172,8 @@ async def background(app: FastAPI) -> AsyncIterator[None]:
     app.state.local_schedule = {
         task: describe(seconds, note)
         for task, (seconds, note) in SCHEDULE.items()
-        if settings.internal_control_enabled or task not in {"budget-guard", "experiment-guard"}
+        if (settings.internal_control_enabled or task not in {"budget-guard", "experiment-guard"})
+        and (task != "hosted-health" or (settings.hosted() and not settings.simulated_gateway))
     }
     engine = make_engine(settings.database_url)
     stop = asyncio.Event()

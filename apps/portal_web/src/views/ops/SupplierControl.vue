@@ -3,7 +3,7 @@ import { computed, reactive, ref } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { api, errorText, unwrap, type Schemas } from '../../api/client'
 import { formatMicros, formatTime } from '../../format'
-import { parseAmount, toYuanInput } from '../../staff/money'
+import { parseAmount, parseUsageAmount, toYuanInput } from '../../staff/money'
 import { useStaff } from '../../staff/perms'
 import ActionDialog from '../../staff/ActionDialog.vue'
 
@@ -31,7 +31,7 @@ const valid=computed(()=>Object.values(local).some(v=>v!=='') &&
 function prepare(){
   version.value=state.value!.revision
   Object.assign(policy,state.value!.policy)
-  daily.value=toYuanInput(policy.daily_micros)
+  daily.value=policy.daily_micros?(policy.daily_micros/1e6).toFixed(6).replace(/\.?0+$/,''):''
   Object.assign(local,{
     balance:toYuanInput(sample.value?.balance_micros),
     input:toYuanInput(sample.value?.input_micros),
@@ -42,7 +42,7 @@ function prepare(){
 }
 async function change(action:Schemas['SupplierAction']['action'],note:string,upload=false) {
   const body:Schemas['SupplierAction']={note,action,revision:version.value}
-  if(action==='save') body.policy={...policy,daily_micros:parseAmount(daily.value)??null}
+  if(action==='save') body.policy={...policy,daily_micros:parseUsageAmount(daily.value)??null}
   if(upload) body.sample={
     balance_micros:yuan(local.balance),allowance:number(local.allowance),remaining:number(local.remaining),
     concurrent:number(local.concurrent),queued:number(local.queued),
@@ -75,11 +75,11 @@ async function change(action:Schemas['SupplierAction']['action'],note:string,upl
       <p class="help">最近正式全量抽检 · 五库平均分 {{state.adjustment?.quality??'暂无可判定记录'}}。演练样本不计分，随余量同步更新。</p>
       <p v-if="state.adjustment?.reasons?.length" class="risk">{{state.adjustment.reasons.join('、')}}</p>
       <div class="choices" v-if="writable">
-        <ActionDialog label="设置调速" @open="prepare" :ready="parseAmount(daily)!==null"
+        <ActionDialog label="设置调速" @open="prepare" :ready="parseUsageAmount(daily)!==null"
           :action="(note:string)=>change('save',note)"
           description="按北京时间自然日汇总结算成本，调速仅应用于当前渠道。设置日预算后，超支或成本缺失会在同步时摘除渠道。">
           <div class="alert-fields">
-            <label>日预算（元，可留空）<input v-model="daily" inputmode="decimal"/></label>
+            <label>日预算（元，最多六位小数，可留空）<input v-model="daily" inputmode="decimal"/></label>
             <label>余量预警线（%）<input type="number" min="1" max="95" required v-model.number="policy.reserve"/></label>
             <label>排队预警数<input type="number" min="1" required v-model.number="policy.queue_limit"/></label>
             <label>基准份额（%）<input type="number" min="1" max="100" required v-model.number="policy.share"/></label>

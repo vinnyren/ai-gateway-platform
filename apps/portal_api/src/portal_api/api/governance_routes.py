@@ -70,6 +70,19 @@ async def governance_month(
     return report
 
 
+@router.post("/months/{month}/fee-preview", dependencies=[Depends(_manage)])
+async def preview_shared_fee(
+    request: Request, session: SessionDep, month: Month, body: governance.FeePreview
+) -> list[governance.FeeShare]:
+    """使用相同的归属明细和尾差算法。不写入账单、分录或审批。"""
+    report = await _report(request, session, month)
+    if body.revision != report.revision:
+        raise HTTPException(409, "用量或分摊依据已更新，请刷新后重试")
+    if report.missing_calls or report.unknown_calls:
+        raise HTTPException(409, "成本明细不完整，暂不能试算")
+    return governance.distribute(body, report.rows)
+
+
 @router.post("/months/{month}/invoice", status_code=204, dependencies=[Depends(_manage)])
 async def submit_invoice(
     request: Request, session: SessionDep, actor: ActorDep, month: Month, body: InvoiceIn

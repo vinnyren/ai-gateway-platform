@@ -34,13 +34,23 @@ def approved_profiles() -> dict[str, dict[str, Any]]:
         return {}
 
 
-def _semantic_opt_ins() -> set[str]:
+def _semantic_deployed() -> set[str]:
     """部署侧登记的租户授权。主体来自已验证的门户令牌，禁止请求自行声明。"""
     return {
         entry.strip()
         for entry in os.getenv("GATEWAY_SEMANTIC_CACHE_TENANTS", "").split(",")
         if entry.strip().startswith(("department:", "customer_org:"))
         and entry.strip().split(":", 1)[1] not in ("", "*")
+    }
+
+
+def _semantic_opt_ins(proxy: Any = None) -> set[str]:
+    if proxy is None:
+        import sys
+
+        proxy = sys.modules.get("litellm.proxy.proxy_server")
+    return _semantic_deployed() | {
+        f"customer_org:{key}" for key in admission.config(proxy).semantic_customers
     }
 
 
@@ -233,7 +243,7 @@ async def runtime(router: Any, proxy: Any = None) -> dict[str, Any]:
             "lowest_latency_buffer": args.get("lowest_latency_buffer")
         }
     if proxy and (limits := admission.config(proxy)).model_dump(exclude_defaults=True):
-        values.setdefault("routing_strategy_args", {})["gw_limits"] = limits.model_dump(mode="json")
+        values.setdefault("routing_strategy_args", {})["gw_limits"] = limits.runtime()
     callbacks = litellm.callbacks or []
     cache = litellm.cache
     ids = router.registry().names(kind="ids")
@@ -243,7 +253,7 @@ async def runtime(router: Any, proxy: Any = None) -> dict[str, Any]:
         for cb in callbacks
         if isinstance(cb, DeploymentAffinityCheck) and cb.enable_session_id_affinity
     ]
-    consent = sorted(_semantic_opt_ins())
+    consent = sorted(_semantic_opt_ins(proxy))
     circuits = None
     if proxy and admission.config(proxy).breaker_percent:
         try:
@@ -258,6 +268,7 @@ async def runtime(router: Any, proxy: Any = None) -> dict[str, Any]:
         "harness": harness.summary(),
         "waiting": int(next(iter(admission.QUEUE.collect())).samples[0].value),
         "semantic_opt_ins": len(consent),
+        "semantic_deployed_opt_ins": len(_semantic_deployed()),
         "semantic_metrics": vars(cache_flights.metrics).copy(),
         "semantic_consent_revision": fingerprint(consent),
         "billing_circuit_open": bool(next(iter(BILLING_CIRCUIT_OPEN.collect())).samples[0].value),

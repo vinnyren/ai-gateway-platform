@@ -48,6 +48,14 @@ def filter_discovery(original: Callable[..., Awaitable[Any]]) -> Callable[..., A
         if not isinstance(result, dict) or not isinstance(result.get("data"), list):
             raise HTTPException(503, "网关未返回可核对的模型清单")
         items = [x for x in result["data"] if isinstance(x, dict) and visible(x.get("id", ""))]
+        from gateway_ext.chat_alias import aliases
+
+        granted = {x["id"] for x in items}
+        items.extend(
+            {"id": alias, "object": "model", "owned_by": "gateway"}
+            for alias, target in aliases().items()
+            if target in granted and alias not in granted
+        )
         if "has_more" in result:
             return {
                 "data": items,

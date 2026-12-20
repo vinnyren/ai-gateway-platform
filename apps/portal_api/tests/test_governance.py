@@ -244,6 +244,12 @@ def test_shared_fee_tail(basis: str, weights: dict[str, int], expected: list[str
     fee = g.SharedFee.model_validate(
         dict(amount="0.000005", voucher="op", basis=basis, bps=weights)
     )
+    preview = g.FeePreview.model_validate(
+        {**fee.model_dump(exclude={"voucher"}), "revision": "a" * 64}
+    )
+    assert g.distribute(preview, rows) == g.distribute(fee, rows)
+    with pytest.raises(ValidationError):
+        g.FeePreview.model_validate({**fee.model_dump(), "revision": "a" * 64})
     assert [s.amount_yuan for s in g.distribute(fee, rows)] == expected
     if weights:
         with pytest.raises(HTTPException):

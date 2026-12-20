@@ -86,17 +86,14 @@ async def analyze(
     actions = []
     missing = total.cost_unknown_calls + total.cost_missing_calls
     unassigned = sum(r.calls for r in projects.rows if not r.key)
-    incomplete = bool(
-        missing
-        or previous.cost_unknown_calls
-        or previous.cost_missing_calls
-        or projects.end > today
-    )
+    estimates_ready = not (missing or previous.cost_unknown_calls or previous.cost_missing_calls)
+    incomplete = not estimates_ready or projects.end > today
     if any(
         r.total.calls != total.calls or r.total.cost_micros != total.cost_micros
         for r in (models, tokens)
     ):
         incomplete = True
+        estimates_ready = False
         anomalies.append("汇总正在更新，维度合计不一致。请稍后重新读取。")
     if missing:
         anomalies.append(f"本期 {missing} 次调用成本缺失或状态未知")
@@ -150,7 +147,7 @@ async def analyze(
         prior=yuan(previous.cost_micros),
         change=change,
         projects=[metrics(r) for r in projects.rows[:10]],
-        models=[metrics(r, 0 if incomplete else discount) for r in models.rows[:10]],
+        models=[metrics(r, discount if estimates_ready else 0) for r in models.rows[:10]],
         idle=idle,
         anomalies=anomalies,
         actions=actions,

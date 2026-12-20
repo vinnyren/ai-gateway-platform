@@ -149,6 +149,15 @@ async def test_shared_rotation_release_drift_retry_and_rollback(
 
     assert (await state())["observed"] == {"revision": 2, "mismatch": []}
     path = ROOT + "/bindings/" + ids[0]
+    other = ROOT + "/bindings/" + ids[1] + "/contract"
+    correction = {"revision": 3, "contract": "independent-chat", "unit": "tokens"}
+    await call("PUT", other, {**correction, "revision": 1}, code=409)
+    await call("PUT", other, {**correction, "contract": "shared-chat"}, code=409)
+    await call("PUT", other, correction)
+    bindings = (await call("GET", ROOT))["bindings"]
+    fixed = next(item for item in bindings if item["channel_id"] == ids[1])
+    assert (fixed["contract"], fixed["revision"], fixed["trial"]) == ("independent-chat", 4, None)
+    assert (await state())["contract"] == "shared-chat"
 
     async def advance(action: str, revision: int, code: int = 200) -> Any:
         return await call(

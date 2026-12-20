@@ -80,6 +80,9 @@ async function addPool() {
 const bind = () => unwrap(api.POST('/api/v1/model-releases/bindings', {
   body: { channel_id: props.channel.id, pool_id: poolId.value, rpm: rpm.value, tpm: tpm.value, contract: contract.value.trim(), unit: unit.value }
 }))
+const correct = () => unwrap(api.PUT('/api/v1/model-releases/bindings/{channel_id}/contract', {
+  params: params.value, body: {revision:binding.value!.revision,contract:contract.value.trim(),unit:unit.value}
+}))
 const rotate = () => unwrap(api.PUT('/api/v1/model-releases/connections/{connection_id}', {
   params: { path: { connection_id: connectionId.value } }, body: { revision: connection.value!.revision, secret: secret.value, expires_at: validUntil.value ? validUntil.value + '+08:00' : null }
 }))
@@ -141,6 +144,17 @@ const stage = (action: Action) => perform(() => unwrap(api.POST('/api/v1/model-r
       <SButton v-if="pool" class="self-start" :disabled="busy || !contract.trim() || !rpm || !tpm" @click="perform(bind)">分配并绑定渠道</SButton>
     </fieldset>
     <template v-if="binding && connection">
+      <details v-if="binding.stage==='stable' && !binding.trial?.ok">
+        <summary class="cursor-pointer">修正试跑契约</summary>
+        <p class="text-xs">仅限尚未通过初次试跑的渠道。当前契约 {{binding.contract}}。更换后保留连接和配额，清空旧试跑和回读结果。请重新试跑并核对网关。</p>
+        <div class="grid gap-2">
+          <label>新契约名<SInput v-model="contract" /></label>
+          <label v-if="!media">计费单位<select aria-label="修正计费单位" v-model="unit">
+            <option value="tokens">按 Token</option><option value="request">含按次费用</option>
+          </select></label>
+          <SButton variant="outline" :disabled="busy||!contract.trim()||contract.trim()===binding.contract" @click="perform(correct)">确认修正契约</SButton>
+        </div>
+      </details>
       <fieldset class="flex flex-col gap-2">
         <legend>{{ connection.name }} · 密钥版本 {{ connection.revision }}</legend>
         <p v-if="connection.expires_at" class="text-xs">当前有效期至 {{formatTime(connection.expires_at)}}</p>
