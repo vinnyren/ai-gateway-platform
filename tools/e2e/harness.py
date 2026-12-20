@@ -101,7 +101,8 @@ MODEL = "e2e-chat"
 class IdP:
     """最小授权码＋PKCE 提供方。授权码一次性、60 秒有效；不发刷新令牌。"""
 
-    def __init__(self, base_url: str) -> None:
+    def __init__(self, base_url: str, *, demo: bool = False) -> None:
+        self.demo = demo
         self.base_url = base_url.rstrip("/")
         self._key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         self.kid = uuid.uuid4().hex
@@ -208,6 +209,10 @@ class IdP:
                 f'<input type="hidden" name="{html.escape(k)}" value="{html.escape(v)}">'
                 for k, v in params.items()
             )
+            if self.demo:
+                from demo_site import login
+
+                return login(realm == "staff", hidden)
             title = "员工登录" if realm == "staff" else "客户登录 / 注册"
             return HTMLResponse(
                 f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
@@ -725,7 +730,7 @@ async def main() -> int:
             raise SystemExit("portal_worker migrate-clickhouse failed")
         worker = await asyncio.create_subprocess_exec(*worker_cmd, "run", env=env)
         try:
-            idp = IdP(base_url)
+            idp = IdP(base_url, demo=bool(root))
             if os.getenv("E2E_REVIEW_PORT"):
                 from review_lab import ReviewLab
 
@@ -904,6 +909,10 @@ async def main() -> int:
                     yield state
 
             app.router.lifespan_context = lifespan
+            if root:
+                from demo_site import mount
+
+                mount(app, args.port)
             mount_spa(app, args.dist)  # 兜底路由，必须最后注册
             server = _Server(
                 uvicorn.Config(app, host="127.0.0.1", port=args.port, log_level="warning")

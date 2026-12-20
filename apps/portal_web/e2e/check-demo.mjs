@@ -1,5 +1,5 @@
-// 只访问本机一次性演示，逐页打开说明，核对实际呈现的编号及正文。
-import { chromium } from '@playwright/test'
+// 在本机持久环境逐页打开说明，核对实际呈现的编号及正文。
+import { chromium, expect } from '@playwright/test'
 import { readFile } from 'node:fs/promises'
 
 const baseURL = 'http://localhost:8890'
@@ -25,11 +25,23 @@ async function enter(user, path) {
   return p
 }
 try {
-  const index = await browser.newPage()
-  await index.goto(new URL('../../../docs/verification/shuheng-items.html', import.meta.url).href)
-  const accounts = await index.locator('tbody tr').evaluateAll(lines => Object.fromEntries(
-    lines.map(line => [line.querySelector('a').pathname, line.dataset.user])
-  ))
+  const index = await browser.newPage({baseURL, viewport:{width:390,height:844}})
+  await index.goto('/demo')
+  const cards = index.locator('nav a')
+  await expect(cards).toHaveCount(rows.length)
+  expect(await index.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  const entries = await cards.evaluateAll(links => links.map(link => ({
+    url:link.href, user:link.querySelector('code').textContent,
+    id:link.querySelector('small').textContent.split(' · ')[0]
+  })))
+  const accounts = Object.fromEntries(entries.map(item => [new URL(item.url).pathname, item.user]))
+  const query = index.getByRole('searchbox')
+  await query.fill('zz-no-match')
+  await expect(index.locator('#count')).toHaveText('0')
+  await query.fill('p0')
+  await expect(index.locator('#count')).toHaveText(String(rows.filter(row=>row[2]==='P0').length))
+  await query.clear()
+  await expect(index.locator('#count')).toHaveText(String(rows.length))
   const seen = new Set()
   for (const slug of new Set(rows.map(r=>r[3]))) {
     const path = '/admin/'+slug
@@ -51,15 +63,17 @@ try {
     }
   }
   if (process.argv.includes('--links')) {
-    const entries=await index.locator('tbody tr').evaluateAll(lines=>lines.map(line=>({
-      url:line.querySelector('a').href,user:line.dataset.user,id:line.cells[0].textContent
-    })))
+    expect(new Set(entries.map(entry=>entry.id))).toEqual(new Set(rows.map(row=>row[0])))
     let count=0
     for (const entry of entries) {
       const p=pages.get(entry.user)
       const target=new URL(entry.url)
       if (!p || target.origin!==baseURL || target.searchParams.get('topic')!==entry.id) throw Error('无效入口 '+entry.id)
-      await p.goto(target.href)
+      await p.goto('/demo')
+      await p.getByRole('searchbox').fill(entry.id)
+      const link = p.locator('nav a[href$="?topic='+entry.id+'"]')
+      await link.click()
+      await p.waitForURL(target.href)
       const body=rows.find(r=>r[0]===entry.id)[5]
       try {
         await p.locator('details.help[open] section').filter({hasText:entry.id}).getByText(body,{exact:true}).waitFor()
