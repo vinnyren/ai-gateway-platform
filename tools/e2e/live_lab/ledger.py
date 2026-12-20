@@ -133,7 +133,7 @@ async def project(app: Any, identity: Record, row: Record) -> str:
         )
     }
     base.update(
-        request_id=event.call_id,
+        request_id=row["id"],
         stream=True,
         target_model=row["model"],
         upstream_version=row["model"] if row["verified"] else "",
@@ -157,8 +157,8 @@ async def project(app: Any, identity: Record, row: Record) -> str:
     await ch.insert("request_trace", trace)
     links = await ch.query(
         f"SELECT {_REF} ref, {_TENANT} tenant FROM request_trace FINAL "
-        "WHERE kind='request' AND request_id={id:String}",
-        {"id": event.call_id},
+        "WHERE kind='request' AND request_id={id:String} AND principal_id={dept:String}",
+        {"id": row["id"], "dept": identity["principal_id"]},
     )
     (link,) = links
     steps = lens_rows(row, link)

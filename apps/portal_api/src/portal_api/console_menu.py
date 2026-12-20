@@ -338,6 +338,9 @@ ADMIN = Menu(
                 _p("channel:read", "查看渠道"),
                 _p("channel:manage", "管理渠道"),
                 _p("channel:manage_experiment", "管理内部实验渠道"),
+                _p("personal_plan:read", "查看内部个人套餐配置与明细", domain="global"),
+                _p("personal_plan:manage", "配置个人渠道、模型与路由", domain="global"),
+                _p("personal_plan:invoke", "使用个人套餐试调与 Playground", domain="global"),
             ),
         ),
         Menu(

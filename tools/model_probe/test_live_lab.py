@@ -22,7 +22,6 @@ from tools.e2e.live_lab.store import (
     Store,
     configure,
     initial,
-    private,
     resolve,
 )
 
@@ -112,11 +111,9 @@ def test_private_state_and_duplicate_guard(tmp_path: Path) -> None:
             store.begin(row, 1)
         assert exc.value.status_code == code
     assert Store(tmp_path).history()[0]["error"] == "interrupted"
-    f = tmp_path / "owner"
-    f.write_text("owner")
-    f.chmod(0o644)
+    tmp_path.chmod(0o755)
     with pytest.raises(PermissionError):
-        private(f)
+        Store(tmp_path)
 
 
 def test_one_prompt_only() -> None:
@@ -134,6 +131,7 @@ def test_one_prompt_only() -> None:
 async def test_loopback_only_and_no_raw_content(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from portal_api import audit
     from portal_api.api import deps
     from portal_api.auth import Principal
 
@@ -141,9 +139,6 @@ async def test_loopback_only_and_no_raw_content(
     binary = tmp_path / "node_modules/opencode-darwin-arm64/bin/opencode"
     await asyncio.to_thread(binary.parent.mkdir, parents=True)
     binary.touch()
-    owner = tmp_path / "owner"
-    owner.write_text("a" * 43)
-    owner.chmod(0o600)
     monkeypatch.setattr(lab, "credential", lambda provider: "unused")
     app = FastAPI()
     app.state.settings = SimpleNamespace(env="prod", internal_control_enabled=True)
@@ -153,8 +148,12 @@ async def test_loopback_only_and_no_raw_content(
     lab.mount_live(app, tmp_path, 8890)
     app.state.live_identity = {}
 
+    grants: set[str] = set()
+
     async def allow(*args: Any) -> None:
-        pass
+        assert args[-2] == "personal_plan"
+        if args[-1] not in grants:
+            raise HTTPException(403)
 
     calls = []
 
@@ -177,26 +176,28 @@ async def test_loopback_only_and_no_raw_content(
     monkeypatch.setattr(lab, "active", active)
     monkeypatch.setattr(lab, "execute", execute)
     monkeypatch.setattr(lab, "require", allow)
-    monkeypatch.setattr(lab, "_access", allow)
 
     async def project(*args: Any) -> str:
         return "b" * 32
 
     monkeypatch.setattr(lab, "project", project)
     app.dependency_overrides[deps.current_principal] = lambda: Principal(
-        subject=lab.ADMIN, realm="staff", platform_roles=frozenset()
+        subject="employee-with-grant", realm="staff", platform_roles=frozenset()
     )
     app.dependency_overrides[deps.get_session] = lambda: None
     base = "http://localhost:8890"
-    url = "/demo/internal"
+    url = "/api/v1/personal-plans"
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=base) as http:
         assert (await http.get(url)).status_code == 403
-        http.headers["X-Lab-Owner"] = "a" * 43
+        grants.add("read")
         assert (await http.get(url, headers={"Host": "external.example"})).status_code == 403
         assert (await http.get(url)).status_code == 200
         cmd = command().model_dump()
         assert (await http.post(url + "/run", json=cmd)).status_code == 403
         http.headers["Origin"] = base
+        assert (await http.post(url + "/run", json=cmd)).status_code == 403
+        assert (await http.post(url + "/sync")).status_code == 403
+        grants.add("invoke")
         resp = await http.post(url + "/run", json=cmd)
         assert resp.json()["reply"] == "answer-only"
         assert (await http.post(url + "/run", json=cmd)).status_code == 409
@@ -204,3 +205,40 @@ async def test_loopback_only_and_no_raw_content(
         history = await http.get(url)
         assert all(s not in history.text for s in ("answer-only", "unused", cmd["prompt"]))
         assert history.json()["history"][0]["amount"] == 5
+        assert len(history.json()["history"][0]["callRef"]) == 16
+        # Never let concurrent edits with the same revision overwrite one another
+        # while the first write is waiting for its audit commit.
+        started, release = asyncio.Event(), asyncio.Event()
+
+        async def audit_write(*args: Any, **kwargs: Any) -> None:
+            started.set()
+            await release.wait()
+
+        async def commit() -> None:
+            pass
+
+        monkeypatch.setattr(audit, "append", audit_write)
+        app.dependency_overrides[deps.get_session] = lambda: SimpleNamespace(commit=commit)
+        update = dict(target="ARK", enabled=False, revision=2, rpm=4, timeout=45)
+        config_url = url + "/configure"
+        assert (await http.post(config_url, json=update)).status_code == 403
+        grants.add("manage")
+        first = asyncio.create_task(http.post(config_url, json=update))
+        try:
+            await asyncio.wait_for(started.wait(), timeout=2)
+            second = await asyncio.wait_for(
+                http.post(config_url, json=dict(update, rpm=1)), timeout=2
+            )
+            assert second.status_code == 409
+        finally:
+            release.set()
+        assert (await first).json()["channels"]["ARK"]["rpm"] == 4
+        assert (await http.post(config_url, json=update)).status_code == 409
+        grants.clear()
+        assert (await http.get(url)).status_code == 403
+        grants.update({"invoke", "manage", "read"})
+        app.dependency_overrides[deps.current_principal] = lambda: Principal(
+            subject="employee-with-grant", realm="customer", platform_roles=frozenset()
+        )
+        assert (await http.get(url)).status_code == 403
+        assert (await http.post(url + "/run", json=cmd)).status_code == 403

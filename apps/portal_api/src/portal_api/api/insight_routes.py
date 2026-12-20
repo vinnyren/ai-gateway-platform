@@ -27,6 +27,7 @@ class InsightFilters(BaseModel):
     end: date = Field(description="结束日（不含），最多 31 天")
     model: str | None = Field(default=None, max_length=256)
     channel_id: str | None = Field(default=None, max_length=256)
+    personal_only: bool = Field(default=False, description="仅统计授权个人套餐的实测用量")
 
 
 class InsightMetrics(BaseModel):
@@ -119,6 +120,26 @@ SELECT substring(lower(hex(SHA256(call_id))), 1, 16) AS call_ref,
 """
 
 
+async def personal_scope(
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    filters: InsightFilters,
+    params: dict[str, str],
+) -> str:
+    if not filters.personal_only:
+        return ""
+    await require(request, session, principal, None, "personal_plan", "read")
+    identity = getattr(request.app.state, "live_identity", None)
+    if not identity or not request.app.state.settings.internal_control_enabled:
+        raise HTTPException(403, "未启用个人套餐")
+    params["personal_dept"] = identity["principal_id"]
+    return (
+        " AND principal_kind='department' AND principal_id={personal_dept:String}"
+        " AND startsWith(call_id,'live-')"
+    )
+
+
 async def _report(
     request: Request,
     session: SessionDep,
@@ -139,7 +160,7 @@ async def _report(
         raise HTTPException(503, "尚未配置用量存储")
     tz = request.app.state.settings.report_timezone
     params = {"tz": tz, "start": filters.start.isoformat(), "end": filters.end.isoformat()}
-    source = _SOURCE
+    source = _SOURCE + await personal_scope(request, session, principal, filters, params)
     if filters.model is not None:
         source += " AND model = {model:String}"
         params["model"] = filters.model

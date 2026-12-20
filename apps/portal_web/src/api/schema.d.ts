@@ -21699,6 +21699,8 @@ export interface operations {
                 end: string;
                 model?: string | null;
                 channel_id?: string | null;
+                /** @description 仅统计授权个人套餐的实测用量 */
+                personal_only?: boolean;
             };
             header?: never;
             path?: never;
@@ -21735,6 +21737,8 @@ export interface operations {
                 end: string;
                 model?: string | null;
                 channel_id?: string | null;
+                /** @description 仅统计授权个人套餐的实测用量 */
+                personal_only?: boolean;
             };
             header?: never;
             path?: never;
@@ -21769,6 +21773,8 @@ export interface operations {
                 end: string;
                 model?: string | null;
                 channel_id?: string | null;
+                /** @description 仅统计授权个人套餐的实测用量 */
+                personal_only?: boolean;
                 request_id?: string | null;
                 error_code?: string | null;
                 upstream_version?: string | null;
@@ -21810,6 +21816,8 @@ export interface operations {
                 end: string;
                 model?: string | null;
                 channel_id?: string | null;
+                /** @description 仅统计授权个人套餐的实测用量 */
+                personal_only?: boolean;
                 request_id?: string | null;
                 error_code?: string | null;
                 upstream_version?: string | null;

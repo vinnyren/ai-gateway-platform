@@ -1,9 +1,8 @@
 """Opt-in extension for the single-user, loopback-only experience server."""
 
 import asyncio
+import hashlib
 import logging
-import re
-import secrets
 import subprocess
 import uuid
 from pathlib import Path
@@ -11,8 +10,8 @@ from time import time_ns
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
 
-from portal_api.api.deps import PrincipalDep, SessionDep, require
-from portal_api.api.probe_routes import _access
+from portal_api import audit
+from portal_api.api.deps import ActorDep, PrincipalDep, SessionDep, require
 from portal_api.models import (
     ApiToken,
     Department,
@@ -24,9 +23,8 @@ from portal_api.models import (
 
 from .client import execute
 from .ledger import meter, project, span
-from .store import Channel, Listing, Record, Route, Run, Store, configure, private, resolve
+from .store import Channel, Listing, Record, Route, Run, Store, configure, resolve
 
-ADMIN = str(uuid.uuid5(uuid.NAMESPACE_URL, "e2e:staff:admin"))
 LOG = logging.getLogger(__name__)
 
 
@@ -62,7 +60,6 @@ async def active(session: SessionDep, identity: Record) -> bool:
         and dept.experiment_access
         and dept.status == DepartmentStatus.ACTIVE
         and employee
-        and employee.idp_subject == ADMIN
         and employee.department_id == dept.id
         and employee.status == EmployeeStatus.ACTIVE
         and token
@@ -82,34 +79,37 @@ def mount_live(app: FastAPI, root: Path, port: int) -> None:
         raise ValueError("仅供本机内部演示环境")
     store = Store(root)
     binary = root / "node_modules/opencode-darwin-arm64/bin/opencode"
-    if not binary.is_file() or not re.fullmatch(r"[\w-]{43}", private(root / "owner"), re.ASCII):
-        raise ValueError("缺少本机 OpenCode 或通行证")
+    if not binary.is_file():
+        raise ValueError("缺少本机 OpenCode")
     lock = asyncio.Lock()
 
     async def local(request: Request, response: Response) -> None:
         request.state.lab_start = time_ns()
         response.headers["Cache-Control"] = "no-store"
-        token = request.headers.get("X-Lab-Owner", "")
         host = f"localhost:{port}"
         if (
             not request.client
             or request.client.host != "127.0.0.1"
             or request.headers.get("host") != host
             or (request.method != "GET" and request.headers.get("origin") != "http://" + host)
-            or not token.isascii()
-            or not secrets.compare_digest(token, private(root / "owner"))
+            or request.headers.get("sec-fetch-site", "same-origin") not in ("same-origin", "none")
         ):
-            raise HTTPException(403, "仅限本机持有人解锁")
+            raise HTTPException(403, "仅限本机工作台")
 
     async def authorize(request: Request, session: SessionDep, principal: PrincipalDep) -> None:
-        if principal.subject != ADMIN or principal.realm != "staff":
-            raise HTTPException(403, "请使用平台管理员账号")
-        await _access(request, session, principal)
-        await require(request, session, principal, None, "observability", "read")
+        if principal.realm != "staff":
+            raise HTTPException(403, "仅限内部员工")
+        await require(request, session, principal, None, "personal_plan", "read")
         request.state.lab_auth = time_ns()
 
+    async def manage(request: Request, session: SessionDep, principal: PrincipalDep) -> None:
+        await require(request, session, principal, None, "personal_plan", "manage")
+
+    async def invoke(request: Request, session: SessionDep, principal: PrincipalDep) -> None:
+        await require(request, session, principal, None, "personal_plan", "invoke")
+
     router = APIRouter(
-        prefix="/demo/internal",
+        prefix="/api/v1/personal-plans",
         include_in_schema=False,
         dependencies=[Depends(local), Depends(authorize)],
     )
@@ -129,25 +129,41 @@ def mount_live(app: FastAPI, root: Path, port: int) -> None:
 
     app.state.restore_live = restore
 
+    def history() -> list[Record]:
+        return [
+            dict(r, callRef=hashlib.sha256(("live-" + r["id"]).encode()).hexdigest()[:16])
+            for r in store.history()
+        ]
+
     @router.get("")
     async def read(session: SessionDep) -> Record:
         return dict(
             config=store.state(),
-            history=store.history(),
+            history=history(),
             busy=lock.locked(),
             ready=await active(session, app.state.live_identity),
         )
 
-    @router.post("/configure")
-    async def save(cmd: Channel | Listing | Route) -> Record:
+    @router.post("/configure", dependencies=[Depends(manage)])
+    async def save(cmd: Channel | Listing | Route, session: SessionDep, actor: ActorDep) -> Record:
         if lock.locked():
             raise HTTPException(409, "有请求正在执行，请稍后修改")
-        state = store.state()
-        configure(state, cmd)
-        store.save(state)
-        return state
+        async with lock:
+            state = store.state()
+            configure(state, cmd)
+            await audit.append(
+                session,
+                actor,
+                "personal_plan.configure",
+                "personal_plan",
+                cmd.target,
+                after={"revision": state["revision"], "kind": type(cmd).__name__},
+            )
+            await session.commit()
+            store.save(state)
+            return state
 
-    @router.post("/sync")
+    @router.post("/sync", dependencies=[Depends(manage)])
     async def retry() -> Record:
         if lock.locked():
             raise HTTPException(409, "有请求正在执行")
@@ -157,9 +173,9 @@ def mount_live(app: FastAPI, root: Path, port: int) -> None:
                 if not row["link"]:
                     await sync(row)
                     store.save(state, row)
-        return dict(history=store.history())
+        return dict(history=history())
 
-    @router.post("/run")
+    @router.post("/run", dependencies=[Depends(invoke)])
     async def run(request: Request, cmd: Run, session: SessionDep) -> Record:
         if not await active(session, app.state.live_identity):
             raise HTTPException(409, "部门实验权限、员工或计量令牌未启用")

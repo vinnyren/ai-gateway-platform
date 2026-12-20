@@ -150,13 +150,6 @@ def resolve(state: Record, cmd: Run) -> Record:
     )
 
 
-def private(path: Path) -> str:
-    info = path.lstat()
-    if info.st_uid != os.getuid() or info.st_mode & 0o077 or not stat.S_ISREG(info.st_mode):
-        raise PermissionError("需本机用户独占文件")
-    return path.read_text().strip()
-
-
 class Store:
     def __init__(self, root: Path):
         info = root.lstat()

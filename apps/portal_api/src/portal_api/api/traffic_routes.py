@@ -17,7 +17,7 @@ from gw_contracts.clickhouse import ClickHouse, ClickHouseError
 from gw_contracts.cost_routing import COST_PREFIX, CostDecision
 from portal_api import audit
 from portal_api.api.deps import ActorDep, PrincipalDep, SessionDep, require
-from portal_api.api.insight_routes import InsightFilters, _cell
+from portal_api.api.insight_routes import InsightFilters, _cell, personal_scope
 from portal_api.auth import STAFF_REALM
 from portal_api.authz import allowed
 from portal_api.models import AuditLog
@@ -163,6 +163,7 @@ async def _traffic(
         "end": filters.end.isoformat(),
     }
     source = " FROM request_trace FINAL WHERE " + _WINDOW
+    source += await personal_scope(request, session, principal, filters, params)
     if filters.request_id:
         source += " AND request_id={request_id:String}"
         params["request_id"] = filters.request_id

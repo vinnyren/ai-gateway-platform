@@ -37317,6 +37317,18 @@
               ],
               "title": "Channel Id"
             }
+          },
+          {
+            "description": "仅统计授权个人套餐的实测用量",
+            "in": "query",
+            "name": "personal_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "仅统计授权个人套餐的实测用量",
+              "title": "Personal Only",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -37405,6 +37417,18 @@
               ],
               "title": "Channel Id"
             }
+          },
+          {
+            "description": "仅统计授权个人套餐的实测用量",
+            "in": "query",
+            "name": "personal_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "仅统计授权个人套餐的实测用量",
+              "title": "Personal Only",
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -37485,6 +37509,18 @@
                 }
               ],
               "title": "Channel Id"
+            }
+          },
+          {
+            "description": "仅统计授权个人套餐的实测用量",
+            "in": "query",
+            "name": "personal_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "仅统计授权个人套餐的实测用量",
+              "title": "Personal Only",
+              "type": "boolean"
             }
           },
           {
@@ -37661,6 +37697,18 @@
                 }
               ],
               "title": "Channel Id"
+            }
+          },
+          {
+            "description": "仅统计授权个人套餐的实测用量",
+            "in": "query",
+            "name": "personal_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "仅统计授权个人套餐的实测用量",
+              "title": "Personal Only",
+              "type": "boolean"
             }
           },
           {
