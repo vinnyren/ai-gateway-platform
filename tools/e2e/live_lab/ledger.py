@@ -1,0 +1,168 @@
+"""Meter the actual supplier receipt once. Rebuild disposable demo projections on boot."""
+
+import hashlib
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import UTC, datetime
+from time import time_ns
+from typing import Any
+
+from gw_contracts.events import PrincipalKind, UsageEvent, UsageTokens
+from gw_domain.pricing import PriceRule, TokenPrices, Usage, compute_amount
+from portal_api import lens_replay, lens_traces
+from portal_api.api.traffic_routes import _REF, _TENANT
+from portal_worker.settlement import DepartmentCost
+from portal_worker.usage_sink import to_row
+
+Record = dict[str, Any]
+
+
+@contextmanager
+def span(row: Record, name: str, parent: str = "root") -> Iterator[None]:
+    step = dict(name=name, parent=parent, start=time_ns())
+    row["steps"].append(step)
+    failed = True
+    try:
+        yield
+        failed = bool(row["error"])
+    finally:
+        step.update(end=time_ns(), failed=failed)
+
+
+def meter(row: Record) -> None:
+    row["amount"] = None
+    if row["tokens"]:
+        price = PriceRule(TokenPrices(row["inputRate"], row["outputRate"]))
+        row["amount"] = compute_amount(price, Usage(**row["tokens"]))
+
+
+def timestamp(ns: int) -> datetime:
+    return datetime.fromtimestamp(ns / 1e9, UTC)
+
+
+def ms(step: Record) -> int:
+    return round(float(step["end"] - step["start"]) / 1e6)
+
+
+def lens_rows(row: Record, link: Record) -> list[Record]:
+    def sid(name: str) -> str:
+        return hashlib.sha256((row["id"] + "/" + name).encode()).hexdigest()[:16]
+
+    result = []
+    for s in [dict(row, name="root", failed=bool(row["error"])), *row["steps"]]:
+        name = s["name"]
+        attrs: Record = {
+            "gen_ai.conversation.id": row["id"],
+            "gateway.tenant_ref": link["tenant"],
+            "gateway.trace_ref": link["ref"],
+        }
+        if name == "supplier":
+            attrs.update({"gen_ai.request.model": row["model"]})
+            if row["tokens"]:
+                attrs.update(
+                    {
+                        "gen_ai.usage.input_tokens": row["prompt"],
+                        "gen_ai.usage.output_tokens": row["completion"],
+                        "gateway.cost_micros": row["amount"],
+                    }
+                )
+        elif name == "root":
+            attrs["gen_ai.operation.name"] = "invoke_agent"
+        else:
+            attrs["gen_ai.tool.name"] = {
+                "auth": "access",
+                "route": row["route"],
+                "client": "OpenCode",
+                "meter": "metering",
+            }[name]
+        result.append(
+            lens_traces._project(
+                {
+                    "traceId": row["id"],
+                    "spanId": sid(name),
+                    "parentSpanId": sid(s["parent"]) if name != "root" else "",
+                    "startTimeUnixNano": str(s["start"]),
+                    "endTimeUnixNano": str(s["end"]),
+                    "status": {"code": 2 if s["failed"] else 1},
+                    "attributes": [
+                        {"key": k, "value": {"stringValue": str(v)}} for k, v in attrs.items()
+                    ],
+                },
+                time_ns() // 10**6,
+            )
+        )
+    return result
+
+
+async def project(app: Any, identity: Record, row: Record) -> str:
+    ch = app.state.clickhouse
+    event = UsageEvent(
+        call_id="live-" + row["id"],
+        principal_kind=PrincipalKind.DEPARTMENT,
+        principal_id=identity["principal_id"],
+        project_id=identity["project_id"],
+        employee_id=identity["employee_id"],
+        token_id=identity["token_id"],
+        model=row["route"],
+        channel_id="live-" + row["alias"],
+        occurred_at=timestamp(row["end"]),
+        duration_ms=ms(row),
+        first_byte_ms=row["first"],
+        succeeded=not row["error"],
+        usage=UsageTokens(**(row["tokens"] or {})),
+    )
+    # The demo reference rates have their own revision. Never use a customer price book.
+    usage = to_row(event, DepartmentCost(None, row["amount"]))
+    if row["tokens"]:
+        await ch.insert("usage_event", [usage])
+    base = {
+        k: usage[k]
+        for k in (
+            "call_id",
+            "principal_kind",
+            "principal_id",
+            "token_id",
+            "employee_id",
+            "project_id",
+            "model",
+            "channel_id",
+            "occurred_at",
+            "succeeded",
+            "first_byte_ms",
+            "duration_ms",
+        )
+    }
+    base.update(
+        request_id=event.call_id,
+        stream=True,
+        target_model=row["model"],
+        upstream_version=row["model"] if row["verified"] else "",
+        error_code=row["error"],
+        attempt_id="1",
+        sequence=1,
+    )
+    trace = [dict(base, kind="request", stage="complete")]
+    for s in row["steps"]:
+        if s["name"] == "supplier":
+            trace.append(
+                dict(
+                    base,
+                    kind="attempt",
+                    stage="upstream",
+                    duration_ms=ms(s),
+                    occurred_at=timestamp(s["end"]).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
+                    first_byte_ms=None,
+                )
+            )
+    await ch.insert("request_trace", trace)
+    links = await ch.query(
+        f"SELECT {_REF} ref, {_TENANT} tenant FROM request_trace FINAL "
+        "WHERE kind='request' AND request_id={id:String}",
+        {"id": event.call_id},
+    )
+    (link,) = links
+    steps = lens_rows(row, link)
+    async with app.state.sessionmaker.begin() as session:
+        await lens_replay.register(session, ch, steps)
+        await ch.insert("lens_span", steps)
+    return str(link["ref"])

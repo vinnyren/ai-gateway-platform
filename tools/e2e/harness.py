@@ -342,7 +342,25 @@ def mount_gateway(app: FastAPI, litellm: FakeLiteLLM, valkey: redis.Redis) -> No
 
     @app.post("/v1/chat/completions", include_in_schema=False)
     async def batch_chat(request: Request) -> JSONResponse:
-        payload = await request.json()
+        try:
+            payload = await request.json()
+            model = payload["model"]
+            messages = payload["messages"]
+            if (
+                not isinstance(model, str)
+                or not model.strip()
+                or not isinstance(messages, list)
+                or not messages
+                or not isinstance(messages[0]["content"], str)
+            ):
+                raise ValueError
+        except (ValueError, TypeError, KeyError):
+            return _error(400, "invalid_request", "请提供模型和文本消息")
+        if os.getenv("E2E_PERSONAL_LAB"):
+            from portal_api.probes.receipts import PLANS
+
+            if model.startswith(("exp/", "probe/")) or model in {m for _, m in PLANS.values()}:
+                return _error(403, "internal_only", "个人套餐不能通过公开接口使用")
         await asyncio.sleep(0.15)
         result = await call(
             CallIn(
@@ -705,6 +723,12 @@ async def main() -> int:
             mount_customer_fixtures(app, idp.headers)
             idp.mount(app)
             mount_gateway(app, fake, valkey)
+            live_dir = os.getenv("E2E_PERSONAL_LAB")
+            if live_dir:
+                sys.path.insert(0, str(ROOT))
+                from tools.e2e.live_lab import mount_live
+
+                mount_live(app, Path(live_dir), args.port)
             wrapped = app.router.lifespan_context
 
             @contextlib.asynccontextmanager
@@ -712,6 +736,10 @@ async def main() -> int:
                 # 原 lifespan 建好数据库连接与支付渠道后，种子数据再走真实接口；完成前不接受请求
                 async with wrapped(app) as state:
                     await seed(app, idp)
+                    if live_dir:
+                        from tools.e2e.live_lab.identity import seed_identity
+
+                        await seed_identity(app, idp, base_url)
                     if os.getenv("E2E_PLAN_TRACES") == "1":
                         from plan_meter import import_spans
 
