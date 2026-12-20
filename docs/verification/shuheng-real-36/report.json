@@ -1,0 +1,14 @@
+{
+  "at": "2026-12-20T16:41:39.347577+00:00",
+  "engine": "PostgreSQL 16",
+  "target": "logical_snapshot",
+  "seconds": 1,
+  "backup_verified": true,
+  "before": 63,
+  "after": 63,
+  "entries": 126,
+  "usage_rows": 63,
+  "difference": 0,
+  "matched_rows": true,
+  "accounts_consistent": true
+}

@@ -114,6 +114,14 @@ def check_runs(scenarios: dict[str, Any]) -> None:
         for method in spec
         if method in ("get", "put", "post", "patch", "delete", "head", "options", "trace")
     }
+    # 该快照早于以下接口。它们的当轮点击与响应见 shuheng-real-36-api.md。
+    subsequent = {
+        "GET /api/v1/customer-orgs/{org_id}/statements/current/export",
+        "PUT /api/v1/model-releases/bindings/{channel_id}/contract",
+        "POST /api/v1/governance/months/{month}/fee-preview",
+    }
+    assert subsequent <= expected
+    expected -= subsequent
     assert set(re.findall(r"^\| `([A-Z]+ /[^`]+)` \|", matrix, re.M)) == expected
     assert f"共 {len(expected)} 个操作有成功响应" in matrix
     assert f"共 {sum(counts.values())} 条 Playwright 跟踪记录" in matrix

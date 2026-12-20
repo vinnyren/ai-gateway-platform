@@ -1,0 +1,45 @@
+{
+  "usage": {
+    "records": 88,
+    "distinct_calls": 88,
+    "transactions": 87,
+    "matched": 87,
+    "cost_micros": 4993,
+    "billed_micros": 19326,
+    "input": 582,
+    "output": 407,
+    "cache_read": 2609
+  },
+  "personal_calls": 0,
+  "closing_holds": 0,
+  "entries": 190,
+  "net": 0,
+  "ledger": {
+    "top_up": 2,
+    "consumption": 87,
+    "refund": 2,
+    "plan_purchase": 4
+  },
+  "tasks": {
+    "reconcile-payments": 0,
+    "issue-statements": 0,
+    "reconcile-ledger": 0,
+    "budget-guard": 0,
+    "probe-schedule": 0,
+    "experiment-guard": 0,
+    "notify-alerts": 0,
+    "reconcile": 0,
+    "poll-payments": 0,
+    "hosted-health": 0,
+    "retry-checks": 0
+  },
+  "channel_setup": {
+    "large_chat": 3,
+    "small_chat": 5
+  },
+  "audit": 594,
+  "departments": 4,
+  "approvals": 11,
+  "point_events": 8,
+  "pending_unmatched": 0
+}
