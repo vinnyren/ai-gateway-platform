@@ -1,0 +1,283 @@
+{
+  "round": 3,
+  "status": "open",
+  "warnCount": 10,
+  "waived": [],
+  "history": [
+    {
+      "at": "2026-12-20T19:10:01.786Z",
+      "mode": "manual",
+      "status": "fail",
+      "fails": 2,
+      "round": 1,
+      "reused": false,
+      "stopHookActive": false
+    },
+    {
+      "at": "2026-12-20T19:17:15.927Z",
+      "mode": "manual",
+      "status": "fail",
+      "fails": 20,
+      "round": 2,
+      "reused": false,
+      "stopHookActive": false
+    },
+    {
+      "at": "2026-12-20T19:21:45.783Z",
+      "mode": "manual",
+      "status": "open",
+      "fails": 12,
+      "round": 3,
+      "reused": false,
+      "stopHookActive": false
+    }
+  ],
+  "open": [
+    {
+      "check": "copy-fact",
+      "widths": [
+        1440
+      ],
+      "msg": "the first screen holds no number, price, date, place, platform or genre"
+    },
+    {
+      "check": "container-edges",
+      "widths": [
+        1440
+      ],
+      "msg": "The margins of the nav's content are 33px left and 1078px right at 1440px, so use the same 64px page margin on both sides within 2px (allowed range 64–120px). (SR-6)"
+    },
+    {
+      "check": "container-edges",
+      "widths": [
+        1440
+      ],
+      "msg": "One <div> sits outside the four allowed page containers, so move it into the header, main, footer or action bar. (SR-6)"
+    },
+    {
+      "check": "container-edges",
+      "widths": [
+        1440
+      ],
+      "msg": "\"枢衡 AI 网关\" runs from x 33 to 168px, so fit it within 2px of the wrap of the nav at 46 and 1394px. (SR-6)"
+    },
+    {
+      "check": "container-edges",
+      "widths": [
+        1440
+      ],
+      "msg": "\"本机演示 · 个人套餐按角色实连\" runs from x 33 to 199px, so fit it within 2px of the wrap of section 2 at 46 and 1394px. (SR-6)"
+    },
+    {
+      "check": "motion-missing",
+      "widths": [
+        1440
+      ],
+      "msg": "the hero moves nothing in its first 1.5 s (3 parts at least)"
+    },
+    {
+      "check": "motion-missing",
+      "widths": [
+        1440
+      ],
+      "msg": "no scroll-driven moment with a range a visitor sees: one at least (a part that follows the scroll by about 80px or .15 of scale, or a held stage whose content changes)"
+    },
+    {
+      "check": "motion-missing",
+      "widths": [
+        1440
+      ],
+      "msg": "1 card of 1 has no hover transition (#workspace-access)"
+    },
+    {
+      "check": "container",
+      "widths": [
+        1440,
+        390
+      ],
+      "msg": "no .wrap"
+    },
+    {
+      "check": "brief-ask",
+      "widths": [],
+      "msg": "target #workspace-content is missing from the page"
+    },
+    {
+      "check": "copy-story",
+      "widths": [],
+      "msg": ".taste-skill/copy.md: Shape \"Single task. Returning users arrive f...\" is no shape of library/stories.json (claim-proofs, problem-turn, work-path, chapters, day-with-it, two-part-promise, letter, sequel, catalogue-argued, question-first, reader-rise)"
+    },
+    {
+      "check": "motion-no-reduced",
+      "widths": [],
+      "msg": "the page animates on its own but has no prefers-reduced-motion rule"
+    }
+  ],
+  "login": [
+    {
+      "width": 1440,
+      "heading": "登录管理工作台",
+      "overflow": 0,
+      "linksContained": true,
+      "violations": [],
+      "reduce": true,
+      "rules": true,
+      "buttonTransition": "0s",
+      "ongoingAnimations": 0,
+      "focus": [
+        [
+          "A",
+          "solid",
+          "2px",
+          "color(srgb 0.0425758 0.366095 0.426852)"
+        ],
+        [
+          "A",
+          "solid",
+          "2px",
+          "color(srgb 0.0425758 0.366095 0.426852)"
+        ],
+        [
+          "A",
+          "solid",
+          "2px",
+          "color(srgb 0.0425758 0.366095 0.426852)"
+        ],
+        [
+          "BUTTON",
+          "solid",
+          "2px",
+          "color(srgb 0.0425758 0.366095 0.426852)"
+        ],
+        [
+          "BUTTON",
+          "solid",
+          "2px",
+          "color(srgb 0.0425758 0.366095 0.426852)"
+        ],
+        [
+          "A",
+          "solid",
+          "2px",
+          "color(srgb 0.0425758 0.366095 0.426852)"
+        ],
+        [
+          "A",
+          "solid",
+          "2px",
+          "color(srgb 0.0425758 0.366095 0.426852)"
+        ]
+      ]
+    },
+    {
+      "width": 390,
+      "heading": "登录管理工作台",
+      "overflow": 0,
+      "linksContained": true,
+      "violations": [],
+      "reduce": true,
+      "rules": true,
+      "buttonTransition": "0s",
+      "ongoingAnimations": 0,
+      "focus": [
+        [
+          "A",
+          "solid",
+          "2px",
+          "color(srgb 0.0425758 0.366095 0.426852)"
+        ],
+        [
+          "A",
+          "solid",
+          "2px",
+          "color(srgb 0.0425758 0.366095 0.426852)"
+        ],
+        [
+          "A",
+          "solid",
+          "2px",
+          "color(srgb 0.0425758 0.366095 0.426852)"
+        ],
+        [
+          "BUTTON",
+          "solid",
+          "2px",
+          "color(srgb 0.0425758 0.366095 0.426852)"
+        ],
+        [
+          "BUTTON",
+          "solid",
+          "2px",
+          "color(srgb 0.0425758 0.366095 0.426852)"
+        ],
+        [
+          "A",
+          "solid",
+          "2px",
+          "color(srgb 0.0425758 0.366095 0.426852)"
+        ],
+        [
+          "A",
+          "solid",
+          "2px",
+          "color(srgb 0.0425758 0.366095 0.426852)"
+        ]
+      ]
+    },
+    {
+      "width": 320,
+      "heading": "登录管理工作台",
+      "overflow": 0,
+      "linksContained": true,
+      "violations": [],
+      "reduce": true,
+      "rules": true,
+      "buttonTransition": "0s",
+      "ongoingAnimations": 0,
+      "focus": [
+        [
+          "A",
+          "solid",
+          "2px",
+          "color(srgb 0.0425758 0.366095 0.426852)"
+        ],
+        [
+          "A",
+          "solid",
+          "2px",
+          "color(srgb 0.0425758 0.366095 0.426852)"
+        ],
+        [
+          "A",
+          "solid",
+          "2px",
+          "color(srgb 0.0425758 0.366095 0.426852)"
+        ],
+        [
+          "BUTTON",
+          "solid",
+          "2px",
+          "color(srgb 0.0425758 0.366095 0.426852)"
+        ],
+        [
+          "BUTTON",
+          "solid",
+          "2px",
+          "color(srgb 0.0425758 0.366095 0.426852)"
+        ],
+        [
+          "A",
+          "solid",
+          "2px",
+          "color(srgb 0.0425758 0.366095 0.426852)"
+        ],
+        [
+          "A",
+          "solid",
+          "2px",
+          "color(srgb 0.0425758 0.366095 0.426852)"
+        ]
+      ]
+    }
+  ]
+}

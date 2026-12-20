@@ -1,5 +1,7 @@
 # 枢衡大模型网关 v1.9 重构交付说明
 
+> 最新复验（2026-12-21）见[按角色操作手册](../../verification/shuheng-role-flows/操作手册.md)、[浏览器与界面复审](../../verification/shuheng-role-review.md)和[十项外部验收与资源清单](../../verification/shuheng-external-10.md)。
+
 > 本文保留重构基线。更新后的入口、演示角色和待补条件见[逐项核对](../../verification/shuheng-items.md)与[本轮测试记录](../../verification/shuheng-completion.md)。
 
 2026-12-20 · 本地分支 `codex/shuheng-v19` · 实施起点 `8a6d377`
