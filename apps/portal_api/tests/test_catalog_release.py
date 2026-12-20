@@ -6,7 +6,7 @@ from copy import deepcopy
 import httpx
 import pytest
 from portal_fakes import FakeIdP
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from portal_api import catalog_release as release
 
@@ -126,3 +126,98 @@ async def test_release_revision_and_separation(
     live = await client.post(route, headers=b, json=approve)
     assert live.status_code == 200
     assert live.json()["live"]["listing"]["display_name"] == "文档助手"
+
+
+async def test_bundle_review_and_prorated_plan_value(
+    client: httpx.AsyncClient,
+    idp: FakeIdP,
+    monkeypatch: pytest.MonkeyPatch,
+    sessionmaker: "async_sessionmaker[AsyncSession]",
+) -> None:
+    from sqlalchemy import text
+
+    base, spec = _fixtures()
+    spec.kind = "bundle"
+    spec.members = ["translate", "summary"]
+
+    async def desk(session: AsyncSession) -> release.ProductDesk:
+        board = deepcopy(base)
+        row = (
+            (await session.execute(text("SELECT * FROM catalog_release WHERE model='doc'")))
+            .mappings()
+            .first()
+        )
+        if row:
+            board.lines[0] = release.ProductLine.model_validate(
+                board.lines[0].model_dump() | dict(row)
+            )
+        return board
+
+    monkeypatch.setattr(release, "desk", desk)
+    a = idp.headers("a", ["operations"])
+    b = idp.headers("b", ["platform_admin"])
+    c = idp.customer_headers("customer")
+    request = dict(
+        model="doc", revision=0, action="submit", spec=spec.model_dump(mode="json"), note="新组合"
+    )
+    route = "/api/v1/catalog/products"
+    assert (await client.post(route, headers=a, json=request)).status_code == 200
+    approve = dict(model="doc", action="approve", revision=1, note="核对成员")
+    assert (await client.post(route, headers=b, json=approve)).status_code == 200
+    async with sessionmaker() as db:
+        cfg = await db.scalar(text("SELECT config FROM bundle_manifest WHERE model='doc'"))
+        assert cfg and cfg["channels"]["translate"] == ["supply-translate"]
+        await db.execute(
+            text("""
+          INSERT INTO customer_org(id,name,status,billing_mode,price_tier,
+              credit_limit_micros,kyc_status)
+          VALUES(gen_random_uuid(),'org','active','prepaid','standard',0,'verified')
+        """)
+        )
+        await db.execute(
+            text("""
+          INSERT INTO plan(id,code,name,price_micros,duration_days,buckets)
+          VALUES(gen_random_uuid(),'a','旧套餐',1000000,30,'[]'),
+                (gen_random_uuid(),'b','新套餐',1500000,30,'[]')
+        """)
+        )
+        await db.execute(
+            text("""
+          INSERT INTO plan_subscription(id,customer_org_id,plan_id,price_micros,starts_at,
+              expires_at,created_by)
+          SELECT gen_random_uuid(),o.id,p.id,1000000,now()-interval '15 days',
+              now()+interval '15 days','actor' FROM customer_org o CROSS JOIN plan p
+          WHERE p.code='a'
+        """)
+        )
+        for _ in range(2):
+            await release.transitions(db, "old", "a", "new", "b")
+        assert await db.scalar(text("SELECT COUNT(*) FROM customer_notification")) == 1
+        await db.commit()
+    report = "/api/v1/catalog/bundle-report"
+    assert (await client.get(report, headers=c)).status_code == 403
+    result = await client.get(report, headers=b)
+    assert result.status_code == 200
+    assert result.json()["transitions"] == [
+        {
+            "model": "old",
+            "successor": "new",
+            "replacement": "b",
+            "remaining_micros": 500000,
+            "due_micros": 1000000,
+            "count": 1,
+        }
+    ]
+    quote = "/api/v1/catalog/bundle-quote"
+    values = {
+        "members": [
+            {"cost_micros": 90000, "produced": True},
+            {"cost_micros": 10000, "produced": False},
+        ],
+        "fixed_micros": 100000,
+        "final_micros": 10000,
+        "threshold_bps": -1500,
+    }
+    assert (await client.post(quote, headers=c, json=values)).status_code == 403
+    preview = (await client.post(quote, headers=a, json=values)).json()
+    assert preview["margin_micros"] == -50000 and preview["proposed_micros"] == 200000

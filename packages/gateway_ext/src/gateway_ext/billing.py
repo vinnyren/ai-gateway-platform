@@ -29,6 +29,7 @@ from litellm.proxy._types import ProxyException
 from gateway_ext.metrics import BILLING_CIRCUIT_OPEN, PRICE_SNAPSHOT_VERSION, RESERVE
 from gateway_ext.publisher import _shared_client
 from gw_contracts.billing_state import BillingState, HoldRequest, ReserveResult, billing_lag
+from gw_contracts.bundles import BUNDLE_KEY, BundleConfig
 from gw_contracts.customer_management import attribution
 from gw_contracts.events import CUSTOMER_ORG_FIELD, USAGE_STREAM, Reservation
 from gw_contracts.price_snapshot import PriceSnapshot, current_version, load
@@ -72,6 +73,7 @@ class Reserver:
         self.group = group or os.environ.get("GATEWAY_BILLING_GROUP", "portal_worker")
         self._snapshot: PriceSnapshot | None = None
         self._snapshot_checked = 0.0
+        self._bundles: dict[str, BundleConfig] = {}
         self._lag_ok = True
         self._lag_checked = 0.0
 
@@ -96,6 +98,10 @@ class Reserver:
                 self._snapshot = await load(self._valkey(), version) or self._snapshot
                 if self._snapshot is not None:
                     PRICE_SNAPSHOT_VERSION.set(self._snapshot.version)
+            catalog = await self._valkey().get(BUNDLE_KEY)
+            self._bundles = {
+                k: BundleConfig.model_validate(v) for k, v in json.loads(catalog or "{}").items()
+            }
             self._snapshot_checked = now
         return self._snapshot
 
@@ -172,7 +178,17 @@ class Reserver:
             raise _reject(404, "model_not_found", f"模型 {model} 未上架")
 
         prompt_bytes, max_output = _prompt_bytes(data), 0 if input_only else self._max_output(data)
-        amount = reserve_amount(rule, prompt_bytes, max_output)
+        amount: int = reserve_amount(rule, prompt_bytes, max_output)
+        bundle = self._bundles.get(model)
+        if bundle:
+            from gateway_ext import bundles
+
+            bundles.check(bundle, model, org_id, data)
+            if not rule.per_request:
+                raise _reject(503, "bundle_price", "组合缺少按次价，请联系运营核对")
+            amount = rule.per_request
+            # 预留整合答复将引入的候选文本。按次计价不受额外 token 数影响。
+            prompt_bytes += 128 + len(bundle.members) * 16384
         hold_id = uuid.uuid4().hex
         # 仅使用网关鉴权后的令牌配置。请求 metadata 或上游透传的标签不参与预算。
         policy = key_meta.get("portal_policy") or {}
@@ -245,7 +261,16 @@ class Reserver:
             raise _reject(403, "account_inactive", "客户组织未开通或已停用")
         if result not in (ReserveResult.OK, ReserveResult.PLAN, ReserveResult.POINTS):
             raise _reject(503, "billing_unavailable", "预扣失败，请重试")
+        evidence = None
+        if bundle:
+            try:
+                evidence = await bundles.prepare(bundle, user_api_key_dict, data)
+                await self._billing().attach_bundle(hold_id, evidence)
+            except (Exception, asyncio.CancelledError):
+                await self._billing().release(org_id, hold_id)
+                raise
         reservation = Reservation(
+            bundle=evidence,
             billing_tags=tags,
             tier=tier,
             created_ms=created_ms,

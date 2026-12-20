@@ -179,6 +179,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/catalog/bundle-quote": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Bundle Quote */
+        post: operations["bundle_quote_api_v1_catalog_bundle_quote_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalog/bundle-report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Bundle Accounting */
+        get: operations["bundle_accounting_api_v1_catalog_bundle_report_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/catalog/products": {
         parameters: {
             query?: never;
@@ -5612,6 +5646,49 @@ export interface components {
             /** Permissions */
             permissions: string[];
         };
+        /** BundleRecord */
+        BundleRecord: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Cost Micros */
+            cost_micros: number | null;
+            /** Fixed Micros */
+            fixed_micros: number;
+            /** Margin Micros */
+            margin_micros: number | null;
+            /** Mode */
+            mode: string;
+            /** Model */
+            model: string;
+            /** Price Version */
+            price_version: number;
+            /** Proposed Micros */
+            proposed_micros: number | null;
+            /** Revenue Micros */
+            revenue_micros: number | null;
+            /** Sale Micros */
+            sale_micros: number;
+            /** Stages */
+            stages: components["schemas"]["Stage"][];
+            /** Threshold Bps */
+            threshold_bps: number;
+            /** Version */
+            version: string;
+            /** Warning */
+            warning: string | null;
+        };
+        /** BundleReport */
+        BundleReport: {
+            /** Losses */
+            losses: string[];
+            /** Records */
+            records: components["schemas"]["BundleRecord"][];
+            /** Transitions */
+            transitions: components["schemas"]["Transition"][];
+        };
         /** BusinessSummary */
         BusinessSummary: {
             /** Active */
@@ -7288,6 +7365,37 @@ export interface components {
             covered: number;
             /** Units */
             units: number;
+        };
+        /** Estimate */
+        Estimate: {
+            /** Final Micros */
+            final_micros: number;
+            /** Fixed Micros */
+            fixed_micros: number;
+            /** Members */
+            members: components["schemas"]["EstimateMember"][];
+            /** Threshold Bps */
+            threshold_bps: number;
+        };
+        /** EstimateMember */
+        EstimateMember: {
+            /** Cost Micros */
+            cost_micros: number;
+            /** Produced */
+            produced: boolean;
+        };
+        /** EstimateResult */
+        EstimateResult: {
+            /** Cost Micros */
+            cost_micros: number;
+            /** Margin Micros */
+            margin_micros: number;
+            /** Proposed Micros */
+            proposed_micros: number | null;
+            /** Sale Micros */
+            sale_micros: number;
+            /** Warning */
+            warning: string | null;
         };
         /** Evidence */
         Evidence: {
@@ -11090,6 +11198,11 @@ export interface components {
              */
             successor: string;
             /**
+             * Threshold Bps
+             * @default -1500
+             */
+            threshold_bps: number;
+            /**
              * Version
              * @default
              */
@@ -12733,6 +12846,18 @@ export interface components {
             /** Remark */
             remark?: string | null;
         };
+        /** Stage */
+        Stage: {
+            /** Channel */
+            channel: string;
+            /** Cost Micros */
+            cost_micros?: number | null;
+            /** Model */
+            model: string;
+            /** Produced */
+            produced: boolean;
+            usage: components["schemas"]["Usage"];
+        };
         /** StageIn */
         StageIn: {
             /**
@@ -13216,6 +13341,21 @@ export interface components {
             /** Streamed */
             streamed: number;
         };
+        /** Transition */
+        Transition: {
+            /** Count */
+            count: number;
+            /** Due Micros */
+            due_micros: number;
+            /** Model */
+            model: string;
+            /** Remaining Micros */
+            remaining_micros: number;
+            /** Replacement */
+            replacement: string;
+            /** Successor */
+            successor: string;
+        };
         /** TrialIn */
         TrialIn: {
             /** Candidate */
@@ -13272,6 +13412,42 @@ export interface components {
              * Format: date-time
              */
             starts: string;
+        };
+        /**
+         * Usage
+         * @description 一次调用的用量。各字段互不重叠：由适配器把各上游的 usage 归一化为此形状。
+         *
+         *     - input_tokens：未命中缓存的输入 token
+         *     - cache_read_tokens / cache_write_tokens：缓存读取 / 写入的输入 token
+         *     - output_tokens：可见输出 token，不含推理 token
+         *     - reasoning_tokens：推理（思考）token
+         */
+        Usage: {
+            /**
+             * Cache Read Tokens
+             * @default 0
+             */
+            cache_read_tokens: number;
+            /**
+             * Cache Write Tokens
+             * @default 0
+             */
+            cache_write_tokens: number;
+            /**
+             * Input Tokens
+             * @default 0
+             */
+            input_tokens: number;
+            /**
+             * Output Tokens
+             * @default 0
+             */
+            output_tokens: number;
+            /**
+             * Reasoning Tokens
+             * @default 0
+             */
+            reasoning_tokens: number;
         };
         /** UsageEstimate */
         UsageEstimate: {
@@ -13786,6 +13962,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bundle_quote_api_v1_catalog_bundle_quote_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Estimate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EstimateResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bundle_accounting_api_v1_catalog_bundle_report_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BundleReport"];
                 };
             };
         };

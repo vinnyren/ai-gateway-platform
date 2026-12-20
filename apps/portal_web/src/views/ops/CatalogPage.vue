@@ -7,6 +7,7 @@ import { api, errorText, unwrap } from '../../api/client'
 import type { Schemas } from '../../api/client'
 import { formatTime } from '../../format'
 import ActionDialog from '../../staff/ActionDialog.vue'
+import BundleReport from './BundleReport.vue'
 import ProductEditor from './ProductEditor.vue'
 import { useStaff } from '../../staff/perms'
 
@@ -177,6 +178,7 @@ const columns=[{accessorKey:'model',header:'模型 / 商品'},{accessorKey:'list
       </template>
     </STable>
     </div>
+    <BundleReport v-if="can('catalog:read') && can('price_book:read')" />
     <p class="text-xs text-muted-foreground">存量展示沿用升级前的公开资料。新商品需要检查配置并提交复核。待补配置包括无授权渠道、未完成试跑或缺少售价的商品。</p>
   </template>
   </section>

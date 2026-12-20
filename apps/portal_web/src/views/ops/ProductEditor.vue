@@ -26,7 +26,7 @@ function initial():Spec {
   if(mode==='rerank')inputs.push('documents')
   if(m?.capabilities?.includes('vision'))inputs.push('image')
   if(m?.capabilities?.includes('audio'))inputs.push('audio')
-  return {kind:'single', inputs,outputs:[mode==='rerank'?'scores':mode==='embedding'?'vector':'text'], members:[], combination:'router',languages:['zh'], plan_code:'',fallback:['block'],
+  return {kind:'single', inputs,outputs:[mode==='rerank'?'scores':mode==='embedding'?'vector':'text'], members:[], combination:'router',threshold_bps:-1500,languages:['zh'], plan_code:'',fallback:['block'],
     listing:{display_name:m?.display_name ?? model, vendor:m?.vendor??'', description:m?.description??'',
       sort_order:m?.sort_order??0,hidden:false,context_tokens:m?.context_tokens??feeds?.[0]?.limits??null,
       capabilities:(m?.capabilities?.length?m.capabilities:[mode]) as Capability[]},
@@ -60,6 +60,8 @@ function summary(s: Spec) {
     '展示名称': s.listing.display_name,
     '厂商':s.listing.vendor,
     '能力':s.listing.capabilities?.map(c=>caps[c]).join('、'),
+    '组合方式':s.kind==='bundle'?{router:'路由选择',pipeline:'串行流水线',ensemble:'多模型汇总'}[s.combination]:undefined,
+    '毛利告警阈值':s.kind==='bundle'?s.threshold_bps/100+'%':undefined,
     '成员':s.members?.join('、'),
     '套餐':s.plan_code,
     '上下文': s.listing.context_tokens,
@@ -76,6 +78,11 @@ const comparison = computed(() => {
   return (Object.keys(from) as Array<keyof typeof from>).filter(k=>from[k]!==to[k])
     .map(k=>({name:k, before:from[k]??'—', after:to[k]??'—'}))
 })
+function moveMember(index:number) {
+  const members=form.value.members
+  if(!members || index<1 || index>=members.length)return
+  members.splice(index-1,2,members[index],members[index-1])
+}
 const kindsChanged=()=>{ form.value.members=[]; form.value.plan_code=''; form.value.fallback=['block'] }
 const unit=(n?:number|null)=>n==null?'随基础价':formatUnitPrice(n)
 const notes:Record<Op,string>={check:'已检查当前填写内容',save:'已保存草稿，原有版本保持不变',submit:'待另一位运营或管理员复核',approve:'已复核发布',reject:'已退回修改',withdraw:'已撤回，可继续编辑',retire:'已停止目录展示，请按迁移方案处理存量用户'}
@@ -116,7 +123,15 @@ async function direct(action:'check'|'save') {
               <label>组合方式<select v-model="form.combination"><option value="router">路由选择</option><option value="pipeline">串行流水线</option><option value="ensemble">多模型汇总</option></select></label>
               <h3>成员模型</h3>
               <div class="options"><label v-for="m in alternatives" :key="m.model"><input type="checkbox" v-model="form.members" :value="m.model"/>{{m.model}}</label></div>
-              <p>至少选两个不同成员。对外使用组合模型统一按次售价，成员单价用于成本核查。</p>
+              <ol>
+                <li v-for="(name,i) in form.members" :key="name" class="options">
+                  {{i+1}} · {{name}}
+                  <SButton v-if="i>0" size="sm" variant="ghost" :aria-label="'上移 '+name" @click="moveMember(i)">上移</SButton>
+                </li>
+              </ol>
+              <p>{{form.combination==='router'?'第一个成员负责选路，再调用一个执行成员。选路失败时使用首个执行成员。':form.combination==='pipeline'?'按所列顺序逐级完善答复。阶段异常时沿用最近的有效结果。':'成员并行生成候选答复，最多同时调用四个成员。'}}至少选两个不同成员。仅支持非流式文本对话，由组合别名汇总并计费。成员未产出时按有效阶段比例折算按次价。</p>
+              <label>毛利告警阈值（%）<input type="number" min="-100" max="0" step="0.01" :value="form.threshold_bps/100" @input="form.threshold_bps=Math.round(($event.target as HTMLInputElement).valueAsNumber*100)"/></label>
+              <p>默认低于 −15% 时告警，并在目录下方的组合分摊中提供保本价参考。改价需另行复核。</p>
             </template>
             <template v-if="form.kind==='plan'">
               <label>关联套餐<select v-model="form.plan_code" @change="form.members=[...(plan?.members??[])]"><option value="">请选择已发布套餐</option><option v-for="p in desk.plans" :key="p.code" :value="p.code">{{p.name}} · {{p.days}} 天 · {{formatMicros(p.price_micros)}}</option></select></label>

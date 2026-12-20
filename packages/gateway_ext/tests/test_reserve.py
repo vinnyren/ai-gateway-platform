@@ -319,3 +319,78 @@ def test_labeled_series_exist_before_first_event() -> None:
         for outcome in ("pass", "blocked", "error"):
             labels = {"stage": stage, "outcome": outcome}
             assert REGISTRY.get_sample_value("gw_moderation_checks_total", labels) is not None
+
+
+async def test_bundle_hold_and_replay_evidence(
+    valkey: "redis.Redis", monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+    from copy import deepcopy
+    from unittest.mock import AsyncMock
+
+    from gateway_ext import bundles
+    from gw_contracts.bundles import BUNDLE_KEY, BundleEvidence, Stage
+    from gw_domain.pricing import Usage
+
+    org = await _funded(valkey, 10000)
+    sell: dict[str, Any] = deepcopy(SELL)
+    sell["tiers"]["standard"]["chat"]["per_request"] = 5000
+    await publish(valkey, PriceSnapshot(version=VERSION, sell=sell))
+    previous = await valkey.get(BUNDLE_KEY)
+    try:
+        await valkey.set(
+            BUNDLE_KEY,
+            json.dumps(
+                {
+                    "chat": dict(
+                        version="1",
+                        members=["a", "b"],
+                        channels={},
+                        combination="pipeline",
+                        threshold_bps=-1500,
+                        rollout=100,
+                        audience="public",
+                    )
+                }
+            ),
+        )
+        evidence = BundleEvidence(
+            version="1",
+            threshold_bps=-1500,
+            combination="pipeline",
+            stages=tuple(
+                Stage(model=x, channel=x, usage=Usage(input_tokens=100), produced=True)
+                for x in ("a", "b")
+            ),
+        )
+        monkeypatch.setattr(bundles, "prepare", AsyncMock(side_effect=[TimeoutError, evidence]))
+        reserver = Reserver(valkey, refresh_s=0)
+        data = _data()
+        with pytest.raises(TimeoutError):
+            await reserver.reserve(_auth(org), data)
+        state = BillingState(valkey)
+        assert not await state.open_holds(org)
+        await reserver.reserve(_auth(org), data)
+        hold = await state.hold(data["metadata"][BILLING_FIELD]["hold_id"])
+        assert hold and hold.amount_micros == 5000 and hold.bundle == evidence
+        event = build_usage_event(
+            {
+                "litellm_call_id": "call-1",
+                "litellm_params": {"metadata": data["metadata"]},
+                "standard_logging_object": {
+                    "id": "r",
+                    "model_group": "chat",
+                    "status": "success",
+                    "metadata": {
+                        "user_api_key_auth_metadata": _auth(org).metadata,
+                        "usage_object": {"prompt_tokens": 10, "completion_tokens": 2},
+                    },
+                },
+            }
+        )
+        assert event and event.reservation and event.reservation.bundle == evidence
+    finally:
+        if previous is not None:
+            await valkey.set(BUNDLE_KEY, previous)
+        else:
+            await valkey.delete(BUNDLE_KEY)

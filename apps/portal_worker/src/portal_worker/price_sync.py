@@ -6,6 +6,7 @@
 
 import asyncio
 import contextlib
+import json
 import logging
 from typing import Any
 
@@ -13,6 +14,7 @@ import redis.asyncio as redis
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from gw_contracts.bundles import BUNDLE_KEY
 from gw_contracts.price_snapshot import PriceSnapshot, current_version, publish
 from gw_domain.price_book import PriceBook
 
@@ -31,6 +33,12 @@ async def sync_once(engine: AsyncEngine, valkey: "redis.Redis") -> int | None:
         row = (await conn.execute(_LATEST)).mappings().first()
         if row is None:
             return None
+        if await conn.scalar(text("SELECT to_regclass('bundle_manifest') IS NOT NULL")):
+            bundles = {
+                r.model: r.config
+                for r in await conn.execute(text("SELECT model,config FROM bundle_manifest"))
+            }
+            await valkey.set(BUNDLE_KEY, json.dumps(bundles))
         if await current_version(valkey) == row["version"]:
             from gw_contracts.price_snapshot import load
 

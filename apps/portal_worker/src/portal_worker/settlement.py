@@ -28,6 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from gw_contracts import ledger_store, point_store
 from gw_contracts.billing_state import BillingState, Hold
+from gw_contracts.bundles import Stage, review
 from gw_contracts.events import PrincipalKind, Reservation, UsageEvent, hold_settle_key
 from gw_contracts.price_release import effective_version
 from gw_domain.money import MICRO_PER_YUAN
@@ -230,6 +231,28 @@ class Settler:
         rule = book.sell_rule(event.model, tier, event.principal_id) if book else None
         bill = book.billing.amount(rule, usage, event.succeeded) if book and rule else 0
         cost = _channel_cost(event, book, usage)
+        bundle = basis.bundle if basis else None
+        if bundle:
+            if not book or not rule or not rule.per_request:
+                raise ValueError("组合定价证据不完整")
+            bill = bundle.sale(rule.per_request, event.succeeded)
+            stages, member_cost = bundle.costs(book)
+            stages.append(
+                Stage(
+                    model=event.model,
+                    channel=event.channel_id,
+                    usage=usage,
+                    produced=event.succeeded,
+                    cost_micros=cost if event.succeeded else 0,
+                )
+            )
+            cost = (
+                member_cost + ((cost or 0) if event.succeeded else 0)
+                if member_cost is not None and (cost is not None or not event.succeeded)
+                else None
+            )
+            fixed = rule.per_request
+            bundle_sale = bill
         response_cost = _response_cost_micros(event.response_cost)
         if rule is None:
             logger.error(
@@ -247,7 +270,9 @@ class Settler:
                 uuid.UUID(str(basis.plan_bucket_id)),
                 basis.plan_field,
             )  # 预扣记在套餐桶上：按桶的计量单位记用量，不从余额扣
-            if not book or not book.billing.waived(usage, event.succeeded):
+            if (not bundle or bill > 0) and (
+                not book or not book.billing.waived(usage, event.succeeded)
+            ):
                 plan_units = actual_units(plan_unit, list_micros=bill, usage=usage)
             bill = 0
         budget_at = from_ms(basis.created_ms) if basis else event.occurred_at
@@ -283,6 +308,7 @@ class Settler:
                 event.model,
                 usage.total_tokens,
                 budget_at,
+                bundle=bundle,
                 reserved=basis.point_holds if basis else None,
                 addon_first=basis.addon_first if basis else False,
                 usage=event.usage.model_dump(),
@@ -343,6 +369,43 @@ class Settler:
                 "at": event.occurred_at,
             },
         )
+        if bundle:
+            revenue = (
+                None
+                if plan_unit
+                else (quote.micros if quote and snapshot and snapshot.get("wallet") else bill)
+            )
+            mode = (
+                "套餐" if plan_unit else ("点点" if snapshot and snapshot.get("wallet") else "现金")
+            )
+            warning, suggested = review(revenue, cost, bundle.threshold_bps, fixed, bundle_sale)
+            if warning:
+                logger.warning("bundle settlement alert: %s %s %s", event.model, key, warning)
+            await conn.execute(
+                text("""
+                INSERT INTO bundle_settlement(settle_key,model,version,price_version,at,mode,
+                    fixed_micros,sale_micros,revenue_micros,cost_micros,threshold_bps,stages,
+                    warning,proposed_micros)
+                VALUES(:key,:model,:spec,:version,:at,:mode,:fixed,:sale,:revenue,:cost,
+                    :threshold,cast(:stages AS jsonb),:warning,:proposal)
+            """),
+                {
+                    "key": key,
+                    "model": event.model,
+                    "spec": bundle.version,
+                    "version": version,
+                    "at": budget_at,
+                    "mode": mode,
+                    "fixed": fixed,
+                    "sale": bundle_sale,
+                    "revenue": revenue,
+                    "cost": cost,
+                    "threshold": bundle.threshold_bps,
+                    "warning": warning,
+                    "proposal": suggested,
+                    "stages": json.dumps([s.model_dump(mode="json") for s in stages]),
+                },
+            )
         return Settled(bill, cost, version, plan_units, event.call_id, event.occurred_at)
 
     @staticmethod

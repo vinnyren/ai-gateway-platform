@@ -13,6 +13,7 @@ from typing import Any
 
 from sqlalchemy import text
 
+from gw_contracts.bundles import BundleEvidence
 from gw_contracts.ledger_store import Db
 from gw_contracts.price_release import effective_version
 from gw_domain.plans import BILLING_TZ, billing_date
@@ -309,6 +310,7 @@ async def consume(
     at: datetime,
     *,
     trial: bool = False,
+    bundle: BundleEvidence | None = None,
     reserved: dict[str, int] | None = None,
     addon_first: bool = False,
     usage: dict[str, int],
@@ -326,6 +328,8 @@ async def consume(
         "group": group,
         "succeeded": succeeded,
     }
+    if bundle:
+        body["bundle"] = bundle.model_dump(mode="json")
     if reserved is not None:
         body.update(reserved=reserved, addon_first=addon_first)
     if not await _start(db, org, key, kind, body):
@@ -450,7 +454,11 @@ async def reconcile(db: Db, org: uuid.UUID, at: datetime, *, save: bool = False)
                 if rule is None:
                     raise WalletError("模型没有定价")
                 quote = book.points.convert(
-                    book.billing.amount(rule, usage, body["succeeded"]),
+                    BundleEvidence.model_validate(body["bundle"]).sale(
+                        rule.per_request, body["succeeded"]
+                    )
+                    if body.get("bundle")
+                    else book.billing.amount(rule, usage, body["succeeded"]),
                     model=body["model"],
                     channel=body["channel"],
                     group=body["group"],

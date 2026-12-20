@@ -9,7 +9,7 @@ from pydantic import AwareDatetime
 from sqlalchemy import select
 
 from gw_domain.price_book import DEFAULT_TIER
-from portal_api import audit, catalog, catalog_release, customer
+from portal_api import audit, bundle_report, catalog, catalog_release, customer
 from portal_api.api.deps import ActorDep, PrincipalDep, SessionDep, require, require_org
 from portal_api.api.schemas import (
     MarketplaceOut,
@@ -56,6 +56,24 @@ async def org_marketplace(
     org = await customer.load_org(session, org_id)
     await require_org(request, session, principal, org_id, "customer_org", "read")
     return await catalog.marketplace(session, org.price_tier, org_id)
+
+
+@router.get("/catalog/bundle-report")
+async def bundle_accounting(
+    request: Request, session: SessionDep, principal: PrincipalDep
+) -> bundle_report.BundleReport:
+    await require(request, session, principal, None, "catalog", "read")
+    await require(request, session, principal, None, "price_book", "read")
+    return await bundle_report.report(session)
+
+
+@router.post("/catalog/bundle-quote")
+async def bundle_quote(
+    body: bundle_report.Estimate, request: Request, session: SessionDep, principal: PrincipalDep
+) -> bundle_report.EstimateResult:
+    await require(request, session, principal, None, "catalog", "read")
+    await require(request, session, principal, None, "price_book", "read")
+    return bundle_report.quote(body)
 
 
 @router.get("/catalog/products")

@@ -150,3 +150,61 @@ async def test_sync_price_schedule_and_frozen_snapshot(
         await valkey.delete(version_key(v + 1), CURRENT_KEY)
         if previous:
             await valkey.set(CURRENT_KEY, previous)
+
+
+async def test_bundle_settlement_proration_and_reconciliation(
+    portal_db: AsyncEngine, valkey: "redis.Redis"
+) -> None:
+    from gw_contracts.bundles import BundleEvidence, Stage
+    from gw_domain.pricing import Usage
+
+    book = _book(1000000)
+    book["models"]["chat"]["base_cost"]["per_request"] = 10000
+    for name in ["a", "b"]:
+        book["models"][name] = {
+            "base_cost": {"currency": "CNY", "input": 9000000, "output": 0},
+            "ratio_ppm": 1000000,
+        }
+        book["channels"][name] = {"model": name, "cost": book["models"][name]["base_cost"]}
+    await _publish_book(portal_db, 1, 1000000, T0, content=book)
+    org = await _org(portal_db, 10000)
+    token = await _token(portal_db, org)
+    oid = uuid.UUID(org)
+    async with portal_db.begin() as db:
+        await db.execute(
+            text("""
+            INSERT INTO point_policy(org,revision,enabled,fallback,addon_first,concurrency,rpm)
+            VALUES(:org,1,true,'points',false,1,5)
+        """),
+            {"org": oid},
+        )
+        await point_store.order(db, oid, "cash", Order("paid", 1, 200), T0)
+    sync = BillingSync(portal_db, valkey, None)
+    worker = Settler(portal_db, valkey)
+    now = T0 + timedelta(days=1)
+    await sync.resync_all(now)
+    req = HoldRequest(
+        "combo", org, "call", token, 1, "standard", 10000, 600, model="chat", point_units=100
+    )
+    assert await sync.state.reserve(req, int(now.timestamp() * 1000)) == ReserveResult.POINTS
+    ev = BundleEvidence(
+        version="demo",
+        threshold_bps=-1500,
+        combination="pipeline",
+        stages=tuple(
+            Stage(model=name, channel=name, usage=Usage(input_tokens=1000), produced=name == "a")
+            for name in ("a", "b")
+        ),
+    )
+    await sync.state.attach_bundle("combo", ev)
+    hold = await sync.state.hold("combo")
+    assert hold and hold.bundle == ev
+    event = _event(org, "combo", token_id=token)
+    first = await worker.settle(event)
+    assert first and first == await worker.settle(event) and first.cost_micros == 10000
+    async with portal_db.begin() as db:
+        row = (await db.execute(text("SELECT * FROM bundle_settlement"))).one()
+        assert row.sale_micros == row.revenue_micros == 5000
+        assert row.warning and row.proposed_micros == 20000 and row.margin_micros == -5000
+        assert [x["cost_micros"] for x in row.stages] == [9000, 0, 1000]
+        assert not (await point_store.reconcile(db, oid, now)).discrepancies

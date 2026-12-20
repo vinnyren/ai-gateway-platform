@@ -36,6 +36,7 @@ from typing import Any
 
 import redis.asyncio as redis
 
+from gw_contracts.bundles import BundleEvidence
 from gw_contracts.customer_management import (
     BUDGET_CHARGE,
     BUDGET_CHECK,
@@ -351,6 +352,7 @@ class Hold:
     plan_units: int = 0
     point_holds: dict[str, int] | None = None
     addon_first: bool = False
+    bundle: BundleEvidence | None = None
     billing_tags: tuple[str, ...] = ()
     spend_day_field: str | None = None  # 余额预扣的计费日（套餐或未补齐的旧预扣为空）
 
@@ -542,10 +544,21 @@ class BillingState:
             plan_bucket_id=h.get("plan"),
             plan_field=h.get("pfield"),
             plan_units=int(h.get("punits", 0)),
+            bundle=BundleEvidence.model_validate_json(h["bundle"]) if "bundle" in h else None,
             point_holds=json.loads(h["point_holds"]) if "point_holds" in h else None,
             addon_first=h.get("addon_first") == "1",
             spend_day_field=h.get("td"),
         )
+
+    async def attach_bundle(self, hold_id: str, evidence: BundleEvidence) -> None:
+        if not await self.valkey.eval(
+            "if redis.call('EXISTS',KEYS[1])==0 then return 0 end "
+            "redis.call('HSET',KEYS[1],'bundle',ARGV[1]);return 1",
+            1,
+            HOLD_PREFIX + hold_id,
+            evidence.model_dump_json(),
+        ):
+            raise ValueError("组合预扣已释放")
 
     async def open_holds(self, org_id: str) -> list[str]:
         members = await self.valkey.smembers(ORG_HOLDS_PREFIX + org_id)

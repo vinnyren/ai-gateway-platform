@@ -1888,6 +1888,155 @@
         "title": "BuiltinRoleOut",
         "type": "object"
       },
+      "BundleRecord": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "cost_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Micros"
+          },
+          "fixed_micros": {
+            "title": "Fixed Micros",
+            "type": "integer"
+          },
+          "margin_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Margin Micros"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "price_version": {
+            "title": "Price Version",
+            "type": "integer"
+          },
+          "proposed_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposed Micros"
+          },
+          "revenue_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revenue Micros"
+          },
+          "sale_micros": {
+            "title": "Sale Micros",
+            "type": "integer"
+          },
+          "stages": {
+            "items": {
+              "$ref": "#/components/schemas/Stage"
+            },
+            "title": "Stages",
+            "type": "array"
+          },
+          "threshold_bps": {
+            "title": "Threshold Bps",
+            "type": "integer"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          },
+          "warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warning"
+          }
+        },
+        "required": [
+          "at",
+          "model",
+          "version",
+          "mode",
+          "price_version",
+          "fixed_micros",
+          "sale_micros",
+          "revenue_micros",
+          "cost_micros",
+          "margin_micros",
+          "threshold_bps",
+          "stages",
+          "warning",
+          "proposed_micros"
+        ],
+        "title": "BundleRecord",
+        "type": "object"
+      },
+      "BundleReport": {
+        "properties": {
+          "losses": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Losses",
+            "type": "array"
+          },
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/BundleRecord"
+            },
+            "title": "Records",
+            "type": "array"
+          },
+          "transitions": {
+            "items": {
+              "$ref": "#/components/schemas/Transition"
+            },
+            "title": "Transitions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "records",
+          "transitions",
+          "losses"
+        ],
+        "title": "BundleReport",
+        "type": "object"
+      },
       "BusinessSummary": {
         "properties": {
           "active": {
@@ -7032,6 +7181,114 @@
           "units"
         ],
         "title": "Entry",
+        "type": "object"
+      },
+      "Estimate": {
+        "additionalProperties": false,
+        "properties": {
+          "final_micros": {
+            "maximum": 1000000000000.0,
+            "minimum": 0.0,
+            "title": "Final Micros",
+            "type": "integer"
+          },
+          "fixed_micros": {
+            "maximum": 1000000000000.0,
+            "minimum": 1.0,
+            "title": "Fixed Micros",
+            "type": "integer"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/EstimateMember"
+            },
+            "maxItems": 32,
+            "minItems": 2,
+            "title": "Members",
+            "type": "array"
+          },
+          "threshold_bps": {
+            "maximum": 0.0,
+            "minimum": -10000.0,
+            "title": "Threshold Bps",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "members",
+          "final_micros",
+          "fixed_micros",
+          "threshold_bps"
+        ],
+        "title": "Estimate",
+        "type": "object"
+      },
+      "EstimateMember": {
+        "additionalProperties": false,
+        "properties": {
+          "cost_micros": {
+            "maximum": 1000000000000.0,
+            "minimum": 0.0,
+            "title": "Cost Micros",
+            "type": "integer"
+          },
+          "produced": {
+            "title": "Produced",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "produced",
+          "cost_micros"
+        ],
+        "title": "EstimateMember",
+        "type": "object"
+      },
+      "EstimateResult": {
+        "properties": {
+          "cost_micros": {
+            "title": "Cost Micros",
+            "type": "integer"
+          },
+          "margin_micros": {
+            "title": "Margin Micros",
+            "type": "integer"
+          },
+          "proposed_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposed Micros"
+          },
+          "sale_micros": {
+            "title": "Sale Micros",
+            "type": "integer"
+          },
+          "warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warning"
+          }
+        },
+        "required": [
+          "sale_micros",
+          "cost_micros",
+          "margin_micros",
+          "warning",
+          "proposed_micros"
+        ],
+        "title": "EstimateResult",
         "type": "object"
       },
       "Evidence": {
@@ -17324,6 +17581,13 @@
             "title": "Successor",
             "type": "string"
           },
+          "threshold_bps": {
+            "default": -1500,
+            "maximum": 0.0,
+            "minimum": -10000.0,
+            "title": "Threshold Bps",
+            "type": "integer"
+          },
           "version": {
             "default": "",
             "maxLength": 80,
@@ -22030,6 +22294,45 @@
         "title": "StaffRolePatch",
         "type": "object"
       },
+      "Stage": {
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "title": "Channel",
+            "type": "string"
+          },
+          "cost_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Micros"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "produced": {
+            "title": "Produced",
+            "type": "boolean"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/Usage"
+          }
+        },
+        "required": [
+          "model",
+          "channel",
+          "usage",
+          "produced"
+        ],
+        "title": "Stage",
+        "type": "object"
+      },
       "StageIn": {
         "additionalProperties": false,
         "properties": {
@@ -23473,6 +23776,44 @@
         "title": "TrafficSummary",
         "type": "object"
       },
+      "Transition": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "due_micros": {
+            "title": "Due Micros",
+            "type": "integer"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "remaining_micros": {
+            "title": "Remaining Micros",
+            "type": "integer"
+          },
+          "replacement": {
+            "title": "Replacement",
+            "type": "string"
+          },
+          "successor": {
+            "title": "Successor",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model",
+          "successor",
+          "replacement",
+          "count",
+          "remaining_micros",
+          "due_micros"
+        ],
+        "title": "Transition",
+        "type": "object"
+      },
       "TrialIn": {
         "additionalProperties": false,
         "properties": {
@@ -23600,6 +23941,39 @@
           "current"
         ],
         "title": "TrialSubscription",
+        "type": "object"
+      },
+      "Usage": {
+        "additionalProperties": false,
+        "description": "一次调用的用量。各字段互不重叠：由适配器把各上游的 usage 归一化为此形状。\n\n- input_tokens：未命中缓存的输入 token\n- cache_read_tokens / cache_write_tokens：缓存读取 / 写入的输入 token\n- output_tokens：可见输出 token，不含推理 token\n- reasoning_tokens：推理（思考）token",
+        "properties": {
+          "cache_read_tokens": {
+            "default": 0,
+            "title": "Cache Read Tokens",
+            "type": "integer"
+          },
+          "cache_write_tokens": {
+            "default": 0,
+            "title": "Cache Write Tokens",
+            "type": "integer"
+          },
+          "input_tokens": {
+            "default": 0,
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "output_tokens": {
+            "default": 0,
+            "title": "Output Tokens",
+            "type": "integer"
+          },
+          "reasoning_tokens": {
+            "default": 0,
+            "title": "Reasoning Tokens",
+            "type": "integer"
+          }
+        },
+        "title": "Usage",
         "type": "object"
       },
       "UsageEstimate": {
@@ -24578,6 +24952,62 @@
           }
         },
         "summary": "Put Payment Limits"
+      }
+    },
+    "/api/v1/catalog/bundle-quote": {
+      "post": {
+        "operationId": "bundle_quote_api_v1_catalog_bundle_quote_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Estimate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EstimateResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Bundle Quote"
+      }
+    },
+    "/api/v1/catalog/bundle-report": {
+      "get": {
+        "operationId": "bundle_accounting_api_v1_catalog_bundle_report_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BundleReport"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Bundle Accounting"
       }
     },
     "/api/v1/catalog/products": {

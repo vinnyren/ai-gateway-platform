@@ -89,6 +89,12 @@ async def marketplace(
             )
         spec = rule_to_spec(rule)
         spec.pop("currency")
+        if spec_product and spec_product.kind == "bundle":
+            if not rule.per_request:
+                continue
+            spec.update(
+                input=0, output=0, cache_read=None, cache_write=None, reasoning=None, tiers=[]
+            )
         entries.append(
             (
                 listing.sort_order if listing else 0,

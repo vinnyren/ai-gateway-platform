@@ -9,6 +9,8 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from gw_contracts.bundles import BundleEvidence
+
 
 class PrincipalKind(StrEnum):
     """令牌归属的主体类型。"""
@@ -110,6 +112,7 @@ class Reservation(BaseModel):
     plan_field: str | None = None
     point_holds: dict[str, int] | None = None
     addon_first: bool = False
+    bundle: BundleEvidence | None = None
 
 
 class UsageEvent(BaseModel):

@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from gw_contracts.bundles import BundleConfig
 from gw_domain.catalog import ComplianceLevel
 from gw_domain.price_book import DEFAULT_TIER, PriceBook, rule_to_spec
 from portal_api import audit, price_book
@@ -26,6 +27,7 @@ class ProductSpec(BaseModel):
     version: str = Field(max_length=80, default="")
     members: list[str] = Field(default_factory=list, max_length=32)
     plan_code: str = Field(default="", max_length=64)
+    threshold_bps: int = Field(default=-1500, ge=-10000, le=0)
     combination: Literal["router", "pipeline", "ensemble"] = "router"
     fallback: list[Literal["pack", "points", "block"]] = Field(default=["block"], max_length=3)
     rollout: int = Field(default=100, ge=1, le=100)
@@ -210,6 +212,22 @@ def checks(desk: ProductDesk, model: str, spec: ProductSpec) -> list[str]:
         issues.append("单模型不可附带成员或套餐")
     if spec.kind == "bundle" and (len(names) < 2 or not line.price_fixed or spec.plan_code):
         issues.append("组合需至少两个成员、独立可试跑的组合别名及按次售价")
+    if spec.kind == "bundle":
+        if (
+            inputs != {"text"}
+            or outputs != {"text"}
+            or caps.intersection({"tools", "audio", "vision"})
+        ):
+            issues.append("组合仅支持非流式文本对话，不可声明工具或其他模态")
+        if (
+            line.live
+            and line.live.version == spec.version
+            and (line.live.members != names or spec.combination != line.live.combination)
+        ):
+            issues.append("成员或组合方式变更后请更新发布版本及公告")
+        for other in desk.lines:
+            if other.live and other.live.kind == "bundle" and model in other.live.members:
+                issues.append(f"当前模型仍属于 {other.model}，暂不可改为组合")
     if spec.kind == "plan":
         plan = next((p for p in desk.plans if p.code == spec.plan_code), None)
         if not plan or not names or set(names) != set(plan.members) or "*" in names:
@@ -225,7 +243,11 @@ def checks(desk: ProductDesk, model: str, spec: ProductSpec) -> list[str]:
         if not target or target.price_in is None or not target.feeds:
             issues.append(f"{name} 缺少有效定价或授权渠道")
             continue
+        if spec.kind == "bundle" and name != model and target.live and target.live.kind == "bundle":
+            issues.append(f"{name} 已是组合，不能再作为成员")
         for item in target.feeds:
+            if spec.kind == "bundle" and item.mode != "chat":
+                issues.append(f"{name} 仅支持对话渠道参与组合")
             if item.status != "ready":
                 issues.append(f"{item.channel} · {item.reason}")
             if name == model:
@@ -370,6 +392,11 @@ async def change(session: AsyncSession, actor: audit.Actor, body: ProductChange)
             proof=fingerprint(line, spec, board),
         )
     elif action == "retire":
+        if any(
+            row.live and row.live.kind == "bundle" and line.model in row.live.members
+            for row in board.lines
+        ):
+            raise HTTPException(409, "仍有在架组合使用此成员，请先发布替代版本或下架组合")
         if not line.live and not line.legacy:
             raise HTTPException(409, "没有在架版本")
         if not spec or not spec.announcement or not spec.migration:
@@ -386,6 +413,7 @@ async def change(session: AsyncSession, actor: audit.Actor, body: ProductChange)
                     and row.model != line.model
                     and row.live
                     and row.live.kind == "plan"
+                    and row.live.plan_code != line.live.plan_code
                     and not row.live_problems
                     for row in board.lines
                 )
@@ -426,7 +454,51 @@ async def change(session: AsyncSession, actor: audit.Actor, body: ProductChange)
     """),
         values,
     )
+    if action == "approve" and line.draft:
+        published = line.draft
+        await session.execute(
+            text("DELETE FROM bundle_manifest WHERE model=:model"), {"model": line.model}
+        )
+        if published.kind == "bundle":
+            manifest = BundleConfig(
+                version=published.version,
+                members=published.members,
+                channels={
+                    row.model: [f.channel for f in row.feeds]
+                    for row in board.lines
+                    if row.model == line.model or row.model in published.members
+                },
+                revisions={
+                    f.channel: f.evidence.split(":", 1)[0]
+                    for row in board.lines
+                    if row.model == line.model or row.model in published.members
+                    for f in row.feeds
+                },
+                combination=published.combination,
+                threshold_bps=published.threshold_bps,
+                rollout=published.rollout,
+                audience=published.audience,
+            )
+            await session.execute(
+                text(
+                    "INSERT INTO bundle_manifest(model,config) VALUES(:model,CAST(:cfg AS jsonb))"
+                ),
+                {"model": line.model, "cfg": manifest.model_dump_json()},
+            )
     if action == "retire" and spec:
+        # 已下架组合继续拒绝直接调用，避免在售别名悄然退化为裸模型。
+        await session.execute(
+            text("""
+            UPDATE bundle_manifest SET config=config || '{"audience":"preview"}'::jsonb
+            WHERE model=:model
+        """),
+            {"model": line.model},
+        )
+        if line.live and line.live.kind == "plan":
+            successor = next(x.live for x in board.lines if x.model == spec.successor and x.live)
+            await transitions(
+                session, line.model, line.live.plan_code, spec.successor, successor.plan_code
+            )
         # 仅提醒用过该别名或仍持有对应套餐的组织，不公开内部草稿和合同号。
         await session.execute(
             text("""
@@ -461,3 +533,33 @@ async def change(session: AsyncSession, actor: audit.Actor, body: ProductChange)
     )
     await session.commit()
     return next(x for x in (await desk(session)).lines if x.model == body.model)
+
+
+async def transitions(
+    session: AsyncSession, model: str, code: str, successor: str, replacement: str
+) -> None:
+    """按订阅实付金额和剩余时长给出迁移报价，保持既有权益不变。"""
+    await session.execute(
+        text("""
+        WITH quotes AS (
+          INSERT INTO catalog_transition(subscription,model,successor,replacement,
+              remaining_micros,price_micros)
+          SELECT s.id,:model,:successor,:replacement,
+              floor(s.price_micros*least(1,extract(epoch FROM s.expires_at-now())/
+                  extract(epoch FROM s.expires_at-s.starts_at)))::bigint, target.price_micros
+          FROM plan_subscription s JOIN plan p ON p.id=s.plan_id
+          JOIN plan target ON target.code=:replacement
+          WHERE p.code=:code AND s.expires_at>now()
+          ON CONFLICT(subscription) DO NOTHING RETURNING *
+        )
+        INSERT INTO customer_notification(id,customer_org_id,kind,title,body)
+        SELECT gen_random_uuid(),s.customer_org_id,'model_retired','套餐下架折算清单',
+            q.model||' → '||q.successor||'（'||q.replacement||'） · 按剩余周期可折 '||
+            round(q.remaining_micros/1000000.0,6)||' 元，替代套餐价格 '||
+            round(q.price_micros/1000000.0,6)||' 元，预计需补 '||
+            round(greatest(q.price_micros-q.remaining_micros,0)/1000000.0,6)||
+            ' 元。原权益保留至到期，报价仅供核对，请联系运营确认迁移。不会自动扣款。'
+        FROM quotes q JOIN plan_subscription s ON s.id=q.subscription
+    """),
+        dict(model=model, code=code, successor=successor, replacement=replacement),
+    )
