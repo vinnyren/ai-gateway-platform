@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { api, errorText, unwrap, type Schemas } from '../api/client'
 import { formatMicros, formatTime, parseYuan } from '../format'
+import TicketImpact from './ops/TicketImpact.vue'
 import ActionDialog from '../staff/ActionDialog.vue'
 
 type Ticket = Schemas['SupportTicket']
@@ -143,6 +144,7 @@ async function handle(t:Ticket,action:TicketAction,note:string) {
               <option value="">不关联</option>
               <option v-for="b in bills" :key="b.id" :value="b.id">{{ b.period }} · {{ formatMicros(b.amount_due_micros) }}</option>
             </select></label>
+            <p>如需核查故障，请填写失败调用号以便客服测算影响。</p>
             <label>关联调用号（选填）<input v-model="call" maxlength="200" placeholder="仅可关联本组织可查的调用" /></label>
           </div>
         </ActionDialog>
@@ -156,9 +158,11 @@ async function handle(t:Ticket,action:TicketAction,note:string) {
           <span v-if="t.responded_at"> · 首次回复 {{ formatTime(t.responded_at) }}</span>
           <b v-if="t.overdue"> · 响应超时</b>
         </p>
-        <p v-if="t.compensation_status">试运行赠额 {{ formatMicros(t.compensation_micros ?? 0) }} · {{ statuses[t.compensation_status] }}
+        <p v-if="t.compensation_status">{{ data.trial_enabled?'试运行赠额':'赔付赠额' }} {{ formatMicros(t.compensation_micros ?? 0) }} · {{ statuses[t.compensation_status] }}
           <span v-if="t.ledger_txn_id"> · 流水 {{ t.ledger_txn_id }}</span>
         </p>
+        <p v-if="t.assessment">核定 {{t.assessment.window.minutes}} 分钟 × {{formatMicros(t.assessment.tariff.per_minute)}} + {{t.assessment.window.failures}} 次 × {{formatMicros(t.assessment.tariff.per_failure)}} · 封顶 {{formatMicros(t.assessment.tariff.ceiling)}}</p>
+        <TicketImpact v-if="!orgId && t.call_id" :ticket="t" :compensate="compensate" :trial="data.trial_enabled" @done="board.refetch()" />
         <details>
           <summary>处理记录（{{ t.messages.length }}）</summary>
           <p v-for="(m,index) of t.messages" :key="index">

@@ -23,6 +23,7 @@ const linked = computed(() => props.all.filter(c => c.status !== 'archived' && p
 const issued = computed(() => linked.value.filter(c => props.catalog.bindings.some(b => b.pool_id === poolId.value && b.channel_id === c.id)))
 const name = ref('')
 const secret = ref('')
+const validUntil=ref('')
 const poolName = ref('')
 const rpm = ref(props.channel.rpm ?? 60)
 const tpm = ref(props.channel.tpm ?? 100000)
@@ -61,7 +62,7 @@ async function perform(action: () => Promise<string | Schemas['ProjectionOut']>)
 }
 async function connect() {
   const row = await unwrap(api.POST('/api/v1/model-releases/connections', {
-    body: { name: name.value.trim(), channel_id: props.channel.id, secret: secret.value }
+    body: { name: name.value.trim(), channel_id: props.channel.id, secret: secret.value, expires_at: validUntil.value ? validUntil.value + '+08:00' : null }
   }))
   connectionId.value = row.id
   poolId.value = ''
@@ -80,7 +81,7 @@ const bind = () => unwrap(api.POST('/api/v1/model-releases/bindings', {
   body: { channel_id: props.channel.id, pool_id: poolId.value, rpm: rpm.value, tpm: tpm.value, contract: contract.value.trim(), unit: unit.value }
 }))
 const rotate = () => unwrap(api.PUT('/api/v1/model-releases/connections/{connection_id}', {
-  params: { path: { connection_id: connectionId.value } }, body: { revision: connection.value!.revision, secret: secret.value }
+  params: { path: { connection_id: connectionId.value } }, body: { revision: connection.value!.revision, secret: secret.value, expires_at: validUntil.value ? validUntil.value + '+08:00' : null }
 }))
 async function trial() {
   const sample = await unwrap(api.POST('/api/v1/model-releases/bindings/{channel_id}/trial', {
@@ -109,6 +110,7 @@ const stage = (action: Action) => perform(() => unwrap(api.POST('/api/v1/model-r
       </label>
       <div class="grid grid-cols-2 gap-2">
         <label>新连接名称<SInput v-model="name" :maxlength="64" /></label>
+        <label>连接有效期（北京时间，选填）<input type="datetime-local" v-model="validUntil" /></label>
         <label>供应商密钥<SInput v-model="secret" type="password" autocomplete="new-password" /></label>
       </div>
       <SButton class="self-start" variant="outline" :disabled="busy || !channel.base_url || !name.trim() || !secret" @click="perform(connect)">登记连接</SButton>
@@ -141,8 +143,10 @@ const stage = (action: Action) => perform(() => unwrap(api.POST('/api/v1/model-r
     <template v-if="binding && connection">
       <fieldset class="flex flex-col gap-2">
         <legend>{{ connection.name }} · 密钥版本 {{ connection.revision }}</legend>
+        <p v-if="connection.expires_at" class="text-xs">当前有效期至 {{formatTime(connection.expires_at)}}</p>
         <p class="break-all text-xs">轮换将同步 {{ linked.map(c => c.name).join('、') }}，并使原试跑结果失效。</p>
-        <div class="flex items-end gap-2">
+        <div class="flex flex-wrap items-end gap-2">
+          <label class="grow">共享凭证截止（北京时间，选填）<input type="datetime-local" v-model="validUntil" /></label>
           <label class="grow">新密钥<SInput v-model="secret" type="password" autocomplete="new-password" /></label>
           <SButton variant="outline" :disabled="busy || !secret" @click="perform(rotate)">轮换共享密钥</SButton>
         </div>
@@ -170,6 +174,7 @@ const stage = (action: Action) => perform(() => unwrap(api.POST('/api/v1/model-r
         </div>
         <p class="break-all">{{ channel.upstream_model }} → {{ candidate.trim() || '待填写' }}</p>
         <p class="text-xs text-muted-foreground">仅更换上游型号。固定样本会向获准地址发出一次真实请求，可能产生费用。对话验证流式工具，检索验证条数与结构。</p>
+        <p class="text-xs text-muted-foreground">已开启准入门禁时，先试跑当前版本交独立管理员复核。切换版本前，请用同一连接、模型和契约建立独立渠道并通过候选版本准入。</p>
         <div v-if="binding.trial" class="rounded border p-2 text-xs">
           <strong>{{ binding.candidate }} · {{ binding.trial.ok ? '通过' : '失败' }}</strong> · {{ binding.trial.summary }}
           <p>{{ formatTime(binding.trial.checked_at) }} · {{ binding.trial.duration_ms }} ms · 价目 v{{ binding.price_version }} · 样本预估 {{ binding.trial.estimated_micros == null ? '不可用' : binding.trial.estimated_micros + ' 微元' }}</p>

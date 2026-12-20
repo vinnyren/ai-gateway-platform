@@ -18,6 +18,7 @@ class ProviderConnection(Base):
     provider: Mapped[str] = mapped_column(String(64))
     base_url: Mapped[str] = mapped_column(String(500))
     compliance_level: Mapped[str] = mapped_column(String(32))
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     secret_kek: Mapped[str]
     secret_sealed: Mapped[bytes]
     revision: Mapped[int] = mapped_column(default=1)

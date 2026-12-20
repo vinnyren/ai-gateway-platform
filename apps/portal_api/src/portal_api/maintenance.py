@@ -465,9 +465,10 @@ async def project_channels_task(settings: Settings) -> int:
         settings.litellm_base_url, settings.litellm_master_key.get_secret_value()
     )
     try:
-        from portal_api import supply_guard
+        from portal_api import supplier, supply_guard
 
         box = channels.SecretBox.from_settings(settings)
+        await supplier.scheduled(sessionmaker, settings)
         await supply_guard.scheduled(
             sessionmaker,
             box,

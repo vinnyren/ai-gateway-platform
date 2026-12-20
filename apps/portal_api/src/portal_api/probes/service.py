@@ -24,6 +24,7 @@ from portal_api.probes.banks import (
     calibrate,
     score,
 )
+from portal_api.probes.editor import snapshot
 from portal_api.probes.gateway import Scenario, collect, simulator
 
 RESOURCE = "model_probe"
@@ -67,7 +68,7 @@ class ProbeSummary(BaseModel):
     source: str
     source_id: uuid.UUID
     sandbox: bool
-    trigger: Literal["manual", "daily", "weekly", "retest", "rotation"]
+    trigger: Literal["manual", "daily", "weekly", "retest", "rotation", "event"]
     scope: Scope
     profile_id: int | None = None
     trace_ids: list[uuid.UUID] = Field(default_factory=list)
@@ -132,7 +133,7 @@ async def board(
     latest = history[0].id if history else 0
     if revision is not None and revision != latest:
         raise HTTPException(409, "档案或抽检记录已变更，请刷新")
-    dataset = f"banks-1/{at:%Y-%m}"
+    dataset, _ = await snapshot(session, channel.id, at.strftime("%Y-%m"))
     profile = next((e for e in history if e.kind == "profile"), None)
     if profile and (profile.version, profile.model, profile.dataset, profile.scorer) != (
         channel.upstream_model,
@@ -246,6 +247,7 @@ async def profile(
     *,
     rotation: bool = False,
 ) -> int:
+    dataset, items = await snapshot(session, channel.id, at.strftime("%Y-%m"))
     evidence = body.evidence
     if state.pending or state.reviewed or state.awaiting:
         raise HTTPException(409, "请先处理当前档案中的待办")
@@ -275,13 +277,34 @@ async def profile(
         def prepare() -> ProbeReference:
             return ProbeReference(
                 baseline=collect(
-                    simulator("normal"), DIRECT, channel.model, channel.upstream_model, at, "full"
+                    simulator("normal"),
+                    DIRECT,
+                    channel.model,
+                    channel.upstream_model,
+                    at,
+                    "full",
+                    items,
+                    dataset,
                 ),
                 positive=collect(
-                    simulator("normal"), DIRECT, channel.model, channel.upstream_model, at, "full"
+                    simulator("normal"),
+                    DIRECT,
+                    channel.model,
+                    channel.upstream_model,
+                    at,
+                    "full",
+                    items,
+                    dataset,
                 ),
                 negative=collect(
-                    simulator("degraded"), CONTROL, channel.model, "control-small", at, "full"
+                    simulator("degraded"),
+                    CONTROL,
+                    channel.model,
+                    "control-small",
+                    at,
+                    "full",
+                    items,
+                    dataset,
                 ),
             )
 
@@ -292,7 +315,7 @@ async def profile(
         _validate_trace(trace, state, channel, at)
     if len({t.trace_id for t in traces}) != 3:
         raise HTTPException(422, "基准和正负样本须分别采集")
-    result, calibration = calibrate(*traces)
+    result, calibration = calibrate(*traces, custom=items)
     summary = ProbeSummary(
         kind="profile",
         channel_id=channel.id,
@@ -355,6 +378,7 @@ async def run(
     at: datetime,
     *,
     scheduled: bool = False,
+    event: bool = False,
 ) -> int:
     base = _current(state)
     summary = _derived(base)
@@ -363,9 +387,11 @@ async def run(
         weekly = at.weekday() == 0
         summary.trigger = "weekly" if weekly else "daily"
         summary.scope = "full" if weekly or state.pending or state.reviewed else "daily"
-        if not base.sandbox:
-            summary.kind = "request"
-            return await save(session, actor, summary, body.note)
+    if event:
+        summary.trigger = "event"
+    if (scheduled or event) and not base.sandbox:
+        summary.kind = "request"
+        return await save(session, actor, summary, body.note)
     if body.retest_of is not None:
         if body.retest_of not in state.reviewed or body.request_id is not None:
             raise HTTPException(409, "仅允许复测本档案已复核的异常")
@@ -376,6 +402,9 @@ async def run(
             raise HTTPException(409, "抽检任务已处理或不存在")
         job = next(e for e in state.history if e.id == body.request_id)
         summary.trigger, summary.scope, summary.request_id = job.trigger, job.scope, job.id
+    dataset, items = await snapshot(session, channel.id, at.strftime("%Y-%m"))
+    if summary.scope == "daily":
+        items = [q for q in items if q.bank in ("F", "R")]
     trace = body.evidence
     if base.sandbox:
         if trace is not None or body.scenario is None:
@@ -388,6 +417,8 @@ async def run(
             channel.upstream_model,
             at,
             summary.scope,
+            items,
+            dataset,
         )
     elif trace is None or body.scenario is not None:
         raise HTTPException(422, "正式档案仅接受经授权的采样证据")
@@ -410,6 +441,6 @@ async def run(
         select(AuditLog.after["evidence"]["baseline"]).where(AuditLog.id == base.id)
     )
     reference = ProbeTrace.model_validate(data)
-    summary.measurement = score(trace, reference, summary.scope, base.calibration)
+    summary.measurement = score(trace, reference, summary.scope, base.calibration, items)
     summary.trace_ids = [trace.trace_id]
     return await save(session, actor, summary, body.note, trace)

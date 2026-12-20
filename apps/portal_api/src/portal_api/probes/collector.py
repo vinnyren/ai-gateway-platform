@@ -1,0 +1,114 @@
+"""仅向部署配置的采集服务提交题面。每个任务一次，超时保留待办供授权补录。"""
+
+import asyncio
+from datetime import datetime
+from typing import Any
+from urllib.parse import urlsplit
+from uuid import UUID
+
+import httpx
+from fastapi import HTTPException
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from gw_domain.plans import BILLING_TZ
+from portal_api import audit, supply_guard
+from portal_api.probes import editor, service
+from portal_api.probes.banks import ProbeTrace
+from portal_api.settings import Settings
+
+
+async def sample(
+    url: str, payload: dict[str, Any], transport: httpx.AsyncBaseTransport | None = None
+) -> ProbeTrace:
+    target = urlsplit(url)
+    if (
+        target.scheme != "https"
+        or target.username is not None
+        or not target.hostname
+        or target.fragment
+    ):
+        raise ValueError("采集服务地址无效")
+    async with (
+        asyncio.timeout(24),
+        httpx.AsyncClient(
+            transport=transport, trust_env=False, follow_redirects=False, timeout=22
+        ) as client,
+        client.stream("POST", url, json=payload) as response,
+    ):
+        response.raise_for_status()
+        data = bytearray()
+        async for chunk in response.aiter_bytes():
+            data.extend(chunk)
+            if len(data) > 1024 * 1024:
+                raise ValueError("采集响应过大")
+        return ProbeTrace.model_validate_json(data)
+
+
+async def dispatch(
+    factory: async_sessionmaker[AsyncSession],
+    settings: Settings,
+    key: UUID,
+    job: int,
+    actor: audit.Actor,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> bool:
+    if settings.env != "prod":
+        return False
+    async with factory() as session:
+        c = await service.target(session, key)
+        url = settings.probe_collectors.get(c.name)
+        if not url:
+            return False
+        at = datetime.now(BILLING_TZ)
+        state = await service.board(session, c, at)
+        if job not in state.awaiting:
+            return False
+        task = next(e for e in state.history if e.id == job)
+        dataset, items = await editor.snapshot(session, key, at.strftime("%Y-%m"))
+        payload = {
+            "request_id": job,
+            "channel_id": str(key),
+            "model": task.model,
+            "version": task.version,
+            "dataset": dataset,
+            "scope": task.scope,
+            "temperature": 0,
+            "seed": 7,
+            "tag": "probe",
+            "items": [
+                {"key": q.key, "prompt": q.prompt}
+                for q in items
+                if task.scope == "full" or q.bank in ("F", "R")
+            ],
+        }
+    try:
+        trace = await sample(url, payload, transport)
+        async with factory.begin() as session:
+            c = await service.target(session, key, lock=True)
+            at = datetime.now(BILLING_TZ)
+            state = await service.board(session, c, at)
+            result = await service.run(
+                session,
+                actor,
+                c,
+                state,
+                service.ProbeRunIn(
+                    revision=state.revision, note="受控采集回执", request_id=job, evidence=trace
+                ),
+                at,
+            )
+            latest = await service.board(session, c, at)
+            if result in latest.pending:
+                await supply_guard.verification(session, key, result, False)
+        return True
+    except (httpx.HTTPError, TimeoutError, ValueError, HTTPException):
+        async with factory.begin() as session:
+            await supply_guard.order(
+                session,
+                key,
+                "验真采集异常",
+                "P2",
+                "采集超时或证据校验未通过，请核对授权服务并补录任务 " + str(job),
+                f"collector:{job}",
+            )
+        raise HTTPException(502, "采集失败，已保留任务并生成工单。请刷新后补录授权证据。") from None

@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     gateway_valkey_url: str = ""
     # 管理面只接受部署者预置的 HTTPS 服务引用，禁止将任意地址交给代理。
     gateway_targets: dict[str, str] = {}
+    probe_collectors: dict[str, str] = {}
+    supplier_sources: dict[str, str] = {}
+    subscription_bases: list[str] = []
 
     litellm_base_url: str = "http://localhost:4000"
     litellm_master_key: SecretStr = SecretStr("")

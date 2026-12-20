@@ -35,6 +35,7 @@ from gw_domain.catalog import (
 )
 from gw_domain.price_book import PriceBook
 from gw_domain.pricing import PriceRule
+from portal_api import supplier
 from portal_api.models import Channel, ChannelStatus, PlatformSetting
 from portal_api.price_book import latest
 from portal_api.release_models import ProviderConnection, ReleaseBinding
@@ -285,12 +286,14 @@ async def project(
                     {"key": channel_id},
                 )
             ).first()
-            if channel.status is ChannelStatus.ACTIVE and guard:
+            control = await supplier.load(session, channel_id)
+            blocked = await supplier.block_reason(session, channel, control)
+            if channel.status is ChannelStatus.ACTIVE and (guard or blocked):
                 if not verify_only:
                     await admin.delete_deployment(channel.name)
                 if await admin.deployment(channel.name) is not None:
                     raise ChannelError(502, "渠道摘除未通过回读，请重试")
-                reason = guard.guard_reason or "折扣合同已到期"
+                reason = (guard.guard_reason or "折扣合同已到期") if guard else blocked
                 raise ChannelError(409, f"渠道已摘除，{reason}。请在渠道预案中核查")
             if channel.status is ChannelStatus.ACTIVE:
                 if channel.secret_expires_at and channel.secret_expires_at <= datetime.now(UTC):
@@ -303,6 +306,7 @@ async def project(
                 book = await current_book(session)
                 cost = book.cost_rule(channel.name) if book is not None else None
                 desired = desired_deployment(channel, secret, cost)
+                supplier.apply(channel, control, desired)
                 if binding:
                     await release_deployment(session, channel, binding, desired)
                 if not verify_only:

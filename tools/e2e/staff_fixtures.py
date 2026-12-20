@@ -27,6 +27,7 @@ Kind = Literal[
     "customer",
     "directory",
     "kyc",
+    "failed-call",
     "payments",
     "statement",
     "report",
@@ -255,6 +256,19 @@ async def _seed(
     if kind == "kyc":
         return data
     await post(f"{base}/open", "ops")
+    if kind == "failed-call":
+        async with app.state.sessionmaker.begin() as db:
+            await db.execute(
+                text("""
+                INSERT INTO usage_record(settle_key,call_id,customer_org_id,token_id,model,
+                    channel_id,usage,usage_source,succeeded,price_tier,bill_micros,occurred_at)
+                SELECT 'usage:'||:tag||n,:tag||n,:org,'test-'||n,'e2e-chat','mock-sla',
+                    '{}','reported',n=3,'standard',0,now()-(4-n)*interval '2 minutes'
+                FROM generate_series(1,3) n
+            """),
+                {"tag": tag, "org": uuid.UUID(org["id"])},
+            )
+        return data | {"failed_call": tag + "1"}
     if kind == "customer":
         await post(
             f"{base}/members",

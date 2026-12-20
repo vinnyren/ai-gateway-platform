@@ -171,6 +171,45 @@
         "title": "AccountIdsIn",
         "type": "object"
       },
+      "Adjustment": {
+        "properties": {
+          "factor": {
+            "default": 100,
+            "title": "Factor",
+            "type": "integer"
+          },
+          "missing": {
+            "default": 0,
+            "title": "Missing",
+            "type": "integer"
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quality"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "spend": {
+            "default": 0,
+            "title": "Spend",
+            "type": "integer"
+          }
+        },
+        "title": "Adjustment",
+        "type": "object"
+      },
       "AdmissionLimits": {
         "additionalProperties": false,
         "properties": {
@@ -1064,6 +1103,209 @@
           "bank_name"
         ],
         "title": "BankAccountIn",
+        "type": "object"
+      },
+      "BankBoard": {
+        "properties": {
+          "dataset": {
+            "title": "Dataset",
+            "type": "string"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/BankRevision"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BankEntry"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "dataset",
+          "items",
+          "history"
+        ],
+        "title": "BankBoard",
+        "type": "object"
+      },
+      "BankEdit": {
+        "additionalProperties": false,
+        "properties": {
+          "a": {
+            "default": 12,
+            "maximum": 999.0,
+            "minimum": 1.0,
+            "title": "A",
+            "type": "integer"
+          },
+          "b": {
+            "default": 20,
+            "maximum": 999.0,
+            "minimum": 1.0,
+            "title": "B",
+            "type": "integer"
+          },
+          "dataset": {
+            "maxLength": 80,
+            "title": "Dataset",
+            "type": "string"
+          },
+          "item": {
+            "pattern": "^[FSC][0-9]{3}$",
+            "title": "Item",
+            "type": "string"
+          },
+          "note": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Note",
+            "type": "string"
+          },
+          "prompt": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Prompt",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item",
+          "dataset",
+          "note"
+        ],
+        "title": "BankEdit",
+        "type": "object"
+      },
+      "BankEntry": {
+        "properties": {
+          "difficulty": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Difficulty"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "prompt": {
+            "title": "Prompt",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "prompt",
+          "difficulty"
+        ],
+        "title": "BankEntry",
+        "type": "object"
+      },
+      "BankReview": {
+        "additionalProperties": false,
+        "properties": {
+          "approve": {
+            "title": "Approve",
+            "type": "boolean"
+          },
+          "note": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "approve",
+          "note"
+        ],
+        "title": "BankReview",
+        "type": "object"
+      },
+      "BankRevision": {
+        "properties": {
+          "author": {
+            "title": "Author",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "expected": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected"
+          },
+          "final_reviewer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Final Reviewer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "item": {
+            "title": "Item",
+            "type": "string"
+          },
+          "phase": {
+            "title": "Phase",
+            "type": "string"
+          },
+          "prompt": {
+            "title": "Prompt",
+            "type": "string"
+          },
+          "reviewer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewer"
+          }
+        },
+        "required": [
+          "id",
+          "item",
+          "prompt",
+          "expected",
+          "phase",
+          "author",
+          "reviewer",
+          "final_reviewer",
+          "created_at"
+        ],
+        "title": "BankRevision",
         "type": "object"
       },
       "BankScore": {
@@ -3880,6 +4122,18 @@
             "title": "Channel Id",
             "type": "string"
           },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
           "name": {
             "maxLength": 64,
             "minLength": 1,
@@ -3911,6 +4165,18 @@
           "compliance_level": {
             "title": "Compliance Level",
             "type": "string"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
           },
           "id": {
             "format": "uuid",
@@ -7909,6 +8175,54 @@
           "request_id"
         ],
         "title": "ExportOrder",
+        "type": "object"
+      },
+      "FailureWindow": {
+        "properties": {
+          "failures": {
+            "title": "Failures",
+            "type": "integer"
+          },
+          "first_failure": {
+            "format": "date-time",
+            "title": "First Failure",
+            "type": "string"
+          },
+          "keys": {
+            "title": "Keys",
+            "type": "integer"
+          },
+          "last_failure": {
+            "format": "date-time",
+            "title": "Last Failure",
+            "type": "string"
+          },
+          "minutes": {
+            "title": "Minutes",
+            "type": "integer"
+          },
+          "recovered_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recovered At"
+          }
+        },
+        "required": [
+          "first_failure",
+          "last_failure",
+          "recovered_at",
+          "minutes",
+          "failures",
+          "keys"
+        ],
+        "title": "FailureWindow",
         "type": "object"
       },
       "FeeShare": {
@@ -17456,6 +17770,29 @@
         "title": "ProbeBoard",
         "type": "object"
       },
+      "ProbeChange": {
+        "additionalProperties": false,
+        "properties": {
+          "note": {
+            "maxLength": 500,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Note",
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "note"
+        ],
+        "title": "ProbeChange",
+        "type": "object"
+      },
       "ProbeEvent": {
         "properties": {
           "actor": {
@@ -17609,7 +17946,8 @@
               "daily",
               "weekly",
               "retest",
-              "rotation"
+              "rotation",
+              "event"
             ],
             "title": "Trigger",
             "type": "string"
@@ -17776,7 +18114,7 @@
             "type": "string"
           },
           "dataset": {
-            "pattern": "^banks-1/20[0-9]{2}-(0[1-9]|1[0-2])$",
+            "pattern": "^banks-1/20[0-9]{2}-(0[1-9]|1[0-2])(?:\\.r[a-f0-9]{16})?$",
             "title": "Dataset",
             "type": "string"
           },
@@ -20820,6 +21158,18 @@
       "RotationIn": {
         "additionalProperties": false,
         "properties": {
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
           "revision": {
             "title": "Revision",
             "type": "integer"
@@ -22056,6 +22406,65 @@
           "difference_micros"
         ],
         "title": "Run",
+        "type": "object"
+      },
+      "SLAAssessment": {
+        "properties": {
+          "amount": {
+            "title": "Amount",
+            "type": "integer"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "tariff": {
+            "$ref": "#/components/schemas/SLATariff"
+          },
+          "window": {
+            "$ref": "#/components/schemas/FailureWindow"
+          }
+        },
+        "required": [
+          "model",
+          "window",
+          "tariff",
+          "amount"
+        ],
+        "title": "SLAAssessment",
+        "type": "object"
+      },
+      "SLATariff": {
+        "additionalProperties": false,
+        "properties": {
+          "ceiling": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 10000000000.0,
+            "multipleOf": 10000.0,
+            "title": "Ceiling",
+            "type": "integer"
+          },
+          "per_failure": {
+            "maximum": 10000000000.0,
+            "minimum": 0.0,
+            "multipleOf": 10000.0,
+            "title": "Per Failure",
+            "type": "integer"
+          },
+          "per_minute": {
+            "maximum": 10000000000.0,
+            "minimum": 0.0,
+            "multipleOf": 10000.0,
+            "title": "Per Minute",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "per_minute",
+          "per_failure",
+          "ceiling"
+        ],
+        "title": "SLATariff",
         "type": "object"
       },
       "Sample": {
@@ -23752,6 +24161,370 @@
         "title": "Summary",
         "type": "object"
       },
+      "SupplierAction": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "save",
+              "sync",
+              "admit",
+              "gate",
+              "quote"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "note": {
+            "maxLength": 240,
+            "minLength": 1,
+            "title": "Note",
+            "type": "string"
+          },
+          "policy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SupplierPolicy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "revision": {
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "sample": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SupplierSample"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "revision",
+          "action",
+          "note"
+        ],
+        "title": "SupplierAction",
+        "type": "object"
+      },
+      "SupplierBoard": {
+        "properties": {
+          "adapter": {
+            "title": "Adapter",
+            "type": "boolean"
+          },
+          "blocked": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blocked"
+          },
+          "control": {
+            "$ref": "#/components/schemas/SupplierControl"
+          },
+          "local": {
+            "title": "Local",
+            "type": "boolean"
+          },
+          "requirement": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requirement"
+          },
+          "rpm": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rpm"
+          },
+          "weight": {
+            "title": "Weight",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "control",
+          "local",
+          "adapter",
+          "blocked",
+          "requirement",
+          "weight",
+          "rpm"
+        ],
+        "title": "SupplierBoard",
+        "type": "object"
+      },
+      "SupplierControl": {
+        "properties": {
+          "adjustment": {
+            "$ref": "#/components/schemas/Adjustment"
+          },
+          "admitted": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Admitted"
+          },
+          "approval_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Id"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "gated": {
+            "default": false,
+            "title": "Gated",
+            "type": "boolean"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/SupplierPolicy"
+          },
+          "revision": {
+            "default": 0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "sample": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SupplierSample"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "suggestion": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggestion"
+          },
+          "synchronized_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Synchronized At"
+          }
+        },
+        "title": "SupplierControl",
+        "type": "object"
+      },
+      "SupplierPolicy": {
+        "additionalProperties": false,
+        "properties": {
+          "adaptive": {
+            "default": false,
+            "title": "Adaptive",
+            "type": "boolean"
+          },
+          "borrow": {
+            "default": false,
+            "title": "Borrow",
+            "type": "boolean"
+          },
+          "daily_micros": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1000000000000000.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily Micros"
+          },
+          "provider_scope": {
+            "default": false,
+            "title": "Provider Scope",
+            "type": "boolean"
+          },
+          "queue_limit": {
+            "default": 10,
+            "maximum": 10000000.0,
+            "minimum": 1.0,
+            "title": "Queue Limit",
+            "type": "integer"
+          },
+          "reserve": {
+            "default": 10,
+            "maximum": 95.0,
+            "minimum": 1.0,
+            "title": "Reserve",
+            "type": "integer"
+          },
+          "share": {
+            "default": 100,
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Share",
+            "type": "integer"
+          }
+        },
+        "title": "SupplierPolicy",
+        "type": "object"
+      },
+      "SupplierSample": {
+        "additionalProperties": false,
+        "properties": {
+          "allowance": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1000000000000000.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allowance"
+          },
+          "balance_micros": {
+            "anyOf": [
+              {
+                "maximum": 1000000000000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Balance Micros"
+          },
+          "concurrent": {
+            "anyOf": [
+              {
+                "maximum": 10000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Concurrent"
+          },
+          "input_micros": {
+            "anyOf": [
+              {
+                "maximum": 1000000000000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Micros"
+          },
+          "output_micros": {
+            "anyOf": [
+              {
+                "maximum": 1000000000000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Micros"
+          },
+          "queued": {
+            "anyOf": [
+              {
+                "maximum": 10000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Queued"
+          },
+          "remaining": {
+            "anyOf": [
+              {
+                "maximum": 1000000000000000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remaining"
+          }
+        },
+        "title": "SupplierSample",
+        "type": "object"
+      },
       "SupplyOrder": {
         "properties": {
           "category": {
@@ -23841,6 +24614,16 @@
               }
             ],
             "title": "Approval Id"
+          },
+          "assessment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SLAAssessment"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "assignee": {
             "anyOf": [
@@ -24187,6 +24970,16 @@
             "minLength": 1,
             "title": "Note",
             "type": "string"
+          },
+          "tariff": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SLATariff"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -24194,6 +24987,51 @@
           "note"
         ],
         "title": "TicketAction",
+        "type": "object"
+      },
+      "TicketImpact": {
+        "properties": {
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "orders": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Orders",
+            "type": "array"
+          },
+          "unavailable": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unavailable"
+          },
+          "window": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FailureWindow"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "TicketImpact",
         "type": "object"
       },
       "TicketMessage": {
@@ -26639,6 +27477,95 @@
           }
         },
         "summary": "Rotate Secret"
+      }
+    },
+    "/api/v1/channels/{channel_id}/supplier": {
+      "get": {
+        "operationId": "supplier_board_api_v1_channels__channel_id__supplier_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "channel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Channel Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupplierBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Supplier Board"
+      },
+      "post": {
+        "operationId": "change_supplier_api_v1_channels__channel_id__supplier_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "channel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Channel Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupplierAction"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Change Supplier Api V1 Channels  Channel Id  Supplier Post",
+                  "type": "integer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Supplier"
       }
     },
     "/api/v1/commerce": {
@@ -30716,6 +31643,56 @@
         "summary": "Ticket Action"
       }
     },
+    "/api/v1/customer-orgs/{org_id}/tickets/{ticket_id}/impact": {
+      "get": {
+        "operationId": "ticket_impact_api_v1_customer_orgs__org_id__tickets__ticket_id__impact_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "ticket_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Ticket Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketImpact"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Ticket Impact"
+      }
+    },
     "/api/v1/customer-orgs/{org_id}/tokens": {
       "get": {
         "operationId": "list_tokens_api_v1_customer_orgs__org_id__tokens_get",
@@ -34557,6 +35534,206 @@
           }
         },
         "summary": "Probe Dataset"
+      }
+    },
+    "/api/v1/integrations/probes/{channel_id}/dispatch": {
+      "post": {
+        "operationId": "event_inspection_api_v1_integrations_probes__channel_id__dispatch_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "channel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Channel Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProbeChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Event Inspection Api V1 Integrations Probes  Channel Id  Dispatch Post",
+                  "type": "integer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Event Inspection"
+      }
+    },
+    "/api/v1/integrations/probes/{channel_id}/items": {
+      "get": {
+        "operationId": "items_api_v1_integrations_probes__channel_id__items_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "channel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Channel Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BankBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Items"
+      },
+      "post": {
+        "operationId": "propose_api_v1_integrations_probes__channel_id__items_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "channel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Channel Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BankEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Propose Api V1 Integrations Probes  Channel Id  Items Post",
+                  "type": "integer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Propose"
+      }
+    },
+    "/api/v1/integrations/probes/{channel_id}/items/{edit_id}/review": {
+      "post": {
+        "operationId": "judge_api_v1_integrations_probes__channel_id__items__edit_id__review_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "channel_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Channel Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "edit_id",
+            "required": true,
+            "schema": {
+              "title": "Edit Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BankReview"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Judge Api V1 Integrations Probes  Channel Id  Items  Edit Id  Review Post",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Judge"
       }
     },
     "/api/v1/integrations/probes/{channel_id}/profiles": {
@@ -40221,6 +41398,28 @@
           }
         },
         "summary": "Verification"
+      }
+    },
+    "/api/v1/supplier-endpoints": {
+      "get": {
+        "operationId": "supplier_endpoints_api_v1_supplier_endpoints_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Response Supplier Endpoints Api V1 Supplier Endpoints Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Supplier Endpoints"
       }
     },
     "/api/v1/tokens/{token_id}/allowed-cidrs": {

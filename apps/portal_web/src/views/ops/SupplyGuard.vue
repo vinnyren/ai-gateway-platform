@@ -2,6 +2,7 @@
 import { computed, reactive, ref } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { api, errorText, unwrap, type Schemas } from '../../api/client'
+import SupplierControl from './SupplierControl.vue'
 import ActionDialog from '../../staff/ActionDialog.vue'
 import { useStaff } from '../../staff/perms'
 import { formatTime } from '../../format'
@@ -110,6 +111,7 @@ async function resolve(order_id:number,note:string) {
         <p v-if="result" role="status">{{result}}</p>
         <p>{{ status.last_check ? formatTime(status.last_check) + ' · ' + status.last_result : '尚未拨测。请先在渠道中配置兼容地址和凭证。' }}</p>
         <p :class="{risk:!!channel.projection_error}">同步结果 · {{channel.projection_error || (channel.projected_at ? '已同步 ' + formatTime(channel.projected_at) : '尚无结果')}}</p>
+        <SupplierControl v-if="channel.compliance_level!=='internal_experiment' || can('channel:manage_experiment')" :channel="channel" :writable="!readonly" />
         <strong>处置工单 · 最近 100 条</strong>
         <p v-if="!board.data.value?.orders.length" class="help">暂无工单。凭证或合同临期、连续失败、验真异常时会自动开单。</p>
         <div>

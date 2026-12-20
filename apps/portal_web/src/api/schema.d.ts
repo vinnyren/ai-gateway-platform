@@ -370,6 +370,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/channels/{channel_id}/supplier": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Supplier Board */
+        get: operations["supplier_board_api_v1_channels__channel_id__supplier_get"];
+        put?: never;
+        /** Change Supplier */
+        post: operations["change_supplier_api_v1_channels__channel_id__supplier_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/commerce": {
         parameters: {
             query?: never;
@@ -1590,6 +1608,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/customer-orgs/{org_id}/tickets/{ticket_id}/impact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Ticket Impact */
+        get: operations["ticket_impact_api_v1_customer_orgs__org_id__tickets__ticket_id__impact_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/customer-orgs/{org_id}/tokens": {
         parameters: {
             query?: never;
@@ -2802,6 +2837,58 @@ export interface paths {
         get: operations["probe_dataset_api_v1_integrations_probes__channel_id__dataset_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/probes/{channel_id}/dispatch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Event Inspection */
+        post: operations["event_inspection_api_v1_integrations_probes__channel_id__dispatch_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/probes/{channel_id}/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Items */
+        get: operations["items_api_v1_integrations_probes__channel_id__items_get"];
+        put?: never;
+        /** Propose */
+        post: operations["propose_api_v1_integrations_probes__channel_id__items_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/probes/{channel_id}/items/{edit_id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Judge */
+        post: operations["judge_api_v1_integrations_probes__channel_id__items__edit_id__review_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4966,6 +5053,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/supplier-endpoints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Supplier Endpoints */
+        get: operations["supplier_endpoints_api_v1_supplier_endpoints_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tokens/{token_id}/allowed-cidrs": {
         parameters: {
             query?: never;
@@ -5139,6 +5243,28 @@ export interface components {
         AccountIdsIn: {
             /** Account Ids */
             account_ids: string[];
+        };
+        /** Adjustment */
+        Adjustment: {
+            /**
+             * Factor
+             * @default 100
+             */
+            factor: number;
+            /**
+             * Missing
+             * @default 0
+             */
+            missing: number;
+            /** Quality */
+            quality?: number | null;
+            /** Reasons */
+            reasons?: string[];
+            /**
+             * Spend
+             * @default 0
+             */
+            spend: number;
         };
         /** AdmissionLimits */
         AdmissionLimits: {
@@ -5492,6 +5618,79 @@ export interface components {
             account_no: string;
             /** Bank Name */
             bank_name: string;
+        };
+        /** BankBoard */
+        BankBoard: {
+            /** Dataset */
+            dataset: string;
+            /** History */
+            history: components["schemas"]["BankRevision"][];
+            /** Items */
+            items: components["schemas"]["BankEntry"][];
+        };
+        /** BankEdit */
+        BankEdit: {
+            /**
+             * A
+             * @default 12
+             */
+            a: number;
+            /**
+             * B
+             * @default 20
+             */
+            b: number;
+            /** Dataset */
+            dataset: string;
+            /** Item */
+            item: string;
+            /** Note */
+            note: string;
+            /**
+             * Prompt
+             * @default
+             */
+            prompt: string;
+        };
+        /** BankEntry */
+        BankEntry: {
+            /** Difficulty */
+            difficulty: string | null;
+            /** Key */
+            key: string;
+            /** Prompt */
+            prompt: string;
+        };
+        /** BankReview */
+        BankReview: {
+            /** Approve */
+            approve: boolean;
+            /** Note */
+            note: string;
+        };
+        /** BankRevision */
+        BankRevision: {
+            /** Author */
+            author: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Expected */
+            expected: number | null;
+            /** Final Reviewer */
+            final_reviewer: string | null;
+            /** Id */
+            id: number;
+            /** Item */
+            item: string;
+            /** Phase */
+            phase: string;
+            /** Prompt */
+            prompt: string;
+            /** Reviewer */
+            reviewer: string | null;
         };
         /** BankScore */
         BankScore: {
@@ -6408,6 +6607,8 @@ export interface components {
              * Format: uuid
              */
             channel_id: string;
+            /** Expires At */
+            expires_at?: string | null;
             /** Name */
             name: string;
             /**
@@ -6422,6 +6623,8 @@ export interface components {
             base_url: string;
             /** Compliance Level */
             compliance_level: string;
+            /** Expires At */
+            expires_at?: string | null;
             /**
              * Id
              * Format: uuid
@@ -7823,6 +8026,27 @@ export interface components {
              * Format: uuid
              */
             statement_id: string;
+        };
+        /** FailureWindow */
+        FailureWindow: {
+            /** Failures */
+            failures: number;
+            /**
+             * First Failure
+             * Format: date-time
+             */
+            first_failure: string;
+            /** Keys */
+            keys: number;
+            /**
+             * Last Failure
+             * Format: date-time
+             */
+            last_failure: string;
+            /** Minutes */
+            minutes: number;
+            /** Recovered At */
+            recovered_at: string | null;
         };
         /** FeeShare */
         FeeShare: {
@@ -11350,6 +11574,13 @@ export interface components {
             /** Scorer */
             scorer: string;
         };
+        /** ProbeChange */
+        ProbeChange: {
+            /** Note */
+            note: string;
+            /** Revision */
+            revision: number;
+        };
         /** ProbeEvent */
         ProbeEvent: {
             /** Actor */
@@ -11409,7 +11640,7 @@ export interface components {
              * Trigger
              * @enum {string}
              */
-            trigger: "manual" | "daily" | "weekly" | "retest" | "rotation";
+            trigger: "manual" | "daily" | "weekly" | "retest" | "rotation" | "event";
             /** Version */
             version: string;
         };
@@ -12600,6 +12831,8 @@ export interface components {
         };
         /** RotationIn */
         RotationIn: {
+            /** Expires At */
+            expires_at?: string | null;
             /** Revision */
             revision: number;
             /**
@@ -12999,6 +13232,24 @@ export interface components {
             started_at: string;
             /** Task */
             task: string;
+        };
+        /** SLAAssessment */
+        SLAAssessment: {
+            /** Amount */
+            amount: number;
+            /** Model */
+            model: string;
+            tariff: components["schemas"]["SLATariff"];
+            window: components["schemas"]["FailureWindow"];
+        };
+        /** SLATariff */
+        SLATariff: {
+            /** Ceiling */
+            ceiling: number;
+            /** Per Failure */
+            per_failure: number;
+            /** Per Minute */
+            per_minute: number;
         };
         /** Sample */
         Sample: {
@@ -13580,6 +13831,118 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** SupplierAction */
+        SupplierAction: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "save" | "sync" | "admit" | "gate" | "quote";
+            /** Note */
+            note: string;
+            policy?: components["schemas"]["SupplierPolicy"] | null;
+            /** Revision */
+            revision: number;
+            sample?: components["schemas"]["SupplierSample"] | null;
+        };
+        /** SupplierBoard */
+        SupplierBoard: {
+            /** Adapter */
+            adapter: boolean;
+            /** Blocked */
+            blocked: string | null;
+            control: components["schemas"]["SupplierControl"];
+            /** Local */
+            local: boolean;
+            /** Requirement */
+            requirement: string | null;
+            /** Rpm */
+            rpm: number | null;
+            /** Weight */
+            weight: number;
+        };
+        /** SupplierControl */
+        SupplierControl: {
+            adjustment?: components["schemas"]["Adjustment"];
+            /** Admitted */
+            admitted?: {
+                [key: string]: unknown;
+            } | null;
+            /** Approval Id */
+            approval_id?: string | null;
+            /** Error */
+            error?: string | null;
+            /**
+             * Gated
+             * @default false
+             */
+            gated: boolean;
+            policy?: components["schemas"]["SupplierPolicy"];
+            /**
+             * Revision
+             * @default 0
+             */
+            revision: number;
+            sample?: components["schemas"]["SupplierSample"] | null;
+            /** Suggestion */
+            suggestion?: {
+                [key: string]: number;
+            } | null;
+            /** Synchronized At */
+            synchronized_at?: string | null;
+        };
+        /** SupplierPolicy */
+        SupplierPolicy: {
+            /**
+             * Adaptive
+             * @default false
+             */
+            adaptive: boolean;
+            /**
+             * Borrow
+             * @default false
+             */
+            borrow: boolean;
+            /** Daily Micros */
+            daily_micros?: number | null;
+            /**
+             * Provider Scope
+             * @default false
+             */
+            provider_scope: boolean;
+            /**
+             * Queue Limit
+             * @default 10
+             */
+            queue_limit: number;
+            /**
+             * Reserve
+             * @default 10
+             */
+            reserve: number;
+            /**
+             * Share
+             * @default 100
+             */
+            share: number;
+        };
+        /** SupplierSample */
+        SupplierSample: {
+            /** Allowance */
+            allowance?: number | null;
+            /** Balance Micros */
+            balance_micros?: number | null;
+            /** Concurrent */
+            concurrent?: number | null;
+            /** Input Micros */
+            input_micros?: number | null;
+            /** Output Micros */
+            output_micros?: number | null;
+            /** Queued */
+            queued?: number | null;
+            /** Remaining */
+            remaining?: number | null;
+        };
         /** SupplyOrder */
         SupplyOrder: {
             /** Category */
@@ -13608,6 +13971,7 @@ export interface components {
         SupportTicket: {
             /** Approval Id */
             approval_id: string | null;
+            assessment?: components["schemas"]["SLAAssessment"] | null;
             /** Assignee */
             assignee: string | null;
             /** Call Id */
@@ -13717,6 +14081,17 @@ export interface components {
             micros: number;
             /** Note */
             note: string;
+            tariff?: components["schemas"]["SLATariff"] | null;
+        };
+        /** TicketImpact */
+        TicketImpact: {
+            /** Model */
+            model?: string | null;
+            /** Orders */
+            orders?: number[];
+            /** Unavailable */
+            unavailable?: string | null;
+            window?: components["schemas"]["FailureWindow"] | null;
         };
         /** TicketMessage */
         TicketMessage: {
@@ -14999,6 +15374,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChannelOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    supplier_board_api_v1_channels__channel_id__supplier_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupplierBoard"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_supplier_api_v1_channels__channel_id__supplier_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SupplierAction"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": number;
                 };
             };
             /** @description Validation Error */
@@ -17627,6 +18068,38 @@ export interface operations {
             };
         };
     };
+    ticket_impact_api_v1_customer_orgs__org_id__tickets__ticket_id__impact_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+                ticket_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketImpact"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_tokens_api_v1_customer_orgs__org_id__tokens_get: {
         parameters: {
             query?: never;
@@ -20144,6 +20617,143 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    event_inspection_api_v1_integrations_probes__channel_id__dispatch_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProbeChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": number;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    items_api_v1_integrations_probes__channel_id__items_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankBoard"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    propose_api_v1_integrations_probes__channel_id__items_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BankEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": number;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    judge_api_v1_integrations_probes__channel_id__items__edit_id__review_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                channel_id: string;
+                edit_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BankReview"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
                 };
             };
             /** @description Validation Error */
@@ -24218,6 +24828,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Verification"][];
+                };
+            };
+        };
+    };
+    supplier_endpoints_api_v1_supplier_endpoints_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
                 };
             };
         };

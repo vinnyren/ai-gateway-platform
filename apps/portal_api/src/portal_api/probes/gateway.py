@@ -8,7 +8,7 @@ from typing import Literal
 
 import httpx
 
-from portal_api.probes.banks import ProbeTrace, Sample, Scope, questions
+from portal_api.probes.banks import ProbeTrace, Question, Sample, Scope, questions
 
 Scenario = Literal["normal", "degraded", "mixed", "quota", "mismatch", "slow"]
 
@@ -62,13 +62,15 @@ def collect(
     version: str,
     at: datetime,
     scope: Scope,
+    custom: list[Question] | None = None,
+    dataset: str | None = None,
 ) -> ProbeTrace:
     month = at.strftime("%Y-%m")
     samples = []
     with httpx.Client(
         transport=transport, base_url="https://probe.invalid", trust_env=False
     ) as client:
-        for item in questions(month, scope):
+        for item in custom or questions(month, scope):
             response = client.post(
                 "/v1/chat/completions",
                 json={
@@ -132,7 +134,7 @@ def collect(
         channel_id=channel_id,
         model=model,
         version=version,
-        dataset=f"banks-1/{month}",
+        dataset=dataset or f"banks-1/{month}",
         captured_at=at,
         samples=samples,
     )

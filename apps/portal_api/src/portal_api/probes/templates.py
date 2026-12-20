@@ -6,7 +6,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from portal_api.probes.banks import SCORER, Scope, questions
+from portal_api.probes.banks import SCORER, Question, Scope, dataset_name, questions
 
 
 def templates(
@@ -16,9 +16,16 @@ def templates(
     if len({target, direct, control}) != 3 or control_version == dataset["version"]:
         raise ValueError("须指定不同的基准、对照和被测渠道，对照版本必须不同")
     month = dataset["dataset"].removeprefix("banks-1/")
-    if dataset["scorer"] != SCORER or [
-        (item["key"], item["prompt"]) for item in dataset["items"]
-    ] != [(q.key, q.prompt) for q in questions(month)]:
+    month = month.split(".r")[0]
+    items = [
+        Question(item["key"], q.bank, item["prompt"])
+        for item, q in zip(dataset["items"], questions(month), strict=True)
+    ]
+    if (
+        dataset["scorer"] != SCORER
+        or dataset_name(month, items) != dataset["dataset"]
+        or ([q.key for q in items] != [q.key for q in questions(month)])
+    ):
         raise ValueError("题集内容或评分版本与本地程序不一致")
 
     def trace(channel: uuid.UUID, version: str, scope: Scope = "full") -> dict[str, Any]:

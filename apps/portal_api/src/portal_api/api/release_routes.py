@@ -7,14 +7,14 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, SecretStr
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from gw_contracts.litellm_admin import LiteLLMAdminError
 from gw_domain.catalog import ComplianceLevel
 from gw_domain.price_book import PriceBook
-from portal_api import audit, channels, model_trial, price_book
+from portal_api import audit, channels, model_trial, price_book, supplier
 from portal_api.api.deps import ActorDep, LiteLLMDep, PrincipalDep, SessionDep, require
 from portal_api.auth import STAFF_REALM
 from portal_api.models import (
@@ -52,12 +52,14 @@ class ReleaseInput(BaseModel):
 
 
 class ConnectionIn(ReleaseInput):
+    expires_at: AwareDatetime | None = None
     name: Name
     channel_id: uuid.UUID
     secret: SecretStr
 
 
 class RotationIn(ReleaseInput):
+    expires_at: AwareDatetime | None = None
     revision: int
     secret: SecretStr
 
@@ -93,6 +95,7 @@ class StageIn(ReleaseInput):
 
 
 class ConnectionOut(BaseModel, from_attributes=True):
+    expires_at: datetime | None = None
     id: uuid.UUID
     name: str
     provider: str
@@ -275,8 +278,14 @@ async def create_connection(
     ):
         raise HTTPException(422, "受控试跑需要配置 OpenAI 兼容或 vLLM 连接地址")
     key = uuid.uuid4()
+    supplier.check_track(
+        channel.compliance_level, channel.base_url, _secret(body.secret), request.app.state.settings
+    )
     kek, sealed = _box(request).seal(key, _secret(body.secret))
+    if body.expires_at and body.expires_at <= datetime.now(UTC):
+        raise HTTPException(422, "凭证有效期必须晚于当前时间")
     row = ProviderConnection(
+        expires_at=body.expires_at,
         id=key,
         name=body.name,
         provider=channel.provider.value,
@@ -326,7 +335,13 @@ async def rotate(
         raise HTTPException(409, "连接版本已变更，请刷新")
     box = _box(request)
     secret = _secret(body.secret)
+    if body.expires_at and body.expires_at <= datetime.now(UTC):
+        raise HTTPException(422, "凭证有效期必须晚于当前时间")
+    supplier.check_track(
+        connection.compliance_level, connection.base_url, secret, request.app.state.settings
+    )
     connection.secret_kek, connection.secret_sealed = box.seal(connection.id, secret)
+    connection.expires_at = body.expires_at
     connection.revision += 1
     affected = {}
     pairs = await session.execute(
@@ -341,7 +356,7 @@ async def rotate(
     for channel, binding in pairs:
         channel.secret_kek, channel.secret_sealed = box.seal(channel.id, secret)
         channel.secret_version += 1
-        channel.secret_expires_at = None
+        channel.secret_expires_at = body.expires_at
         channel.updated_at = datetime.now(UTC)
         binding.revision += 1
         binding.trial = binding.observed = None
@@ -351,7 +366,11 @@ async def rotate(
         actor,
         "rotate",
         str(connection_id),
-        {"revision": connection.revision, "channels": list(affected)},
+        {
+            "revision": connection.revision,
+            "channels": list(affected),
+            "expires_at": body.expires_at,
+        },
         {"revision": body.revision},
     )
     failures = {}
@@ -424,7 +443,9 @@ async def bind(
     assert secret
     c.secret_kek, c.secret_sealed = box.seal(c.id, secret)
     c.secret_version += 1
-    c.secret_expires_at = None
+    if connection.expires_at and connection.expires_at <= datetime.now(UTC):
+        raise HTTPException(409, "连接密钥已过期，请先轮换")
+    c.secret_expires_at = connection.expires_at
     c.rpm, c.tpm = body.rpm, body.tpm
     c.updated_at = datetime.now(UTC)
     session.add(
@@ -462,6 +483,8 @@ async def trial(
     await _access(request, session, principal)
     c = await _channel(request, session, principal, channel_id)
     b = await _binding(session, c, body.revision)
+    if c.secret_expires_at and c.secret_expires_at <= datetime.now(UTC):
+        raise HTTPException(409, "连接密钥已过期，请先轮换")
     if b.stage in ("group", "canary") and b.candidate != body.candidate:
         raise HTTPException(409, "放量中只能复测当前候选版本，请先回退")
     row = await price_book.latest(session)
@@ -532,13 +555,25 @@ async def stage(
     b = await _binding(session, c, body.revision)
     before = BindingOut.model_validate(b).model_dump(mode="json") | {"model": c.upstream_model}
     action = body.action
+    control = await supplier.load(session, c.id)
     if action == "rollback":
         if b.stage not in ("group", "canary", "live") or not b.previous_model:
             raise HTTPException(409, "没有可回退的版本")
+        if b.stage == "live" and control.gated and control.admitted:
+            control.admitted = control.admitted.get("previous")
+            await supplier.store(session, c.id, control)
         c.upstream_model = b.previous_model
         b.stage, b.percent, b.test_group = "rollback", 0, None
         b.trial = None
     elif action in ("group", "canary", "live"):
+        proof = None
+        if control.gated:
+            if reason := await supplier.block_reason(session, c, control):
+                raise HTTPException(409, reason)
+            if body.candidate:
+                proof = await supplier.variant(session, c, b, body.candidate)
+            if not proof:
+                raise HTTPException(409, "请在同一连接下以相同契约完成候选版本渠道准入")
         await price_book.lock_tiers(session, publishing=False)
         latest = await price_book.latest(session)
         if not latest or latest.version != b.price_version:
@@ -560,6 +595,7 @@ async def stage(
         expected = channels.desired_deployment(
             c, None, PriceBook.parse(latest.content).cost_rule(c.name)
         )
+        supplier.apply(c, await supplier.load(session, c.id), expected)
         await channels.release_deployment(session, c, b, expected)
         try:
             await channels.readback(admin, expected, b)
@@ -594,6 +630,10 @@ async def stage(
         elif action == "canary" and b.stage == "group":
             b.percent = body.percent
         elif action == "live" and b.stage == "canary":
+            if proof and control.admitted:
+                prior = {k: v for k, v in control.admitted.items() if k != "previous"}
+                control.admitted = proof | {"previous": prior}
+                await supplier.store(session, c.id, control)
             c.upstream_model = b.candidate
             b.percent, b.test_group = 0, None
         else:

@@ -6,6 +6,7 @@ import { api, download, errorText, unwrap } from '../../api/client'
 import type { Schemas } from '../../api/client'
 import { formatMicros, formatTime } from '../../format'
 import ActionDialog from '../../staff/ActionDialog.vue'
+import ProbeEditor from './ProbeEditor.vue'
 import ProbeImport from './ProbeImport.vue'
 
 type Entry = Schemas['ProbeEvent']
@@ -19,7 +20,7 @@ const admission = {
   expired: '待建档', sandbox: '演练不参与准入', awaiting: '待完成抽检', hold: '暂缓准入，需复核及复测', eligible: '指标达标，可提交人工准入'
 }
 const labels = { profile: '基准建档', review: '复核记录', request: '采样任务', run: '抽检' }
-const triggers = { manual: '手动', daily: '每日', weekly: '每周', retest: '复测', rotation: '月度轮换' }
+const triggers = { event:'事件', manual: '手动', daily: '每日', weekly: '每周', retest: '复测', rotation: '月度轮换' }
 const channels = useQuery({ queryKey: ['channels'], queryFn: () => unwrap(api.GET('/api/v1/channels')) })
 const options = computed(() => (channels.data.value ?? []).filter(c => c.model_kind.endsWith('_chat')))
 const selected = ref(String(useRoute().query.probe ?? ''))
@@ -69,6 +70,13 @@ async function run(note: string, evidence?: unknown, retest?: number, request?: 
     }
   }))
   await board.refetch()
+}
+async function inspect(note:string) {
+  try {
+    await unwrap(api.POST('/api/v1/integrations/probes/{channel_id}/dispatch',{params:params(),body:change(note)}))
+  } finally {
+    await board.refetch()
+  }
 }
 async function review(entry: Entry, note: string) {
   await unwrap(api.POST('/api/v1/integrations/probes/{channel_id}/reviews', {
@@ -129,7 +137,10 @@ async function refresh() {
             :description="`模拟${scenarios[scenario]}，按当前档案执行全量抽检。`" :action="note => run(note)" />
         </template>
         <ProbeImport v-else-if="profile" label="导入抽检" :title="`导入抽检 · ${channel.name}`" :submit="(data, note) => run(note, data)" />
+        <ActionDialog v-if="profile" label="事件抽检" :action="inspect"
+          :description="profile.sandbox?'当前为本地正常场景演练，不代表真实供应商能力。':'针对投诉或上游异常发起全量抽检。生产环境按配置请求授权采集服务，未登记服务时生成待采集任务。'" />
       </div>
+      <p v-if="profile" class="mt-2 text-xs text-muted-foreground">定时任务按北京时间运行，每日抽检指纹与一致性，周一或待复核时执行全量检查。正式采样待办与异常会影响准入。</p>
       <div class="mt-3 max-h-112 overflow-y-auto">
         <article v-for="entry in state.history" :key="entry.id" class="flex min-w-0 flex-col gap-1 border-t py-3">
           <div class="flex flex-wrap items-center gap-2">
@@ -178,6 +189,7 @@ async function refresh() {
           </div>
         </article>
       </div>
+      <ProbeEditor :key="id" :channel-id="id" :ready="ready" @updated="board.refetch()" />
     </template>
   </section>
 </template>

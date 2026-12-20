@@ -1,5 +1,7 @@
 """版本化的五库生成器与确定性评分。只接收枚举特征或数字答案，不接收模型正文。"""
 
+import hashlib
+import json
 import math
 import uuid
 from collections import Counter
@@ -74,6 +76,14 @@ def questions(month: str, scope: Scope = "full") -> list[Question]:
     return items
 
 
+def dataset_name(period: str, items: list[Question]) -> str:
+    name = f"banks-1/{period}"
+    content = [(q.key, q.prompt) for q in items]
+    if content == [(q.key, q.prompt) for q in questions(period)]:
+        return name
+    return name + ".r" + hashlib.sha256(json.dumps(content).encode()).hexdigest()[:16]
+
+
 class EvidenceModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -100,7 +110,7 @@ class ProbeTrace(EvidenceModel):
     channel_id: uuid.UUID
     model: str = Field(min_length=1, max_length=128)
     version: Version
-    dataset: str = Field(pattern=r"^banks-1/20[0-9]{2}-(0[1-9]|1[0-2])$")
+    dataset: str = Field(pattern=r"^banks-1/20[0-9]{2}-(0[1-9]|1[0-2])(?:\.r[a-f0-9]{16})?$")
     captured_at: AwareDatetime
     samples: list[Sample] = Field(min_length=1, max_length=sum(SIZES.values()))
 
@@ -196,9 +206,13 @@ def _bank(
 
 
 def score(
-    trace: ProbeTrace, reference: ProbeTrace, scope: Scope, calibration: Calibration | None = None
+    trace: ProbeTrace,
+    reference: ProbeTrace,
+    scope: Scope,
+    calibration: Calibration | None = None,
+    custom: list[Question] | None = None,
 ) -> Measurement:
-    items = questions(trace.dataset.split("/")[1], scope)
+    items = custom or questions(trace.dataset.split("/")[1], scope)
     expected = {q.key: q for q in items}
     baseline = {s.key: s for s in reference.samples}
     if not expected.keys() <= baseline.keys():
@@ -275,9 +289,13 @@ def score(
 
 
 def calibrate(
-    base: ProbeTrace, positive: ProbeTrace, negative: ProbeTrace
+    base: ProbeTrace,
+    positive: ProbeTrace,
+    negative: ProbeTrace,
+    *,
+    custom: list[Question] | None = None,
 ) -> tuple[Measurement, Calibration]:
-    results = [score(t, base, "full") for t in (base, positive, negative)]
+    results = [score(t, base, "full", custom=custom) for t in (base, positive, negative)]
     if any(r.verdict != "pass" for r in results):
         raise ValueError("校准需要三组版本明确、计量完整的全量样本")
     reference, good, bad = results

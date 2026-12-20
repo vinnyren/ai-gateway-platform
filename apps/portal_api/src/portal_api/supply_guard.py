@@ -134,7 +134,17 @@ async def expiry(
 async def verification(session: AsyncSession, key: UUID, event: int, sandbox: bool) -> bool:
     """正式证据才能触发预案。演练工单单独标注，始终不改变线上状态。"""
     state = await current(session, key)
-    isolate = state.verify_hold and not sandbox
+    gated = await session.scalar(
+        text("SELECT gated FROM channel_control WHERE channel_id=:key"), {"key": key}
+    )
+    isolate = (state.verify_hold or bool(gated)) and not sandbox
+    if isolate and gated:
+        await session.execute(
+            text(
+                "UPDATE channel_control SET admitted=NULL,revision=revision+1 WHERE channel_id=:key"
+            ),
+            {"key": key},
+        )
     await order(
         session,
         key,

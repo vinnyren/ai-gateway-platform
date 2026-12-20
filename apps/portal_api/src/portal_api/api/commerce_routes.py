@@ -15,6 +15,7 @@ from portal_api.api.deps import ActorDep, PrincipalDep, SessionDep, require, req
 from portal_api.api.point_routes import _enabled
 from portal_api.authz import allowed, roles_in
 from portal_api.models import CustomerNotification
+from portal_api.ticket_impact import SLAAssessment, SLATariff, TicketImpact, assess, measure
 
 router = APIRouter()
 SLA = {"critical": 1, "high": 4, "normal": 24}
@@ -65,6 +66,7 @@ class TicketAction(Form):
     action: Literal["reply", "assign", "resolve", "reopen", "close", "compensate"]
     note: str = Field(min_length=1, max_length=2000)
     assignee: uuid.UUID | None = None
+    tariff: SLATariff | None = None
     micros: int = Field(default=0, ge=0, le=10**10, strict=True)
 
 
@@ -90,6 +92,7 @@ class SupportTicket(BaseModel):
     overdue: bool
     approval_id: uuid.UUID | None
     compensation_status: str | None
+    assessment: SLAAssessment | None = None
     compensation_micros: int | None
     ledger_txn_id: uuid.UUID | None
     messages: list[TicketMessage]
@@ -139,7 +142,7 @@ async def _board(
         SELECT t.id,t.org,o.name org_name,t.subject,t.severity,t.status,t.call_id,m.period,
                coalesce(s.username,CASE WHEN s.id IS NOT NULL THEN '服务专员' END) assignee,
                t.due_at,t.responded_at,coalesce(t.responded_at,now())>t.due_at overdue,
-               t.approval_id,a.status compensation_status,
+               t.approval_id,a.status compensation_status,assessment.report assessment,
                (a.payload->>'delta_micros')::bigint compensation_micros,l.id ledger_txn_id,
                (SELECT jsonb_agg(jsonb_build_object('action',e.action,'from_staff',e.from_staff,
                    'note',e.note,'created_at',e.created_at) ORDER BY e.id)
@@ -148,6 +151,7 @@ async def _board(
         LEFT JOIN monthly_statement m ON m.id=t.statement_id
         LEFT JOIN staff_account s ON s.id=t.assignee
         LEFT JOIN approval a ON a.id=t.approval_id
+        LEFT JOIN ticket_assessment assessment ON assessment.approval_id=a.id
         LEFT JOIN ledger_txn l ON l.approval_id=t.approval_id AND l.customer_org_id=t.org
         WHERE cast(:org AS uuid) IS NULL OR t.org=:org
         ORDER BY t.status='closed', t.updated_at DESC LIMIT 200
@@ -406,6 +410,24 @@ async def ticket_open(
     return body.request_id
 
 
+@router.get("/customer-orgs/{org_id}/tickets/{ticket_id}/impact")
+async def ticket_impact(
+    org_id: uuid.UUID,
+    ticket_id: uuid.UUID,
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    actor: ActorDep,
+) -> TicketImpact:
+    if actor.realm != "staff":
+        raise HTTPException(403, "仅供客服核查")
+    await require(request, session, principal, None, "payment", "read")
+    result, _ = await measure(session, org_id, ticket_id)
+    await audit.append(session, actor, "ticket.impact", "support_ticket", str(ticket_id))
+    await session.commit()
+    return result
+
+
 @router.post("/customer-orgs/{org_id}/tickets/{ticket_id}")
 async def ticket_action(
     org_id: uuid.UUID,
@@ -422,8 +444,8 @@ async def ticket_action(
         await require(request, session, principal, None, "payment", "read")
         if action == "compensate":
             await require(request, session, principal, None, "ledger", "adjust_request")
-            if not _enabled(request):
-                raise HTTPException(403, "当前环境未开放工单试赔付")
+            if not _enabled(request) and not body.tariff:
+                raise HTTPException(403, "当前环境须使用失败调用测算赔付")
         elif not await _handle(request, session, principal) or action not in (
             "assign",
             "reply",
@@ -472,9 +494,17 @@ async def ticket_action(
             raise HTTPException(409, "请先分派工单，已有有效赔付申请时不得重复发起")
         if body.micros <= 0 or body.micros % 10000:
             raise HTTPException(422, "赔付金额至少 0.01 元且须为整分")
-        payload = ledger.LedgerAdjust(
-            account="gifted", delta_micros=body.micros, memo=f"试运行工单赔付 {ticket_id}"
-        )
+        report = None
+        memo = f"试运行工单赔付 {ticket_id}"
+        if body.tariff:
+            report, channel = await assess(session, org_id, ticket_id, body.tariff, body.micros)
+            w = report.window
+            t = report.tariff
+            memo = (
+                f"故障赔付 {ticket_id} · {w.minutes} 分钟 × {t.per_minute} 微元"
+                f" + {w.failures} 次 × {t.per_failure} 微元，封顶 {t.ceiling} 微元"
+            )
+        payload = ledger.LedgerAdjust(account="gifted", delta_micros=body.micros, memo=memo)
         try:
             approval = await approvals.submit(
                 session, actor, ledger.LEDGER_ADJUST, str(org_id), payload, body.note
@@ -482,6 +512,23 @@ async def ticket_action(
         except approvals.ApprovalError as e:
             raise HTTPException(e.code, str(e)) from e
         approval_id = approval.id
+        if report:
+            await session.execute(
+                text("""
+                INSERT INTO ticket_assessment(approval_id,ticket_id,org,model,channel_name,
+                    first_failure,last_failure,report)
+                VALUES (:approval,:id,:org,:model,:channel,:first,:last,CAST(:report AS jsonb))
+            """),
+                {
+                    **args,
+                    "approval": approval_id,
+                    "channel": channel,
+                    "first": report.window.first_failure,
+                    "last": report.window.last_failure,
+                    "model": report.model,
+                    "report": report.model_dump_json(),
+                },
+            )
     elif action == "resolve":
         if not owner or ticket.approval_status == "pending":
             raise HTTPException(409, "请完成分派与待审赔付后再解决工单")

@@ -80,7 +80,10 @@ async def _snapshot(session: AsyncSession, target_id: str) -> dict[str, Any]:
 async def _apply(
     session: AsyncSession, approval: Approval, payload: BaseModel
 ) -> tuple[dict[str, Any], dict[str, Any]]:
+    from portal_api import supplier
+
     assert isinstance(payload, PriceBookPublish) and approval.checker is not None
+    await supplier.verify_quote(session, approval.id, payload.content)
     await lock_tiers(session, publishing=True)
     tiers = PriceBook.parse(payload.content).tiers
     affected = (

@@ -7,12 +7,12 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from gw_domain.plans import BILLING_TZ
-from portal_api import audit, channels, supply_guard
+from portal_api import audit, channels, supplier, supply_guard
 from portal_api.api.deps import ActorDep, LiteLLMDep, PrincipalDep, SessionDep, require
 from portal_api.auth import STAFF_REALM
 from portal_api.models import AuditLog
-from portal_api.probes import service
-from portal_api.probes.banks import SCORER, questions
+from portal_api.probes import editor, service
+from portal_api.probes.banks import SCORER
 from portal_api.probes.service import ProbeBoard, ProbeReviewIn, ProbeRunIn, ProfileIn
 
 
@@ -24,6 +24,7 @@ async def _access(request: Request, session: SessionDep, principal: PrincipalDep
 
 
 router = APIRouter(prefix="/probes", dependencies=[Depends(_access)])
+router.include_router(editor.router)
 
 
 @router.get("/evidence/{event_id}")
@@ -57,7 +58,7 @@ async def probe_dataset(
 ) -> dict[str, Any]:
     channel = await service.target(session, channel_id)
     month = datetime.now(BILLING_TZ).strftime("%Y-%m")
-    dataset = f"banks-1/{month}"
+    dataset, items = await editor.snapshot(session, channel.id, month)
     await audit.append(
         session, actor, "probe.dataset", "probe_access", str(channel.id), after={"dataset": dataset}
     )
@@ -71,9 +72,7 @@ async def probe_dataset(
         "temperature": 0,
         "seed": 7,
         "tag": "probe",
-        "items": [
-            {"key": q.key, "prompt": q.prompt, "difficulty": q.difficulty} for q in questions(month)
-        ],
+        "items": [{"key": q.key, "prompt": q.prompt, "difficulty": q.difficulty} for q in items],
     }
 
 
@@ -106,7 +105,9 @@ async def _change(
             event = await service.review(session, actor, state, body)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
-    isolate = False
+    isolate = (await supplier.load(session, channel_id)).gated and isinstance(
+        body, (ProfileIn, ProbeRunIn)
+    )
     if isinstance(body, ProbeRunIn):
         updated = await service.board(session, channel, at)
         if event in updated.pending and updated.profile:
@@ -123,9 +124,14 @@ async def _change(
 
 @router.post("/{channel_id}/profiles", status_code=201)
 async def probe_profile(
-    session: SessionDep, actor: ActorDep, channel_id: uuid.UUID, body: ProfileIn
+    session: SessionDep,
+    actor: ActorDep,
+    channel_id: uuid.UUID,
+    body: ProfileIn,
+    request: Request,
+    admin: LiteLLMDep,
 ) -> int:
-    return await _change(session, actor, channel_id, body)
+    return await _change(session, actor, channel_id, body, request, admin)
 
 
 @router.post("/{channel_id}/runs", status_code=201)
@@ -145,3 +151,38 @@ async def probe_review(
     session: SessionDep, actor: ActorDep, channel_id: uuid.UUID, body: ProbeReviewIn
 ) -> int:
     return await _change(session, actor, channel_id, body)
+
+
+@router.post("/{channel_id}/dispatch", status_code=201)
+async def event_inspection(
+    channel_id: uuid.UUID,
+    body: service.ProbeChange,
+    request: Request,
+    session: SessionDep,
+    actor: ActorDep,
+    admin: LiteLLMDep,
+) -> int:
+    from portal_api.probes import collector
+
+    channel = await service.target(session, channel_id, lock=True)
+    at = datetime.now(BILLING_TZ)
+    state = await service.board(session, channel, at, body.revision)
+    if any(e.id in state.awaiting and e.trigger == "event" for e in state.history):
+        raise HTTPException(409, "已有事件抽检待采样，请先完成该任务")
+    job = await service.run(
+        session,
+        actor,
+        channel,
+        state,
+        ProbeRunIn(revision=body.revision, note=body.note, scenario="normal"),
+        at,
+        event=True,
+    )
+    await session.commit()
+    app = request.app.state
+    if state.profile and not state.profile.sandbox:
+        try:
+            await collector.dispatch(app.sessionmaker, app.settings, channel_id, job, actor)
+        finally:
+            await channels.project(app.sessionmaker, admin, app.channel_box, channel_id)
+    return job

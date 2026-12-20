@@ -180,6 +180,12 @@ async def guard_resume(
         board = await service.board(session, channel, now.astimezone(BILLING_TZ))
         if board.admission != "eligible":
             raise HTTPException(409, "需完成验真复核并通过正式复测")
+    from portal_api import supplier
+
+    if reason := await supplier.block_reason(
+        session, channel, await supplier.load(session, channel_id)
+    ):
+        raise HTTPException(409, reason)
     status.state = "observing" if status.automatic else "normal"
     status.guard_reason = None
     status.last_probe = None

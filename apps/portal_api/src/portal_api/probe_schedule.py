@@ -12,14 +12,16 @@ from gw_domain.plans import BILLING_TZ
 from portal_api import audit
 from portal_api.db import make_engine, make_sessionmaker
 from portal_api.models import AuditLog, Channel, ChannelStatus
-from portal_api.probes import service
+from portal_api.probes import collector, service
 from portal_api.settings import Settings
 
 logger = logging.getLogger(__name__)
 SYSTEM = audit.Actor("system:probe-schedule", "system")
 
 
-async def schedule(factory: async_sessionmaker[AsyncSession], at: datetime) -> int:
+async def schedule(
+    factory: async_sessionmaker[AsyncSession], at: datetime, settings: Settings | None = None
+) -> int:
     """渠道行锁和账期日共同防止重复执行。版本变化后必须由管理员重建档案。"""
     async with factory() as session:
         ids = list(
@@ -61,7 +63,7 @@ async def schedule(factory: async_sessionmaker[AsyncSession], at: datetime) -> i
                     state = await service.board(session, channel, at)
                 if any(e.due == at.date() for e in state.history):
                     continue
-                await service.run(
+                job = await service.run(
                     session,
                     SYSTEM,
                     channel,
@@ -70,6 +72,9 @@ async def schedule(factory: async_sessionmaker[AsyncSession], at: datetime) -> i
                     at,
                     scheduled=True,
                 )
+                remote = bool(state.profile and not state.profile.sandbox)
+            if remote and settings:
+                await collector.dispatch(factory, settings, uuid.UUID(key), job, SYSTEM)
         except Exception:
             failures += 1
             logger.exception("probe schedule failed for %s", key)
@@ -77,9 +82,12 @@ async def schedule(factory: async_sessionmaker[AsyncSession], at: datetime) -> i
 
 
 async def main() -> int:
-    engine = make_engine(Settings().database_url)
+    settings = Settings()
+    engine = make_engine(settings.database_url)
     try:
-        return int(bool(await schedule(make_sessionmaker(engine), datetime.now(BILLING_TZ))))
+        return int(
+            bool(await schedule(make_sessionmaker(engine), datetime.now(BILLING_TZ), settings))
+        )
     finally:
         await engine.dispose()
 

@@ -75,6 +75,7 @@ async function checkHealth(c: Channel) {
   }
 }
 
+const planBases=useQuery({queryKey:['subscription-bases'],queryFn:()=>unwrap(api.GET('/api/v1/supplier-endpoints'))})
 const levelItems = computed(() =>
   (Object.entries(LEVELS) as [Level, string][])
     .filter(([v]) => v !== 'internal_experiment' || can('channel:manage_experiment'))
@@ -92,6 +93,13 @@ const create = reactive({
   secret: '',
   weight: 1 as number | null,
   priority: 0 as number | null
+})
+const trackError=computed(()=>{
+  const url=create.base_url.trim().replace(/\/+$/,'')
+  const plan=planBases.data.value?.includes(url)
+  if(create.compliance_level==='domestic_subscription' && !plan) return '套餐端点未登记，将走按量计费。请选择已登记的套餐地址。'
+  if(create.compliance_level==='official' && (plan || create.secret.startsWith('sk-sp-'))) return '按量渠道不能使用套餐端点或套餐凭证。'
+  return ''
 })
 watch(() => create.model_kind, value => {
   const allowed = providers(value)
@@ -184,7 +192,7 @@ const columns = [
         :field="null"
         confirm-text="创建"
         description="名称、对外模型名、模型类型、供应商和合规等级创建后不可修改。"
-        :ready="create.name.trim().length >= 2 && create.model.trim() !== '' && create.upstream_model.trim() !== '' && (!customBase(create.provider) || !!create.base_url.trim())"
+        :ready="!trackError && create.name.trim().length >= 2 && create.model.trim() !== '' && create.upstream_model.trim() !== '' && (!customBase(create.provider) || !!create.base_url.trim())"
         @open="create.secret = ''"
         :action="createChannel"
       >
@@ -207,6 +215,14 @@ const columns = [
           <label class="flex flex-col gap-1 text-sm">权重<SInputNumber v-model="create.weight" :min="1" :max="1000" /></label>
           <label class="flex flex-col gap-1 text-sm">优先级<SInputNumber v-model="create.priority" :min="0" :max="100" /></label>
         </div>
+        <label v-if="create.compliance_level==='domestic_subscription'" class="flex flex-col gap-1 text-sm">
+          套餐专用端点
+          <select v-model="create.base_url" class="border p-2 rounded max-w-full">
+            <option value="">请选择</option>
+            <option v-for="base in planBases.data.value" :key="base">{{base}}</option>
+          </select>
+        </label>
+        <p v-if="trackError" role="alert" class="text-sm text-destructive">{{trackError}}</p>
         <ChannelLimits v-model="create.limits" :kind="create.model_kind" :provider="create.provider" />
         <label class="flex flex-col gap-1 text-sm">API 密钥（选填，可稍后设置）<SInput v-model="create.secret" type="password" autocomplete="off" /></label>
       </ActionDialog>
