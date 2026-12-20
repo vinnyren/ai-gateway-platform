@@ -1,6 +1,7 @@
 """Durable loopback deployment. Only proxy inference, never management credentials or paths."""
 
 import hashlib
+import json
 import os
 import re
 import secrets
@@ -108,19 +109,39 @@ def artifact() -> HostedArtifact | None:
 def replicas(primary: HostedArtifact | None) -> tuple[HostedArtifact, ...]:
     """Extra listeners share the verified installation, never trust a form-supplied host."""
     ports = os.environ.get("E2E_WEIGHT_REPLICA_PORTS", "").strip()
-    if not ports:
+    manifest = os.environ.get("E2E_INFERENCE_MANIFEST")
+    if not ports and not manifest:
         return ()
     if not primary:
         raise ValueError("请先核验主节点权重")
     result: list[HostedArtifact] = []
     seen = {primary.base_url}
-    for item in ports.split(","):
+    for item in ports.split(",") if ports else []:
         port = int(item)
         url = f"http://host.docker.internal:{port}/v1"
         if not 1024 <= port <= 65535 or url in seen or len(result) >= 7:
             raise ValueError("推理节点端口无效、重复或超过上限")
         seen.add(url)
         result.append(primary.model_copy(update={"base_url": url}))
+    if manifest:
+        items = json.loads(Path(manifest).read_text())
+        if not isinstance(items, list):
+            raise ValueError("部署清单应为列表")
+        for config in items:
+            port = int(config["port"])
+            url = f"http://host.docker.internal:{port}/v1"
+            if not 1024 <= port <= 65535 or url in seen or len(result) >= 7:
+                raise ValueError("无效的推理节点")
+            with Path(config["file"]).open("rb") as stream:
+                digest = hashlib.file_digest(stream, "sha256").hexdigest()
+            if digest != config["digest"]:
+                raise ValueError("模型部署文件与声明不符")
+            seen.add(url)
+            result.append(
+                HostedArtifact(
+                    base_url=url, model=config["model"], kind=config["kind"], digest=digest
+                )
+            )
     return tuple(result)
 
 

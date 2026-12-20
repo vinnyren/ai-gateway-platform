@@ -1,6 +1,6 @@
 import { expect } from "@playwright/test";
 import { test, enter, model, withKey } from "./durable-helpers";
-import { button, close, nav, open, row, runId, submit } from "./staff-helpers";
+import { button, close, login, nav, open, row, runId, submit } from "./staff-helpers";
 
 test("客户双钥重叠期都能调用，切换后仅保留替换令牌", async ({ page }) => {
   await enter(page, "tokens");
@@ -105,3 +105,68 @@ test("客户配置单钥风险阈值、站内通知、分时用量与账单订�
     await expect(panel).toContainText("近 30 个完整自然日");
   });
 });
+
+test('真实超限事件进邮件队列并由回环 SMTP 接收',async({page})=>{
+  expect(process.env.TEST_MAIL_LOCAL).toBe('1')
+  await withKey(page,async key=>{
+    await nav(page,'/admin/my/notifications')
+    const risk=page.locator('details').filter({has:page.locator('summary').filter({hasText:'分级提醒与回执'})})
+    await risk.locator('summary').click()
+    const d=await open(risk,'调整分级提醒')
+    const burst=await d.getByLabel('单令牌每小时次数').inputValue()
+    await d.getByLabel('单令牌每小时次数').fill('1')
+    const initial=await d.getByLabel('管理员邮箱').isChecked()
+    await d.getByLabel('管理员邮箱').check()
+    await submit(d,undefined,'保存')
+    try{
+      const res=await page.request.post('/v1/chat/completions',{headers:{Authorization:'Bearer '+key},data:{model,messages:[{role:'user',content:runId()}],max_tokens:4}})
+      expect(res.status()).toBe(200)
+      await submit(await open(risk,'立即检查'))
+      await expect(risk).toContainText('等待投递')
+      console.log('outbox-ready')
+      await expect.poll(async()=>{
+         await button(risk,'刷新回执').click()
+         return risk.innerText()
+      },{timeout:30000,intervals:[800,1200]}).toContain('服务商已受理')
+    } finally{
+      const reset=await open(risk,'调整分级提醒')
+      await reset.getByLabel('单令牌每小时次数').fill(burst)
+      await reset.getByLabel('管理员邮箱').setChecked(initial)
+      await submit(reset,undefined,'保存')
+    }
+  })
+})
+
+test('充值风控触发、人机核验取消及沙箱新订单',async({page,browser,baseURL})=>{
+ await login(page,'ops','/admin/moderation')
+ await page.getByText('注册与资金行为风控').click()
+ const box=page.getByLabel('充值申请须人机核验')
+ const was=await box.isChecked()
+ const customer=await browser.newPage({baseURL})
+ try{
+   if(!was){
+     await box.check()
+     await submit(await open(page,'保存行为规则'),'隔离验证充值风险')
+   }
+   await enter(customer,'billing')
+   const orders=row(customer,'沙箱（测试）')
+   await expect(orders.filter({hasText:'已入账'}).first()).toBeVisible()
+   const before=await orders.count()
+   await customer.getByLabel('充值金额').fill('5.56')
+   await button(customer,'去支付').click()
+   const dialog=customer.getByRole('dialog',{name:'人机核验'})
+   await button(dialog,'取消核验').click()
+   await expect(orders).toHaveCount(before)
+   await button(customer,'去支付').click()
+   const [a,b]=(await dialog.locator('strong').innerText()).match(/\d+/g)!.map(Number)
+   await dialog.getByLabel(/算结果/).fill(String(a!+b!))
+   await button(dialog,'确认并继续').click()
+   await expect(orders.first()).toContainText('待支付')
+ }finally{
+   await customer.close()
+   if(!was){
+     await box.uncheck()
+     await submit(await open(page,'保存行为规则'),'恢复风控设置')
+   }
+ }
+})

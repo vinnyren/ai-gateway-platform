@@ -7,7 +7,7 @@ import { useOrg } from '../../composables/org'
 import { errors, exampleCode, type Language, type Params } from '../../playground'
 import PlaygroundPanel from './PlaygroundPanel.vue'
 import TrialKey from './TrialKey.vue'
-
+import MediaPlayground from './MediaPlayground.vue'
 const props = defineProps<{
   gateway: string | null
   market?: Schemas['MarketplaceOut']
@@ -55,7 +55,7 @@ watch(() => props.copied, ok => { if (ok) remember('sample') })
 watch(billed, ok => { if (ok) remember('run') }, { immediate: true })
 
 const models = computed(() => props.market?.models.filter(m =>
-  m.capabilities.includes('chat') && /^[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,127}$/.test(m.model)) ?? [])
+  (!m.model_kind || m.model_kind.endsWith('_chat')) && m.capabilities.includes('chat') && /^[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,127}$/.test(m.model)) ?? [])
 const selected = ref('')
 watch(models, list => {
   if (!list.some(m => m.model === selected.value)) selected.value = list[0]?.model ?? ''
@@ -125,11 +125,14 @@ const tasks = computed(() => [
       </div>
       <SAlert v-if="panel && marketError" color="destructive" :description="marketError" />
       <SSpinner v-else-if="panel && !market" />
-      <p v-else-if="panel && !models.length">尚无可用对话模型。请先到 <RouterLink class="text-primary" to="/admin/my/models">模型广场</RouterLink> 确认组织可用范围。</p>
+      <p v-else-if="panel && panel!=='playground' && !models.length">尚无可用对话模型。请先到 <RouterLink class="text-primary" to="/admin/my/models">模型广场</RouterLink> 确认组织可用范围。</p>
       <TrialKey v-if="draft" v-show="panel === 'trial'" v-model="selected" :models="models.map(m => m.model)"
         @locked="locked = $event" @complete="open('docs')" />
-      <PlaygroundPanel v-if="panel === 'playground' && models.length" v-model="selected"
-        :models="models" :gateway="gateway" :version="market?.price_version" :initial="options" @locked="locked = $event" @success="success" @docs="docs" />
+      <MediaPlayground v-if="panel === 'playground' && market" :models="market.models" :has-chat="!!models.length"
+        :gateway="gateway" :version="market.price_version" :locked="locked" @locked="locked = $event" @success="success">
+        <PlaygroundPanel v-model="selected" :models="models" :gateway="gateway" :version="market.price_version"
+          :initial="options" @locked="locked = $event" @success="success" @docs="docs" />
+      </MediaPlayground>
       <div v-if="panel === 'docs'" class="grid min-w-0 gap-3 leading-relaxed">
         <p>请把令牌放入服务端环境变量 <code>API_KEY</code>，不要写入网页、公开仓库或日志。示例使用“你好”，仅复用所选模型、温度和输出上限。运行示例会发起真实调用。</p>
         <div v-if="models.length" class="flex flex-wrap items-end gap-3">

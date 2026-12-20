@@ -83,7 +83,12 @@ async def test_real_media_router_sandbox(kind: str, monkeypatch: pytest.MonkeyPa
     )
     usage = AsyncMock()
     done = asyncio.Event()
-    usage.publish.side_effect = lambda *_: done.set()
+
+    def acknowledged(*_: Any) -> bool:
+        done.set()
+        return True
+
+    usage.publish.side_effect = acknowledged
     hooks = GatewayHooks(
         reserver=reserve,
         publisher=usage,
@@ -142,3 +147,62 @@ async def test_real_media_router_sandbox(kind: str, monkeypatch: pytest.MonkeyPa
         assert event.hold_id == state.reserve.await_args.args[0].hold_id
     finally:
         current.reset(reset)
+
+
+@pytest.mark.parametrize("log_first", [True, False])
+async def test_redacted_image_log_does_not_release_or_charge_twice(log_first: bool) -> None:
+    publisher = AsyncMock()
+    publisher.publish.return_value = True
+    reserve = AsyncMock()
+    hooks = GatewayHooks(
+        publisher=publisher, reserver=reserve, moderation=ModerationGate(enabled=False)
+    )
+    auth = SimpleNamespace(
+        metadata={"token_id": "token-1", "gw_customer_org_id": "org-1", "kind": "customer"}
+    )
+    data = {
+        "litellm_call_id": "call-1",
+        "model": "sample",
+        "metadata": {"gw_media_units": 2, "gw_billing": {"hold_id": "hold-1", "price_version": 4}},
+    }
+    context = RequestContext(media_unit="image", alias="sample")
+    token = current.set(context)
+    kwargs = {"standard_logging_object": {"status": "success", "call_type": "aimage_generation"}}
+    response = SimpleNamespace(
+        data=[{"b64_json": "abc"}, {}], _hidden_params={"model_id": "origin"}
+    )
+    try:
+        if log_first:
+            await hooks.async_log_success_event(kwargs, {}, None, None)
+        await hooks.async_post_call_success_hook(data, auth, response)
+        await hooks.async_log_success_event(kwargs, None, None, None)
+        await hooks.async_post_call_success_hook(data, auth, response)
+        publisher.publish.assert_awaited_once()
+        reserve.release_unused.assert_not_awaited()
+        event = publisher.publish.await_args.args[0]
+        assert event.usage.input_tokens == context.media_quantity == 1
+        assert (event.model, event.channel_id, event.call_id) == ("sample", "origin", "call-1")
+        assert event.hold_id == "hold-1" and event.price_version == 4
+    finally:
+        current.reset(token)
+
+
+async def test_no_image_success_on_publish_failure() -> None:
+    from litellm.proxy._types import ProxyException
+
+    publisher = AsyncMock()
+    publisher.publish.return_value = False
+    hooks = GatewayHooks(publisher=publisher, moderation=ModerationGate(enabled=False))
+    auth = SimpleNamespace(
+        metadata={"token_id": "k", "gw_customer_org_id": "org", "kind": "customer"}
+    )
+    context = RequestContext(media_unit="image", alias="sample")
+    token = current.set(context)
+    try:
+        with pytest.raises(ProxyException) as caught:
+            await hooks.async_post_call_success_hook(
+                {"metadata": {"gw_media_units": 1}}, auth, {"data": [{"b64_json": "abc"}]}
+            )
+        assert int(caught.value.code) == 503 and context.media_quantity is None
+    finally:
+        current.reset(token)

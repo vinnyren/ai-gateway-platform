@@ -68,6 +68,7 @@ async def check_track(
 
 class SupplierPolicy(BaseModel, extra="forbid"):
     daily_micros: int | None = Field(default=None, gt=0, le=10**15)
+    quote_minutes: int = Field(default=1440, ge=1, le=10080)
     provider_scope: bool = False
     reserve: int = Field(default=10, ge=1, le=95)
     queue_limit: int = Field(default=10, ge=1, le=10**7)
@@ -590,13 +591,22 @@ def matches(sample: SupplierSample | None, cost: dict[str, Any]) -> bool:
     )
 
 
+def fresh_quote(policy: SupplierPolicy, acquired: datetime | None, now: datetime) -> bool:
+    return bool(
+        acquired
+        and acquired.tzinfo
+        and timedelta(0) <= now - acquired < timedelta(minutes=policy.quote_minutes)
+    )
+
+
 async def verify_quote(session: AsyncSession, approval_id: UUID, content: dict[str, Any]) -> None:
     from portal_api.approvals import ApprovalError
 
     row = (
         await session.execute(
             text("""
-        SELECT c.name,k.sample,k.error FROM channel_control k JOIN channel c ON c.id=k.channel_id
+        SELECT c.name,k.sample,k.error,k.policy,k.synchronized_at
+        FROM channel_control k JOIN channel c ON c.id=k.channel_id
         WHERE k.approval_id=:approval FOR UPDATE OF k
     """),
             {"approval": approval_id},
@@ -605,11 +615,14 @@ async def verify_quote(session: AsyncSession, approval_id: UUID, content: dict[s
     if row and (
         row.error
         or not row.sample
+        or not fresh_quote(
+            SupplierPolicy.model_validate(row.policy), row.synchronized_at, datetime.now(UTC)
+        )
         or not matches(
             SupplierSample.model_validate(row.sample), content["channels"][row.name]["cost"]
         )
     ):
-        raise ApprovalError(409, "上游报价已变化或采集异常，请驳回旧提案后重新同步")
+        raise ApprovalError(409, "上游报价已变化或采集异常，请驳回旧提案后重新同步并检查有效期")
 
 
 async def submit(
@@ -619,6 +632,8 @@ async def submit(
 
     current = await price_book.latest(session)
     quote = data.suggestion
+    if not fresh_quote(data.policy, data.synchronized_at, datetime.now(UTC)):
+        raise HTTPException(409, "报价超出有效期，请重新同步")
     if not quote or not current or current.version != quote["version"] or data.error:
         raise HTTPException(409, "报价已失效或价目有变化，请重新同步")
     content: dict[str, Any] = deepcopy(current.content)

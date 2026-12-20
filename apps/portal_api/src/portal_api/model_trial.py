@@ -191,7 +191,8 @@ async def run_trial(
     if local and (
         channel.personal_connection_id
         or local.model != model
-        or channel.provider.value not in ("openai_compatible", "openai")
+        or channel.model_kind.value != local.kind
+        or channel.provider.value not in ("openai_compatible", "openai", "hosted_vllm")
     ):
         local = None
     registered = approved is not None and approved == base

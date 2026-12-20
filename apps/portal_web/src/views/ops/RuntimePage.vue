@@ -216,7 +216,7 @@ const retryLabel = (j: Job) => {
     </details>
     <details class="ds-panel p-4 text-sm" v-if="scale?.drill" style="overflow-wrap:anywhere">
       <summary class="font-semibold cursor-pointer">多活与弹性伸缩 · 本机历史演练</summary>
-      <p class="mt-3">{{scale.drill.workload}} · {{formatTime(scale.drill.completed_at)}} · 单机 Kubernetes，仅验证门户副本。演练已结束，不代表当前集群状态或跨地域容灾。</p>
+      <p class="mt-3">{{scale.drill.workload}} · {{formatTime(scale.drill.completed_at)}} · 单机 Kubernetes，仅验证{{scale.drill.workload==='shuheng-inference'?'网关入口':scale.drill.workload==='shuheng-web'?'门户':'该工作负载的'}}副本。演练已结束，不代表当前集群状态或跨地域容灾。</p>
       <p>故障前、切换期与恢复后请求分别通过 {{scale.drill.requests.join(' / ')}} 次，恢复就绪耗时 {{scale.drill.restore_ms}} ms。</p>
       <p>移除 {{scale.drill.removed}} 后，由 {{scale.drill.responders[1]?.join('、')}} 响应。</p>
       <p v-for="(host,name) in scale.drill.after" :key="name">恢复节点 {{host}} · {{name}}</p>

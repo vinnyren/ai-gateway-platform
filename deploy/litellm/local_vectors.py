@@ -1,9 +1,11 @@
-"""本机中文句向量服务。只提供向量接口，不代理任何模型调用。"""
+"""本机中文句向量服务。使用本机句向量计算双塔语义重排。"""
 
 import hmac
 import json
+import math
 import os
 import subprocess
+import uuid
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -46,15 +48,51 @@ def ready() -> dict[str, int]:
 
 @app.post("/v1/embeddings")
 def embeddings(query: Query, authorization: Annotated[str, Header()] = "") -> dict[str, Any]:
-    key = os.environ["LOCAL_VECTOR_KEY"]
-    if not key or not hmac.compare_digest(authorization.encode(), f"Bearer {key}".encode()):
-        raise HTTPException(401)
+    authorize(authorization)
     vectors = encode([query.input] if isinstance(query.input, str) else query.input)
     return {
         "object": "list",
         "model": query.model,
         "data": [
             {"index": i, "object": "embedding", "embedding": v} for i, v in enumerate(vectors)
+        ],
+    }
+
+
+def authorize(authorization: str) -> None:
+    key = os.environ["LOCAL_VECTOR_KEY"]
+    if not key or not hmac.compare_digest(authorization.encode(), f"Bearer {key}".encode()):
+        raise HTTPException(401)
+
+
+class Ranking(BaseModel):
+    model: Literal["zh-cosine"]
+    query: Text
+    documents: list[Text] = Field(min_length=1, max_length=15)
+    top_n: int | None = Field(default=None, ge=1)
+
+
+def similarity(a: list[float], b: list[float]) -> float:
+    divisor = math.hypot(*a) * math.hypot(*b)
+    if not divisor or not math.isfinite(divisor):
+        raise HTTPException(422, "文本无法生成有效向量")
+    return min(1.0, max(-1.0, math.fsum(x * y for x, y in zip(a, b, strict=True)) / divisor))
+
+
+@app.post("/v1/rerank")
+def rerank(request: Ranking, authorization: Annotated[str, Header()] = "") -> dict[str, Any]:
+    authorize(authorization)
+    question, *documents = encode([request.query, *request.documents])
+    ranked = sorted(
+        ((i, similarity(question, doc)) for i, doc in enumerate(documents)),
+        key=lambda item: -item[1],
+    )
+    return {
+        "id": str(uuid.uuid4()),
+        "model": request.model,
+        "results": [
+            {"index": i, "relevance_score": score, "document": {"text": request.documents[i]}}
+            for i, score in ranked[: request.top_n]
         ],
     }
 

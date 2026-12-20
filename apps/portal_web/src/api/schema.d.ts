@@ -551,6 +551,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/content-archive/custody": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Custody
+         * @description 只返回托管方式及匿名统计，不显示密钥标识、存储地址或用户。
+         */
+        get: operations["custody_api_v1_content_archive_custody_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/customer-management": {
         parameters: {
             query?: never;
@@ -7620,6 +7640,23 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /** Custody */
+        Custody: {
+            /** Configured */
+            configured: boolean;
+            /** Destroyed */
+            destroyed: number;
+            /** External Keys */
+            external_keys: number;
+            /** Local Keys */
+            local_keys: number;
+            /** Protected Transport */
+            protected_transport: boolean;
+            /** Purged */
+            purged: number;
+            /** Transit */
+            transit: boolean;
+        };
         /** CustomerBudget */
         CustomerBudget: {
             /** Allowed Models */
@@ -9090,6 +9127,20 @@ export interface components {
              */
             tier: "trial" | "standard" | "strategic" | "risk";
         };
+        /** GatewayHandover */
+        GatewayHandover: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Primary */
+            primary: number;
+            /** Repeated */
+            repeated: number;
+            /** Secondary */
+            secondary: number;
+        };
         /** GatewayIndex */
         GatewayIndex: {
             /** Items */
@@ -9468,8 +9519,27 @@ export interface components {
             base_url: string;
             /** Digest */
             digest: string;
+            /**
+             * Kind
+             * @default small_chat
+             * @enum {string}
+             */
+            kind: "small_chat" | "large_chat" | "transcription" | "rerank" | "image_generation" | "embedding";
             /** Model */
             model: string;
+        };
+        /** HourlyQuote */
+        HourlyQuote: {
+            /** Charged */
+            charged: string;
+            /** Hour */
+            hour: number;
+            /** Matched Rules */
+            matched_rules: number[];
+            /** Points */
+            points: string;
+            /** Reserve */
+            reserve: string;
         };
         /** Inbox */
         Inbox: {
@@ -13931,6 +14001,7 @@ export interface components {
         Replay: {
             /** Charged */
             charged: string;
+            comparison?: components["schemas"]["TimeComparison"] | null;
             /**
              * End
              * Format: date-time
@@ -15507,6 +15578,11 @@ export interface components {
              */
             customer_org_id: string;
             /**
+             * Customer Org Name
+             * @default
+             */
+            customer_org_name: string;
+            /**
              * Due Date
              * Format: date
              */
@@ -15521,6 +15597,11 @@ export interface components {
              * Format: date
              */
             issue_date: string;
+            /**
+             * Overdue
+             * @default false
+             */
+            overdue: boolean;
             /** Paid Micros */
             paid_micros: number;
             /** Period */
@@ -15743,6 +15824,11 @@ export interface components {
              */
             queue_limit: number;
             /**
+             * Quote Minutes
+             * @default 1440
+             */
+            quote_minutes: number;
+            /**
              * Reserve
              * @default 10
              */
@@ -15935,6 +16021,19 @@ export interface components {
             from_staff: boolean;
             /** Note */
             note: string;
+        };
+        /** TimeComparison */
+        TimeComparison: {
+            /** Channel */
+            channel: string;
+            /** Hours */
+            hours: components["schemas"]["HourlyQuote"][];
+            /** Model */
+            model: string;
+            /** Sale Micros */
+            sale_micros: number;
+            /** Tokens */
+            tokens: number;
         };
         /** TokenActivityHour */
         TokenActivityHour: {
@@ -16296,6 +16395,7 @@ export interface components {
             id: number;
             /** Model */
             model: string;
+            model_kind?: components["schemas"]["ModelKind"] | null;
             /**
              * Occurred At
              * Format: date-time
@@ -16426,20 +16526,33 @@ export interface components {
             engine: "PostgreSQL 16" | "PostgreSQL 17";
             /** Entries */
             entries: number;
+            gateway?: components["schemas"]["GatewayHandover"] | null;
             /**
              * Matched Rows
              * @default false
              */
             matched_rows: boolean;
+            /** Promotion Ms */
+            promotion_ms?: number | null;
+            /**
+             * Replayed
+             * @default false
+             */
+            replayed: boolean;
             /** Seconds */
             seconds: number;
             /**
              * Target
              * @enum {string}
              */
-            target: "ledger_checkpoint" | "logical_snapshot";
+            target: "ledger_checkpoint" | "logical_snapshot" | "physical_standby";
             /** Usage Rows */
             usage_rows?: number | null;
+            /**
+             * Writable
+             * @default false
+             */
+            writable: boolean;
         };
         /** Drill */
         portal_api__scaling__Drill: {
@@ -17657,6 +17770,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    custody_api_v1_content_archive_custody_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Custody"];
                 };
             };
         };
@@ -20318,6 +20451,7 @@ export interface operations {
             query?: {
                 token_id?: string | null;
                 observed_at?: string | null;
+                call_id?: string | null;
                 before_id?: number | null;
                 limit?: number;
             };

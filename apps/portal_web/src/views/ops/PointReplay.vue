@@ -50,6 +50,20 @@ async function run() {
         <span>舍入尾差（点）<b>{{ result.residue }}</b></span>
       </div>
       <p v-else class="mt-2">没有可比的计量记录，请检查所选版本是否包含这些模型和价格等级。</p>
+      <details v-if="result.comparison" class="mt-4 border-t pt-3">
+        <summary class="cursor-pointer font-semibold">峰谷与套餐折扣 · 逐时对照</summary>
+        <p class="my-2 text-muted-foreground">选取可比记录中试算售价最高的一笔，固定用量、渠道和价格等级，按北京时间逐小时计算。含起点，不含终点。预扣上限按相同售价估算，实际点数按整笔舍入。</p>
+        <p>{{ result.comparison.model }} · {{ result.comparison.channel }} · {{ result.comparison.tokens }} Token · {{ formatMicros(result.comparison.sale_micros) }}</p>
+        <div class="overflow-auto max-h-80 mt-2">
+          <table class="w-full text-left whitespace-nowrap tabular-nums" aria-label="逐时计价">
+            <thead class="sticky top-0 bg-muted"><tr><th>起始时间</th><th>命中规则序号</th><th>舍入前</th><th>应扣点数</th><th>预扣上限</th></tr></thead>
+            <tbody><tr v-for="h in result.comparison.hours" :key="h.hour" class="border-b">
+              <td class="py-2">{{ String(h.hour).padStart(2,'0') }}:00</td><td>{{ h.matched_rules.join('、') || '默认' }}</td>
+              <td>{{ h.points }}</td><td>{{ h.charged }}</td><td>{{ h.reserve }}</td>
+            </tr></tbody>
+          </table>
+        </div>
+      </details>
     </div>
   </section>
 </template>

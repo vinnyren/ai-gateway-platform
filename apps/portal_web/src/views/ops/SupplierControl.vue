@@ -18,7 +18,10 @@ const query=useQuery({
 const board=query.data
 const state=computed(()=>board.value?.control)
 const sample=computed(()=>state.value?.sample)
-const policy=reactive<Schemas['SupplierPolicy']>({provider_scope:false,share:100,adaptive:false,borrow:false,reserve:10,queue_limit:10})
+const policy=reactive<Schemas['SupplierPolicy']>({provider_scope:false,share:100,adaptive:false,borrow:false,reserve:10,queue_limit:10,quote_minutes:1440})
+const expiresAt=computed(()=>state.value?.synchronized_at
+  ? new Date(Date.parse(state.value.synchronized_at) + (state.value.policy?.quote_minutes ?? 1440)*60000)
+  : undefined)
 const daily=ref('')
 const local=reactive({balance:'',allowance:'',remaining:'',queued:'',concurrent:'',input:'',output:''})
 const version=ref(0)
@@ -80,6 +83,8 @@ async function change(action:Schemas['SupplierAction']['action'],note:string,upl
           description="按北京时间自然日汇总结算成本，调速仅应用于当前渠道。设置日预算后，超支或成本缺失会在同步时摘除渠道。">
           <div class="alert-fields">
             <label>日预算（元，最多六位小数，可留空）<input v-model="daily" inputmode="decimal"/></label>
+            <label>报价有效期（分钟）<input type="number" min="1" max="10080" required v-model.number="policy.quote_minutes"/></label>
+            <p class="wide help">按最近一次成功采集计时。提交和复核时均检查报价有效期，超时请先同步。采集失败时保留历史快照供核对。</p>
             <label>余量预警线（%）<input type="number" min="1" max="95" required v-model.number="policy.reserve"/></label>
             <label>排队预警数<input type="number" min="1" required v-model.number="policy.queue_limit"/></label>
             <label>基准份额（%）<input type="number" min="1" max="100" required v-model.number="policy.share"/></label>
@@ -106,6 +111,7 @@ async function change(action:Schemas['SupplierAction']['action'],note:string,upl
           description="按当前快照和当日成本更新限流，触发预案时会变更渠道投影。" />
       </div>
       <p v-if="sample?.input_micros!=null && sample.output_micros!=null">上游每百万 token 报价 · 输入 {{ formatMicros(sample.input_micros) }} · 输出 {{formatMicros(sample.output_micros)}}</p>
+      <p v-if="sample?.input_micros!=null && expiresAt">报价有效至 {{formatTime(expiresAt.toISOString())}} · 提交和审批均按服务端时间核验。调价只改变采购成本。</p>
       <div class="bar" v-if="state.suggestion">
         <span>调价建议 · 基于价目 v{{state.suggestion.version}}，仅调整此渠道的输入和输出成本。</span>
         <ActionDialog v-if="writable && can('price_book:request')" label="提交调价建议" @open="prepare"

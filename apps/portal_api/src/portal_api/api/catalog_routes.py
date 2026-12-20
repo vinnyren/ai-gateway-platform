@@ -201,13 +201,22 @@ async def usage_records(
     principal: PrincipalDep,
     token_id: uuid.UUID | None = None,
     observed_at: AwareDatetime | None = None,
+    call_id: Annotated[str | None, Query(min_length=1, max_length=200)] = None,
     before_id: Annotated[int | None, Query(gt=0)] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
-) -> list[UsageRecord]:
+) -> list[UsageRecordOut]:
     """调用明细（近 90 天），按时间倒序；before_id 翻页。成员只能看自己的令牌。"""
     await customer.load_org(session, org_id)
     roles = await require_org(request, session, principal, org_id, "customer_org", "read")
-    query = select(UsageRecord).where(UsageRecord.customer_org_id == org_id)
+    query = (
+        select(UsageRecord, Channel.model_kind)
+        .outerjoin(
+            Channel, (UsageRecord.channel_id == Channel.name) & (UsageRecord.model == Channel.model)
+        )
+        .where(UsageRecord.customer_org_id == org_id)
+    )
+    if call_id is not None:
+        query = query.where(UsageRecord.call_id == call_id)
     if not (roles & _ORG_WIDE or ORG_READ in roles):
         me = await member_of(session, principal)
         own = select(ApiToken.id).where(ApiToken.member_id == (me.id if me else None))
@@ -223,4 +232,8 @@ async def usage_records(
         )
     if before_id is not None:
         query = query.where(UsageRecord.id < before_id)
-    return list((await session.scalars(query.order_by(UsageRecord.id.desc()).limit(limit))).all())
+    page = await session.execute(query.order_by(UsageRecord.id.desc()).limit(limit))
+    return [
+        UsageRecordOut.model_validate(record).model_copy(update={"model_kind": kind})
+        for record, kind in page
+    ]

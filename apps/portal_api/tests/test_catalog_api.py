@@ -192,6 +192,10 @@ async def test_usage_records_scoped_to_member(
     assert [row["call_id"] for row in rows] == ["dan-2", "dan-1"]
     rest = await client.get(f"{base}/usage-records?before_id={rows[-1]['id']}", headers=dan)
     assert [row["call_id"] for row in rest.json()] == ["dan-0"]
+    own = await client.get(f"{base}/usage-records?call_id=dan-1", headers=dan)
+    assert [r["call_id"] for r in own.json()] == ["dan-1"]
+    other = await client.get(f"{base}/usage-records?call_id=carol-1", headers=dan)
+    assert other.json() == []
     # 按令牌筛选不能越权：成员看别人的令牌只得到空列表
     r = await client.get(f"{base}/usage-records?token_id={tokens['carol']}", headers=dan)
     assert r.json() == []

@@ -44,7 +44,7 @@ from gateway_ext import (
 from gateway_ext.attempts import AttemptWindow, retryable
 from gateway_ext.billing import BILLING_FIELD, Reserver, _reject
 from gateway_ext.content import MAX_BYTES, build_content_record, mark_retention
-from gateway_ext.http_contract import current
+from gateway_ext.http_contract import RequestContext, current
 from gateway_ext.key_grants import check_grant
 from gateway_ext.moderation import CONTENT_FILTER, ModerationGate, channel_of
 from gateway_ext.publisher import ContentPublisher, UsagePublisher
@@ -132,11 +132,22 @@ class GatewayHooks(CustomLogger):
             isinstance(payload, dict) and payload.get("call_type") == managed_pass.CALL_TYPE
         ):
             return  # 认证透传只在 ASGI 请求终态结算。
-        event = build_usage_event(kwargs, response)
-        if event is not None:
-            await self.publisher.publish(event)
-        else:
-            await self.reserver.release_unused(kwargs)
+        # 图像回调可能只保留脱敏占位符，且与响应钩子的执行顺序不固定。
+        # 最终成功的图像只在审核后的响应钩子发布，日志回调仍负责内容策略。
+        image_success = (
+            ctx
+            and ctx.media_unit == "image"
+            and (
+                response is not None
+                or (isinstance(payload, dict) and payload.get("status") == "success")
+            )
+        )
+        if not image_success:
+            event = build_usage_event(kwargs, response)
+            if event is not None:
+                await self.publisher.publish(event)
+            else:
+                await self.reserver.release_unused(kwargs)
         record = build_content_record(kwargs)
         if record is not None:
             await self.content_publisher.publish(record)
@@ -480,6 +491,40 @@ class GatewayHooks(CustomLogger):
             await self.async_post_call_success_hook(data, user_api_key_dict, response)
         return None
 
+    async def _settle_images(
+        self,
+        ctx: RequestContext,
+        data: dict[str, Any],
+        auth: Any,
+        response: Any,
+    ) -> None:
+        if (
+            ctx.media_quantity is not None
+            or token_principal(getattr(auth, "metadata", None) or {}) is None
+        ):
+            return
+        trace = self.trace.get()
+        channel = channel_of(response) or (trace.last.channel if trace and trace.last else "")
+        end = datetime.now(UTC).timestamp()
+        call = data.get("litellm_call_id") or ctx.request_id
+        fields = {
+            "litellm_call_id": call,
+            "litellm_params": {"metadata": data.get("metadata") or {}},
+            "standard_logging_object": {
+                "id": call,
+                "status": "success",
+                "call_type": "image_generation",
+                "model_group": ctx.alias,
+                "model_id": channel,
+                "startTime": end - (asyncio.get_running_loop().time() - ctx.started),
+                "endTime": end,
+                "metadata": {"user_api_key_auth_metadata": auth.metadata},
+            },
+        }
+        event = build_usage_event(fields, response)
+        if event is None or not await self.publisher.publish(event):
+            raise _reject(503, "metering_unavailable", "无法确认图像用量，请核查调用记录")
+
     async def async_post_call_success_hook(
         self, data: dict[str, Any], user_api_key_dict: Any, response: Any
     ) -> Any:
@@ -508,6 +553,8 @@ class GatewayHooks(CustomLogger):
             else:
                 await self.moderation.check_output(user_api_key_dict, data, response)
             if ctx and ctx.media_unit and quantity:
+                if ctx.media_unit == "image":
+                    await self._settle_images(ctx, data, user_api_key_dict, response)
                 ctx.media_quantity = quantity
         except (Exception, asyncio.CancelledError) as exc:
             if ctx and ctx.google_model and isinstance(exc, ProxyException):

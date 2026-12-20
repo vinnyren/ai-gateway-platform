@@ -784,6 +784,7 @@ class MarketplaceOut(BaseModel):
 
 
 class UsageRecordOut(_Out):
+    model_kind: ModelKind | None = None
     id: int
     call_id: str
     token_id: str

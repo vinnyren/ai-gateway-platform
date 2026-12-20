@@ -116,6 +116,7 @@ def check_runs(scenarios: dict[str, Any]) -> None:
     }
     # 该快照早于以下接口。它们的当轮点击与响应见 shuheng-real-36-api.md。
     subsequent = {
+        "GET /api/v1/content-archive/custody",
         "GET /api/v1/customer-orgs/{org_id}/statements/current/export",
         "PUT /api/v1/model-releases/bindings/{channel_id}/contract",
         "POST /api/v1/governance/months/{month}/fee-preview",

@@ -59,6 +59,8 @@ def matrices() -> None:
         for verb in spec
         if verb in methods
     }
+    # The preceding 36-item report predates the standalone archive custody endpoint.
+    want.remove("GET /api/v1/content-archive/custody")
     assert set(re.findall(r"^\| `([A-Z]+ /[^`]+)` \|", api, re.M)) == want
     assert f"共 {len(want)} 个操作有成功响应" in api
     assert f"共 {sum(map(len, runs.values()))} 条 Playwright 跟踪记录" in api

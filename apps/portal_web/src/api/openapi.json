@@ -5491,6 +5491,49 @@
         "title": "CreditSetIn",
         "type": "object"
       },
+      "Custody": {
+        "properties": {
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "destroyed": {
+            "title": "Destroyed",
+            "type": "integer"
+          },
+          "external_keys": {
+            "title": "External Keys",
+            "type": "integer"
+          },
+          "local_keys": {
+            "title": "Local Keys",
+            "type": "integer"
+          },
+          "protected_transport": {
+            "title": "Protected Transport",
+            "type": "boolean"
+          },
+          "purged": {
+            "title": "Purged",
+            "type": "integer"
+          },
+          "transit": {
+            "title": "Transit",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "configured",
+          "transit",
+          "protected_transport",
+          "external_keys",
+          "local_keys",
+          "destroyed",
+          "purged"
+        ],
+        "title": "Custody",
+        "type": "object"
+      },
       "CustomerBudget": {
         "properties": {
           "allowed_models": {
@@ -9632,6 +9675,42 @@
         "title": "FollowUp",
         "type": "object"
       },
+      "GatewayHandover": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "primary": {
+            "maximum": 599.0,
+            "minimum": 100.0,
+            "title": "Primary",
+            "type": "integer"
+          },
+          "repeated": {
+            "maximum": 599.0,
+            "minimum": 100.0,
+            "title": "Repeated",
+            "type": "integer"
+          },
+          "secondary": {
+            "maximum": 599.0,
+            "minimum": 100.0,
+            "title": "Secondary",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "at",
+          "primary",
+          "secondary",
+          "repeated"
+        ],
+        "title": "GatewayHandover",
+        "type": "object"
+      },
       "GatewayIndex": {
         "properties": {
           "items": {
@@ -10627,6 +10706,19 @@
             "title": "Digest",
             "type": "string"
           },
+          "kind": {
+            "default": "small_chat",
+            "enum": [
+              "small_chat",
+              "large_chat",
+              "transcription",
+              "rerank",
+              "image_generation",
+              "embedding"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
           "model": {
             "title": "Model",
             "type": "string"
@@ -10638,6 +10730,42 @@
           "digest"
         ],
         "title": "HostedArtifact",
+        "type": "object"
+      },
+      "HourlyQuote": {
+        "properties": {
+          "charged": {
+            "title": "Charged",
+            "type": "string"
+          },
+          "hour": {
+            "title": "Hour",
+            "type": "integer"
+          },
+          "matched_rules": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Matched Rules",
+            "type": "array"
+          },
+          "points": {
+            "title": "Points",
+            "type": "string"
+          },
+          "reserve": {
+            "title": "Reserve",
+            "type": "string"
+          }
+        },
+        "required": [
+          "hour",
+          "points",
+          "charged",
+          "reserve",
+          "matched_rules"
+        ],
+        "title": "HourlyQuote",
         "type": "object"
       },
       "Inbox": {
@@ -22606,6 +22734,16 @@
             "title": "Charged",
             "type": "string"
           },
+          "comparison": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TimeComparison"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "end": {
             "format": "date-time",
             "title": "End",
@@ -27110,6 +27248,11 @@
             "title": "Customer Org Id",
             "type": "string"
           },
+          "customer_org_name": {
+            "default": "",
+            "title": "Customer Org Name",
+            "type": "string"
+          },
           "due_date": {
             "format": "date",
             "title": "Due Date",
@@ -27124,6 +27267,11 @@
             "format": "date",
             "title": "Issue Date",
             "type": "string"
+          },
+          "overdue": {
+            "default": false,
+            "title": "Overdue",
+            "type": "boolean"
           },
           "paid_micros": {
             "title": "Paid Micros",
@@ -27692,6 +27840,13 @@
             "maximum": 10000000.0,
             "minimum": 1.0,
             "title": "Queue Limit",
+            "type": "integer"
+          },
+          "quote_minutes": {
+            "default": 1440,
+            "maximum": 10080.0,
+            "minimum": 1.0,
+            "title": "Quote Minutes",
             "type": "integer"
           },
           "reserve": {
@@ -28357,6 +28512,42 @@
           "created_at"
         ],
         "title": "TicketMessage",
+        "type": "object"
+      },
+      "TimeComparison": {
+        "properties": {
+          "channel": {
+            "title": "Channel",
+            "type": "string"
+          },
+          "hours": {
+            "items": {
+              "$ref": "#/components/schemas/HourlyQuote"
+            },
+            "title": "Hours",
+            "type": "array"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "sale_micros": {
+            "title": "Sale Micros",
+            "type": "integer"
+          },
+          "tokens": {
+            "title": "Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "model",
+          "channel",
+          "tokens",
+          "sale_micros",
+          "hours"
+        ],
+        "title": "TimeComparison",
         "type": "object"
       },
       "TokenActivityHour": {
@@ -29327,6 +29518,16 @@
             "title": "Model",
             "type": "string"
           },
+          "model_kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ModelKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "occurred_at": {
             "format": "date-time",
             "title": "Occurred At",
@@ -29665,9 +29866,36 @@
             "title": "Entries",
             "type": "integer"
           },
+          "gateway": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GatewayHandover"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "matched_rows": {
             "default": false,
             "title": "Matched Rows",
+            "type": "boolean"
+          },
+          "promotion_ms": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Promotion Ms"
+          },
+          "replayed": {
+            "default": false,
+            "title": "Replayed",
             "type": "boolean"
           },
           "seconds": {
@@ -29678,7 +29906,8 @@
           "target": {
             "enum": [
               "ledger_checkpoint",
-              "logical_snapshot"
+              "logical_snapshot",
+              "physical_standby"
             ],
             "title": "Target",
             "type": "string"
@@ -29694,6 +29923,11 @@
               }
             ],
             "title": "Usage Rows"
+          },
+          "writable": {
+            "default": false,
+            "title": "Writable",
+            "type": "boolean"
           }
         },
         "required": [
@@ -31450,6 +31684,25 @@
           }
         },
         "summary": "Read Content"
+      }
+    },
+    "/api/v1/content-archive/custody": {
+      "get": {
+        "description": "只返回托管方式及匿名统计，不显示密钥标识、存储地址或用户。",
+        "operationId": "custody_api_v1_content_archive_custody_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Custody"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Custody"
       }
     },
     "/api/v1/customer-management": {
@@ -35694,6 +35947,24 @@
                 }
               ],
               "title": "Observed At"
+            }
+          },
+          {
+            "in": "query",
+            "name": "call_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Call Id"
             }
           },
           {

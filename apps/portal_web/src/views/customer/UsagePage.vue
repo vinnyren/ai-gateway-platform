@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/vue-query'
 
 import { api, errorText, send, unwrap } from '../../api/client'
@@ -52,15 +52,18 @@ const appeal = useMutation({
   onSuccess: () => events.refetch()
 })
 
+const call = computed(() => typeof route.query.call === 'string' ? route.query.call.slice(0,200) : '')
 const records = useInfiniteQuery({
-  queryKey: ['usage', orgId,keyId,at],
+  queryKey: ['usage', orgId,keyId,at,call],
+  refetchInterval: (query: { state: { error: unknown; dataUpdateCount: number; data?: {pages: unknown[]} } }) => call.value && !query.state.error && query.state.dataUpdateCount < 16 &&
+    Array.isArray(query.state.data?.pages[0]) && !query.state.data.pages[0].length ? 1000 : false,
   initialPageParam: undefined as number | undefined,
   queryFn: ({ pageParam }) =>
     unwrap(
       api.GET('/api/v1/customer-orgs/{org_id}/usage-records', {
         params: {
           path: { org_id: orgId.value as string },
-          query: { limit: PAGE, token_id:keyId.value || undefined, observed_at:at.value, ...(pageParam ? { before_id: pageParam } : {}) }
+          query: { limit: PAGE, call_id:call.value || undefined, token_id:keyId.value || undefined, observed_at:at.value, ...(pageParam ? { before_id: pageParam } : {}) }
         }
       })
     ),
@@ -73,15 +76,17 @@ const rows = computed(() => records.data.value?.pages.flat() ?? [])
 const columns = [
   { accessorKey: 'occurred_at', header: '时间' },
   { accessorKey: 'model', header: '模型' },
-  { accessorKey: 'usage', header: '用量（输入 / 输出 token）' },
+  { accessorKey: 'usage', header: '用量（次、张、秒或输入 / 输出 token）' },
   { accessorKey: 'bill_micros', header: '费用' },
   { accessorKey: 'succeeded', header: '结果' }
 ]
-
 function tokens(row: Row): string {
   const u = row.usage
   const input = (u.input_tokens ?? 0) + (u.cache_read_tokens ?? 0) + (u.cache_write_tokens ?? 0)
+  if (row.model_kind==='image_generation') return input.toLocaleString('zh-CN') + ' 张'
+  if (row.model_kind==='transcription') return input.toLocaleString('zh-CN') + ' 秒'
   const output = (u.output_tokens ?? 0) + (u.reasoning_tokens ?? 0)
+  if (row.model_kind==='rerank' && !input && !output) return row.succeeded ? '1 次' : '—'
   return `${input.toLocaleString('zh-CN')} / ${output.toLocaleString('zh-CN')}`
 }
 
@@ -105,6 +110,11 @@ function outcome(row: Row): string {
     <div>
       <h1 class="text-xl font-semibold">调用明细</h1>
       <p class="text-sm text-muted-foreground">近 90 天，按时间倒序。时间为北京时间。</p>
+    </div>
+    <div v-if="call" class="rounded-lg border bg-card p-3 text-sm break-all">
+      调用编号 {{call}}
+      <RouterLink class="ml-2 text-primary" to="/admin/my/usage">查看全部调用</RouterLink>
+      <p v-if="!rows.length && !records.isError.value" class="mt-1 text-muted-foreground">暂无可见记录。刚提交的调用会自动查询约 15 秒，结算延迟时请稍后刷新。</p>
     </div>
     <div class="flex flex-wrap items-center gap-3">
       <label class="text-sm">按令牌筛选
