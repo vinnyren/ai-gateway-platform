@@ -64,4 +64,7 @@ class WorkerSettings(BaseSettings):
     s3_secret_key: SecretStr = SecretStr("")
     # 主密钥：id:base64(32 字节)[,id:base64...]，第一把用于新密钥，其余只解旧密钥
     content_kek: SecretStr = SecretStr("")
+    content_transit_url: str = ""
+    content_transit_token_file: str = ""
+    content_transit_ca: str = ""
     content_batch_size: int = 50

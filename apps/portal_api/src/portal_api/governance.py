@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from gw_contracts.clickhouse import ClickHouse, ClickHouseError
 from gw_domain.money import MICRO_PER_YUAN
-from portal_api import audit
+from portal_api import audit, billing_clock
 from portal_api.cost_report import yuan
 from portal_api.invoice import (
     DEMO,
@@ -374,7 +374,7 @@ async def monthly(
         timezone,
         rows,
         computed,
-        end <= datetime.now(ZoneInfo(timezone)).date(),
+        end <= billing_clock.now().astimezone(ZoneInfo(timezone)).date(),
         event,
         policy,
     )

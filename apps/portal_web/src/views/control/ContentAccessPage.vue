@@ -18,6 +18,12 @@ type Purpose = Schemas['AccessPurpose']
 const PURPOSES: Record<Purpose, string> = { regulator: '监管调取', moderation_review: '内容安全复核', owner_request: '部门负责人申请' }
 
 const { can, me } = useStaff()
+const custody = useQuery({
+  queryKey: ['content-archive','custody'],
+  enabled: computed(() => can('content:request_access')),
+  queryFn: () => unwrap(api.GET('/api/v1/content-archive/custody')),
+})
+const archive = computed(() => custody.data.value)
 const departments = useQuery({ queryKey: ['departments'], queryFn: () => unwrap(api.GET('/api/v1/departments')) })
 const deptItems = computed(() =>
   flattenTree(departments.data.value ?? [])
@@ -65,6 +71,15 @@ const columns = [
 
 <template>
   <section class="flex flex-col gap-4">
+    <details v-if="can('content:request_access')" class="ds-panel p-4 text-sm">
+      <summary class="font-semibold cursor-pointer">归档密钥托管与销毁</summary>
+      <p v-if="custody.isError.value" role="alert">暂时无法核对托管状态。</p>
+      <template v-else-if="archive">
+        <p class="mt-3">新密钥托管 · {{ !archive.configured ? '未接入' : archive.transit ? 'Vault Transit' : '本机主密钥' }} · {{ archive.protected_transport ? '服务地址启用 HTTPS' : '未全程使用 HTTPS' }}</p>
+        <p>有效日密钥 · 独立托管 {{archive.external_keys}} · 本机 {{archive.local_keys}} · 已销毁 {{archive.destroyed}} · 已清理对象组 {{archive.purged}}</p>
+        <p class="text-muted-foreground">按主体和 UTC 日计数。托管方式只表示配置，归档成功以有效密钥与调用记录为准。冻结中的内容不参与过期清理。</p>
+      </template>
+    </details>
     <div class="flex items-start justify-between gap-4">
       <div>
         <h1 class="text-xl font-semibold">内容调阅</h1>

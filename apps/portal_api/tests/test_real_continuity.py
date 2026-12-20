@@ -90,3 +90,40 @@ def test_report_checks_more_than_counts(tmp_path: Path, wrong: dict[str, object]
     assert restore_report.read(str(file)).status == "通过"
     file.write_text(json.dumps({**evidence, **wrong}))
     assert restore_report.read(str(file)).status == "未通过"
+
+
+@pytest.mark.parametrize("missing", ["replayed", "promotion_ms", "writable"])
+def test_physical_requires_replay_and_write(missing: str) -> None:
+    data = dict(
+        at=datetime.now(UTC),
+        target="physical_standby",
+        engine="PostgreSQL 16",
+        seconds=2,
+        backup_verified=True,
+        before=3,
+        after=3,
+        entries=6,
+        difference=0,
+        usage_rows=3,
+        accounts_consistent=True,
+        matched_rows=True,
+        replayed=True,
+        promotion_ms=720,
+        writable=True,
+    )
+    assert restore_report.Drill.model_validate(data).verified()
+    data.pop(missing)
+    assert not restore_report.Drill.model_validate(data).verified()
+
+
+def test_calendar_is_task_local_and_only_applies_to_billing() -> None:
+    from portal_api import billing_clock, credit
+
+    mark = datetime(2100, 1, 31, 16, tzinfo=UTC)
+    saved = billing_clock.as_of.set(mark)
+    try:
+        assert credit.today_bj().isoformat() == "2100-02-01"
+        assert datetime.now(UTC).year != 2100
+    finally:
+        billing_clock.as_of.reset(saved)
+    assert billing_clock.as_of.get() is None

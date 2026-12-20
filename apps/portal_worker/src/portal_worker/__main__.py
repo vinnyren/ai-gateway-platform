@@ -30,7 +30,7 @@ from gw_contracts import job_runs
 from gw_contracts import metrics as metrics_port
 from gw_contracts.clickhouse import ClickHouse
 from gw_contracts.clickhouse_migrate import migrate
-from gw_contracts.content_archive import ContentKeyStore, KeyRing, ObjectStore
+from gw_contracts.content_archive import ContentKeyStore, ObjectStore
 from gw_contracts.litellm_admin import LiteLLMAdmin
 from gw_contracts.valkey import connect
 from portal_worker import audit_mirror, billing_sync, metrics, moderation_sink, price_sync
@@ -93,7 +93,13 @@ async def run(settings: WorkerSettings, stop: asyncio.Event | None = None) -> No
         ]
         if settings.content_archive:
             # 主密钥缺失时启动即失败，不能静默地不留存
-            keyring = KeyRing.parse(settings.content_kek.get_secret_value())
+            keys = ContentKeyStore.configured(
+                engine,
+                settings.content_kek.get_secret_value(),
+                settings.content_transit_url,
+                settings.content_transit_token_file,
+                settings.content_transit_ca,
+            )
             objects = ObjectStore.create(
                 settings.s3_endpoint,
                 settings.s3_bucket,
@@ -105,7 +111,7 @@ async def run(settings: WorkerSettings, stop: asyncio.Event | None = None) -> No
             sinks.append(
                 ContentSink(
                     valkey,
-                    ContentKeyStore(engine, keyring),
+                    keys,
                     objects,
                     batch_size=settings.content_batch_size,
                     **common,

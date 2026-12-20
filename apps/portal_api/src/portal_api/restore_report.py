@@ -7,6 +7,14 @@ from typing import Literal
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 
+class GatewayHandover(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    at: AwareDatetime
+    primary: int = Field(ge=100, le=599)
+    secondary: int = Field(ge=100, le=599)
+    repeated: int = Field(ge=100, le=599)
+
+
 class Drill(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     at: AwareDatetime
@@ -17,10 +25,15 @@ class Drill(BaseModel):
     after: int
     entries: int
     difference: int
-    target: Literal["ledger_checkpoint", "logical_snapshot"]
+    target: Literal["ledger_checkpoint", "logical_snapshot", "physical_standby"]
     usage_rows: int | None = Field(default=None, ge=0)
     matched_rows: bool = False
     accounts_consistent: bool = False
+
+    gateway: GatewayHandover | None = None
+    replayed: bool = False
+    promotion_ms: int | None = Field(default=None, gt=0)
+    writable: bool = False
 
     def verified(self) -> bool:
         if not self.backup_verified or self.difference != 0:
@@ -31,6 +44,10 @@ class Drill(BaseModel):
                 1,
                 2,
             )
+        if self.target == "physical_standby" and not (
+            self.replayed and self.promotion_ms and self.writable
+        ):
+            return False
         return bool(
             self.before == self.after
             and self.before > 0
@@ -54,7 +71,7 @@ def read(path: str, now: datetime | None = None) -> Readiness:
     try:
         with Path(path).open("rb") as src:
             data = Drill.model_validate_json(src.read(8193))
-        if data.at > now:
+        if data.at > now or (data.gateway and data.gateway.at > now):
             raise ValueError
     except (ValueError, OSError):
         return Readiness(status="报告缺失或格式异常")

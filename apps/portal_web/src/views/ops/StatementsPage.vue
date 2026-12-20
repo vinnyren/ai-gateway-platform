@@ -26,7 +26,7 @@ const grace = useQuery({
 
 const status = ref('issued')
 const rows = computed(() => (statements.data.value ?? []).filter(s => status.value === 'all' || s.status === status.value))
-const overdue = (s: Statement) => s.status === 'issued' && new Date(s.due_date) < new Date()
+const overdue = (s: Statement) => s.overdue
 
 const received = ref('')
 const reference = ref('')
@@ -61,7 +61,7 @@ async function exportStatement(s: Statement) {
 const columns = [
   { accessorKey: 'customer_org_id', header: '客户组织' },
   { accessorKey: 'period', header: '账期' },
-  { accessorKey: 'total_micros', header: '应付' },
+  { accessorKey: 'amount_due_micros', header: '应付' },
   { accessorKey: 'paid_micros', header: '已付' },
   { accessorKey: 'due_date', header: '到期日' },
   { accessorKey: 'status', header: '状态' },
@@ -99,8 +99,8 @@ const columns = [
     <SAlert v-if="statements.isError.value" color="destructive" :description="errorText(statements.error.value)" />
     <SAlert v-if="exportError" color="destructive" :description="exportError" />
     <STable :columns="columns" :data="rows" :row-key="(row: Statement) => row.id" :multiple="false">
-      <template #customer_org_id="{ value }"><code class="text-xs">{{ value }}</code></template>
-      <template #total_micros="{ value }">{{ formatMicros(Number(value)) }}</template>
+      <template #customer_org_id="{ value, row }"><p>{{ row.customer_org_name }}</p><code class="text-xs">{{ value }}</code></template>
+      <template #amount_due_micros="{ row }">{{ formatMicros(row.amount_due_micros) }}<div v-if="row.total_micros > row.amount_due_micros" class="text-xs text-muted-foreground">结转 {{formatMicros(row.total_micros - row.amount_due_micros)}}</div></template>
       <template #paid_micros="{ value }">{{ formatMicros(Number(value)) }}</template>
       <template #due_date="{ row }">
         {{ row.due_date }}
@@ -120,9 +120,9 @@ const columns = [
               v-if="can('statement:settle_request')"
               label="申请核销"
               variant="ghost"
-              :ready="receivedMicros != null && reference.trim() !== ''"
+              :ready="receivedMicros != null && receivedMicros <= row.amount_due_micros - row.paid_micros && reference.trim() !== ''"
               :action="(r: string) => settle(row, r)"
-              @open="received = toYuanInput(row.amount_due_micros); reference = ''"
+              @open="received = toYuanInput(row.amount_due_micros - row.paid_micros); reference = ''"
             >
               <label class="flex flex-col gap-1 text-sm">本次收款（元）<SInput v-model="received" /></label>
               <label class="flex flex-col gap-1 text-sm">银行流水号<SInput v-model="reference" :maxlength="100" /></label>

@@ -80,7 +80,16 @@ from gw_contracts.content_archive import ObjectStore
 from gw_contracts.litellm_admin import LiteLLMAdmin
 from gw_domain.plans import BILLING_TZ
 from gw_domain.statements import Period, last_closed_period
-from portal_api import alerts, channels, closing, notifications, point_maintenance, run_center, sms
+from portal_api import (
+    alerts,
+    billing_clock,
+    channels,
+    closing,
+    notifications,
+    point_maintenance,
+    run_center,
+    sms,
+)
 from portal_api import experiment_guard as guard
 from portal_api.approvals import reapply_approved
 from portal_api.audit_anchor import anchor_store, anchor_tail
@@ -381,7 +390,7 @@ async def reconcile_payments(settings: Settings, day: date | None) -> int:
 async def issue_statements_task(settings: Settings, period: Period | None) -> int:
     engine = make_engine(settings.database_url)
     scheduled = period is None
-    period = period or last_closed_period(datetime.now(UTC))
+    period = period or last_closed_period(billing_clock.now())
     try:
         run = await issue_statements(make_sessionmaker(engine), period, scheduled=scheduled)
     finally:

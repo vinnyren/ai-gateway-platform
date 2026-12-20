@@ -13,7 +13,7 @@ from openpyxl import Workbook
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from gw_domain.statements import Period
+from gw_domain.statements import Period, is_overdue
 from portal_api import approvals
 from portal_api.api.deps import ActorDep, PrincipalDep, SessionDep, require, require_org
 from portal_api.api.schemas import (
@@ -92,13 +92,27 @@ async def request_credit(
     )
 
 
+def _statements(rows: list[tuple[MonthlyStatement, str]], grace: int) -> list[StatementOut]:
+    today = today_bj()
+    return [
+        StatementOut.model_validate(bill).model_copy(
+            update={
+                "customer_org_name": name,
+                "overdue": bill.status == "issued"
+                and is_overdue(bill.due_date, today, grace, bill.waived_until),
+            }
+        )
+        for bill, name in rows
+    ]
+
+
 @router.get("/customer-orgs/{org_id}/statements", response_model=list[StatementOut])
 async def list_org_statements(
     org_id: uuid.UUID, request: Request, session: SessionDep, principal: PrincipalDep
-) -> list[MonthlyStatement]:
-    await load_org(session, org_id)
+) -> list[StatementOut]:
+    org = await load_org(session, org_id)
     await require_org(request, session, principal, org_id, "statement", "read")
-    return list(
+    bills = list(
         await session.scalars(
             select(MonthlyStatement)
             .where(MonthlyStatement.customer_org_id == org_id)
@@ -106,20 +120,25 @@ async def list_org_statements(
         )
     )
 
+    return _statements([(b, org.name) for b in bills], await grace_days(session))
+
 
 @router.get("/statements", response_model=list[StatementOut])
 async def list_statements(
     request: Request, session: SessionDep, principal: PrincipalDep
-) -> list[MonthlyStatement]:
+) -> list[StatementOut]:
     await require(request, session, principal, None, "statement", "read")
-    query = select(MonthlyStatement).order_by(
-        MonthlyStatement.period.desc(), MonthlyStatement.due_date
+    query = (
+        select(MonthlyStatement, CustomerOrg.name)
+        .join(CustomerOrg, CustomerOrg.id == MonthlyStatement.customer_org_id)
+        .order_by(MonthlyStatement.period.desc(), MonthlyStatement.due_date)
     )
     for name in ("status", "period"):
         wanted = request.query_params.get(name)
         if wanted:
             query = query.where(getattr(MonthlyStatement, name) == wanted)
-    return list(await session.scalars(query.limit(1000)))
+    rows = await session.execute(query.limit(1000))
+    return _statements([(bill, name) for bill, name in rows], await grace_days(session))
 
 
 @router.get("/statements/{statement_id}/export")

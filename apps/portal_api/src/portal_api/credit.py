@@ -14,7 +14,7 @@
 import logging
 import uuid
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from fastapi import HTTPException, status
@@ -34,7 +34,15 @@ from gw_domain.statements import (
     due_date,
     is_overdue,
 )
-from portal_api import audit, bank_reference, closing, notifications, platform_settings, sms
+from portal_api import (
+    audit,
+    bank_reference,
+    billing_clock,
+    closing,
+    notifications,
+    platform_settings,
+    sms,
+)
 from portal_api.approvals import ApprovalError, ApprovalKind, register
 from portal_api.ledger import post
 from portal_api.models import (
@@ -59,7 +67,7 @@ MAX_CREDIT_MICROS = 10**15  # 10 亿元
 
 
 def today_bj(now: datetime | None = None) -> date:
-    return (now or datetime.now(UTC)).astimezone(BILLING_TZ).date()
+    return (now or billing_clock.now()).astimezone(BILLING_TZ).date()
 
 
 def credit_state(org: CustomerOrg) -> dict[str, Any]:
@@ -249,7 +257,7 @@ async def issue_statements(
     *,
     scheduled: bool = False,
 ) -> StatementRun:
-    now = now or datetime.now(UTC)
+    now = now or billing_clock.now()
     if period.end > now:
         raise ValueError(f"period {period} has not ended yet")
     run = StatementRun(str(period))
@@ -350,7 +358,7 @@ async def _issue_one(session: AsyncSession, org_id: uuid.UUID, period: Period) -
         issue_date=period.issue_date,
         due_date=due_date(period.issue_date, org.payment_terms_days),
         status=(StatementStatus.SETTLED if settled else StatementStatus.ISSUED).value,
-        settled_at=datetime.now(UTC) if settled else None,
+        settled_at=billing_clock.now() if settled else None,
         # 明细只留 90 天（方案 11.3），汇总随账单存下，之后导出不再依赖明细
         usage_summary=await usage_by_model(session, org_id, period.start, period.end),
     )
@@ -513,7 +521,7 @@ async def _settle(
     statement.paid_micros += payload.received_micros
     if statement.paid_micros == statement.amount_due_micros:
         statement.status = StatementStatus.SETTLED.value
-        statement.settled_at = datetime.now(UTC)
+        statement.settled_at = billing_clock.now()
     await session.flush()
     await restore_if_clear(
         session,

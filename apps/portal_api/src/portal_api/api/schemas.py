@@ -557,6 +557,8 @@ class CreditSetIn(ReasonIn):
 
 
 class StatementOut(_Out):
+    customer_org_name: str = ""
+    overdue: bool = False
     id: uuid.UUID
     customer_org_id: uuid.UUID
     period: str

@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from gw_contracts import job_runs
 from gw_contracts.litellm_admin import LiteLLMAdmin
 from gw_domain.plans import BILLING_TZ
-from portal_api import channels, maintenance, probe_schedule, supply_guard
+from portal_api import billing_clock, channels, maintenance, probe_schedule, supply_guard
 from portal_api.api.key_policy_routes import reconcile_grants
 from portal_api.db import make_engine, make_sessionmaker
 from portal_api.lens_worker import tick
@@ -27,6 +27,7 @@ SCHEDULE = {
     "retry-checks": (8, "处理已批准的只读复核"),
     "reconcile-ledger": (900, "核对账本和补点策略"),
     "reconcile-payments": (86400, "独立测试账对账"),
+    "overdue-guard": (3600, "按账单到期日、宽限和豁免期限检查停用与恢复"),
     "issue-statements": (21600, "上一自然月，失败后 5 分钟重试"),
     "poll-payments": (120, "仅沙箱查单及执行已批准的沙箱退款"),
     "notify-alerts": (300, "站内提醒与已订阅报表，不外发"),
@@ -76,7 +77,8 @@ async def hosted_health(engine: AsyncEngine, settings: Settings) -> int:
 
 
 async def due(engine: AsyncEngine, settings: Settings, task: str, interval: timedelta) -> None:
-    now = datetime.now(UTC)
+    financial = task in {"issue-statements", "overdue-guard"}
+    now = billing_clock.now() if financial else datetime.now(UTC)
     async with engine.connect() as conn:
         previous = (
             await conn.execute(
@@ -98,6 +100,8 @@ async def due(engine: AsyncEngine, settings: Settings, task: str, interval: time
             code = await maintenance.retry_checks(settings)
         elif task == "reconcile-ledger":
             code = await maintenance.reconcile_ledger(settings)
+        elif task == "overdue-guard":
+            code = await maintenance.overdue_guard_task(settings)
         elif task == "issue-statements":
             code = await maintenance.issue_statements_task(settings, None)
         elif task == "reconcile-payments":
@@ -137,7 +141,7 @@ async def due(engine: AsyncEngine, settings: Settings, task: str, interval: time
             engine,
             task,
             started_at=now,
-            finished_at=datetime.now(UTC),
+            finished_at=billing_clock.now() if financial else datetime.now(UTC),
             exit_code=code,
             findings=maintenance.FINDINGS,
         )

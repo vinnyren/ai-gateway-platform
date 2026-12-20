@@ -58,6 +58,7 @@ from pydantic import BaseModel, SecretStr
 from redis.exceptions import TimeoutError as RedisTimeout
 
 ROOT = Path(__file__).resolve().parents[2]
+DISPOSABLE_PARENT = Path("/tmp").resolve()
 sys.path.insert(0, str(ROOT / "apps" / "portal_api" / "tests"))
 
 from customer_fixtures import mount_customer_fixtures  # noqa: E402
@@ -711,6 +712,9 @@ def archive_options(root: Path | None, store: str) -> dict[str, str]:
         s3_secret_key=secret,
         s3_bucket="archive-" + store,
         content_kek="local:" + kek,
+        content_transit_url=os.getenv("E2E_TRANSIT_URL", ""),
+        content_transit_token_file=os.getenv("E2E_TRANSIT_TOKEN_FILE", ""),
+        content_transit_ca=os.getenv("E2E_TRANSIT_CA", ""),
     )
 
 
@@ -777,6 +781,26 @@ async def main() -> int:
             raise PermissionError("演示数据库目录须为当前用户私有")
         kek = local_secret(root, "encryption.key")
         store = hashlib.sha256(str(root.resolve()).encode()).hexdigest()[:12]
+    if override := os.getenv("E2E_CLOSE_AS_OF"):
+        from portal_api import billing_clock
+
+        # No HTTP clock control. The opt-in must be bound to a disposable local installation.
+        if (
+            not root
+            or not root.resolve().is_relative_to(DISPOSABLE_PARENT)
+            or args.port in {8890, 8791}
+            or not proxy
+            or os.getenv("E2E_DISPOSABLE_STORE") != store
+            or any(
+                urlsplit(v).hostname not in {"127.0.0.1", "localhost"}
+                for v in (admin_url, valkey_url, clickhouse_url)
+            )
+        ):
+            raise SystemExit("账期时钟只能用于明确绑定的本机隔离库")
+        fixed = datetime.fromisoformat(override)
+        if fixed.tzinfo is None:
+            raise SystemExit("必须指定账期时区")
+        billing_clock.as_of.set(fixed.astimezone(UTC))
     ch_db = f"e2e_{store or uuid.uuid4().hex[:8]}"
     base_url = f"http://localhost:{args.port}"
 
@@ -889,6 +913,9 @@ async def main() -> int:
                 s3_secret_key=SecretStr(archive.get("s3_secret_key", "")),
                 s3_bucket=archive.get("s3_bucket", "content"),
                 content_kek=SecretStr(archive.get("content_kek", "")),
+                content_transit_url=archive.get("content_transit_url", ""),
+                content_transit_token_file=archive.get("content_transit_token_file", ""),
+                content_transit_ca=archive.get("content_transit_ca", ""),
                 payment_sandbox_secret=SecretStr(merchant_secret),
                 local_clearing_socket=str(local / "clearing") if local else "",
                 local_lab_socket=str(local / "controller") if local else "",

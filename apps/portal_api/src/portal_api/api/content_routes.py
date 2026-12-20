@@ -8,8 +8,9 @@ from botocore.exceptions import BotoCoreError, ClientError
 from cryptography.exceptions import InvalidTag
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
+from sqlalchemy import func, select
 
-from gw_contracts.content_archive import ContentArchiveError
+from gw_contracts.content_archive import ContentArchiveError, content_key
 from portal_api import approvals, content
 from portal_api.api.access_audit import audit_refusals
 from portal_api.api.deps import INTERNAL_CONTROL, ActorDep, PrincipalDep, SessionDep, require
@@ -17,6 +18,47 @@ from portal_api.api.schemas import ApprovalOut
 from portal_api.models import Approval, Department
 
 router = APIRouter(prefix="/api/v1")
+
+
+class Custody(BaseModel):
+    configured: bool
+    transit: bool
+    protected_transport: bool
+    external_keys: int
+    local_keys: int
+    destroyed: int
+    purged: int
+
+
+@router.get("/content-archive/custody", dependencies=INTERNAL_CONTROL)
+async def custody(request: Request, session: SessionDep, principal: PrincipalDep) -> Custody:
+    """只返回托管方式及匿名统计，不显示密钥标识、存储地址或用户。"""
+    await require(request, session, principal, None, "content", "request_access")
+    archive: content.ContentArchive | None = request.app.state.content
+    cfg = request.app.state.settings
+    cols = content_key.c
+    active = cols.destroyed_at.is_(None)
+    remote = cols.kek_id.startswith("transit/")
+    counts = (
+        await session.execute(
+            select(
+                func.count().filter(active & remote),
+                func.count().filter(active & ~remote),
+                func.count(cols.destroyed_at),
+                func.count(cols.purged_at),
+            )
+        )
+    ).one()
+    return Custody(
+        configured=archive is not None,
+        transit=bool(archive and cfg.content_transit_url),
+        protected_transport=cfg.s3_endpoint.startswith("https://")
+        and (not cfg.content_transit_url or cfg.content_transit_url.startswith("https://")),
+        external_keys=counts[0],
+        local_keys=counts[1],
+        destroyed=counts[2],
+        purged=counts[3],
+    )
 
 
 class RetentionRequestIn(BaseModel):

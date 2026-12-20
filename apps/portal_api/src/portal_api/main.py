@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from gw_contracts import metrics as metrics_port
 from gw_contracts.clickhouse import ClickHouse
-from gw_contracts.content_archive import ContentKeyStore, KeyRing, ObjectStore
+from gw_contracts.content_archive import ContentKeyStore, ObjectStore
 from gw_contracts.litellm_admin import LiteLLMAdmin
 from gw_domain.payments import Channel
 from portal_api import channels, kyc, metrics, sms
@@ -141,11 +141,19 @@ def create_app(
                 settings.litellm_base_url, settings.litellm_master_key.get_secret_value()
             )
             app.state.litellm = owned_litellm
-        if content is None and settings.content_kek.get_secret_value():
+        if content is None and (
+            settings.content_kek.get_secret_value()
+            or settings.content_transit_url
+            or settings.content_transit_token_file
+        ):
             content_engine = make_engine(settings.database_url)
             app.state.content = ContentArchive(
-                ContentKeyStore(
-                    content_engine, KeyRing.parse(settings.content_kek.get_secret_value())
+                ContentKeyStore.configured(
+                    content_engine,
+                    settings.content_kek.get_secret_value(),
+                    settings.content_transit_url,
+                    settings.content_transit_token_file,
+                    settings.content_transit_ca,
                 ),
                 ObjectStore.create(
                     settings.s3_endpoint,

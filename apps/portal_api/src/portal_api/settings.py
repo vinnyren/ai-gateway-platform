@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import BaseModel, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -7,6 +9,9 @@ class HostedArtifact(BaseModel, frozen=True):
 
     base_url: str
     model: str
+    kind: Literal[
+        "small_chat", "large_chat", "transcription", "rerank", "image_generation", "embedding"
+    ] = "small_chat"
     digest: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
@@ -98,6 +103,9 @@ class Settings(BaseSettings):
     s3_secret_key: SecretStr = SecretStr("")
     # 主密钥：id:base64(32 字节)[,id:base64...]；为空时调阅不可用（加密销毁不需要主密钥）
     content_kek: SecretStr = SecretStr("")
+    content_transit_url: str = ""
+    content_transit_token_file: str = ""
+    content_transit_ca: str = ""
     content_retention_months: int = 6
     usage_archive_bucket: str = "usage-archive"
     retention_evidence_hours: int = Field(default=24, ge=1, le=8760)
