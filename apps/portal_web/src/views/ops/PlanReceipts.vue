@@ -57,7 +57,7 @@ void refresh()
     <div class="intro">
       <div>
         <h2>套餐实测与费用试算</h2>
-        <p>记录来自 OpenCode 隔离网关。已逐笔核对上游型号、用量合计与流式结束标记。</p>
+        <p>此处展示历史回执。记录来自 OpenCode 隔离网关。已逐笔核对上游型号、用量合计与流式结束标记。</p>
       </div>
       <span>仅内部实验</span>
     </div>

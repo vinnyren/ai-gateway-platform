@@ -5,8 +5,9 @@ import { webConfig } from './auth'
 import { applyBrand, DEFAULT_BRAND, parseBrand } from './brand'
 import type { Brand } from './brand'
 
-export const site = reactive<{ brand: Brand; internalControl: boolean; customerLogin: boolean; recoveryLogin: boolean; ready: boolean }>({
+export const site = reactive<{ brand: Brand; liveLab: boolean; internalControl: boolean; customerLogin: boolean; recoveryLogin: boolean; ready: boolean }>({
   brand: DEFAULT_BRAND,
+  liveLab: false,
   // 读到配置前先按关闭处理：白牌实例不会闪现内控入口
   internalControl: false,
   customerLogin: false,
@@ -19,7 +20,9 @@ let loading: Promise<void> | null = null
 async function loadBrand(): Promise<Brand> {
   try {
     const r = await fetch('/brand/brand.json', { cache: 'no-cache' })
-    return parseBrand(r.ok ? await r.json() : null)
+    const raw = r.ok ? await r.json() : null
+    site.liveLab = window.location.origin === 'http://localhost:8890' && raw?.liveLab === true
+    return parseBrand(raw)
   } catch {
     return DEFAULT_BRAND
   }

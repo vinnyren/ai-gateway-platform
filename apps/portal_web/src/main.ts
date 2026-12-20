@@ -1,3 +1,4 @@
+import './localOwner'
 import { createApp } from 'vue'
 import { VueQueryPlugin } from '@tanstack/vue-query'
 import { addCollection } from '@iconify/vue'

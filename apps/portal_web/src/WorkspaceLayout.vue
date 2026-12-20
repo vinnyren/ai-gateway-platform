@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { defineAsyncComponent } from 'vue'
 import { verification } from './verification'
 import { computed, onMounted, onUnmounted, ref, watchEffect } from 'vue'
 import { useCommands } from './useCommands'
@@ -17,7 +18,12 @@ import { site } from './site'
 import { groupMenus } from './workspace'
 import { statusLabel } from './format'
 
+const InternalLab = defineAsyncComponent(() => import('./views/ops/live/InternalLab.vue'))
 const route = useRoute()
+const personal = computed(() => site.liveLab && site.internalControl && session.realm === 'staff' &&
+  session.user?.profile.sub === '3f17273a-8bf5-5a83-9228-8557eb20d57c')
+const labPages = ['/admin/channels', '/admin/catalog', '/admin/routing', '/admin/runtime']
+const internal = computed(() => personal.value && labPages.includes(route.path) && route.query.lab === '1')
 const queryClient = useQueryClient()
 const { me, org, orgId } = useOrg()
 const { list: notifications } = useNotifications(orgId)
@@ -155,6 +161,7 @@ const signup = useMutation({
         <span class="text-muted-foreground shrink-0">{{r.kind}}</span><span class="truncate">{{r.label}}</span>
       </RouterLink>
       <p v-if="!matches.length && !commands.length" class="nav-section">未找到匹配的功能</p>
+      <NavLink v-if="personal && !search" to="/admin/runtime?lab=1" label="内部 Playground" />
       <template v-for="group in matches" :key="group.key">
         <div v-if="group.heading" class="nav-section">{{ group.heading }}</div>
         <NavLink v-for="item in group.items" :key="item.key" :to="item.path" :label="item.label" @click="search = ''">
@@ -170,8 +177,14 @@ const signup = useMutation({
         :title="statusLabel(org.data.value.status)"
         :description="NOTICES[org.data.value.status]"
       />
-      <PageHelp v-if="allowed" :key="route.fullPath" :path="route.path"/>
-      <RouterView v-if="allowed" />
+      <InternalLab v-if="allowed && internal" />
+      <template v-else-if="allowed">
+        <RouterLink v-if="personal && labPages.includes(route.path)" class="personal-entry" :to="route.path + '?lab=1'">
+          个人套餐 · 内部实测　进入{{ ({channels:'渠道配置',catalog:'模型上架',routing:'路由设置',runtime:'Playground'} as Record<string,string>)[route.path.slice(7)] }} →
+        </RouterLink>
+        <PageHelp :key="route.fullPath" :path="route.path"/>
+        <RouterView />
+      </template>
       <SEmpty v-else-if="route.path !== '/admin'" title="没有访问此页面的权限" description="请选择菜单中的其他功能，或联系管理员。" />
     </div>
   </div>
