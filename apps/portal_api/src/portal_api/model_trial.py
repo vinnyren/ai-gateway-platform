@@ -113,7 +113,8 @@ def _check(c: Channel, data: bytes, model: str, token_priced: bool) -> tuple[str
         if not metered:
             raise MeterError
         return (
-            f"流式结束标记完整，工具 ping 参数通过，输入 {metered.prompt_tokens}、输出 {metered.output_tokens + metered.reasoning_tokens} Token",
+            f"流式结束标记完整，工具 ping 参数通过，输入 {metered.prompt_tokens}、"
+            f"输出 {metered.output_tokens + metered.reasoning_tokens} Token",
             metered,
         )
     result = json.loads(data)

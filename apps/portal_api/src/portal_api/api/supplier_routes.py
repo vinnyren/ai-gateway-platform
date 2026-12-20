@@ -22,6 +22,8 @@ class SupplierBoard(BaseModel):
     control: SupplierControl
     local: bool
     adapter: bool
+    key_source: Literal["disabled", "local", "transit"]
+    probe_service: bool
     blocked: str | None
     requirement: str | None
     weight: int
@@ -69,6 +71,12 @@ async def supplier_board(
     return SupplierBoard(
         control=data,
         local=settings.env != "prod",
+        key_source="disabled"
+        if request.app.state.channel_box is None
+        else "transit"
+        if settings.channel_transit_decrypt_url
+        else "local",
+        probe_service=c.name in settings.probe_collectors and settings.env == "prod",
         adapter=c.name in settings.supplier_sources and settings.env == "prod",
         blocked=blocked,
         requirement=requirement,

@@ -4,14 +4,14 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from gw_domain.plans import BILLING_TZ
 from portal_api import audit, channels, supplier, supply_guard
 from portal_api.api.deps import ActorDep, LiteLLMDep, PrincipalDep, SessionDep, require
 from portal_api.auth import STAFF_REALM
 from portal_api.models import AuditLog
-from portal_api.probes import editor, service
+from portal_api.probes import editor, receipts, service
 from portal_api.probes.banks import SCORER
 from portal_api.probes.service import ProbeBoard, ProbeReviewIn, ProbeRunIn, ProfileIn
 
@@ -25,6 +25,20 @@ async def _access(request: Request, session: SessionDep, principal: PrincipalDep
 
 router = APIRouter(prefix="/probes", dependencies=[Depends(_access)])
 router.include_router(editor.router)
+
+
+@router.get("/receipts/current")
+def current_receipts(
+    request: Request,
+    input_micros: int = Query(ge=0, le=10**10),
+    output_micros: int = Query(ge=0, le=10**10),
+) -> list[receipts.Receipt]:
+    try:
+        return receipts.load(
+            request.app.state.settings.probe_receipts_file, input_micros, output_micros
+        )
+    except (ValueError, TypeError, OSError, OverflowError, KeyError, RecursionError):
+        raise HTTPException(422, "实测回执校验失败，请核对版本、用量、时序和重复记录") from None
 
 
 @router.get("/evidence/{event_id}")

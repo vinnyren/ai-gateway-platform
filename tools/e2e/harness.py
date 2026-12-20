@@ -622,6 +622,7 @@ async def main() -> int:
                 },
             }
             settings = Settings(
+                probe_receipts_file=str(ROOT / "docs/verification/model-1214-live.jsonl"),
                 env="e2e",
                 ledger_drill_file=str(ROOT / "docs/verification/ledger-restore.json"),
                 recovery_issuer=idp.issuer("recovery") if os.getenv("E2E_RECOVERY") == "1" else "",

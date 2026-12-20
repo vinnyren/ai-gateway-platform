@@ -5203,6 +5203,36 @@
         "title": "CostRule",
         "type": "object"
       },
+      "Counts": {
+        "additionalProperties": false,
+        "properties": {
+          "completion_tokens": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 10000000.0,
+            "title": "Completion Tokens",
+            "type": "integer"
+          },
+          "prompt_tokens": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 10000000.0,
+            "title": "Prompt Tokens",
+            "type": "integer"
+          },
+          "total_tokens": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 20000000.0,
+            "title": "Total Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "prompt_tokens",
+          "completion_tokens",
+          "total_tokens"
+        ],
+        "title": "Counts",
+        "type": "object"
+      },
       "CreditSetIn": {
         "properties": {
           "credit_limit_micros": {
@@ -20561,6 +20591,76 @@
         "title": "ReasonIn",
         "type": "object"
       },
+      "Receipt": {
+        "properties": {
+          "alias": {
+            "title": "Alias",
+            "type": "string"
+          },
+          "amount_micros": {
+            "title": "Amount Micros",
+            "type": "integer"
+          },
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "case": {
+            "title": "Case",
+            "type": "string"
+          },
+          "duration_ms": {
+            "title": "Duration Ms",
+            "type": "integer"
+          },
+          "first_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Ms"
+          },
+          "route": {
+            "title": "Route",
+            "type": "string"
+          },
+          "supplier_ms": {
+            "title": "Supplier Ms",
+            "type": "integer"
+          },
+          "trace_id": {
+            "title": "Trace Id",
+            "type": "string"
+          },
+          "upstream": {
+            "title": "Upstream",
+            "type": "string"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/Counts"
+          }
+        },
+        "required": [
+          "alias",
+          "route",
+          "upstream",
+          "case",
+          "at",
+          "duration_ms",
+          "first_ms",
+          "supplier_ms",
+          "usage",
+          "trace_id",
+          "amount_micros"
+        ],
+        "title": "Receipt",
+        "type": "object"
+      },
       "ReceiptIn": {
         "additionalProperties": false,
         "properties": {
@@ -26083,8 +26183,21 @@
           "control": {
             "$ref": "#/components/schemas/SupplierControl"
           },
+          "key_source": {
+            "enum": [
+              "disabled",
+              "local",
+              "transit"
+            ],
+            "title": "Key Source",
+            "type": "string"
+          },
           "local": {
             "title": "Local",
+            "type": "boolean"
+          },
+          "probe_service": {
+            "title": "Probe Service",
             "type": "boolean"
           },
           "requirement": {
@@ -26118,6 +26231,8 @@
           "control",
           "local",
           "adapter",
+          "key_source",
+          "probe_service",
           "blocked",
           "requirement",
           "weight",
@@ -37451,6 +37566,62 @@
           }
         },
         "summary": "Probe Evidence"
+      }
+    },
+    "/api/v1/integrations/probes/receipts/current": {
+      "get": {
+        "operationId": "current_receipts_api_v1_integrations_probes_receipts_current_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "input_micros",
+            "required": true,
+            "schema": {
+              "maximum": 10000000000,
+              "minimum": 0,
+              "title": "Input Micros",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "output_micros",
+            "required": true,
+            "schema": {
+              "maximum": 10000000000,
+              "minimum": 0,
+              "title": "Output Micros",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/Receipt"
+                  },
+                  "title": "Response Current Receipts Api V1 Integrations Probes Receipts Current Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Current Receipts"
       }
     },
     "/api/v1/integrations/probes/{channel_id}": {

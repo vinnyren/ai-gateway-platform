@@ -38,6 +38,7 @@ test('供应商本地快照触发余量工单、调降权重与独立准入门�
   await expect(button(capture,'提交')).toBeDisabled()
   await capture.getByLabel('输出报价').fill('10')
   await submit(capture,'模拟低余额')
+  await expect(desk).toContainText('凭证托管 · 本地密钥环')
   await expect(desk).toContainText('调速至 30%')
   await expect(desk).toContainText('余额低于日预算保留线')
   await expect(desk).toContainText('并发 3 · 排队 60')

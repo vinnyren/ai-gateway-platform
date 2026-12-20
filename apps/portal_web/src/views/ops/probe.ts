@@ -16,6 +16,7 @@ export const plans = [
 ]
 const messages: Record<string, string> = {
   ok: '通过',
+  client_error: '客户端未确认',
   rate_limited: '额度或限流',
   upstream_http_error: '上游异常',
   gateway_http_error: '网关异常',

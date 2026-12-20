@@ -2861,6 +2861,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/integrations/probes/receipts/current": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Current Receipts */
+        get: operations["current_receipts_api_v1_integrations_probes_receipts_current_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/integrations/probes/{channel_id}": {
         parameters: {
             query?: never;
@@ -7331,6 +7348,15 @@ export interface components {
             tags?: string[];
             /** Targets */
             targets: string[];
+        };
+        /** Counts */
+        Counts: {
+            /** Completion Tokens */
+            completion_tokens: number;
+            /** Prompt Tokens */
+            prompt_tokens: number;
+            /** Total Tokens */
+            total_tokens: number;
         };
         /** CreditSetIn */
         CreditSetIn: {
@@ -12981,6 +13007,33 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /** Receipt */
+        Receipt: {
+            /** Alias */
+            alias: string;
+            /** Amount Micros */
+            amount_micros: number;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Case */
+            case: string;
+            /** Duration Ms */
+            duration_ms: number;
+            /** First Ms */
+            first_ms: number | null;
+            /** Route */
+            route: string;
+            /** Supplier Ms */
+            supplier_ms: number;
+            /** Trace Id */
+            trace_id: string;
+            /** Upstream */
+            upstream: string;
+            usage: components["schemas"]["Counts"];
+        };
         /** ReceiptIn */
         ReceiptIn: {
             /** Note */
@@ -14953,8 +15006,15 @@ export interface components {
             /** Blocked */
             blocked: string | null;
             control: components["schemas"]["SupplierControl"];
+            /**
+             * Key Source
+             * @enum {string}
+             */
+            key_source: "disabled" | "local" | "transit";
             /** Local */
             local: boolean;
+            /** Probe Service */
+            probe_service: boolean;
             /** Requirement */
             requirement: string | null;
             /** Rpm */
@@ -21768,6 +21828,38 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    current_receipts_api_v1_integrations_probes_receipts_current_get: {
+        parameters: {
+            query: {
+                input_micros: number;
+                output_micros: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Receipt"][];
                 };
             };
             /** @description Validation Error */

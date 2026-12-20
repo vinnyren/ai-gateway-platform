@@ -73,8 +73,10 @@ class SecretBox:
 
     @classmethod
     def from_settings(cls, settings: Settings) -> "SecretBox | None":
-        spec = settings.channel_kek.get_secret_value()
-        return cls(KeyRing.parse(spec)) if spec else None
+        from portal_api.channel_kms import load_ring
+
+        ring = load_ring(settings)
+        return cls(ring) if ring else None
 
     def seal(self, channel_id: uuid.UUID, secret: str) -> tuple[str, bytes]:
         return self._ring.wrap(secret.encode(), f"channel/{channel_id}")

@@ -1,6 +1,7 @@
 """仅向部署配置的采集服务提交题面。每个任务一次，超时保留待办供授权补录。"""
 
 import asyncio
+import ssl
 from datetime import datetime
 from typing import Any
 from urllib.parse import urlsplit
@@ -18,7 +19,11 @@ from portal_api.settings import Settings
 
 
 async def sample(
-    url: str, payload: dict[str, Any], transport: httpx.AsyncBaseTransport | None = None
+    url: str,
+    payload: dict[str, Any],
+    transport: httpx.AsyncBaseTransport | None = None,
+    *,
+    ca: str = "",
 ) -> ProbeTrace:
     target = urlsplit(url)
     if (
@@ -31,7 +36,11 @@ async def sample(
     async with (
         asyncio.timeout(24),
         httpx.AsyncClient(
-            transport=transport, trust_env=False, follow_redirects=False, timeout=22
+            transport=transport,
+            trust_env=False,
+            follow_redirects=False,
+            timeout=22,
+            verify=ssl.create_default_context(cafile=ca) if ca else True,
         ) as client,
         client.stream("POST", url, json=payload) as response,
     ):
@@ -82,7 +91,15 @@ async def dispatch(
             ],
         }
     try:
-        trace = await sample(url, payload, transport)
+        trace = await sample(url, payload, transport, ca=settings.adapter_ca_file)
+        if (
+            trace.channel_id != key
+            or trace.model != task.model
+            or trace.version != task.version
+            or trace.dataset != dataset
+            or {s.key for s in trace.samples} != {q["key"] for q in payload["items"]}
+        ):
+            raise ValueError("采集回执与任务范围不符")
         async with factory.begin() as session:
             c = await service.target(session, key, lock=True)
             at = datetime.now(BILLING_TZ)

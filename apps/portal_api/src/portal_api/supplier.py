@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import ssl
 from copy import deepcopy
 from datetime import UTC, datetime, time, timedelta
 from typing import Any, Self
@@ -340,7 +341,9 @@ def adjust(p: SupplierPolicy, s: SupplierSample | None, spend: int, missing: int
     return Adjustment(spend=spend, missing=missing, factor=factor, reasons=reasons)
 
 
-async def fetch(url: str, transport: httpx.AsyncBaseTransport | None = None) -> SupplierSample:
+async def fetch(
+    url: str, transport: httpx.AsyncBaseTransport | None = None, *, ca: str = "", model: str = ""
+) -> SupplierSample:
     target = urlsplit(url)
     if (
         target.scheme != "https"
@@ -352,17 +355,67 @@ async def fetch(url: str, transport: httpx.AsyncBaseTransport | None = None) -> 
     async with (
         asyncio.timeout(4),
         httpx.AsyncClient(
-            transport=transport, trust_env=False, follow_redirects=False, timeout=3
+            transport=transport,
+            trust_env=False,
+            follow_redirects=False,
+            timeout=3,
+            verify=ssl.create_default_context(cafile=ca) if ca else True,
         ) as client,
         client.stream("GET", url) as response,
     ):
         response.raise_for_status()
+        metrics = response.headers.get("content-type", "").split(";")[0] in {
+            "text/plain",
+            "application/openmetrics-text",
+        }
         data = bytearray()
         async for chunk in response.aiter_bytes():
             data.extend(chunk)
-            if len(data) > 16384:
+            if len(data) > (2 * 1024 * 1024 if metrics else 16384):
                 raise ValueError("采集响应过大")
+        if metrics and not data.lstrip().startswith(b"{"):
+            return capacity(data.decode(), model)
         return SupplierSample.model_validate_json(data)
+
+
+def capacity(data: str, model: str) -> SupplierSample:
+    """只对同一服务、同一模型的各副本求和，不把缺测计成零。"""
+    from prometheus_client.parser import text_string_to_metric_families
+
+    names = {
+        "vllm:num_requests_running": "concurrent",
+        "vllm:num_requests_waiting": "queued",
+        "sglang:num_running_reqs": "concurrent",
+        "sglang:num_queue_reqs": "queued",
+    }
+    seen = set()
+    values: dict[str, int] = {}
+    source = set()
+    for family in text_string_to_metric_families(data):
+        for sample in family.samples:
+            key = names.get(sample.name)
+            if key is None:
+                continue
+            label = (
+                sample.labels.get("model_name")
+                or sample.labels.get("served_model_name")
+                or sample.labels.get("model")
+            )
+            if label and model and label != model:
+                continue
+            identity = (sample.name, tuple(sorted(sample.labels.items())))
+            if (
+                identity in seen
+                or not 0 <= sample.value <= 10**7
+                or int(sample.value) != sample.value
+            ):
+                raise ValueError("并发与排队指标重复或无效")
+            source.add((sample.name.split(":")[0], label))
+            seen.add(identity)
+            values[key] = values.get(key, 0) + int(sample.value)
+    if len(source) != 1:
+        raise ValueError("未找到唯一模型的容量数据")
+    return SupplierSample.model_validate(values)
 
 
 async def sync(
@@ -400,7 +453,7 @@ async def sync(
     data.error = None
     if url and settings.env == "prod":
         try:
-            sample = await fetch(url)
+            sample = await fetch(url, ca=settings.adapter_ca_file, model=c.upstream_model)
         except (ValueError, TimeoutError, httpx.HTTPError):
             data.error = "采集失败，保留上次快照。请检查受控适配器。"
     if sample:
