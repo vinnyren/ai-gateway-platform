@@ -41,10 +41,16 @@ export async function enter(page: Page, path: string, account = user) {
   await button(page, "登录").click();
   await expect(page).toHaveURL("/admin/my/" + path);
 }
-export async function withKey(page: Page, run: (key: string) => Promise<void>) {
-  await enter(page, "tokens");
+export async function withKey(
+  page: Page,
+  run: (key: string, name: string) => Promise<void>,
+  account = user,
+  group = "",
+) {
+  await enter(page, "tokens", account);
   const name = "live-" + runId();
   await page.getByLabel("名称", { exact: true }).fill(name);
+  if (group) await page.getByLabel("应用分组").fill(group);
   await button(page, "签发").click();
   const issued = page.getByRole("dialog", { name: "令牌已签发" });
   const value = (await issued.locator("code").innerText()).trim();
@@ -59,7 +65,7 @@ export async function withKey(page: Page, run: (key: string) => Promise<void>) {
           .toBe(false);
       }
     });
-    await run(value);
+    await run(value, name);
   } finally {
     await page.goto("/admin/my/tokens");
     await button(row(page, name), "吊销").click();

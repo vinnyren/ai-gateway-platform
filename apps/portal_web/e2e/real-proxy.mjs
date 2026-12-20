@@ -70,6 +70,7 @@ async function submit(p, d, action = '提交', note = '') {
 async function create() {
   const p = await login('admin', 'channels')
   const d = await modal(p, p, '新建渠道')
+  if (process.env.TEST_PROXY_LISTENER) await d.getByLabel('已核验的推理节点').selectOption(process.env.TEST_PROXY_LISTENER)
   await click(d, '使用自托管地址')
   await d.getByLabel('名称', { exact: true }).fill(channel)
   await d.getByLabel('对外模型名').fill(alias)
@@ -87,8 +88,9 @@ async function pricing() {
   await click(book, '添加模型定价')
   const sale = book.getByLabel('模型标识').last().locator('xpath=ancestor::details[1]')
   await book.getByLabel('模型标识').last().fill(alias)
-  await sale.getByLabel('输入单价', { exact: true }).last().fill('2')
-  await sale.getByLabel('输出单价', { exact: true }).last().fill('8')
+  if (process.env.TEST_PROXY_MEMBERS) await sale.getByLabel('按次费用').last().fill('0.01')
+  await sale.getByLabel('输入单价', { exact: true }).last().fill(process.env.TEST_PROXY_MEMBERS ? '0' : '2')
+  await sale.getByLabel('输出单价', { exact: true }).last().fill(process.env.TEST_PROXY_MEMBERS ? '0' : '8')
   await book.getByText(/渠道采购成本（/).click()
   await click(book, '添加采购成本')
   const purchase = book.getByLabel('渠道标识').last().locator('xpath=ancestor::details[1]')
@@ -126,6 +128,19 @@ async function bind() {
     console.log('PASS register encrypted provider connection')
     await d.getByLabel('新配额池名称').fill(channel)
     await action('按上方总量建池')
+  }
+  if (stage==='rebind'){
+    await d.getByText('修正试跑契约').click()
+    await d.getByLabel('新契约名').fill('bundle-'+channel)
+    await d.getByLabel('修正计费单位').selectOption('request')
+    await action('确认修正契约')
+  }
+  if (stage==='bind') {
+    if(process.env.TEST_PROXY_MEMBERS){
+      await d.getByLabel('契约名').fill('bundle-'+channel)
+      await d.getByRole('combobox',{name:/计费单位/}).click()
+      await p.getByRole('option',{name:'含按次费用'}).click()
+    }
     await action('分配并绑定渠道')
     console.log('PASS pool and binding')
   }
@@ -163,7 +178,12 @@ async function product() {
   const p = await login('ops', 'catalog')
   await p.getByLabel('筛选模型').fill(alias)
   await click(row(p, alias), '配置上架')
-  await p.getByLabel('展示名称').fill('本机轻量对话')
+  if (process.env.TEST_PROXY_MEMBERS) {
+    await p.getByLabel('组合模型', {exact:true}).check()
+    await p.getByLabel('组合方式').selectOption('pipeline')
+    for(const name of process.env.TEST_PROXY_MEMBERS.split(',')) await p.getByLabel(name,{exact:true}).check()
+  }
+  await p.getByLabel('展示名称').fill(process.env.TEST_PROXY_MEMBERS?'协同生成':'本机轻量对话')
   await p.getByLabel('厂商').fill('自托管')
   await p.getByLabel('发布版本').fill('local-v1')
   await p.getByLabel('使用场景与限制').fill('本机推理及计费演示。仅供本机登录的测试组织使用。')
@@ -175,6 +195,11 @@ async function product() {
   await p.getByLabel('本次变更').fill('首次连接本机推理服务')
   await p.getByLabel('客户公告').fill('本机模型与实际代理联调，仅限登录后在本地调用。')
   await click(p, '检查配置')
+  if(process.env.TEST_PROXY_MEMBERS){
+    await p.locator('li.warn').or(p.getByText('配置通过检查',{exact:false})).first().waitFor()
+    const issues = await p.locator('li.warn').allTextContents()
+    if(issues.length) throw Error(issues.join(' / '))
+  }
   await expect(p.getByText('配置通过检查', { exact: false })).toBeVisible()
   await submit(p, await modal(p, p, '提交复核'), '提交', '本机模型上架验证')
   console.log('PASS local-only listing submission')
@@ -427,6 +452,7 @@ async function run() {
     pricing,
     approve,
     bind,
+    rebind: bind,
     sync: bind,
     trial: bind,
     check

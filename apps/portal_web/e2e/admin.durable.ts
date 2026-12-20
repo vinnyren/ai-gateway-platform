@@ -9,10 +9,11 @@ import {
   row,
   runId,
   tab,
+  popup,
   close,
   download,
 } from "./staff-helpers";
-import { test, withKey } from "./durable-helpers";
+import { test, withKey,model } from "./durable-helpers";
 
 test("本机任务展示实际调度周期、上报历史与未调度边界", async ({ page }) => {
   await login(page, "admin", "/admin/runtime");
@@ -92,6 +93,31 @@ test("空库新员工首次登录、部门管理员任命、部门报表授权�
     await choose(assign, "员工", employee);
     await submit(assign, undefined, "添加");
     await expect(row(page, employee)).toContainText("部门管理员");
+    const project = "审批核算-"+id
+    const alias="project-"+id
+    await tab(page,"项目")
+    const create=await open(page,"新建项目")
+    await create.getByLabel("项目名称").fill(project)
+    await submit(create,undefined,"创建")
+    await expect(row(page,project)).toBeVisible()
+    await tab(page,"令牌")
+    const issue=await open(page,"签发令牌")
+    await issue.getByLabel("名称").fill(alias)
+    await choose(issue,"持有人",employee)
+    await choose(issue,"项目",project)
+    await choose(issue,"有效期","90 天")
+    await issue.getByLabel("限定模型",{exact:true}).fill(model)
+    await submit(issue,undefined,"签发")
+    const issued=page.getByRole("dialog",{name:"令牌已签发"})
+    const token=(await issued.locator("code").innerText()).trim()
+    await close(issued)
+    try {
+      const result=await page.request.post("/v1/chat/completions",{headers:{Authorization:"Bearer "+token},data:{model,messages:[{role:"user",content:"Hello"}],max_tokens:8}})
+      console.log("department",result.status(),result.ok()?"ok":(await result.json()).error?.code)
+      expect(result.status()).toBe(200)
+    }finally{
+      await popup(row(page,alias),"吊销","吊销后该令牌立即失效，不可恢复。")
+    }
     await member.reload();
     await choose(member, "部门", dept);
     for (const group of [
@@ -116,6 +142,16 @@ test("空库新员工首次登录、部门管理员任命、部门报表授权�
     await member.getByText("成本周报与月报", { exact: true }).click();
     const summary = member.getByRole("region", { name: "成本分析" });
     await summary.getByLabel("对比周期").selectOption("week");
+    await summary.getByLabel("降档试算折扣").fill("15")
+    const today=new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Shanghai"}).format(new Date())
+    await summary.getByLabel('对比基准日').fill(today)
+    await expect(async()=>{
+      await button(summary,'更新分析').click()
+      await expect(summary).toContainText(project,{timeout:1500})
+    }).toPass({timeout:24000})
+    await expect(summary).toContainText(model)
+    await expect(summary).toContainText('预计可省')
+    console.log("dimensions",dept,project)
     await button(summary, "订阅本部门报表").click();
     await expect(summary).toContainText("下期自");
     await button(summary, "取消订阅").click();

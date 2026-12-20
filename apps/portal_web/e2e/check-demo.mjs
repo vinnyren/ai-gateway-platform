@@ -21,7 +21,8 @@ async function enter(user, path) {
     return p
   }
   const p = await browser.newPage({baseURL, viewport:{width:1440,height:900}})
-  p.setDefaultTimeout(6000)
+  // 冷启动需等待身份跳转、权限回读与懒加载。仍逐页断言正文、路径和请求结果。
+  p.setDefaultTimeout(15000)
   requests.set(p, new Set())
   p.on('pageerror', e => errors.push(e.name))
   p.on('response', r => {
@@ -107,7 +108,10 @@ try {
             controls, modules:[...requests.get(p)].sort() })
         }
         count++
-      } catch(e) { console.error(entry.id,e.message.split('\n')[0]) }
+      } catch(e) {
+        const path = new URL(p.url()).pathname
+        console.error(entry.id,path,e.message.split('\n')[0], 'HTTP', errors.slice(-3))
+      }
     }
     console.log('说明直达',count,'/',rows.length)
     if(count!==rows.length) process.exitCode=1
