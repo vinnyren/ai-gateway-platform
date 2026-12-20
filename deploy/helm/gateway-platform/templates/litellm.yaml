@@ -213,6 +213,8 @@ spec:
               value: {{ ternary "on" "off" .Values.litellm.moderation.enabled | quote }}
             - name: GATEWAY_MODERATION_FAIL_OPEN
               value: {{ ternary "true" "false" .Values.litellm.moderation.failOpen | quote }}
+            - name: GATEWAY_REQUIRE_CONTENT_POLICY
+              value: {{ ternary "true" "false" .Values.litellm.moderation.requirePolicy | quote }}
             - name: GATEWAY_MODERATION_MAX_CHARS
               value: {{ .Values.litellm.moderation.maxSentenceChars | quote }}
             - name: GATEWAY_TRUSTED_PROXY_HOPS

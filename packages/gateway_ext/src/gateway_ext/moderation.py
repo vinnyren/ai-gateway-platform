@@ -188,7 +188,15 @@ class ModerationGate:
             )
         )
 
-    async def _screen_policy(self) -> ContentPolicy:
+    async def _screen_policy(self, key: dict[str, Any], data: dict[str, Any]) -> ContentPolicy:
+        policy = await self._current()
+        return policy.scoped(
+            str(key[CUSTOMER_ORG_FIELD]),
+            str(key.get("token_id") or ""),
+            str(data.get("model") or ""),
+        )
+
+    async def _current(self) -> ContentPolicy:
         if self._policy is not None:
             return self._policy
         if (
@@ -219,7 +227,7 @@ class ModerationGate:
             original = request_text(data)
             result = await self._moderate(original, Stage.INPUT)
             if not result.blocked and original.strip():
-                policy = await self._screen_policy()
+                policy = await self._screen_policy(key, data)
                 extra = await screening.screen(policy, original, Stage.INPUT)
                 if extra:
                     if extra.blocked:
@@ -253,7 +261,7 @@ class ModerationGate:
                 yield chunk
             return
         try:
-            policy = await self._screen_policy()
+            policy = await self._screen_policy(key, request_data)
         except ModerationUnavailable as exc:
             raise _reject(503, "moderation_unavailable", "输出审核配置不可用") from exc
         buffers: dict[tuple[int, str], SentenceBuffer] = {}
@@ -363,6 +371,17 @@ class ModerationGate:
         if units(data) and isinstance(text := getattr(response, "text", None), str):
             try:
                 result = await self._moderate(text, Stage.OUTPUT)
+                if not result.blocked:
+                    policy = await self._screen_policy(key, data)
+                    extra = await screening.screen(policy, text, Stage.OUTPUT)
+                    if extra and extra.blocked:
+                        result = extra
+                    elif extra:
+                        await self._record(key, data, Stage.OUTPUT, extra)
+                        if policy.outbound == "mask":
+                            response.text = screening.replace_text(
+                                text, policy, extra.provider == "guard:whole"
+                            )
             except ModerationUnavailable as exc:
                 raise _reject(503, "moderation_unavailable", "转写结果审核暂不可用") from exc
             if result.blocked:
@@ -380,7 +399,7 @@ class ModerationGate:
             try:
                 result = await self._moderate(text, Stage.OUTPUT)
                 if not result.blocked:
-                    policy = await self._screen_policy()
+                    policy = await self._screen_policy(key, data)
                     extra = await screening.screen(policy, text, Stage.OUTPUT)
                     if extra:
                         if extra.blocked:

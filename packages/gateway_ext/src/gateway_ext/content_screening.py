@@ -35,7 +35,11 @@ async def screen_remote(value: str, stage: Stage) -> bool:
 async def snapshot(client: Any) -> ContentPolicy:
     try:
         raw = await client.get(KEY)
-        return PublishedContent.model_validate_json(raw).policy if raw else ContentPolicy()
+        require = os.getenv("GATEWAY_REQUIRE_CONTENT_POLICY", "").lower() in ("true", "on", "1")
+        policy = PublishedContent.model_validate_json(raw).policy if raw else ContentPolicy()
+        if require and (policy.inbound == "off" or policy.outbound == "off"):
+            raise ModerationUnavailable("缺少强制审核策略")
+        return policy
     except Exception as exc:
         raise ModerationUnavailable("无法核对审核版本") from exc
 

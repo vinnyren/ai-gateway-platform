@@ -2,8 +2,9 @@
 
 import re
 from typing import Any, Literal
+from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 KEY = "gw:moderation:policy:v1"
 RESOURCE = "content_policy"
@@ -34,6 +35,25 @@ class ContentPolicy(BaseModel):
     )
     service: bool = False
     unavailable: Literal["block", "local"] = "block"
+
+    organization: UUID | None = None
+    token: UUID | None = None
+    model: str | None = Field(default=None, min_length=1, max_length=256)
+
+    @model_validator(mode="after")
+    def scoped_token(self) -> "ContentPolicy":
+        if self.token and not self.organization:
+            raise ValueError("请先选择令牌所属客户")
+        return self
+
+    def scoped(self, organization: str, token: str, model: str) -> "ContentPolicy":
+        if (
+            (self.organization and str(self.organization) != organization)
+            or (self.token and str(self.token) != token)
+            or (self.model and self.model != model)
+        ):
+            return ContentPolicy()
+        return self
 
     def labels(self, value: str) -> list[str]:
         return [

@@ -125,6 +125,8 @@ litellm:
   # 内容安全（方案 5.12）：客户令牌的输入审核与输出按句送审截断，关键词表由门户维护。
   # 审核不可用时默认 fail-closed（输入 503、流式输出截断）；只有监管允许时才设 failOpen
   moderation:
+    # 先发布双向审核，再开启启动时强制核验。
+    requirePolicy: false
     enabled: true
     failOpen: false
     # 未遇句末标点时最多积攒的字符数，超过即强制送审（截断粒度上限）

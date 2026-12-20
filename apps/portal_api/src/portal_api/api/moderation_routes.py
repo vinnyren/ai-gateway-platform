@@ -35,7 +35,15 @@ from portal_api.api.schemas import (
     ReasonIn,
 )
 from portal_api.customer import load_org
-from portal_api.models import Approval, AuditLog, CustomerOrg, ModerationEvent, ModerationTerm
+from portal_api.models import (
+    ApiToken,
+    Approval,
+    AuditLog,
+    Channel,
+    CustomerOrg,
+    ModerationEvent,
+    ModerationTerm,
+)
 from portal_api.moderation import ORG_UNFREEZE, freeze, set_threshold, threshold
 
 router = APIRouter(prefix="/api/v1", tags=["moderation"])
@@ -292,6 +300,17 @@ async def screening_release(
     active = await governance.latest_event(session, RESOURCE, "active")
     if body.previous != (active.id if active else 0):
         raise HTTPException(409, "审核策略已更新，请重新加载")
+    policy = body.policy
+    if policy.organization and not await session.get(CustomerOrg, policy.organization):
+        raise HTTPException(409, "客户组织不存在")
+    if policy.token:
+        token = await session.get(ApiToken, policy.token)
+        if not token or token.customer_org_id != policy.organization:
+            raise HTTPException(409, "令牌与客户不匹配")
+    if policy.model and not await session.scalar(
+        select(Channel.id).where(Channel.model == policy.model).limit(1)
+    ):
+        raise HTTPException(409, "模型未登记渠道")
     entry = await audit.append(
         session,
         actor,
@@ -299,7 +318,7 @@ async def screening_release(
         RESOURCE,
         "active",
         before=active.after if active else None,
-        after=body.policy.model_dump(),
+        after=body.policy.model_dump(mode="json"),
         note=body.note,
     )
     record = PublishedContent(version=entry.id, policy=body.policy)

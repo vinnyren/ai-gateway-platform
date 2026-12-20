@@ -343,3 +343,50 @@ async def test_external_review_downgrade_and_block(monkeypatch: pytest.MonkeyPat
     data = {"input": "foo@example.test"}
     await gate.check_input(_auth(CUSTOMER), data)
     assert data["input"] == "[已隐藏邮箱]"
+
+
+async def test_screening_scope_and_strict_startup(monkeypatch: pytest.MonkeyPatch) -> None:
+    from unittest.mock import AsyncMock
+    from uuid import uuid4
+
+    from gateway_ext.content_screening import snapshot
+    from gateway_ext.launch import require_screening
+    from gw_contracts.content_policy import ContentPolicy, PublishedContent
+    from gw_contracts.moderation import ModerationUnavailable
+
+    org, token = uuid4(), uuid4()
+    policy = ContentPolicy(
+        inbound="mask", outbound="block", organization=org, token=token, model="chat"
+    )
+    gate = ModerationGate(_Rules("banned"), _Recorder(), enabled=True, policy=policy)
+    for o, k, m in [
+        (org, token, "chat"),
+        (org, token, "other"),
+        (uuid4(), token, "chat"),
+        (org, uuid4(), "chat"),
+    ]:
+        data: dict[str, Any] = {
+            "messages": [{"role": "user", "content": "a@example.test"}],
+            "model": m,
+        }
+        await gate.check_input(
+            _auth({**CUSTOMER, "gw_customer_org_id": str(o), "token_id": str(k)}), data
+        )
+        assert ("@" not in data["messages"][0]["content"]) == ((o, k, m) == (org, token, "chat"))
+    redis = AsyncMock()
+    redis.__aenter__.return_value = redis
+    redis.get.return_value = None
+    monkeypatch.setattr("gw_contracts.valkey.connect", lambda url: redis)
+    monkeypatch.setenv("GATEWAY_REQUIRE_CONTENT_POLICY", "true")
+    monkeypatch.setenv("GATEWAY_VALKEY_URL", "redis://localhost")
+    monkeypatch.setenv("GATEWAY_MODERATION", "on")
+    monkeypatch.setenv("GATEWAY_MODERATION_FAIL_OPEN", "false")
+    with pytest.raises(ModerationUnavailable):
+        await snapshot(redis)
+    with pytest.raises(SystemExit):
+        await require_screening()
+    redis.get.return_value = PublishedContent(version=1, policy=policy).model_dump_json()
+    await require_screening()
+    monkeypatch.setenv("GATEWAY_MODERATION_FAIL_OPEN", "true")
+    with pytest.raises(SystemExit):
+        await require_screening()

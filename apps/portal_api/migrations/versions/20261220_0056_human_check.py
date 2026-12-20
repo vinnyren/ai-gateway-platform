@@ -16,4 +16,3 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.execute("DROP TABLE human_check")
-

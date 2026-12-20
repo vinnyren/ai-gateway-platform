@@ -219,9 +219,14 @@ test('内容安全阈值、违规筛选、敏感词增删、短信黑名单和�
   await clearFilter(page, '客户组织 ID')
 })
 
-test('增强审核试样、发布与历史回退',async({page})=>{
+test('增强审核试样、发布与历史回退',async({page,request})=>{
+  const {org}=await seed(request,'customer')
   await login(page,'ops','/admin/moderation')
   await page.getByText('双向检测与版本管理').click()
+  await expect(page.getByLabel('适用令牌')).toBeDisabled()
+  await page.getByLabel('适用客户').selectOption(org)
+  await expect(page.getByLabel('适用令牌')).toBeEnabled()
+  await page.getByLabel('适用令牌').selectOption({index:1})
   await page.getByLabel('输入处置').selectOption('mask')
   await page.getByLabel('输出处置').selectOption('block')
   await page.getByLabel('提示注入').check()

@@ -4434,6 +4434,31 @@
             "title": "Inbound",
             "type": "string"
           },
+          "model": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "organization": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Organization"
+          },
           "outbound": {
             "default": "off",
             "enum": [
@@ -4449,6 +4474,18 @@
             "default": false,
             "title": "Service",
             "type": "boolean"
+          },
+          "token": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
           },
           "unavailable": {
             "default": "block",

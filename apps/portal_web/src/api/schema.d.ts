@@ -7020,6 +7020,10 @@ export interface components {
              * @enum {string}
              */
             inbound: "off" | "log" | "mask" | "block";
+            /** Model */
+            model?: string | null;
+            /** Organization */
+            organization?: string | null;
             /**
              * Outbound
              * @default off
@@ -7031,6 +7035,8 @@ export interface components {
              * @default false
              */
             service: boolean;
+            /** Token */
+            token?: string | null;
             /**
              * Unavailable
              * @default block

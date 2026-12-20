@@ -1,13 +1,39 @@
 """派生镜像入口。执行许可守卫，在官方 CLI 启动 ASGI 服务前装配客户身份校验。"""
 
+import asyncio
 import os
 import sys
 
 from gateway_ext.license_guard import enforce
 
 
+async def require_screening() -> None:
+    from gateway_ext.moderation import ModerationGate
+    from gw_contracts.content_policy import KEY, PublishedContent
+    from gw_contracts.valkey import connect
+
+    gate = ModerationGate()
+    if not gate.enabled or gate.fail_open:
+        raise SystemExit("严格启动要求开启审核且故障时拒绝放行")
+    try:
+        async with asyncio.timeout(5), connect(os.environ["GATEWAY_VALKEY_URL"]) as client:
+            raw = await client.get(KEY)
+            if not raw:
+                raise ValueError("未发布审核版本")
+            record = PublishedContent.model_validate_json(raw)
+    except Exception:
+        raise SystemExit("严格启动无法核验共享审核版本") from None
+    policy = record.policy
+    if record.version <= 0 or policy.inbound == "off" or policy.outbound == "off":
+        raise SystemExit("严格启动要求已发布双向审核")
+    if policy.service and not os.getenv("GATEWAY_CONTENT_REVIEW_URL", "").startswith("https://"):
+        raise SystemExit("缺少受信审核服务配置")
+
+
 def main() -> None:
     enforce()
+    if os.getenv("GATEWAY_REQUIRE_CONTENT_POLICY", "").lower() in ("true", "on", "1"):
+        asyncio.run(require_screening())
     # 此镜像按副本扩容。多进程/reload 会在子进程重新导入裸 ASGI 应用，绕过入口。
     args = sys.argv[1:]
     workers = os.getenv("NUM_WORKERS", os.getenv("DEFAULT_NUM_WORKERS_LITELLM_PROXY", "1"))
