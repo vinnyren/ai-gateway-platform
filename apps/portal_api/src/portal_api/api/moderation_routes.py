@@ -5,12 +5,12 @@
 
 import asyncio
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from redis.exceptions import RedisError
-from sqlalchemy import Select, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.exc import IntegrityError
 
 from gw_contracts import valkey
@@ -228,6 +228,8 @@ class ScreeningTest(BaseModel):
 class ScreeningPreview(BaseModel):
     labels: list[str]
     masked: str
+    historical_matches: int
+    historical_total: int
 
 
 class ScreeningRelease(BaseModel):
@@ -279,11 +281,56 @@ async def screening_state(
 
 @router.post("/moderation/policy/trial")
 async def screening_trial(
-    body: ScreeningTest, request: Request, session: SessionDep, principal: PrincipalDep
+    body: ScreeningTest,
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    actor: ActorDep,
 ) -> ScreeningPreview:
+    from gw_contracts.content_policy import PATTERNS
+
     await require(request, session, principal, None, "moderation", "configure")
+    if not body.sample.strip():
+        raise HTTPException(422, "请输入脱敏试样")
+    await governance.lock(session, RESOURCE)
+    active = await governance.latest_event(session, RESOURCE, "active")
+    policy = body.policy
+    signals = [PATTERNS[k][0] for k in policy.detectors]
+    directions = [
+        s for s, m in (("input", policy.inbound), ("output", policy.outbound)) if m != "off"
+    ]
+    query = select(
+        func.count(), func.count().filter(ModerationEvent.labels.overlap(signals))
+    ).where(
+        ModerationEvent.occurred_at >= datetime.now(UTC) - timedelta(days=30),
+        ModerationEvent.stage.in_(directions),
+    )
+    if policy.organization:
+        query = query.where(ModerationEvent.customer_org_id == policy.organization)
+    if policy.token:
+        query = query.where(ModerationEvent.token_id == str(policy.token))
+    if policy.model:
+        query = query.where(ModerationEvent.model == policy.model)
+    total, matches = (await session.execute(query)).one()
+    await audit.append(
+        session,
+        actor,
+        "moderation.trial",
+        "content_trial",
+        actor.subject,
+        after={
+            "version": active.id if active else 0,
+            "policy": policy.model_dump(mode="json"),
+            "matches": matches,
+            "total": total,
+        },
+    )
+    await session.commit()
     return ScreeningPreview(
-        labels=body.policy.labels(body.sample), masked=body.policy.mask(body.sample)
+        labels=policy.labels(body.sample),
+        masked=policy.mask(body.sample),
+        historical_matches=matches,
+        historical_total=total,
     )
 
 
@@ -301,6 +348,16 @@ async def screening_release(
     if body.previous != (active.id if active else 0):
         raise HTTPException(409, "审核策略已更新，请重新加载")
     policy = body.policy
+    trial = await governance.latest_event(session, "content_trial", actor.subject)
+    if (
+        not trial
+        or trial.realm != actor.realm
+        or not trial.after
+        or trial.occurred_at < datetime.now(UTC) - timedelta(minutes=30)
+        or trial.after.get("version") != body.previous
+        or trial.after.get("policy") != policy.model_dump(mode="json")
+    ):
+        raise HTTPException(409, "请先用当前版本试验相同的审核设置，结果有效期为 30 分钟")
     if policy.organization and not await session.get(CustomerOrg, policy.organization):
         raise HTTPException(409, "客户组织不存在")
     if policy.token:

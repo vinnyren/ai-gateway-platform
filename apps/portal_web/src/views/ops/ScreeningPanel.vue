@@ -97,6 +97,7 @@ async function release(note:string){
           <SButton size="sm" variant="outline" :disabled="!sample.trim() || !draft.detectors?.length" @click="trial">试验本地规则</SButton>
           <ActionDialog label="发布审核版本" description="确认当前与拟发布的差异。历史回退也会生成新版本。试验只检测本地规则，外部服务要另行联调。" :ready="!!result" :action="release" />
         </div>
+        <p v-if="result">近 30 天本范围同方向的 {{result.historical_total}} 条审核记录中，{{result.historical_matches}} 条包含所选标签。仅比对标签，不调取历史正文。当前试验有效期 30 分钟。</p>
         <p v-if="result" class="break-words">命中 {{ result.labels.join('、') || '无' }} · 替换预览 {{ result.masked }}</p>
       </template>
     </div>

@@ -320,3 +320,37 @@ async def test_showback_period_and_scope(
             url, headers=bob, params={**query, "department_id": world["b"]["dept"]}
         )
     ).status_code == 403
+
+
+async def test_inbox_scope_delivery_and_unsubscribe(
+    report_client: httpx.AsyncClient,
+    idp: FakeIdP,
+    world: dict[str, Any],
+    ch: ClickHouse,
+    sessionmaker: Any,
+) -> None:
+    from datetime import date, timedelta
+
+    from portal_api.cost_inbox import publish
+
+    dept = world["a"]["dept"]
+    bob = idp.headers(world["a"]["bob"])
+    other = idp.headers(world["b"]["bob"])
+    path = f"/api/v1/reports/cost-inbox/{dept}/week"
+    yes = {"enabled": True}
+    assert (await report_client.put(path, headers=other, json=yes)).status_code == 403
+    first = (await report_client.put(path, headers=bob, json=yes)).json()
+    assert first["subscribed"] and first["report"]["until"] <= first["due"]
+    assert (await report_client.put(path, headers=bob, json=yes)).json() == first
+    assert not (await report_client.get(path, headers=_admin(idp))).json()["subscribed"]
+    assert (await report_client.get(path, headers=other)).status_code == 403
+    when = date.fromisoformat(first["due"])
+    assert await publish(sessionmaker, ch, when - timedelta(days=1), "Asia/Shanghai") == 0
+    assert await publish(sessionmaker, ch, when, "Asia/Shanghai") == 1
+    assert await publish(sessionmaker, ch, when, "Asia/Shanghai") == 0
+    newer = (await report_client.get(path, headers=bob)).json()
+    assert newer["report"]["until"] == first["due"]
+    assert not (await report_client.put(path, headers=bob, json={"enabled": False})).json()[
+        "subscribed"
+    ]
+    assert not (await report_client.get(path, headers=bob)).json()["report"]

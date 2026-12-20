@@ -4851,6 +4851,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/reports/cost-inbox/{department_id}/{cadence}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Inbox */
+        get: operations["get_inbox_api_v1_reports_cost_inbox__department_id___cadence__get"];
+        /** Update Inbox */
+        put: operations["update_inbox_api_v1_reports_cost_inbox__department_id___cadence__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/reports/department-costs": {
         parameters: {
             query?: never;
@@ -8967,6 +8985,16 @@ export interface components {
              * Format: date
              */
             until: string;
+        };
+        /** Inbox */
+        Inbox: {
+            /** Delivered */
+            delivered?: string | null;
+            /** Due */
+            due?: string | null;
+            report?: components["schemas"]["Showback"] | null;
+            /** Subscribed */
+            subscribed: boolean;
         };
         /** Incident */
         Incident: {
@@ -14382,6 +14410,10 @@ export interface components {
         };
         /** ScreeningPreview */
         ScreeningPreview: {
+            /** Historical Matches */
+            historical_matches: number;
+            /** Historical Total */
+            historical_total: number;
             /** Labels */
             labels: string[];
             /** Masked */
@@ -14869,6 +14901,11 @@ export interface components {
             request_id: string;
             /** Version */
             version: number;
+        };
+        /** SubscriptionChange */
+        SubscriptionChange: {
+            /** Enabled */
+            enabled: boolean;
         };
         /** Summary */
         Summary: {
@@ -25644,6 +25681,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BudgetCheckOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_inbox_api_v1_reports_cost_inbox__department_id___cadence__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                department_id: string;
+                cadence: "week" | "month";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Inbox"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_inbox_api_v1_reports_cost_inbox__department_id___cadence__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                department_id: string;
+                cadence: "week" | "month";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SubscriptionChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Inbox"];
                 };
             };
             /** @description Validation Error */

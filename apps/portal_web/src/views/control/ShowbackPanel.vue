@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { api, errorText, unwrap } from '../../api/client'
 const props=defineProps<{month:string; departmentId?:string}>()
@@ -14,7 +14,31 @@ const analysis=useQuery({
   queryFn:()=>unwrap(api.GET('/api/v1/reports/showback',{params:{query:args.value}})),
   enabled:computed(()=>expanded.value && valid.value)
 })
-const report=analysis.data
+const scope=computed(()=>({department_id:props.departmentId!,cadence:cadence.value}))
+const inbox=useQuery({
+  queryKey:['cost-inbox',scope],
+  queryFn:()=>unwrap(api.GET('/api/v1/reports/cost-inbox/{department_id}/{cadence}',{params:{path:scope.value}})),
+  enabled:computed(()=>!!props.departmentId && expanded.value),
+  refetchOnWindowFocus:false
+})
+const subscribing=ref(false)
+const notice=ref('')
+const archived=ref(false)
+const delivery=inbox.data
+const report=computed(()=>archived.value?delivery.value?.report:analysis.data.value)
+watch([cadence,anchor,discount],()=>{archived.value=false; notice.value=''})
+async function subscribe(){
+  const path=scope.value
+  const enabled=!delivery.value?.subscribed
+  subscribing.value=true
+  notice.value=''
+  try{
+    await unwrap(api.PUT('/api/v1/reports/cost-inbox/{department_id}/{cadence}',{params:{path},body:{enabled}}))
+    archived.value=false
+    await inbox.refetch()
+  }catch(e){notice.value=errorText(e)}
+  finally{subscribing.value=false}
+}
 </script>
 <template>
   <details class="rounded-lg border bg-card p-4 text-sm" @toggle="expanded=($event.target as HTMLDetailsElement).open">
@@ -24,11 +48,23 @@ const report=analysis.data
         <label>对比周期<select v-model="cadence"><option value="month">自然月</option><option value="week">自然周</option></select></label>
         <label>对比基准日<input v-model="anchor" type="date" min="2001-01-01" max="2098-12-31" /></label>
         <label>降档试算折扣（%）<input v-model.number="discount" type="number" min="1" max="99" /></label>
-        <SButton variant="outline" :disabled="!valid" :loading="analysis.isFetching.value" @click="analysis.refetch()">更新分析</SButton>
+        <SButton variant="outline" :disabled="!valid" :loading="analysis.isFetching.value" @click="archived=false;analysis.refetch()">更新分析</SButton>
       </div>
-      <p class="text-muted-foreground">使用上方选定的部门，按基准日所在周期与上一周期比较，周一开始。按假设折扣估算可节省费用，不变更实际路由。</p>
-      <SAlert v-if="analysis.isError.value" color="destructive" :description="errorText(analysis.error.value)" />
-      <template v-if="report && valid">
+      <div v-if="departmentId" class="rounded-md border p-3 space-y-2">
+        <div class="flex flex-wrap items-center gap-3">
+          <strong>部门{{cadence==='week'?'周报':'月报'}} · 站内收件箱</strong>
+          <SButton v-if="delivery" size="sm" variant="outline" :loading="subscribing" @click="subscribe">{{delivery.subscribed?'取消订阅':'订阅本部门报表'}}</SButton>
+          <SButton v-if="delivery?.report" size="sm" variant="outline" @click="archived=!archived">{{archived?'返回实时分析':'查看最近送达'}}</SButton>
+        </div>
+        <p v-if="delivery?.delivered">最近送达 {{new Date(delivery.delivered).toLocaleString('zh-CN')}} · 下期自 {{delivery.due}} 起生成</p>
+        <p class="text-muted-foreground">订阅后先收到上一完整周期的报表，此后由通知任务按期更新。仅本人有权查看对应部门时可取阅，保留最近一期，取消后移除。</p>
+        <p v-if="notice || inbox.isError.value" role="alert">{{notice || errorText(inbox.error.value)}}</p>
+      </div>
+      <p v-else>选择具体部门可订阅站内报表。</p>
+      <p v-if="archived" role="status">正在查看已送达报表。按 20% 假设折扣估算，金额按微元汇总并显示六位小数，缓存读取占比按输入与缓存读取总量计算。</p>
+      <p v-else class="text-muted-foreground">使用上方选定的部门，按基准日所在周期与上一周期比较，周一开始。按假设折扣估算可节省费用，不变更实际路由。</p>
+      <SAlert v-if="!archived && analysis.isError.value" color="destructive" :description="errorText(analysis.error.value)" />
+      <template v-if="report && (valid || archived)">
         <p>{{ report.start }} 至 {{ report.until }}（不含） · 上期从 {{ report.previous }} 起</p>
         <dl class="grid gap-4 rounded-md bg-muted/50 p-3 sm:grid-cols-3 lg:grid-cols-5">
           <div><dt>本期已知成本</dt><dd>¥{{ report.total }}</dd></div>

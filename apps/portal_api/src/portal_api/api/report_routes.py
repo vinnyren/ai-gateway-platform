@@ -11,10 +11,10 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, Field
-from sqlalchemy import String, cast, func, select
+from sqlalchemy import String, cast, func, select, text
 
 from gw_contracts.clickhouse import ClickHouse, ClickHouseError
-from portal_api import audit, budget_guard, cost_report, showback
+from portal_api import audit, budget_guard, cost_inbox, cost_report, showback
 from portal_api.api.deps import INTERNAL_CONTROL, ActorDep, PrincipalDep, SessionDep, require
 from portal_api.authz import departments_allowing
 from portal_api.budget_spend import PeriodSpend, period_spend
@@ -343,3 +343,77 @@ async def cost_summary(
     )
     await _log_access(session, actor, projects, "cost_report.showback")
     return report
+
+
+@router.get("/cost-inbox/{department_id}/{cadence}", dependencies=INTERNAL_CONTROL)
+async def get_inbox(
+    department_id: uuid.UUID,
+    cadence: cost_inbox.Cadence,
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    actor: ActorDep,
+) -> cost_inbox.Inbox:
+    await require(request, session, principal, department_id, *PERMISSION)
+    inbox = await cost_inbox.read(session, cost_inbox.identity(actor, department_id, cadence))
+    if inbox.report:
+        await audit.append(
+            session,
+            actor,
+            "cost_report.inbox",
+            "department",
+            str(department_id),
+            after={"cadence": cadence, "period": inbox.report.start.isoformat()},
+        )
+        await session.commit()
+    return inbox
+
+
+class SubscriptionChange(BaseModel):
+    enabled: bool
+
+
+@router.put("/cost-inbox/{department_id}/{cadence}", dependencies=INTERNAL_CONTROL)
+async def update_inbox(
+    department_id: uuid.UUID,
+    cadence: cost_inbox.Cadence,
+    body: SubscriptionChange,
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    actor: ActorDep,
+) -> cost_inbox.Inbox:
+    await require(request, session, principal, department_id, *PERMISSION)
+    if not await session.get(Department, department_id):
+        raise HTTPException(404, "部门不存在")
+    key = cost_inbox.identity(actor, department_id, cadence)
+    if body.enabled:
+        zone = request.app.state.settings.report_timezone
+        today = datetime.now(ZoneInfo(zone)).date()
+        ch = request.app.state.clickhouse
+        if not ch:
+            raise HTTPException(503, "用量库暂不可用")
+        await session.execute(
+            text("""INSERT INTO cost_inbox(department_id,realm,subject,cadence,due)
+            VALUES(:dept,:realm,:who,:cadence,:today) ON CONFLICT DO NOTHING"""),
+            {**key, "today": today},
+        )
+        inbox = await cost_inbox.read(session, key)
+        if not inbox.due or inbox.due <= today:
+            try:
+                await cost_inbox.produce(session, ch, department_id, cadence, today, zone)
+            except ClickHouseError as exc:
+                raise HTTPException(503, "汇总暂不可用，请稍后重试") from exc
+    else:
+        await session.execute(text("DELETE FROM cost_inbox WHERE " + cost_inbox.SCOPE), key)
+    await audit.append(
+        session,
+        actor,
+        "cost_report.subscribe",
+        "department",
+        str(department_id),
+        after={"cadence": cadence, "enabled": body.enabled},
+    )
+    result = await cost_inbox.read(session, key)
+    await session.commit()
+    return result

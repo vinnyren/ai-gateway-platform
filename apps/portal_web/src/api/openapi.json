@@ -9838,6 +9838,53 @@
         "title": "HoldIn",
         "type": "object"
       },
+      "Inbox": {
+        "properties": {
+          "delivered": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivered"
+          },
+          "due": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due"
+          },
+          "report": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Showback"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subscribed": {
+            "title": "Subscribed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "subscribed"
+        ],
+        "title": "Inbox",
+        "type": "object"
+      },
       "Incident": {
         "properties": {
           "acknowledged_at": {
@@ -24526,6 +24573,14 @@
       },
       "ScreeningPreview": {
         "properties": {
+          "historical_matches": {
+            "title": "Historical Matches",
+            "type": "integer"
+          },
+          "historical_total": {
+            "title": "Historical Total",
+            "type": "integer"
+          },
           "labels": {
             "items": {
               "type": "string"
@@ -24540,7 +24595,9 @@
         },
         "required": [
           "labels",
-          "masked"
+          "masked",
+          "historical_matches",
+          "historical_total"
         ],
         "title": "ScreeningPreview",
         "type": "object"
@@ -25887,6 +25944,19 @@
           "action"
         ],
         "title": "Subscribe",
+        "type": "object"
+      },
+      "SubscriptionChange": {
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "SubscriptionChange",
         "type": "object"
       },
       "Summary": {
@@ -42646,6 +42716,120 @@
           }
         },
         "summary": "Verify Budget Check"
+      }
+    },
+    "/api/v1/reports/cost-inbox/{department_id}/{cadence}": {
+      "get": {
+        "operationId": "get_inbox_api_v1_reports_cost_inbox__department_id___cadence__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "department_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Department Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "cadence",
+            "required": true,
+            "schema": {
+              "enum": [
+                "week",
+                "month"
+              ],
+              "title": "Cadence",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Inbox"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Inbox"
+      },
+      "put": {
+        "operationId": "update_inbox_api_v1_reports_cost_inbox__department_id___cadence__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "department_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Department Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "cadence",
+            "required": true,
+            "schema": {
+              "enum": [
+                "week",
+                "month"
+              ],
+              "title": "Cadence",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubscriptionChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Inbox"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Inbox"
       }
     },
     "/api/v1/reports/department-costs": {

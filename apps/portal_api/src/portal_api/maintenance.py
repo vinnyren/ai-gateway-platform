@@ -535,7 +535,7 @@ async def notify_alerts_task(settings: Settings) -> int:
     """余额不足、授信将用尽、套餐将到期提醒（只写通知，投递由 send-email、send-sms 负责）。"""
     engine = make_engine(settings.database_url)
     try:
-        from portal_api import billing_delivery
+        from portal_api import billing_delivery, cost_inbox
         from portal_api.api.digest_routes import deliver
 
         run = await alerts.scan(make_sessionmaker(engine), settings)
@@ -545,6 +545,22 @@ async def notify_alerts_task(settings: Settings) -> int:
             settings.gateway_valkey_url or settings.valkey_url,
             datetime.now(UTC),
         )
+        if settings.internal_control_enabled:
+            ch = ClickHouse.create(
+                settings.clickhouse_url,
+                settings.clickhouse_database,
+                settings.clickhouse_user,
+                settings.clickhouse_password.get_secret_value(),
+            )
+            try:
+                await cost_inbox.publish(
+                    make_sessionmaker(engine),
+                    ch,
+                    local_today(settings.report_timezone),
+                    settings.report_timezone,
+                )
+            finally:
+                await ch.aclose()
     finally:
         await engine.dispose()
     logger.info(
