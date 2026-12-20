@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** 部门：部门树 + 详情（员工、项目、部门管理员、令牌、预算与留存申请）。 */
 import { computed, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 
 import { api, errorText, unwrap } from '../../api/client'
@@ -18,7 +19,8 @@ const queryClient = useQueryClient()
 const { can, me } = useStaff()
 const departments = useQuery({ queryKey: ['departments'], queryFn: () => unwrap(api.GET('/api/v1/departments')) })
 const tree = computed(() => flattenTree(departments.data.value ?? []))
-const selected = ref<string | null>(null)
+const route = useRoute()
+const selected = ref<string | null>(typeof route.query.department==='string'?route.query.department:null)
 watch(tree, t => {
   if (!selected.value || !t.some(n => n.dept.id === selected.value)) selected.value = t[0]?.dept.id ?? null
 })

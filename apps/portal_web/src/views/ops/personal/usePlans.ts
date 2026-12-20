@@ -3,9 +3,23 @@ import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import { session } from '../../../auth'
 import { site } from '../../../site'
 import { useStaff } from '../../../staff/perms'
-import { request, available, reason, type Config, type Receipt } from './api'
+import { persist, type Change, request, available, reason, type Config, type Receipt } from './api'
 
-type State = { config: Config; history: Receipt[]; ready: boolean; busy: boolean }
+type State = {
+  scope: {
+    department: string
+    name: string
+    project: string
+    employee: string
+    token: string
+    models: string[]
+    environment: string
+  }
+  config: Config
+  history: Receipt[]
+  ready: boolean
+  busy: boolean
+}
 export const paths = {
   catalog: (alias: string) => ({ path: '/admin/catalog', query: { model: 'exp/' + alias } }),
   route: (alias: string) => ({ path: '/admin/routing', query: { target: alias } }),
@@ -49,7 +63,13 @@ export function usePlans() {
     const c = config.value
     if (!c) return []
     return Object.entries(c.routes)
-      .filter(([, r]) => r.enabled && available(c, r.alias))
+      .filter(
+        ([id, r]) =>
+          r.enabled &&
+          available(c, r.alias) &&
+          state.value?.scope.models.includes(id) &&
+          state.value.scope.models.includes('exp/' + r.alias)
+      )
       .map(([id, r]) => ({ id, alias: r.alias, ...c.models[r.alias] }))
   })
   async function perform<T>(action: () => Promise<T>) {
@@ -68,11 +88,17 @@ export function usePlans() {
       working.value = false
     }
   }
-  function save(data: object, revision: number) {
+  function save(data: Change, revision: number) {
     return perform(async () => {
-      const config = await request<Config>('/configure', { revision, ...data })
-      client.setQueryData<State>(key.value, (old) => (old ? { ...old, config } : old))
-      message.value = '已保存 · 配置 v' + config.revision
+      if (!config.value) return false
+      await persist(config.value, data, revision)
+      await query.refetch()
+      await Promise.all(
+        ['channels', 'product-desk', 'model-listings', 'routing'].map((key) =>
+          client.invalidateQueries({ queryKey: [key] })
+        )
+      )
+      message.value = '已保存，当前配置已更新'
       return true
     })
   }
@@ -95,6 +121,7 @@ export function usePlans() {
       failed.value = !!row.error
       await query.refetch()
       await updateReports()
+      await client.invalidateQueries({ queryKey: ['product-desk'] })
       return result
     })
   }

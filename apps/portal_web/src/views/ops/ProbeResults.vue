@@ -35,7 +35,9 @@ const columns = [
 </script>
 
 <template>
-  <PlanReceipts v-if="me.data.value?.global_permissions?.includes('channel:read') && me.data.value?.global_permissions?.includes('channel:manage_experiment')" />
+  <RouterLink v-if="me.data.value?.global_permissions?.includes('personal_plan:read') && me.data.value?.global_permissions?.includes('observability:read')"
+    class="text-primary" to="/admin/insights?scope=personal&metric=tokens">查看个人套餐用量、计费与链路 ↗</RouterLink>
+  <PlanReceipts v-else-if="me.data.value?.global_permissions?.includes('channel:read') && me.data.value?.global_permissions?.includes('channel:manage_experiment')" />
   <ProbeVerification v-if="me.data.value?.global_permissions?.includes('channel:read') && me.data.value?.global_permissions?.includes('channel:manage_experiment')" />
   <SCard title="内部实验 · 模型对比" description="选择 model_probe 生成的 JSONL 报告。仅在本机读取，不上传文件。">
     <div class="flex flex-wrap gap-3 items-center text-sm">

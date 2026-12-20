@@ -1,13 +1,24 @@
 import { accessToken } from '../../../auth'
 
 export const channels: Record<string, string> = { ARK: '火山 Coding Plan', QF: '千帆 Token Plan' }
-export type Channel = { enabled: boolean; timeout: number; rpm: number; endpoint: string }
+export type Channel = {
+  id: string
+  name: string
+  ready: boolean
+  enabled: boolean
+  timeout: number
+  rpm: number
+  endpoint: string
+}
 export type Listing = {
   title: string
   model: string
   provider: string
   limit: number
   listed: boolean
+  available: boolean
+  priced: boolean
+  release: number
   inputRate: number
   outputRate: number
   checked: number | null
@@ -15,6 +26,8 @@ export type Listing = {
 export type Routing = { alias: string; enabled: boolean }
 export type Config = {
   revision: number
+  priceVersion: number
+  routeVersion: number
   channels: Record<string, Channel>
   models: Record<string, Listing>
   routes: Record<string, Routing>
@@ -39,6 +52,13 @@ export type Receipt = Interval & {
   inputRate: number
   outputRate: number
   amount: number | null
+  channel: string
+  priceVersion: number
+  imported?: boolean
+  routeVersion?: number
+  release?: number
+  fixed?: number
+  rates?: { cache_read: number | null; cache_write: number | null; reasoning: number | null }
   limit: number
   timeout: number
   tokens: { cache_read_tokens: number; cache_write_tokens: number; reasoning_tokens: number } | null
@@ -49,7 +69,7 @@ export type Receipt = Interval & {
 
 export function available(c: Config, alias: string) {
   const m = c.models[alias]
-  return !!m?.listed && !!m.checked && c.channels[m.provider].enabled
+  return !!m?.available && m.listed && !!m.checked && m.priced && !!c.channels[alias]?.ready
 }
 export function reason(r: Receipt) {
   if (!r.end) return '正在执行'
@@ -77,12 +97,57 @@ export const steps: Record<string, string> = {
   supplier: '上游推理',
   meter: '用量核算'
 }
-export async function request<T>(path = '', data?: object): Promise<T> {
-  const resp = await fetch('/api/v1/personal-plans' + path, {
-    method: data ? 'POST' : 'GET',
+export function request<T>(path = '', data?: object): Promise<T> {
+  return send<T>('/personal-plans' + path, data ? 'POST' : 'GET', data)
+}
+
+export type Change =
+  | { target: string; enabled: boolean; rpm: number; timeout: number }
+  | { target: string; title: string; limit: number; listed: boolean }
+  | { target: string; alias: string; enabled: boolean }
+
+export function persist(config: Config, data: Change, revision: number) {
+  const a = data.target
+  const headers = { 'X-Config-Revision': String(revision) }
+  if ('rpm' in data) {
+    return send(
+      '/channels/' + config.channels[a].id,
+      'PATCH',
+      {
+        rpm: data.rpm,
+        timeout_seconds: data.timeout,
+        status: data.enabled ? 'active' : 'disabled'
+      },
+      headers
+    )
+  }
+  if ('title' in data) {
+    return send(
+      '/model-listings/exp/' + encodeURIComponent(a),
+      'PUT',
+      {
+        display_name: data.title,
+        vendor: config.models[a].provider,
+        hidden: !data.listed,
+        capabilities: ['chat']
+      },
+      { ...headers, 'X-Max-Output': String(data.limit) }
+    )
+  }
+  return send('/routing/internal', 'PUT', { ...data, revision }, headers)
+}
+async function send<T>(
+  path: string,
+  method: string,
+  data?: object,
+  headers?: Record<string, string>
+): Promise<T> {
+  const resp = await fetch('/api/v1' + path, {
+    method,
     cache: 'no-store',
     redirect: 'error',
     headers: {
+      ...headers,
       Authorization: 'Bearer ' + accessToken(),
       'Content-Type': 'application/json'
     },

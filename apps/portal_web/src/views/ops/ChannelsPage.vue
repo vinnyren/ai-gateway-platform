@@ -56,17 +56,17 @@ const refresh = () => Promise.all(['channels', 'marketplace'].map(key =>
   queryClient.invalidateQueries({ queryKey: [key] })
 ))
 const filter = ref('')
-const {config,manage,invoke,usable,busy,save,run,error,message}=usePlans()
+const {config,state:planState,manage,invoke,usable,busy,save,run,error,message}=usePlans()
 const editPlan=ref('')
 const form=reactive({revision:0,enabled:true,timeout:60,rpm:5})
 const lastProbe=ref<Receipt>()
 const personalOnly=ref(false)
-function editProvider(provider:string) {
+function editProvider(alias:string) {
   const c=config.value!
-  const {enabled,timeout,rpm}=c.channels[provider]
+  const {enabled,timeout,rpm}=c.channels[alias]
   Object.assign(form,{revision:c.revision,enabled,timeout,rpm})
   message.value=''
-  editPlan.value=provider
+  editPlan.value=alias
 }
 async function applyProvider(){
  const {revision,...data}=form
@@ -76,17 +76,15 @@ async function testPlan(alias:string){
  const result=await run('test',alias,'只输出 Python 表达式 sum([2, 3, 4]) 的结果，不运行命令。')
  lastProbe.value=result?.row
 }
-const planRows=computed(()=>Object.entries(config.value?.models??{}).map(([alias,m])=>{
- const channel=config.value!.channels[m.provider]
- return {id:'live-'+alias,alias,name:providersByPlan[m.provider],model:'exp/'+alias,provider:m.provider,
-   model_kind:alias==='ernie-light'?'small_chat':'large_chat',upstream_model:m.model,
-   compliance_level:'internal_experiment',base_url:channel.endpoint,has_secret:true,
-   rpm:channel.rpm,timeout_seconds:channel.timeout,max_retries:0,status:channel.enabled?'active':'disabled',checked:m.checked}
-}))
-const rows = computed(() =>
-  [...planRows.value,...(personalOnly.value?[]:(channels.data.value??[]))]
+const rows = computed(() => (channels.data.value??[])
+  .map(c=>{
+    const alias=c.model.startsWith('exp/') ? c.model.slice(4) : ''
+    const personal=config.value?.channels[alias]?.id===c.id
+    return {...c,alias:personal?alias:'',checked:personal?config.value?.models[alias]?.checked:null}
+  })
+  .filter(c=>!personalOnly.value||c.alias)
   .filter(c => !kind.value || c.model_kind===kind.value)
-  .filter(c=>[c.name,c.model,c.upstream_model,c.id].some(v=>v?.toLowerCase().includes(filter.value.trim().toLowerCase())))
+  .filter(c=>[c.name,c.model,c.upstream_model,c.id,c.alias?providersByPlan[config.value!.models[c.alias].provider]:''].some(v=>v?.toLowerCase().includes(filter.value.trim().toLowerCase())))
 )
 
 const health = ref<Record<string, Schemas['ChannelHealthOut'] | string>>({})
@@ -262,16 +260,16 @@ const columns = [
       <SSelect v-model="kind" aria-label="模型类型" :items="[{ label: '全部类型', value: '' }, ...kinds]" class="w-40" />
       <label v-if="config" class="flex gap-2 items-center text-sm"><input type="checkbox" v-model="personalOnly">仅个人套餐</label>
     </div>
-    <p v-if="config" class="text-xs text-muted-foreground">个人套餐每个模型占一行，同一供应商共用超时和限流。真实试调会使用本人额度。</p>
+    <p v-if="config" class="text-xs text-muted-foreground">个人套餐按渠道设定超时和每分钟请求上限，同一套餐共用额度。真实试调会使用本人额度。</p>
     <p v-if="!editPlan && (busy||error||message)" role="status" :class="error?'text-destructive':'text-primary'">
       {{busy?'正在执行，请勿重复提交':error||message}}
       <RouterLink v-if="lastProbe && !busy" :to="paths.usage(lastProbe.alias,lastProbe.id)">查看本次用量与链路 ↗</RouterLink>
     </p>
     <SDialog :open="!!editPlan" title="编辑渠道" @update:open="(v:boolean)=>{if(!v)editPlan=''}">
       <form v-if="editPlan&&config" class="grid gap-4 text-sm" @submit.prevent="applyProvider">
-        <b>{{providersByPlan[editPlan]}} · 仅内部使用</b>
+        <b>{{providersByPlan[config.models[editPlan].provider]}} · 仅内部使用</b>
         <code class="break-all">{{config.channels[editPlan].endpoint}}</code>
-        <p>凭证由本机钥匙串管理。设置同时影响该渠道下的两个模型，停用后相关请求将被拦截。</p>
+        <p>凭证由本机钥匙串管理。设置仅影响此行对应的模型，停用后相关请求将被拦截。</p>
         <label>每分钟请求上限<input class="border rounded p-2 block w-full" type="number" v-model.number="form.rpm" min="1" max="6" required></label>
         <label>超时秒数<input class="border rounded p-2 block w-full" type="number" v-model.number="form.timeout" min="10" max="120" required></label>
         <label class="flex gap-2"><input type="checkbox" v-model="form.enabled">启用渠道</label>
@@ -307,9 +305,9 @@ const columns = [
       </template>
       <template #provider="{ row }">
         <div class="flex flex-col text-sm">
-          <span>{{ row.provider }} · {{ row.upstream_model }}</span>
-          <span v-if="row.base_url" class="text-xs text-muted-foreground">{{ row.base_url }}</span>
-          <span v-if="!row.has_secret" class="text-xs text-warning">未设置密钥</span>
+          <span>{{ row.alias && config ? providersByPlan[config.models[row.alias].provider] : row.provider }} · {{ row.upstream_model }}</span>
+          <span v-if="row.base_url" class="text-xs text-muted-foreground block max-w-60 whitespace-normal break-all">{{ row.base_url }}</span>
+          <span v-if="!row.has_secret && !row.alias" class="text-xs text-warning">未设置密钥</span>
           <span v-else-if="row.secret_version" class="block text-xs">凭据 v{{ row.secret_version }}</span>
           <div v-if="row.secret_expires_at" class="text-xs" :class="Date.parse(row.secret_expires_at) < Date.now() + 604800000 ? 'text-warning' : ''">{{ Date.parse(row.secret_expires_at) <= Date.now() ? '凭据已到期' : '轮换期限' }} · {{ new Date(row.secret_expires_at).toLocaleString() }}</div>
         </div>
@@ -334,14 +332,15 @@ const columns = [
       <template #projected_at="{ row }">
         <p v-if="row.alias" class="text-xs">{{row.checked ? "已验证 "+when(row.checked) : "待试调"}}</p>
         <p v-else-if="managed(row)" class="text-xs">配置 v{{ managed(row)?.revision }} · 回读 {{ managed(row)?.observed?.revision ?? '未确认' }}</p>
-        <span v-if="row.alias" class="text-xs text-muted-foreground">本机钥匙串</span>
-        <span v-else-if="row.projection_error" class="text-xs text-destructive">{{ row.projection_error }}</span>
-        <span v-else class="text-xs">{{ formatTime(row.projected_at) }}</span>
+        <span v-if="row.alias" class="block text-xs text-muted-foreground">钥匙串托管</span>
+        <span v-if="row.projection_error" class="text-xs text-destructive">{{ row.projection_error }}</span>
+        <span v-else-if="!row.alias" class="text-xs">{{ formatTime(row.projected_at) }}</span>
       </template>
       <template #id="{ row }">
-        <div v-if="row.alias" class="flex flex-wrap gap-2 text-sm items-center">
-          <SButton v-if="manage" size="sm" variant="outline" @click="editProvider(row.provider)">编辑</SButton>
-          <SButton v-if="invoke" size="sm" variant="outline" :disabled="!usable||row.status!=='active'" @click="testPlan(row.alias)">真实试调</SButton>
+        <div v-if="row.alias" class="flex flex-wrap gap-2 text-sm items-center max-w-64">
+          <SButton size="sm" variant="ghost" @click="checkHealth(row)">健康</SButton>
+          <SButton v-if="manage && manageable(row)" size="sm" variant="outline" @click="editProvider(row.alias)">编辑</SButton>
+          <SButton v-if="invoke" size="sm" variant="outline" :disabled="!usable||!planState?.scope.models.includes(row.model)||!config?.channels[row.alias]?.ready||!config?.models[row.alias]?.priced" @click="testPlan(row.alias)">真实试调</SButton>
           <RouterLink v-if="can('catalog:read')" class="text-primary" :to="paths.catalog(row.alias)">模型上架</RouterLink>
           <RouterLink v-if="can('observability:read')" class="text-primary" :to="paths.usage(row.alias)">用量</RouterLink>
         </div>

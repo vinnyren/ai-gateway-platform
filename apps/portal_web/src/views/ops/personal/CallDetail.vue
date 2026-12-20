@@ -1,7 +1,18 @@
 <script setup lang="ts">
 import { channels, elapsed, money, reason, steps, when, type Receipt } from './api'
-defineProps<{ item: Receipt; manage: boolean; busy: boolean }>()
+const props = defineProps<{ item: Receipt; manage: boolean; busy: boolean }>()
 defineEmits<{ sync: [] }>()
+function parts() {
+  const { tokens: t, prompt, completion, inputRate: i, outputRate: o, rates: r } = props.item
+  if (!t) return []
+  return [
+    { label: '输入', count: prompt! - t.cache_read_tokens - t.cache_write_tokens, rate: i },
+    { label: '缓存读取', count: t.cache_read_tokens, rate: r?.cache_read ?? i },
+    { label: '缓存写入', count: t.cache_write_tokens, rate: r?.cache_write ?? i },
+    { label: '输出', count: completion! - t.reasoning_tokens, rate: o },
+    { label: '推理', count: t.reasoning_tokens, rate: r?.reasoning ?? o }
+  ].filter((part) => part.count > 0)
+}
 </script>
 <template>
   <article class="bill" data-testid="live-detail">
@@ -11,7 +22,9 @@ defineEmits<{ sync: [] }>()
     </div>
     <p class="hint">
       {{ when(item.start) }}　{{ channels[item.provider] }} ·
-      {{ item.action === 'test' ? '渠道试调' : 'Playground' }} · 配置 v{{ item.revision }}
+      {{ item.action === 'test' ? '渠道试调' : 'Playground' }} · {{ item.channel }} · 价目 v{{
+        item.priceVersion
+      }}
     </p>
     <code>{{ item.route }} → {{ item.model }} · {{ item.verified ? '上游版本匹配' : '版本未确认' }}</code>
 
@@ -33,18 +46,18 @@ defineEmits<{ sync: [] }>()
     </div>
     <h3>计费明细</h3>
     <template v-if="item.tokens">
-      <div class="formula">
-        <b>输入</b><span>{{ item.prompt }} Token × ¥{{ item.inputRate / 1e6 }} / 百万</span
-        ><strong>{{ money((item.prompt! * item.inputRate) / 1e6) }}</strong>
+      <div v-for="part in parts()" :key="part.label" class="formula">
+        <b>{{ part.label }}</b
+        ><span>{{ part.count }} Token × ¥{{ part.rate / 1e6 }} / 百万</span>
+        <strong>{{ money((part.count * part.rate) / 1e6) }}</strong>
       </div>
-      <div class="formula">
-        <b>输出</b><span>{{ item.completion }} Token × ¥{{ item.outputRate / 1e6 }} / 百万</span
-        ><strong>{{ money((item.completion! * item.outputRate) / 1e6) }}</strong>
+      <div v-if="item.fixed" class="formula">
+        <b>按次费用</b><strong>{{ money(item.fixed) }}</strong>
       </div>
-      <p class="hint">
-        输入已含缓存读取 {{ item.tokens.cache_read_tokens }}、写入
-        {{ item.tokens.cache_write_tokens }}，输出已含推理
-        {{ item.tokens.reasoning_tokens }}。分项显示至小数后六位，合计一次向上取整至微元。
+      <p class="hint">按本次调用冻结的渠道成本价核算，分项显示至小数后六位，合计一次向上取整到微元。</p>
+      <p class="hint" v-if="item.imported">迁移前回执，按当时的参考单价在平台价目中复算。</p>
+      <p class="hint" v-else-if="item.routeVersion">
+        路由版本 {{ item.routeVersion }} · 上架修订 {{ item.release }}
       </p>
     </template>
     <p v-else class="bad">尚无可核算用量，请核对供应商记录。</p>

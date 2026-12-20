@@ -37,7 +37,6 @@ async function refresh() {
       params:{query:{input_micros:i,output_micros:o}}
     }))
     applied.value=`输入 ¥${i/1e6} · 输出 ¥${o/1e6} / 百万 Token`
-    if (!rows.value.length) message.value='当前未登记实测记录，可在下方选择已有报告。'
   } catch {
     rows.value=[]
     message.value='无法读取已核对的实测回执，请检查实验权限和记录有效性。'
@@ -53,7 +52,7 @@ void refresh()
 </script>
 
 <template>
-  <section ref="region" aria-label="套餐实测与费用试算" class="receipts">
+  <section v-if="rows.length || message" ref="region" aria-label="套餐实测与费用试算" class="receipts">
     <div class="intro">
       <div>
         <h2>套餐实测与费用试算</h2>

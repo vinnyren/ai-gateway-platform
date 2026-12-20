@@ -1,21 +1,19 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { channels, when, type Config } from './api'
+import { channels, when, type Change, type Config } from './api'
 const props = defineProps<{ config: Config; alias: string; disabled: boolean; busy: boolean }>()
-const emit = defineEmits<{ save: [data: object, revision: number] }>()
+const emit = defineEmits<{ save: [data: Change, revision: number] }>()
 const revision = props.config.revision
 const source = props.config.models[props.alias]
-const model = ref({ ...source, input: source.inputRate / 1e6, output: source.outputRate / 1e6 })
+const model = ref({ ...source })
 function submit() {
-  const { title, limit, input, output, listed } = model.value
+  const { title, limit, listed } = model.value
   emit(
     'save',
     {
       target: props.alias,
       title,
       limit,
-      inputRate: Math.round(input * 1e6),
-      outputRate: Math.round(output * 1e6),
       listed
     },
     revision
@@ -35,34 +33,25 @@ function submit() {
       <label
         >最大输出 Token<input type="number" min="64" max="4096" required v-model.number="model.limit"
       /></label>
-      <label
-        >输入单价（元 / 百万 Token）<input
-          type="number"
-          min="0"
-          max="1000"
-          step="0.000001"
-          required
-          v-model.number="model.input"
-      /></label>
-      <label
-        >输出单价（元 / 百万 Token）<input
-          type="number"
-          min="0"
-          max="1000"
-          step="0.000001"
-          required
-          v-model.number="model.output"
-      /></label>
       <label class="flex items-center gap-2"
         ><input
           type="checkbox"
           v-model="model.listed"
-          :disabled="!source.checked || (!source.listed && !config.channels[source.provider].enabled)"
+          :disabled="!source.listed && (!source.checked || !source.priced || !config.channels[alias].ready)"
         />内部上架</label
       >
     </fieldset>
     <p class="text-muted-foreground">
-      价格用于新请求的内部成本估算。下架后所有指向该模型的路由立即停止接受新请求。
+      <span v-if="source.priced"
+        >生效价目 v{{ config.priceVersion }} · 每百万 Token 输入 ¥{{ source.inputRate / 1e6 }}、输出 ¥{{
+          source.outputRate / 1e6
+        }}。</span
+      >
+      <span v-else>缺少渠道采购成本，暂停调用。</span>
+      <RouterLink to="/admin/price-books" class="text-primary"
+        >在价目表配置 {{ config.channels[alias].name }} 的成本 ↗</RouterLink
+      >
+      发布需独立复核，历史调用按冻结版本核算。下架后所有指向该模型的路由立即停止接受新请求。
     </p>
     <SButton v-if="!disabled" type="submit" :loading="busy">保存上架设置</SButton>
   </form>

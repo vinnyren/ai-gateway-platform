@@ -9,7 +9,7 @@ import type { Schemas } from '../../api/client'
 import { formatTime } from '../../format'
 import ActionDialog from '../../staff/ActionDialog.vue'
 import {usePlans,paths} from './personal/usePlans'
-import {channels,available} from './personal/api'
+import {channels,available,type Change} from './personal/api'
 import ModelEditor from './personal/ModelEditor.vue'
 import BundleReport from './BundleReport.vue'
 import ProductEditor from './ProductEditor.vue'
@@ -38,18 +38,21 @@ const route=useRoute()
 const selected=ref('')
 watch(()=>route.query.model, model=>{selected.value=typeof model==='string'?model:''},{immediate:true})
 const {config,manage,busy,error,message,save:savePlan,refresh:refreshPlans,options}=usePlans()
-const privateModels=computed(()=>Object.entries(config.value?.models??{}).map(([alias,item])=>({
-  model:'exp/'+alias,alias,item,ready:available(config.value!,alias),vendor:channels[item.provider]
-})))
+const privateModels=computed(()=>(desk.data.value?.lines??[]).flatMap(line=>{
+  const alias=line.model.slice(4)
+  const item=config.value?.models[alias]
+  if(!line.model.startsWith('exp/') || !item || !config.value) return []
+  return [{...line,alias,item,ready:available(config.value,alias),vendor:channels[item.provider]}]
+}))
 const focused=computed(()=>privateModels.value.find(r=>r.model===selected.value))
 const opened=computed(()=>focused.value?.alias??'')
-async function updatePlan(data:object,revision:number){
+async function updatePlan(data:Change,revision:number){
   if(await savePlan(data,revision)) selected.value=''
 }
 const destination=(alias:string)=>options.value.find(o=>o.alias===alias)?.id
 const stage=ref('all')
 type Row=Schemas['ProductLine']&{listing:Listing|null}
-const rows=computed<Row[]>(()=> (desk.data.value?.lines??[]).map(line=>({...line,listing:listings.data.value?.find(m=>m.model===line.model)??null})))
+const rows=computed<Row[]>(()=> (desk.data.value?.lines??[]).filter(line=>!line.model.startsWith("exp/")).map(line=>({...line,listing:listings.data.value?.find(m=>m.model===line.model)??null})))
 const current=computed(()=>rows.value.find(r=>r.model===selected.value))
 const labels:Record<string,string>={review:'待复核',draft:'草稿',rejected:'已退回',retired:'已下架',live:'已发布'}
 function state(row:Row) {
@@ -60,7 +63,7 @@ const stats=computed(()=>[
   ...(config.value?[{id:'personal',title:'内部个人套餐',count:privateModels.value.length}]:[]),
   {id:'active',title:'目录在架',count:rows.value.filter(live).length+privateModels.value.filter(r=>r.item.listed).length},
   {id:'review',title:'待复核',count:rows.value.filter(r=>r.status==='review').length},
-  {id:'blocked',title:'待补配置',count:rows.value.filter(blocked).length+privateModels.value.filter(r=>!r.item.checked).length}
+  {id:'blocked',title:'待补配置',count:rows.value.filter(blocked).length+privateModels.value.filter(r=>!r.item.checked||!r.item.priced).length}
 ])
 const live=(r:Row)=>!!((r.live && r.live.audience!=='preview') || (r.legacy&&!r.listing?.hidden))
 const blocked=(r:Row)=>!r.feeds?.length || !!r.feeds?.some(f=>f.status!=='ready') || r.price_in==null || !!r.problems?.length || !!r.live_problems?.length
@@ -117,7 +120,7 @@ const filter=ref('')
 const commercial=computed(()=>rows.value.filter(r=>(stage.value==='all'||(stage.value==='active'?live(r):stage.value==='blocked'?blocked(r):r.status===stage.value)) &&
   [r.model,r.listing?.display_name,r.listing?.vendor,r.draft?.listing.display_name,r.live?.listing.display_name].some(x=>x?.toLowerCase().includes(filter.value.trim().toLowerCase()))))
 const visible=computed(()=>[
- ...privateModels.value.filter(r=>stage.value==='all'||stage.value==='personal'||(stage.value==='active'&&r.item.listed)||(stage.value==='blocked'&&!r.item.checked))
+ ...privateModels.value.filter(r=>stage.value==='all'||stage.value==='personal'||(stage.value==='active'&&r.item.listed)||(stage.value==='blocked'&&!r.item.checked||!r.item.priced))
    .filter(r=>[r.model,r.item.title,r.item.model,r.vendor].some(x=>x.toLowerCase().includes(filter.value.trim().toLowerCase()))),
  ...commercial.value
 ])
@@ -154,7 +157,7 @@ const columns=[{accessorKey:'model',header:'模型 / 商品'},{accessorKey:'list
       <p v-if="!visible.length && !desk.isFetching.value" class="ds-empty">没有符合条件的商品。接入新渠道或新增价目后，候选模型会显示在这里。</p>
       <STable v-else :columns="columns" :data="visible" :row-key="(r:{model:string})=>r.model" :multiple="false">
         <template #model="{row}"><code>{{row.model}}</code>
-          <small v-if="row.item" class="block text-primary">个人套餐 · 仅内部</small>
+          <small v-if="row.item" class="block text-primary">个人套餐 · 仅内部 · 修订 {{row.revision}}</small>
           <small v-else class="block text-muted-foreground">{{(row.draft??row.live)?.kind==='plan'?'套餐':(row.draft??row.live)?.kind==='bundle'?'组合模型':'单模型'}} · 修订 {{row.revision}}</small>
         </template>
         <template #listing="{row}">
@@ -170,7 +173,7 @@ const columns=[{accessorKey:'model',header:'模型 / 商品'},{accessorKey:'list
         </template>
         <template #price_in="{row}">
           <div v-if="row.item">¥{{row.item.inputRate/1e6}} / ¥{{row.item.outputRate/1e6}} 每百万 Token
-            <small class="block">输入 / 输出参考价 · 上限 {{row.item.limit}}</small>
+            <small class="block">输入 / 输出成本 · 价目 v{{config?.priceVersion}} · 上限 {{row.item.limit}}</small>
           </div>
           <template v-else><span>{{row.price_in==null?'缺少售价':'已有标准价'}} · {{row.feeds?.length??0}} 渠道</span>
           <small class="block" :class="{'text-warning':blocked(row)}">{{row.problems?.[0]||row.live_problems?.[0]||row.feeds?.find((f:Schemas['Feed'])=>f.status!=='ready')?.reason || (row.feeds?.length?'试跑与回读通过':'待接入渠道')}}</small>
@@ -178,7 +181,7 @@ const columns=[{accessorKey:'model',header:'模型 / 商品'},{accessorKey:'list
         </template>
         <template #status="{row}">
           <div v-if="row.item" class="flex flex-wrap items-center gap-2">
-            <STag size="sm" variant="soft" :color="row.ready?'success':'secondary'" :content="row.ready?'已上架':row.item.listed?'渠道停用':'未上架'"/>
+            <STag size="sm" variant="soft" :color="row.ready?'success':'secondary'" :content="row.ready?'已上架':row.item.listed?(!row.item.priced?'缺成本价':'目标未就绪'):'未上架'"/>
             <SButton size="sm" variant="outline" @click="selected=row.model;message=''">{{manage?'配置上架':'查看配置'}}</SButton>
             <RouterLink v-if="can('integration:read')" :to="paths.route(row.alias)" class="text-primary">路由设置</RouterLink>
             <RouterLink v-if="destination(row.alias)&&can('integration:read')" :to="paths.play(destination(row.alias)!)" class="text-primary">Playground</RouterLink>

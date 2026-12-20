@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { available, channels } from './api'
+import { available, channels, type Routing } from './api'
 import { usePlans, paths } from './usePlans'
 
 const { config, manage, busy, save, error, message, invoke } = usePlans()
 const route = useRoute()
+const props = defineProps<{ routes?: Record<string, Routing> | null }>()
 const editing = ref('')
 const draft = ref({ alias: '', enabled: false, revision: 0 })
 function edit(id: string) {
@@ -16,9 +17,7 @@ function edit(id: string) {
 }
 const first = computed(() => (route.query.target ? 'exp/' + route.query.target : ''))
 const bindings = computed(() =>
-  Object.entries(config.value?.routes ?? {}).sort(
-    ([a], [b]) => Number(b === first.value) - Number(a === first.value)
-  )
+  Object.entries(props.routes ?? {}).sort(([a], [b]) => Number(b === first.value) - Number(a === first.value))
 )
 watch(first, () => (editing.value = ''))
 async function submit() {
@@ -27,10 +26,10 @@ async function submit() {
 }
 </script>
 <template>
-  <section v-if="config" class="work-panel p-4 grid gap-3 min-w-0" aria-label="个人套餐路由">
+  <section v-if="config && props.routes" class="work-panel p-4 grid gap-3 min-w-0" aria-label="个人套餐路由">
     <div class="flex gap-3 items-center flex-wrap">
       <h2 class="font-semibold">个人套餐路由</h2>
-      <STag variant="outline" size="sm" content="仅内部" /><span>配置 v{{ config.revision }}</span>
+      <STag variant="outline" size="sm" content="仅内部" /><span>配置 v{{ config.routeVersion }}</span>
     </div>
     <p class="text-muted-foreground">
       单一目标，保存后立即生效。停用渠道或下架模型会阻止调用。失败不重试，不使用下方全局故障切换。

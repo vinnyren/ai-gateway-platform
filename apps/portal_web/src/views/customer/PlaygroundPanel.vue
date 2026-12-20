@@ -186,10 +186,10 @@ async function copyId(id: string) {
           <div v-if="target && config" class="rounded bg-muted p-3 break-all">
             <b>{{channels[target.provider]}}</b>
             <p>{{target.model}}</p>
-            <p>输出上限 {{target.limit}} Token · 超时 {{config.channels[target.provider].timeout}} 秒</p>
+            <p>渠道 {{config.channels[target.alias].name}} · 价目 v{{config.priceVersion}}</p><p>输出上限 {{target.limit}} Token · 超时 {{config.channels[target.alias].timeout}} 秒</p>
           </div>
           <p v-else>未选中可用路由，请核对渠道、上架状态及路由目标。</p>
-          <p v-if="state&&!state.ready" role="alert">部门实验权限、员工或计量令牌已停用。</p>
+          <p v-if="state&&!state.ready" role="alert">仅限套餐所属员工。请核对部门实验权限、员工身份和测试令牌。</p>
         </template>
         <template v-else>
         <label>对话模型

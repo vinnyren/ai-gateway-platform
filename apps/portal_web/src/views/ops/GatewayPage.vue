@@ -16,7 +16,7 @@ type Entry = Schemas['ResourceOut']
 type Kind = Spec['family']
 const { can } = useStaff()
 const route = useRoute()
-const {config:personalPlans,options:planTargets,invoke:canRun,error:planError}=usePlans()
+const {config:personalPlans,state:planState,options:planTargets,invoke:canRun,error:planError}=usePlans()
 const play=ref('')
 watch([planTargets, () => route.query.play], ([list, target], [, previous]) => {
   if (target === previous && list.some(o => o.id === play.value)) return
@@ -250,6 +250,12 @@ async function verify() {
         <RouterLink class="text-primary" to="/admin/routing">路由设置 ↗</RouterLink>
       </div>
       <p>个人套餐 · 仅限本人编程使用。通过本机 OpenCode 发起真实请求，消耗个人额度。模型回复只在当前页面显示。</p>
+      <p v-if="planState" class="flex flex-wrap gap-2 items-center text-sm">
+        <RouterLink v-if="can('department:read')" class="text-primary" :to="{path:'/admin/departments',query:{department:planState.scope.department}}">使用范围 · {{planState.scope.name}} ↗</RouterLink>
+        <span v-else>使用范围 · {{planState.scope.name}}</span>
+        <span>{{planState.scope.project}} / {{planState.scope.employee}} / {{planState.scope.token}} · {{planState.scope.environment}}</span>
+        <RouterLink v-if="can('staff_role:read')" class="text-primary" to="/admin/system/roles">角色权限 ↗</RouterLink>
+      </p>
       <PlaygroundPanel personal v-model="play" :models="[]" :gateway="null" :initial="{temperature:0,max_tokens:1024}"/>
     </section>
     <p v-if="planError" role="alert">{{planError}}</p>
