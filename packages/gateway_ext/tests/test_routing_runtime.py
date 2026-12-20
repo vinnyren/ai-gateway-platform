@@ -228,3 +228,44 @@ def test_registered_cache_scoped_by_token_and_ttl(
     assert a and a == key("one") and a != key("two") and not key("one", True)
     monkeypatch.setattr(routing_policy, "time", SimpleNamespace(time=lambda: 70))
     assert key("one") != a
+
+
+async def test_session_affinity_shared_between_routers(monkeypatch: pytest.MonkeyPatch) -> None:
+    import os
+    import uuid
+
+    from litellm.router_utils.pre_call_checks.deployment_affinity_check import (
+        DeploymentAffinityCheck,
+    )
+
+    url = os.environ.get("WORKER_TEST_VALKEY_URL")
+    if not url:
+        pytest.skip("需要独立 Valkey")
+
+    def replica() -> Any:
+        monkeypatch.setattr(litellm, "callbacks", [])
+        Router(
+            model_list=[],
+            redis_url=url,
+            enable_pre_call_checks=True,
+            optional_pre_call_checks=["session_affinity"],
+            deployment_affinity_ttl_seconds=15,
+        )
+        return next(cb for cb in litellm.callbacks if isinstance(cb, DeploymentAffinityCheck))
+
+    first, second = replica(), replica()
+    assert first.pins is not second.pins and first.pins.has_redis and second.pins.has_redis
+    session = str(uuid.uuid4())
+    kwargs: dict[str, Any] = {
+        "metadata": {
+            "session_id": session,
+            "user_api_key_hash": "trusted-one",
+            "deployment_model_name": "chat",
+        }
+    }
+    choices = [{"model_name": "chat", "model_info": {"id": i}} for i in ("a", "b")]
+    await first.async_pre_call_deployment_hook({**kwargs, **choices[1]}, None)
+    assert await second.async_filter_deployments("chat", choices, None, kwargs) == [choices[1]]
+    assert await second.async_filter_deployments("chat", choices[:1], None, kwargs) == choices[:1]
+    kwargs["metadata"]["user_api_key_hash"] = "trusted-two"
+    assert await second.async_filter_deployments("chat", choices, None, kwargs) == choices

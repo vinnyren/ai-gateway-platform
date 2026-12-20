@@ -65,6 +65,7 @@ def enforce(auth: Any, data: dict[str, Any], call_type: str) -> None:
     for key in (
         "preset_cache_key",
         "cache_key",
+        "cache_hit",
         "cache_control",
         "caching",
         "cache_groups",
@@ -77,7 +78,13 @@ def enforce(auth: Any, data: dict[str, Any], call_type: str) -> None:
     for key in ("litellm_params", "metadata", "litellm_metadata"):
         details = data.get(key)
         if isinstance(details, dict):
-            for field in ("preset_cache_key", "cache_key", "redis_namespace", "caching_groups"):
+            for field in (
+                "cache_hit",
+                "preset_cache_key",
+                "cache_key",
+                "redis_namespace",
+                "caching_groups",
+            ):
                 details.pop(field, None)
 
     options = data.pop("cache", None)
@@ -229,6 +236,11 @@ async def runtime(router: Any, proxy: Any = None) -> dict[str, Any]:
     cache = litellm.cache
     ids = router.registry().names(kind="ids")
     cooldowns = await router.health().cooldowns.async_get_active_cooldowns(ids, None)
+    affinity = [
+        cb
+        for cb in callbacks
+        if isinstance(cb, DeploymentAffinityCheck) and cb.enable_session_id_affinity
+    ]
     consent = sorted(_semantic_opt_ins())
     circuits = None
     if proxy and admission.config(proxy).breaker_percent:
@@ -238,6 +250,8 @@ async def runtime(router: Any, proxy: Any = None) -> dict[str, Any]:
             logging.getLogger(__name__).warning("channel circuit state unavailable")
     return {
         "circuits": circuits,
+        "affinity_shared": all(cb.pins.has_redis for cb in affinity) if affinity else None,
+        "affinity_ttl": min(cb.ttl_seconds for cb in affinity) if affinity else None,
         "traffic": traffic.summary(),
         "waiting": int(next(iter(admission.QUEUE.collect())).samples[0].value),
         "semantic_opt_ins": len(consent),

@@ -53,6 +53,7 @@ class RequestContext:
     local_error: tuple[str, str] | None = None
     local_status: int | None = None
     upstream_status: int | None = None
+    cached: bool = False
     fallback: bool = False
     attempts: int = 0
     retryable: bool = False
@@ -284,6 +285,7 @@ class InferenceContract:
                         response.headers["retry-after"] = str(ctx.retry_after)
                     await response(scope, receive, send)
                     return
+                headers["x-shuheng-cache"] = "hit" if ctx.cached else "miss"
                 if ctx.fallback:
                     headers["x-shuheng-fallback"] = "true"
             if (
@@ -325,6 +327,7 @@ class InferenceContract:
                     (asyncio.get_running_loop().time() - ctx.started) * 1000,
                     overhead,
                     "stream_interrupted" if final_status == "interrupted" else code,
+                    cached=ctx.cached,
                 )
             )
             current.reset(token)

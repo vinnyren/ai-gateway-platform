@@ -118,6 +118,7 @@ class TrafficSummary(BaseModel):
     path: str = Field(pattern=r"^/[a-z0-9/]+$", max_length=64)
     requests: int
     streamed: int
+    cache_hits: int = 0
     interrupted: int
     failed: int
     fallbacks: int
@@ -129,6 +130,8 @@ class TrafficSummary(BaseModel):
 
 
 class RoutingBoard(BaseModel):
+    affinity_shared: bool | None
+    affinity_ttl: int | None
     waiting: int | None
     circuits: dict[str, CircuitStatus] | None
     traffic: list[TrafficSummary] | None
@@ -450,6 +453,8 @@ async def _board(
         with contextlib.suppress(ValidationError):
             samples = [TrafficSummary.model_validate(item) for item in traffic]
     return RoutingBoard(
+        affinity_shared=observed.runtime.get("affinity_shared"),
+        affinity_ttl=_count(observed.runtime.get("affinity_ttl")),
         waiting=_count(observed.runtime.get("waiting")),
         circuits=circuits,
         traffic=samples,

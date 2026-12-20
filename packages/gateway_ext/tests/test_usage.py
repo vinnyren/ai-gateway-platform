@@ -135,3 +135,19 @@ def test_per_request_usage_for_successful_vector_and_rerank_calls() -> None:
         assert sum(event.usage.model_dump().values()) == 0
         assert build_usage_event(_kwargs(usage={}, call_type=kind, status="failure")) is None
     assert build_usage_event(_kwargs(usage={}, call_type="acompletion")) is None
+
+
+def test_full_response_cache_prices_input_once() -> None:
+    from gw_domain.pricing import PriceRule, TokenPrices, Usage, compute_amount
+
+    original = _kwargs()
+    original["standard_logging_object"]["metadata"]["cache_hit"] = True
+    fresh = build_usage_event(original)
+    assert fresh and fresh.usage.output_tokens == 93
+    cached = build_usage_event(_kwargs(cache_hit=True))
+    assert cached and cached.response_cost == 0
+    assert cached.usage.cache_read_tokens == 50
+    rule = PriceRule(
+        TokenPrices(input=10_000_000, output=20_000_000, cache_read=1_000_000), per_request=5
+    )
+    assert compute_amount(rule, Usage(**cached.usage.model_dump())) == 55

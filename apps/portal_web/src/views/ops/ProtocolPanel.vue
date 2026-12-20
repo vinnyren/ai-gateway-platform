@@ -88,12 +88,12 @@ const paths = computed(() => routing.data.value?.traffic)
       <div class="overflow-auto">
         <table class="w-full whitespace-nowrap text-left">
           <thead><tr>
-            <th>入口</th><th>请求 / 流式</th><th>失败 / 中断</th><th>重试 / 降级</th>
+            <th>入口</th><th>请求 / 流式 / 缓存命中</th><th>失败 / 中断</th><th>重试 / 降级</th>
             <th>平均耗时</th><th>首包附加 P99</th><th>首包样本</th><th>最近错误</th>
           </tr></thead>
           <tbody>
             <tr v-for="row in paths" :key="row.path">
-              <td><code>{{ row.path }}</code></td><td>{{ row.requests }} / {{ row.streamed }}</td>
+              <td><code>{{ row.path }}</code></td><td>{{ row.requests }} / {{ row.streamed }} / {{ row.cache_hits ?? 0 }}</td>
               <td>{{ row.failed }} / {{ row.interrupted }}</td><td>{{ row.retries }} / {{ row.fallbacks }}</td>
               <td>{{ row.mean_ms }} ms</td><td>{{ row.overhead_p99_ms === null ? '—' : row.overhead_p99_ms + ' ms' }}</td>
               <td>{{ row.first_samples }}</td><td>{{ row.latest_error || '—' }}</td>

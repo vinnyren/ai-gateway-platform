@@ -6300,8 +6300,15 @@ export interface components {
         };
         /** ContentPolicy */
         ContentPolicy: {
-            /** Detectors */
-            detectors?: ("phone" | "email" | "identity" | "injection" | "entity")[];
+            /**
+             * Detectors
+             * @default [
+             *       "phone",
+             *       "email",
+             *       "identity"
+             *     ]
+             */
+            detectors: ("phone" | "email" | "identity" | "injection" | "entity")[];
             /**
              * Inbound
              * @default off
@@ -6347,7 +6354,7 @@ export interface components {
              * Excluded
              * @enum {string}
              */
-            excluded: "quality" | "unpriced" | "failed" | "rule" | "";
+            excluded: "quality" | "unpriced" | "failed" | "rule" | "cost_cap" | "";
             /** Input Rate */
             input_rate: number | null;
             /**
@@ -6370,14 +6377,30 @@ export interface components {
             candidates: components["schemas"]["CostCandidate"][];
             /** Chosen */
             chosen: string | null;
+            /**
+             * Exploring
+             * @default false
+             */
+            exploring: boolean;
             /** Floor */
             floor: number;
             /** Input Tokens */
             input_tokens: number;
+            /**
+             * Max Cost Micros
+             * @default 0
+             */
+            max_cost_micros: number;
             /** Model */
             model: string;
             /** Output Tokens */
             output_tokens: number;
+            /**
+             * Profile
+             * @default economy
+             * @enum {string}
+             */
+            profile: "economy" | "quality" | "balanced";
             /** Projected */
             projected?: string | null;
             /** Rule Mode */
@@ -6424,6 +6447,11 @@ export interface components {
             /** Channels */
             channels?: components["schemas"]["CostInput"][];
             /**
+             * Explore
+             * @default 0
+             */
+            explore: number;
+            /**
              * Floor
              * @default 0
              */
@@ -6433,6 +6461,17 @@ export interface components {
              * @default false
              */
             live_retry: boolean;
+            /**
+             * Premium
+             * @default 0
+             */
+            premium: number;
+            /**
+             * Profile
+             * @default economy
+             * @enum {string}
+             */
+            profile: "economy" | "quality" | "balanced";
             /** Rules */
             rules?: components["schemas"]["CostRule"][];
         };
@@ -6496,6 +6535,11 @@ export interface components {
              */
             action: "prefer" | "restrict";
             /**
+             * Max Cost Micros
+             * @default 0
+             */
+            max_cost_micros: number;
+            /**
              * Min Inputs
              * @default 0
              */
@@ -6504,6 +6548,8 @@ export interface components {
             model: string;
             /** Priority */
             priority: number;
+            /** Profile */
+            profile?: ("economy" | "quality" | "balanced") | null;
             /**
              * Remaining Below
              * @default 0
@@ -6514,6 +6560,8 @@ export interface components {
              * @default 0
              */
             rollout: number;
+            /** Tags */
+            tags?: string[];
             /** Targets */
             targets: string[];
         };
@@ -12299,6 +12347,10 @@ export interface components {
         RoutingBoard: {
             /** Active Limit */
             active_limit: number | null;
+            /** Affinity Shared */
+            affinity_shared: boolean | null;
+            /** Affinity Ttl */
+            affinity_ttl: number | null;
             /** Approved Caches */
             approved_caches: string[];
             /** Billing Circuit Open */
@@ -13431,6 +13483,11 @@ export interface components {
         };
         /** TrafficSummary */
         TrafficSummary: {
+            /**
+             * Cache Hits
+             * @default 0
+             */
+            cache_hits: number;
             /** Failed */
             failed: number;
             /** Fallbacks */

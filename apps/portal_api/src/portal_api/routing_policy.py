@@ -140,6 +140,8 @@ class RoutingPolicy(Rule):
                 raise ValueError("成本策略引用了未同步渠道")
             priorities: set[int] = set()
             for cost_rule in self.cost_plan.rules:
+                if len(cost_rule.tags) != len(set(cost_rule.tags)):
+                    raise ValueError("同一条规则的令牌标签不能重复")
                 if cost_rule.priority in priorities:
                     raise ValueError("选路规则优先级不可重复")
                 priorities.add(cost_rule.priority)

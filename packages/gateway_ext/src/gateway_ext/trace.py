@@ -137,14 +137,17 @@ class Trace:
         self.sequence += 1
         self.last = Attempt(_identifier(info["id"]), target, _identifier(data.get("model")), stage)
 
+    @staticmethod
+    def cached(data: Mapping[str, Any], response: Any) -> bool:
+        details = getattr(data.get("litellm_logging_obj"), "caching_details", None)
+        hidden = getattr(response, "_hidden_params", None)
+        return any(isinstance(d, dict) and d.get("cache_hit") is True for d in (details, hidden))
+
     def check_cache(self, data: Mapping[str, Any], response: Any) -> None:
         # LiteLLM 在部署预钩子之后查缓存。完整命中时没有真正执行部署。
-        if self.last and not self.last.finished:
-            details = getattr(data.get("litellm_logging_obj"), "caching_details", None)
-            hidden = getattr(response, "_hidden_params", None)
-            if any(isinstance(d, dict) and d.get("cache_hit") is True for d in (details, hidden)):
-                self.sequence -= 1
-                self.last = None
+        if self.last and not self.last.finished and self.cached(data, response):
+            self.sequence -= 1
+            self.last = None
 
     def upstream_chunk(self) -> None:
         if self.last and self.last.first_byte_ms is None:

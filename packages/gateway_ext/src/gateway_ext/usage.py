@@ -16,6 +16,7 @@ from gw_contracts.events import (
     CUSTOMER_ORG_FIELD,
     PrincipalKind,
     UsageEvent,
+    UsageTokens,
     is_metered_call,
     normalize_usage,
 )
@@ -57,6 +58,15 @@ def build_usage_event(kwargs: dict[str, Any]) -> UsageEvent | None:
 
     tokens = normalize_usage(metadata.get("usage_object") or {})
     succeeded = payload.get("status") == "success"
+    # 整个响应来自网关缓存时，仅按本次输入的缓存读取价收费，不重复收取生成费用。
+    # 只读取适配器日志字段，用户提交的 metadata 或上游提示词缓存不代表完整响应命中。
+    cached = succeeded and payload.get("cache_hit") is True
+    if cached:
+        tokens = UsageTokens(
+            cache_read_tokens=tokens.input_tokens
+            + tokens.cache_read_tokens
+            + tokens.cache_write_tokens
+        )
     if not is_metered_call(tokens, payload.get("call_type"), succeeded=succeeded):
         return None
 
@@ -70,7 +80,7 @@ def build_usage_event(kwargs: dict[str, Any]) -> UsageEvent | None:
         # LiteLLM 缺少流式首包时间时以结束时间填充，不能将其计入首包样本。
         if payload.get("stream") is True and first is not None and start <= first < end:
             first_byte_ms = round((first - start) * 1000)
-    cost = payload.get("response_cost")
+    cost = 0 if cached else payload.get("response_cost")
     stash = billing_stash(kwargs)
     hold_id = stash.get("hold_id") if principal_kind is PrincipalKind.CUSTOMER_ORG else None
     version = stash.get("price_version")

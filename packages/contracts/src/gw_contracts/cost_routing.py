@@ -5,6 +5,8 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 COST_PREFIX = "gw:route:cost:"
+Profile = Literal["economy", "quality", "balanced"]
+Tag = Annotated[str, Field(pattern=r"^[a-zA-Z0-9_.-]{1,64}$")]
 Percent = Annotated[int, Field(strict=True, ge=0, le=100)]
 
 
@@ -24,11 +26,17 @@ class CostRule(BaseModel):
     action: Literal["prefer", "restrict"]
     targets: list[str] = Field(min_length=1, max_length=256)
     rollout: Percent = 0
+    tags: list[Tag] = Field(default_factory=list, max_length=20)
+    profile: Profile | None = None
+    max_cost_micros: int = Field(default=0, ge=0, le=10**12, strict=True)
 
 
 class CostPlan(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     rules: list[CostRule] = Field(default_factory=list, max_length=64)
+    profile: Profile = "economy"
+    explore: int = Field(default=0, ge=0, le=10, strict=True)
+    premium: Percent = 0
     floor: Percent = 0
     live_retry: bool = Field(default=False, strict=True)
     channels: list[CostInput] = Field(default_factory=list, max_length=256)
@@ -42,10 +50,13 @@ class CostCandidate(BaseModel):
     input_rate: float | None
     output_rate: float | None
     score_micros: float | None
-    excluded: Literal["quality", "unpriced", "failed", "rule", ""]
+    excluded: Literal["quality", "unpriced", "failed", "rule", "cost_cap", ""]
 
 
 class CostDecision(BaseModel):
+    profile: Profile = "economy"
+    exploring: bool = False
+    max_cost_micros: int = 0
     model: str
     rule_priority: int | None = None
     rule_mode: Literal["shadow", "applied"] | None = None

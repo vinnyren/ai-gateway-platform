@@ -13,7 +13,7 @@ from typing import Any
 from gateway_ext.billing import _reject
 from gateway_ext.publisher import _shared_client
 from gateway_ext.routing import count_tokens
-from gw_contracts.cost_routing import COST_PREFIX, CostCandidate, CostDecision, CostPlan
+from gw_contracts.cost_routing import COST_PREFIX, CostCandidate, CostDecision, CostPlan, Profile
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +34,8 @@ class CostFilter:
     remaining: int | None = None
     cohort: int = field(default_factory=lambda: secrets.randbelow(100))
     pending: str | None = None
+    tags: frozenset[str] = frozenset()
+    experiment: int = field(default_factory=lambda: secrets.randbelow(100))
     recent: dict[str, tuple[int, int]] = field(default_factory=dict)
 
     async def refresh(self, deployments: list[dict[str, Any]]) -> None:
@@ -85,7 +87,9 @@ class CostFilter:
             logger.warning("cost sample write failed")
 
     @classmethod
-    def begin(cls, router: Any, data: dict[str, Any], default_output: int) -> "CostFilter | None":
+    def begin(
+        cls, router: Any, data: dict[str, Any], default_output: int, auth: Any = None
+    ) -> "CostFilter | None":
         if not router:
             return None
         settings = router.settings().as_dict()
@@ -115,7 +119,15 @@ class CostFilter:
             default_output,
         )
         count = data.get("n")
-        return cls(plan, inputs, outputs * (count if type(count) is int else 1))
+        # 仅采用门户签发令牌上的已验证标签，不采信用户请求体中的自报标签。
+        meta = getattr(auth, "metadata", None)
+        policy = meta.get("portal_policy") if isinstance(meta, dict) else None
+        tags = policy.get("tags", []) if isinstance(policy, dict) else []
+        if not isinstance(tags, list) or not all(isinstance(t, str) for t in tags):
+            raise _reject(403, "invalid_routing_tags", "请联系管理员核对令牌标签")
+        return cls(
+            plan, inputs, outputs * (count if type(count) is int else 1), tags=frozenset(tags)
+        )
 
     def choose(
         self, model: str, deployments: list[dict[str, Any]], failed: set[str]
@@ -160,12 +172,34 @@ class CostFilter:
             for row in candidates:
                 if not row.excluded and row.channel in failed:
                     row.excluded = "failed"
+
         # 影子或未命中灰度的规则不消耗生产首命中，不能遮蔽低优先级的生效规则。
+        def ordered(rows: list[tuple[float, str]], profile: Profile) -> list[tuple[float, str]]:
+            if profile == "quality":
+                return sorted(
+                    rows,
+                    key=lambda row: (-(ratings[row[1]].quality if row[1] in ratings else 0), row),
+                )
+            if profile == "balanced":
+                # 每差 1 个质量分给成本增加 1% 惩罚，保留原始估价做上限检查。
+                return sorted(
+                    rows,
+                    key=lambda row: (
+                        row[0] * (200 - (ratings[row[1]].quality if row[1] in ratings else 0)),
+                        row,
+                    ),
+                )
+            return sorted(rows)
+
+        profile = self.plan.profile
+        ceiling = 0
         rule = None
         projected = None
         apply = False
         for candidate in sorted(self.plan.rules, key=lambda item: -item.priority):
             if candidate.model != model or self.inputs < candidate.min_inputs:
+                continue
+            if not self.tags.issuperset(candidate.tags):
                 continue
             if candidate.remaining_below and (
                 self.remaining is None or self.remaining >= candidate.remaining_below
@@ -174,22 +208,40 @@ class CostFilter:
             active = self.cohort < candidate.rollout
             if rule is not None and not active:
                 continue
-            restricted = [(s, c) for s, c in ranking if c in candidate.targets]
+            cap = candidate.max_cost_micros
+            viable = [(s, c) for s, c in ranking if not cap or s <= cap]
+            restricted = [(s, c) for s, c in viable if c in candidate.targets]
             if not restricted and candidate.action == "prefer":
-                restricted = ranking
+                restricted = viable
             if rule is None:
                 rule = candidate
                 apply = active
-                projected = min(restricted)[1] if restricted else None
+                scoped = ordered(restricted, candidate.profile or self.plan.profile)
+                projected = scoped[0][1] if scoped else None
             if active:
+                profile = candidate.profile or self.plan.profile
+                ceiling = cap
                 removed = {c for _, c in ranking} - {c for _, c in restricted}
                 for row in candidates:
                     if row.channel in removed:
-                        row.excluded = "rule"
+                        row.excluded = (
+                            "cost_cap" if cap and (row.score_micros or 0) > cap else "rule"
+                        )
                 ranking = restricted
                 break
-        self.selected = min(ranking)[1] if ranking else None
+        ranked = ordered(ranking, profile)
+        exploring = False
+        if ranked and not failed and self.experiment < self.plan.explore:
+            limit = ranked[0][0] * (100 + self.plan.premium) / 100
+            alternates = [row for row in ranked[1:] if row[0] <= limit]
+            if alternates:
+                ranked = [secrets.choice(alternates)]
+                exploring = True
+        self.selected = ranked[0][1] if ranked else None
         return CostDecision(
+            profile=profile,
+            exploring=exploring,
+            max_cost_micros=ceiling,
             model=model,
             chosen=self.selected,
             rule_priority=rule.priority if rule else None,

@@ -17,6 +17,7 @@ const triggers: Record<string, string> = {
 const affected = computed(() => props.report.impact.filter(d => d.affected))
 const fields: Record<string,string> = {
   networks:'地域映射',code:'地区编码',cidr:'网段',ceilings:'联动预算',level:'层级',subject:'生效主体',period:'预算周期',micros:'上限（微元）',require_project:'强制项目归属',
+  profile:'选路档位', tags:'令牌标签', max_cost_micros:'单请求成本上限（微元）', explore:'探索流量（%）', premium:'探索溢价（%）',
   max_attempts:'总尝试上限', connect_ms:'连接毫秒', first_token_ms:'流式首包毫秒', breaker_percent:'共享熔断故障率（%）',
   breaker_samples:'熔断样本数', fallback_text:'最终兜底话术', default_output:'默认输出上限', retire:'到期停用 v1',
   ...labels, ...triggers, endpoints:'接口登记', endpoint:'路径', v2:'v2 范围', tenants:'试用主体', sunset:'预计弃用日期', idempotency_seconds:'幂等窗口（秒）', scope:'维度', scopes:'限流规则', rpm:'每分钟请求', tpm:'每分钟 Token', parallel:'并发',
@@ -27,6 +28,7 @@ const fields: Record<string,string> = {
 }
 const values: Record<string,string> = {
   ...triggers, day:'每日',week:'每周',month:'每月',year:'每年',organization:'内控组织',project:'项目', all:'全部门户令牌', pilot:'限定试用', tenant:'租户或部门', key:'令牌', ip:'来源 IP', model:'入口模型',
+  economy:'省钱', quality:'质量优先', balanced:'均衡',
   team:'团队', customer_organization:'客户组织', 'simple-shuffle':'加权随机',
   'cost-based-routing':'最低成本', 'latency-based-routing':'最低延迟', 'least-busy':'最少并发',
   prefer:'优先使用目标渠道', restrict:'仅限目标渠道', priority:'按成员优先级', off:'关闭', none:'无', free:'不限', local:'本地缓存'
@@ -39,6 +41,7 @@ function describe(value: unknown, field = ''): string {
   if (value === null || value === '') return '未指定'
   const text = String(value)
   return ['level','period','action','v2','scope','kind','strategy','style','borrow','split','cache','cache_plan'].includes(field)
+  return ['profile','action','v2','scope','kind','strategy','style','borrow','split','cache','cache_plan'].includes(field)
     ? values[text] ?? text : text
 }
 function display(value: string, field: string) {

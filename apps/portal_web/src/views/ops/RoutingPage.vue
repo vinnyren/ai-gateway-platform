@@ -15,6 +15,7 @@ const strategies: Record<Policy['strategy'], string> = {
   'simple-shuffle': '加权随机', 'least-busy': '最少并发', 'latency-based-routing': '最低延迟',
   'cost-based-routing': '最低成本', 'usage-based-routing': '剩余用量 v1', 'usage-based-routing-v2': '剩余用量 v2'
 }
+const profiles = { economy: '省钱', quality: '质量优先', balanced: '均衡' }
 const errors: Record<Schemas['RouteRetry']['error'], string> = {
   TimeoutErrorRetries: '请求超时', RateLimitErrorRetries: '请求限流', ServiceUnavailableErrorRetries: '服务不可用',
   InternalServerErrorRetries: '上游内部错误', ContentPolicyViolationErrorRetries: '内容策略违规',
@@ -174,7 +175,7 @@ function addCostRule(p: Policy) {
   const model = options.value.models[0]
   let priority = 100
   while (rules.some(r => r.priority === priority)) priority--
-  if (model) rules.push({priority, model, remaining_below:0, min_inputs:0, action:'prefer', targets:[], rollout:0})
+  if (model) rules.push({priority, model, remaining_below:0, min_inputs:0, action:'prefer', targets:[], rollout:0, profile:null, tags:[], max_cost_micros:0})
 }
 function newGroup(p: Policy) {
   p.groups.push({ name: '', strategy: 'priority', members: [] })
@@ -249,6 +250,7 @@ function newBudget(p: Policy) {
         <div class="fields">
           <div><p>全局并发水位</p><strong>{{ board.active_limit ? (board.in_flight ?? '未上报') + ' / ' + board.active_limit : board.preflight === null ? '未上报' : '未设上限' }}</strong></div>
           <div><p>排队 / 拒绝请求</p><strong>{{ board.queued ?? '未上报' }} / {{ board.rejected ?? '未上报' }}</strong></div>
+          <div><p>会话亲和</p><strong>{{ board.affinity_shared == null ? board.policy.sticky ? '未上报' : '关闭' : board.affinity_shared ? '共享存储' : '仅本进程' }}</strong><span v-if="board.affinity_ttl"> · {{ board.affinity_ttl }} 秒</span></div>
           <div><p>本进程入口等待</p><strong>{{ board.waiting ?? '未上报' }}</strong></div>
           <div><p>计费熔断</p><strong :class="{unavailable: board.billing_circuit_open}">{{ board.billing_circuit_open === null ? '未上报' : board.billing_circuit_open ? '已熔断' : '未熔断' }}</strong></div>
           <div><p>渠道冷却</p><strong>{{ board.deployments.some(d => d.cooldown === null) ? '未上报' : board.deployments.filter(d => d.cooldown).length + ' / ' + board.deployments.length }}</strong></div>
@@ -306,11 +308,16 @@ function newBudget(p: Policy) {
                 :disabled="!board.deployments.some(d => d.ready && !policy?.cost_plan.channels?.some(r => r.channel === d.name))"
                 @click="addRating(policy)">登记渠道评分</SButton>
             </div>
-            <p>按渠道已同步的合同单价估算本次输入和输出上限的费用，再乘以 1 加预期重试率。优先选择达标且预估费用最低的渠道。无报价的渠道不参与比价。</p>
+            <p>按渠道已同步的合同单价估算本次输入和输出上限的费用，再乘以 1 加预期重试率。按档位比较达标渠道。无报价的渠道不参与比价。</p>
             <p>质量分和重试率由管理员根据评测结果登记，未登记时均按 0 处理。提高底线前请确认每个模型都有达标的报价。</p>
             <div class="fields">
+              <label>默认选路档位<select v-model="policy.cost_plan.profile"><option v-for="(label,key) in profiles" :key="key" :value="key">{{ label }}</option></select></label>
+              <label>探索流量（%）<input type="number" v-model.number="policy.cost_plan.explore" min="0" max="10" required /></label>
+              <label>探索溢价上限（%）<input type="number" v-model.number="policy.cost_plan.premium" min="0" max="100" required /></label>
               <label>质量底线（分）<input type="number" v-model.number="policy.cost_plan.floor" min="0" max="100" required /></label>
             </div>
+            <p>省钱档选择预估费用最低的渠道。质量档先比评分，再比费用。均衡档将评分每低于满分 1 分的渠道比较价上调 1%，不改变结算价。</p>
+            <p>探索流量填 0 可关闭。开放后，最多 10% 的首次尝试会随机选择另一个合格渠道，费用不得超过正常首选的溢价上限。请在调用明细核对选择记录。</p>
             <div class="actions switches">
               <label><input type="checkbox" v-model="policy.cost_plan.live_retry" />按近期故障调整重试率</label>
             </div>
@@ -327,9 +334,10 @@ function newBudget(p: Policy) {
               <h2>条件选路</h2>
               <SButton v-if="editable" size="sm" type="button" variant="outline" :disabled="!options.models.length || (policy.cost_plan.rules?.length ?? 0) >= 64" @click="addCostRule(policy)">添加选路规则</SButton>
             </div>
-            <p>按优先级从 100 到 1 判断，首条满足全部条件且已放量的规则生效。无匹配时使用默认最低成本策略。仅比较这个模型的健康、质量达标且已有报价的渠道。</p>
+            <p>按优先级从 100 到 1 判断，首条满足全部条件且已放量的规则生效。无匹配时使用默认选路档位。仅比较这个模型的健康、质量达标且已有报价的渠道。</p>
+            <p>仅匹配由管理员签发的令牌标签。多个标签必须全部命中。单请求成本上限以微元计，填 0 不设上限。需要严格限制时，请同时核对降级链的策略和放量比例。</p>
             <p>输入下限按估算 Token 数计算。预算条件仅适用于已登记日预算的内控项目，剩余比例包含在途预留的影响，无法读取时跳过该条件所在规则。填 0 可关闭相应条件。</p>
-            <p>优先使用目标渠道时，如均不可选则回到最低成本策略。仅限目标渠道时，如均不可选则本模型没有候选，仍可按已有降级链切换模型。</p>
+            <p>优先使用目标渠道时，如均不可选则按档位选择其他合格渠道。仅限目标渠道时，如均不可选则本模型没有候选，仍可按已有降级链切换模型。</p>
             <p>放量比例为 0 时只记录模拟结果，100 时全部应用。中间值按请求随机放量，未放量时记录最高优先级的模拟结果，继续匹配已放量的规则。发布后可在调用明细中对照。</p>
             <div class="rule" v-for="(rule,index) in policy.cost_plan.rules" :key="index">
               <div class="fields">
@@ -339,10 +347,22 @@ function newBudget(p: Policy) {
                 </select></label>
                 <label>输入下限（Token）<input type="number" min="0" max="100000000" required v-model.number="rule.min_inputs" /></label>
                 <label>剩余预算低于（%）<input type="number" min="0" max="100" required v-model.number="rule.remaining_below" /></label>
+                <label>命中档位<select v-model="rule.profile">
+                  <option :value="null">使用默认档位</option>
+                  <option v-for="(label,key) in profiles" :key="key" :value="key">{{ label }}</option>
+                </select></label>
+                <label>单请求成本上限（微元）<input v-model.number="rule.max_cost_micros" type="number" min="0" max="1000000000000" required /></label>
                 <label>命中动作<select v-model="rule.action">
                   <option value="prefer">优先使用目标渠道</option><option value="restrict">仅限目标渠道</option>
                 </select></label>
                 <label>放量比例（%）<input type="number" min="0" max="100" required v-model.number="rule.rollout" /></label>
+              </div>
+              <div class="actions switches">
+                <SButton v-if="editable" type="button" size="sm" variant="outline" :disabled="(rule.tags?.length ?? 0) >= 20" @click="(rule.tags ??= []).push('')">添加令牌标签</SButton>
+                <div v-for="(_,i) in rule.tags" :key="i" class="actions">
+                  <label>匹配标签<input v-if="rule.tags" v-model.trim="rule.tags[i]" required pattern="[a-zA-Z0-9_.\-]{1,64}" maxlength="64" placeholder="如 domestic" /></label>
+                  <SButton v-if="editable" type="button" size="sm" variant="ghost" @click="rule.tags?.splice(i,1)">移除匹配标签</SButton>
+                </div>
               </div>
               <div class="actions switches">
                 <span>目标渠道（至少一个）</span>
@@ -359,7 +379,7 @@ function newBudget(p: Policy) {
             <label><input v-model="policy.enforce_limits" type="checkbox" />预检部署 RPM / TPM</label>
           </div>
           <p>延迟容差按最快渠道的延迟计算，调高后可让更多近似渠道参与分流。失败次数超过阈值时渠道进入冷却，冷却结束后重新参与候选。预检开启后会先核对部署的请求和 Token 限额。</p>
-          <p>会话亲和依赖异步请求中的 session_id。加权切换适用于加权随机策略。请求超时覆盖所有尝试和退避。参数、鉴权、资源不存在、内容拦截均不重试。</p>
+          <p>会话请求请用同一令牌、模型和 metadata.session_id。原渠道不可用时重新选路。跨实例保持亲和需回读为共享存储。加权切换适用于加权随机策略。请求超时覆盖所有尝试和退避。参数、鉴权、资源不存在、内容拦截均不重试。</p>
           <p v-if="board.production">生产环境禁止使用按用量路由，分组同样受限。</p>
           <p v-else-if="policy.strategy.startsWith('usage-')" class="warning">按用量路由会增加共享计数开销，v1 不支持会话亲和。</p>
         </fieldset>
@@ -534,7 +554,7 @@ function newBudget(p: Policy) {
             <label v-if="policy.cache !== 'off'">有效期（秒）<input v-model.number="policy.cache_ttl" type="number" min="1" max="86400" required /></label>
           </div>
           <p>语义缓存须先登记租户授权。当前授权主体 {{ board.semantic_opt_ins ?? '未上报' }}。未授权的请求会跳过语义缓存。</p>
-          <p>仅缓存显式选择 use-cache 的单轮、非流式文本对话，按主体、令牌和模型隔离。使用下游客户身份时跳过缓存。每次发布都会切换缓存命名空间。缓存命中与供应商提示词缓存分开统计。</p>
+          <p>仅缓存显式选择 use-cache 的单轮、非流式文本对话，按主体、令牌和模型隔离。使用下游客户身份时跳过缓存。每次发布都会切换缓存命名空间。完整响应命中时返回 X-Shuheng-Cache 为 hit，仅对输入按价目表缓存读取价计费，未填时沿用输入价，按次费照常收取。可在网关协议监控查看命中数。</p>
           <h2 class="subsection">缓存迁移计划</h2>
           <div class="fields">
             <label>目标后端<select v-model="policy.cache_plan">

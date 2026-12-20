@@ -162,7 +162,10 @@ class GatewayHooks(CustomLogger):
             input_only = routing.check_request(router, data, call_type, limits.default_output)
             self.cost.set(
                 cost_routing.CostFilter.begin(
-                    router, data, 0 if input_only else self.reserver.default_max_output_tokens
+                    router,
+                    data,
+                    0 if input_only else self.reserver.default_max_output_tokens,
+                    user_api_key_dict,
                 )
             )
             if ctx := current.get():
@@ -405,6 +408,8 @@ class GatewayHooks(CustomLogger):
         if project := self.project.get():
             await project.settle(response)
         trace = self.trace.get()
+        if ctx := current.get():
+            ctx.cached = Trace.cached(data, response)
         if trace:
             trace.check_cache(data, response)
         try:

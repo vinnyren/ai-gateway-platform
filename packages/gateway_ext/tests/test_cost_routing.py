@@ -216,3 +216,62 @@ def test_rule_priority_budget_shadow_canary_and_loss_of_eligible_channel() -> No
     assert cost.choose("chat", items, set()).chosen == "fast"
     assert cost.choose("chat", items[2:], set()).chosen == "default"
     assert cost.choose("other", items, set()).rule_priority is None
+
+
+def test_trusted_tags_profile_cost_and_exploration() -> None:
+    settings = {
+        "routing_strategy": "cost-based-routing",
+        "routing_strategy_args": {
+            "gw_cost": {
+                "floor": 55,
+                "profile": "balanced",
+                "explore": 10,
+                "premium": 15,
+                "channels": [
+                    {"channel": ch, "quality": q}
+                    for ch, q in [("fast", 95), ("cheap", 60), ("other", 50), ("premium", 100)]
+                ],
+                "rules": [
+                    {
+                        "priority": 10,
+                        "model": "chat",
+                        "targets": ["cheap", "fast", "premium"],
+                        "action": "restrict",
+                        "tags": ["cn", "legal"],
+                        "rollout": 100,
+                        "profile": "economy",
+                        "max_cost_micros": 120,
+                    }
+                ],
+            }
+        },
+    }
+    router = SimpleNamespace(settings=lambda: SimpleNamespace(as_dict=lambda: settings))
+    deployments = [
+        {
+            "model_info": {"id": channel},
+            "litellm_params": {"input_cost_per_token": 0, "output_cost_per_token": price / 1e6},
+        }
+        for channel, price in [("cheap", 100), ("fast", 110), ("other", 90), ("premium", 210)]
+    ]
+    data = {"model": "chat", "tags": ["cn", "legal"]}
+    regular = cost_routing.CostFilter.begin(router, data, 1)
+    assert regular
+    regular.experiment = 50
+    choice = regular.choose("chat", deployments, set())
+    assert choice.chosen == "fast" and choice.rule_priority is None
+    auth = SimpleNamespace(metadata={"portal_policy": {"tags": ["legal", "cn", "pi"]}})
+    scoped = cost_routing.CostFilter.begin(router, data, 1, auth)
+    assert scoped
+    scoped.experiment = 10
+    decision = scoped.choose("chat", deployments, set())
+    assert decision.chosen == "cheap" and decision.profile == "economy"
+    assert decision.candidates[-1].excluded == "cost_cap"
+    assert decision.candidates[2].excluded == "quality"
+    scoped.experiment = 0
+    alt = scoped.choose("chat", deployments, set())
+    assert alt.exploring and alt.chosen == "fast"
+    assert not scoped.choose("chat", deployments, {"fast"}).exploring
+    assert scoped.choose("chat", deployments[2:], set()).chosen is None
+    regular.plan = regular.plan.model_copy(update={"profile": "quality"})
+    assert regular.choose("chat", deployments, set()).chosen == "premium"

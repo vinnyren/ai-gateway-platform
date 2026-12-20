@@ -58,7 +58,8 @@ function hint(code: string) {
   return '请核对请求参数、令牌权限和入口策略'
 }
 const percent = (a: number, b: number) => b ? (a * 100 / b).toFixed(2) + '%' : '—'
-const exclusions = { rule:'规则排除', quality: '低于质量底线', failed: '本次已失败', unpriced: '缺少报价', '': '候选' }
+const profiles = { economy:'省钱', quality:'质量优先', balanced:'均衡' }
+const exclusions = { cost_cap:'超出单次成本', rule:'规则排除', quality: '低于质量底线', failed: '本次已失败', unpriced: '缺少报价', '': '候选' }
 const stage: Record<string, string> = {
   complete: '完成', access: '访问策略', source_ip: '来源限制', experiment: '实验授权', routing: '路由',
   input: '输入审核', billing: '预扣', upstream: '上游', output: '输出审核',
@@ -140,7 +141,8 @@ async function exportCsv() {
                         description="仅记录处置过程，不修改路由。请勿填写密钥或调用内容。" />
                     </div>
                     <div v-if="r.cost_decision" class="py-2">
-                      <strong>最近一次最低成本选路 · {{ r.cost_decision.model }}</strong>
+                      <strong>最近选路 · {{ r.cost_decision.model }} · {{ profiles[r.cost_decision.profile] }}{{ r.cost_decision.exploring ? ' · 探索流量' : '' }}</strong>
+                      <p v-if="r.cost_decision.max_cost_micros">单请求成本上限 {{ r.cost_decision.max_cost_micros }} 微元</p>
                       <p>质量底线 {{ r.cost_decision.floor }} 分 · 输入估算 {{ r.cost_decision.input_tokens }} Token · 输出估算 {{ r.cost_decision.output_tokens }} Token</p>
                       <p v-if="r.cost_decision.rule_priority">
                         命中优先级 {{ r.cost_decision.rule_priority }} · {{ r.cost_decision.rule_mode === 'shadow' ? '仅模拟' : '已应用' }}

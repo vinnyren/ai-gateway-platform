@@ -3857,6 +3857,11 @@
         "additionalProperties": false,
         "properties": {
           "detectors": {
+            "default": [
+              "phone",
+              "email",
+              "identity"
+            ],
             "items": {
               "enum": [
                 "phone",
@@ -3971,6 +3976,7 @@
               "unpriced",
               "failed",
               "rule",
+              "cost_cap",
               ""
             ],
             "title": "Excluded",
@@ -4067,6 +4073,11 @@
             ],
             "title": "Chosen"
           },
+          "exploring": {
+            "default": false,
+            "title": "Exploring",
+            "type": "boolean"
+          },
           "floor": {
             "maximum": 100.0,
             "minimum": 0.0,
@@ -4077,6 +4088,11 @@
             "title": "Input Tokens",
             "type": "integer"
           },
+          "max_cost_micros": {
+            "default": 0,
+            "title": "Max Cost Micros",
+            "type": "integer"
+          },
           "model": {
             "title": "Model",
             "type": "string"
@@ -4084,6 +4100,16 @@
           "output_tokens": {
             "title": "Output Tokens",
             "type": "integer"
+          },
+          "profile": {
+            "default": "economy",
+            "enum": [
+              "economy",
+              "quality",
+              "balanced"
+            ],
+            "title": "Profile",
+            "type": "string"
           },
           "projected": {
             "anyOf": [
@@ -4224,6 +4250,13 @@
             "title": "Channels",
             "type": "array"
           },
+          "explore": {
+            "default": 0,
+            "maximum": 10.0,
+            "minimum": 0.0,
+            "title": "Explore",
+            "type": "integer"
+          },
           "floor": {
             "default": 0,
             "maximum": 100.0,
@@ -4235,6 +4268,23 @@
             "default": false,
             "title": "Live Retry",
             "type": "boolean"
+          },
+          "premium": {
+            "default": 0,
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Premium",
+            "type": "integer"
+          },
+          "profile": {
+            "default": "economy",
+            "enum": [
+              "economy",
+              "quality",
+              "balanced"
+            ],
+            "title": "Profile",
+            "type": "string"
           },
           "rules": {
             "items": {
@@ -4399,6 +4449,13 @@
             "title": "Action",
             "type": "string"
           },
+          "max_cost_micros": {
+            "default": 0,
+            "maximum": 1000000000000.0,
+            "minimum": 0.0,
+            "title": "Max Cost Micros",
+            "type": "integer"
+          },
           "min_inputs": {
             "default": 0,
             "maximum": 100000000.0,
@@ -4418,6 +4475,22 @@
             "title": "Priority",
             "type": "integer"
           },
+          "profile": {
+            "anyOf": [
+              {
+                "enum": [
+                  "economy",
+                  "quality",
+                  "balanced"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile"
+          },
           "remaining_below": {
             "default": 0,
             "maximum": 100.0,
@@ -4431,6 +4504,15 @@
             "minimum": 0.0,
             "title": "Rollout",
             "type": "integer"
+          },
+          "tags": {
+            "items": {
+              "pattern": "^[a-zA-Z0-9_.-]{1,64}$",
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Tags",
+            "type": "array"
           },
           "targets": {
             "items": {
@@ -20483,6 +20565,28 @@
             ],
             "title": "Active Limit"
           },
+          "affinity_shared": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Affinity Shared"
+          },
+          "affinity_ttl": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Affinity Ttl"
+          },
           "approved_caches": {
             "items": {
               "type": "string"
@@ -20707,6 +20811,8 @@
           }
         },
         "required": [
+          "affinity_shared",
+          "affinity_ttl",
           "waiting",
           "circuits",
           "traffic",
@@ -23911,6 +24017,11 @@
       },
       "TrafficSummary": {
         "properties": {
+          "cache_hits": {
+            "default": 0,
+            "title": "Cache Hits",
+            "type": "integer"
+          },
           "failed": {
             "title": "Failed",
             "type": "integer"
