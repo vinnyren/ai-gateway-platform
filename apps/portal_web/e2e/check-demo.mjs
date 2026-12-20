@@ -8,6 +8,18 @@ const baseURL = 'http://localhost:' + port
 const evidence = []
 const errors = []
 const requests = new Map()
+const loading = new Map()
+
+// Live monitoring can continue to poll after the page has rendered. Wait for
+// the initial API calls for this navigation and the rendered view, not global idle.
+async function ready(p) {
+  await expect(p.locator('.workspace-body h1').first()).toBeVisible()
+  await expect.poll(() => requests.get(p).size, {timeout: 15000}).toBeGreaterThan(0)
+  const initial = [...loading.get(p)]
+  await expect.poll(() => initial.filter(r => loading.get(p).has(r)).length,
+    { timeout: 30000, message: '首屏接口未完成' }).toBe(0)
+  await p.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))))
+}
 const src = await readFile(new URL('../src/featureGuide.ts', import.meta.url), 'utf8')
 const rows = src.split('\n').filter(line => line.trim().startsWith('['))
   .map(line => JSON.parse(line.trim().replace(/,$/, '')))
@@ -24,6 +36,17 @@ async function enter(user, path) {
   // 冷启动需等待身份跳转、权限回读与懒加载。仍逐页断言正文、路径和请求结果。
   p.setDefaultTimeout(15000)
   requests.set(p, new Set())
+  const pending = new Set()
+  loading.set(p, pending)
+  p.on('request', r => {
+    if (new URL(r.url()).pathname.startsWith('/api/v1/')) pending.add(r)
+  })
+  p.on('requestfinished', r => pending.delete(r))
+  p.on('requestfailed', r => {
+    if (pending.delete(r) && !r.failure()?.errorText.includes('ERR_ABORTED')) {
+      errors.push(user + ' ' + new URL(r.url()).pathname.split('/')[3] + ' network failure')
+    }
+  })
   p.on('pageerror', e => errors.push(e.name))
   p.on('response', r => {
     const path = new URL(r.url()).pathname
@@ -92,13 +115,14 @@ try {
       await p.getByRole('searchbox').fill(entry.id)
       const link = p.locator('nav a[href$="?topic='+entry.id+'"]')
       requests.get(p).clear()
+      loading.get(p).clear()
       await link.click()
       await p.waitForURL(target.href)
       const body=rows.find(r=>r[0]===entry.id)[5]
       try {
         await p.locator('details.help[open] section').filter({hasText:entry.id}).getByText(body,{exact:true}).waitFor()
         if (process.env.PORTAL_INDEX_EVIDENCE) {
-          await p.waitForLoadState('networkidle')
+          await ready(p)
           const screen = p.locator('.workspace-body')
           await expect(screen.locator('h1').first()).toBeVisible()
           const controls = await screen.locator('button:visible,input:visible,select:visible,summary:visible').count()

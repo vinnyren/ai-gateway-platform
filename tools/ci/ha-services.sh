@@ -270,6 +270,17 @@ PYTHON
       ha_ready
     )
     unset CLICKHOUSE_TEST_REPLICA_URLS CLICKHOUSE_TEST_CLUSTER VALKEY_TEST_SENTINEL_URL
+    # The contract proxy may be starting while Keeper and the replicas are torn down.
+    # Container creation and an open socket do not imply a ready HTTP application.
+    deadline=$((SECONDS + 120))
+    until curl --noproxy '*' --silent --max-time 3 --output /dev/null --write-out '%{http_code}' \
+      "${LITELLM_CONTRACT_URL%/}/health/liveliness" | grep -qx '200'; do
+      if ((SECONDS >= deadline)); then
+        echo 'LiteLLM 合约服务在 120 秒内未返回 HTTP 200，未执行依赖该实例的测试' >&2
+        exit 1
+      fi
+      sleep 1
+    done
     run_suite "${tests[@]/#/--ignore=}"
     ;;
   down) ha_compose down --volumes ;;
