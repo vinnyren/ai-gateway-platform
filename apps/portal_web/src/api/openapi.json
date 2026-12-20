@@ -1478,6 +1478,31 @@
         "title": "Batch",
         "type": "object"
       },
+      "BehaviorBoard": {
+        "properties": {
+          "controls": {
+            "$ref": "#/components/schemas/Controls"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "signals": {
+            "items": {
+              "$ref": "#/components/schemas/Signal"
+            },
+            "title": "Signals",
+            "type": "array"
+          }
+        },
+        "required": [
+          "revision",
+          "controls",
+          "signals"
+        ],
+        "title": "BehaviorBoard",
+        "type": "object"
+      },
       "BillJob": {
         "properties": {
           "created_at": {
@@ -4338,6 +4363,80 @@
           "unit"
         ],
         "title": "ContractOut",
+        "type": "object"
+      },
+      "ControlChange": {
+        "properties": {
+          "controls": {
+            "$ref": "#/components/schemas/Controls"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Reason",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "controls",
+          "reason"
+        ],
+        "title": "ControlChange",
+        "type": "object"
+      },
+      "Controls": {
+        "additionalProperties": false,
+        "properties": {
+          "denied": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Denied",
+            "type": "array"
+          },
+          "invite": {
+            "default": 20,
+            "maximum": 10000.0,
+            "minimum": 1.0,
+            "title": "Invite",
+            "type": "integer"
+          },
+          "payment": {
+            "default": 100,
+            "maximum": 10000.0,
+            "minimum": 1.0,
+            "title": "Payment",
+            "type": "integer"
+          },
+          "require_mfa": {
+            "default": [],
+            "items": {
+              "enum": [
+                "signup",
+                "invite",
+                "payment"
+              ],
+              "type": "string"
+            },
+            "title": "Require Mfa",
+            "type": "array"
+          },
+          "signup": {
+            "default": 100,
+            "maximum": 10000.0,
+            "minimum": 1.0,
+            "title": "Signup",
+            "type": "integer"
+          }
+        },
+        "title": "Controls",
         "type": "object"
       },
       "CostCandidate": {
@@ -23441,6 +23540,45 @@
         "title": "Showback",
         "type": "object"
       },
+      "Signal": {
+        "properties": {
+          "action": {
+            "enum": [
+              "signup",
+              "invite",
+              "payment"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "decision": {
+            "title": "Decision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "action",
+          "at",
+          "count",
+          "decision"
+        ],
+        "title": "Signal",
+        "type": "object"
+      },
       "SignalDraft": {
         "additionalProperties": false,
         "properties": {
@@ -37692,6 +37830,59 @@
           }
         },
         "summary": "Create Pool"
+      }
+    },
+    "/api/v1/moderation/behavior": {
+      "get": {
+        "operationId": "behavior_controls_api_v1_moderation_behavior_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BehaviorBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Behavior Controls",
+        "tags": [
+          "moderation"
+        ]
+      },
+      "put": {
+        "operationId": "behavior_update_api_v1_moderation_behavior_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ControlChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Behavior Update",
+        "tags": [
+          "moderation"
+        ]
       }
     },
     "/api/v1/moderation/events": {

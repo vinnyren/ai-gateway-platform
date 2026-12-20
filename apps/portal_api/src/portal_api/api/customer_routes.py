@@ -10,7 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from gw_contracts.litellm_admin import LiteLLMAdminError
 from gw_domain.catalog import ChannelRuleError, check_token_models
 from gw_domain.price_book import PriceBook
-from portal_api import audit, customer, token_issue
+from portal_api import audit, behavior, customer, token_issue
 from portal_api.api.deps import (
     ActorDep,
     LiteLLMDep,
@@ -88,11 +88,12 @@ async def set_onboarding(
 
 @router.post("/customer-orgs", response_model=CustomerOrgOut, status_code=status.HTTP_201_CREATED)
 async def signup(
-    body: SignupIn, session: SessionDep, principal: PrincipalDep, actor: ActorDep
+    body: SignupIn, request: Request, session: SessionDep, principal: PrincipalDep, actor: ActorDep
 ) -> CustomerOrg:
     """customer realm 账号自助注册：建客户组织（待开户）并成为其管理员。"""
     if principal.realm != CUSTOMER_REALM:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "only customer accounts can sign up")
+    await behavior.guard(request, actor, "signup")
     org = CustomerOrg(id=uuid.uuid4(), name=body.org_name)
     member = Member(
         id=uuid.uuid4(),

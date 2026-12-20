@@ -240,3 +240,22 @@ test('增强审核试样、发布与历史回退',async({page})=>{
     await expect(page.getByLabel('历史版本').locator('option').nth(1)).toContainText(title)
   }
 })
+
+test('运营按行为配置窗口和二次认证并恢复',async({page,request})=>{
+  await seed(request,'customer')
+  await login(page,'ops','/admin/moderation')
+  await page.getByText('注册与资金行为风控').click()
+  await button(page,'重读风控').click()
+  const limit=page.getByLabel('注册次数上限')
+  const previous=await limit.inputValue()
+  await limit.fill('150')
+  await page.getByLabel('领取邀请须多因素认证').check()
+  await submit(await open(page,'保存行为规则'),'演练配置')
+  await page.reload()
+  await page.getByText('注册与资金行为风控').click()
+  await expect(limit).toHaveValue('150')
+  await expect(page.getByLabel('领取邀请须多因素认证')).toBeChecked()
+  await limit.fill(previous)
+  await page.getByLabel('领取邀请须多因素认证').uncheck()
+  await submit(await open(page,'保存行为规则'),'恢复设置')
+})

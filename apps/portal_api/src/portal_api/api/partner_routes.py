@@ -12,7 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from gw_contracts import point_store
 from gw_domain.plans import BILLING_TZ, TokenLimits
 from gw_domain.point_wallet import WalletError
-from portal_api import audit, customer, plans
+from portal_api import audit, behavior, customer, plans
 from portal_api import business as reports
 from portal_api.api.deps import ActorDep, PrincipalDep, SessionDep, require, require_org
 from portal_api.api.point_routes import _enabled
@@ -335,6 +335,7 @@ async def redeem(
     if not _enabled(request):
         raise HTTPException(403, "仅试运行开放邀请奖励")
     await owner(request, session, principal, org_id)
+    await behavior.guard(request, actor, "invite")
     await session.execute(text("SELECT pg_advisory_xact_lock(7932,1)"))
     row = (
         await session.execute(

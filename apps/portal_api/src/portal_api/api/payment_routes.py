@@ -19,7 +19,7 @@ from sqlalchemy import select, text
 from gw_contracts.content_archive import ObjectStore
 from gw_domain.payments import Channel, OrderStatus, RefundRoute
 from gw_domain.plans import BILLING_TZ
-from portal_api import approvals, audit
+from portal_api import approvals, audit, behavior
 from portal_api.api.deps import ActorDep, PrincipalDep, SessionDep, require, require_org
 from portal_api.api.schemas import (
     ApprovalOut,
@@ -106,6 +106,7 @@ async def create_payment(
 ) -> CheckoutOut:
     await load_org(session, org_id)
     await require_org(request, session, principal, org_id, "payment", "create_own")
+    await behavior.guard(request, actor, "payment")
     channel = Channel(body.channel)
     gateway = gateways.get(channel)
     if gateway is None:
@@ -198,6 +199,7 @@ async def submit_bank_transfer(
 ) -> PaymentOrder:
     await load_org(session, org_id)
     await require_org(request, session, principal, org_id, "payment", "create_own")
+    await behavior.guard(request, actor, "payment")
     if vouchers is None:
         raise HTTPException(status.HTTP_409_CONFLICT, "voucher storage is not configured")
     try:

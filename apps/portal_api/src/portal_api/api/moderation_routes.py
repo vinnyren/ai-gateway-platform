@@ -21,7 +21,7 @@ from gw_contracts.content_policy import (
     PublishedContent,
     publish_content,
 )
-from portal_api import approvals, audit, governance
+from portal_api import approvals, audit, behavior, governance
 from portal_api.api.deps import ActorDep, PrincipalDep, SessionDep, require, require_org
 from portal_api.api.schemas import (
     ApprovalOut,
@@ -314,3 +314,23 @@ async def screening_release(
     except (RedisError, TimeoutError, ValueError):
         # 已提交的版本由 worker 补投；界面区分已保存与已送达。
         return
+
+
+@router.get("/moderation/behavior")
+async def behavior_controls(
+    request: Request, principal: PrincipalDep, session: SessionDep
+) -> behavior.BehaviorBoard:
+    await require(request, session, principal, None, "moderation", "read")
+    return await behavior.board(session)
+
+
+@router.put("/moderation/behavior", status_code=204)
+async def behavior_update(
+    request: Request,
+    principal: PrincipalDep,
+    session: SessionDep,
+    actor: ActorDep,
+    body: behavior.ControlChange,
+) -> None:
+    await require(request, session, principal, None, "moderation", "configure")
+    await behavior.save(session, actor, body)

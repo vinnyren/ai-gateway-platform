@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { api, errorText, send, unwrap } from '../../api/client'
 import type { Schemas } from '../../api/client'
 import { formatTime } from '../../format'
+import BehaviorPanel from './BehaviorPanel.vue'
 import ScreeningPanel from './ScreeningPanel.vue'
 import ActionDialog from '../../staff/ActionDialog.vue'
 import { useStaff } from '../../staff/perms'
@@ -64,6 +65,7 @@ const removeTerm = useMutation({
         <label class="flex flex-col gap-1 text-sm">违规次数阈值<SInputNumber v-model="threshold" :min="1" /></label>
       </ActionDialog>
     </div>
+    <BehaviorPanel />
     <ScreeningPanel />
     <STabs v-model="tab" :items="[{ value: 'events', label: '违规事件' }, { value: 'terms', label: '自定义敏感词' }]" />
 

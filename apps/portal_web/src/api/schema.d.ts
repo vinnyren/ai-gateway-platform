@@ -3569,6 +3569,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/moderation/behavior": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Behavior Controls */
+        get: operations["behavior_controls_api_v1_moderation_behavior_get"];
+        /** Behavior Update */
+        put: operations["behavior_update_api_v1_moderation_behavior_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/moderation/events": {
         parameters: {
             query?: never;
@@ -5823,6 +5841,14 @@ export interface components {
             /** Unit */
             unit: string;
         };
+        /** BehaviorBoard */
+        BehaviorBoard: {
+            controls: components["schemas"]["Controls"];
+            /** Revision */
+            revision: number;
+            /** Signals */
+            signals: components["schemas"]["Signal"][];
+        };
         /** BillJob */
         BillJob: {
             /**
@@ -6762,6 +6788,39 @@ export interface components {
             name: string;
             /** Unit */
             unit: string;
+        };
+        /** ControlChange */
+        ControlChange: {
+            controls: components["schemas"]["Controls"];
+            /** Reason */
+            reason: string;
+            /** Revision */
+            revision: number;
+        };
+        /** Controls */
+        Controls: {
+            /** Denied */
+            denied?: string[];
+            /**
+             * Invite
+             * @default 20
+             */
+            invite: number;
+            /**
+             * Payment
+             * @default 100
+             */
+            payment: number;
+            /**
+             * Require Mfa
+             * @default []
+             */
+            require_mfa: ("signup" | "invite" | "payment")[];
+            /**
+             * Signup
+             * @default 100
+             */
+            signup: number;
         };
         /** CostCandidate */
         CostCandidate: {
@@ -13662,6 +13721,25 @@ export interface components {
              * Format: date
              */
             until: string;
+        };
+        /** Signal */
+        Signal: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "signup" | "invite" | "payment";
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Code */
+            code: string;
+            /** Count */
+            count: number;
+            /** Decision */
+            decision: string;
         };
         /** SignalDraft */
         SignalDraft: {
@@ -22172,6 +22250,57 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["PoolOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    behavior_controls_api_v1_moderation_behavior_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BehaviorBoard"];
+                };
+            };
+        };
+    };
+    behavior_update_api_v1_moderation_behavior_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ControlChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
