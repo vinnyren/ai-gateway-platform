@@ -1,4 +1,4 @@
-"""仅向部署配置的采集服务提交题面。每个任务一次，超时保留待办供授权补录。"""
+"""仅向已复核或部署配置的采集服务提交题面。每个任务一次，超时保留待办供授权补录。"""
 
 import asyncio
 import ssl
@@ -12,7 +12,7 @@ from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from gw_domain.plans import BILLING_TZ
-from portal_api import audit, supply_guard
+from portal_api import audit, service_endpoints, supply_guard
 from portal_api.probes import editor, service
 from portal_api.probes.banks import ProbeTrace
 from portal_api.settings import Settings
@@ -24,6 +24,7 @@ async def sample(
     transport: httpx.AsyncBaseTransport | None = None,
     *,
     ca: str = "",
+    pin: bool = False,
 ) -> ProbeTrace:
     target = urlsplit(url)
     if (
@@ -33,6 +34,7 @@ async def sample(
         or target.fragment
     ):
         raise ValueError("采集服务地址无效")
+    uri, headers, extensions = await service_endpoints.request_url(url, pin=pin)
     async with (
         asyncio.timeout(24),
         httpx.AsyncClient(
@@ -42,7 +44,9 @@ async def sample(
             timeout=22,
             verify=ssl.create_default_context(cafile=ca) if ca else True,
         ) as client,
-        client.stream("POST", url, json=payload) as response,
+        client.stream(
+            "POST", uri, json=payload, headers=headers, extensions=extensions
+        ) as response,
     ):
         response.raise_for_status()
         data = bytearray()
@@ -61,11 +65,12 @@ async def dispatch(
     actor: audit.Actor,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> bool:
-    if settings.env != "prod":
-        return False
     async with factory() as session:
         c = await service.target(session, key)
-        url = settings.probe_collectors.get(c.name)
+        approved = await service_endpoints.bound(session, c.id, "probe")
+        url = approved or (
+            settings.probe_collectors.get(c.name) if settings.env == "prod" else None
+        )
         if not url:
             return False
         at = datetime.now(BILLING_TZ)
@@ -91,7 +96,9 @@ async def dispatch(
             ],
         }
     try:
-        trace = await sample(url, payload, transport, ca=settings.adapter_ca_file)
+        trace = await sample(
+            url, payload, transport, ca=settings.adapter_ca_file, pin=bool(approved)
+        )
         if (
             trace.channel_id != key
             or trace.model != task.model
@@ -118,7 +125,7 @@ async def dispatch(
             if result in latest.pending:
                 await supply_guard.verification(session, key, result, False)
         return True
-    except (httpx.HTTPError, TimeoutError, ValueError, HTTPException):
+    except (httpx.HTTPError, OSError, ValueError, HTTPException):
         async with factory.begin() as session:
             await supply_guard.order(
                 session,

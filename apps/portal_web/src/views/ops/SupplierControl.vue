@@ -67,7 +67,7 @@ async function change(action:Schemas['SupplierAction']['action'],note:string,upl
       <p v-if="board.blocked" class="risk">{{board.blocked}}</p>
       <p v-if="message" role="status">{{message}}</p>
       <p class="help">凭证托管 · {{board.key_source==='transit'?'Transit 启动解封':board.key_source==='local'?'本地密钥环':'未配置'}} · 验真采集 · {{board.probe_service?'已登记服务':'未启用外部服务'}}。轮换或到期后请先检查同步回读，再重新试跑。</p>
-      <p class="help">{{board.local?'当前为隔离环境，只采集本地样本。':board.adapter?'随渠道同步任务读取已登记的适配器。':'尚未登记采集适配器，仅统计本地结算。'}}余额与排队数据按最近快照显示，实际限流以网关同步结果为准。</p>
+      <p class="help">{{board.local?'当前为隔离环境，只采集本地样本。':board.adapter?'随渠道同步任务读取已登记的适配器。':'前往 Gateway 管理登记采集地址，当前仅统计本地结算。'}}余额与排队数据按最近快照显示，实际限流以网关同步结果为准。</p>
       <p v-if="state.error" class="risk">{{state.error}}</p>
       <p v-if="sample">{{formatTime(state.synchronized_at)}} · 余额 {{sample.balance_micros==null?'未上报':formatMicros(sample.balance_micros)}} · 剩余 {{sample.remaining??'—'}} / {{sample.allowance??'—'}} 次 · 并发 {{sample.concurrent??'—'}} · 排队 {{sample.queued??'—'}}</p>
       <p v-else>上游快照未上报</p>

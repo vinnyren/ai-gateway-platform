@@ -21,6 +21,7 @@ from portal_api import (
     model_trial,
     personal_endpoint,
     price_book,
+    service_endpoints,
     supplier,
 )
 from portal_api.api.deps import ActorDep, LiteLLMDep, PrincipalDep, SessionDep, require
@@ -318,7 +319,12 @@ async def create_connection(
         provider = channel.provider.value
         level = channel.compliance_level
     key = uuid.uuid4()
-    supplier.check_track(level, base_url, _secret(body.secret), request.app.state.settings)
+    supplier.check_track(
+        level,
+        base_url,
+        _secret(body.secret),
+        await service_endpoints.configured(session, request.app.state.settings),
+    )
     kek, sealed = _box(request).seal(key, _secret(body.secret))
     if body.expires_at and body.expires_at <= datetime.now(UTC):
         raise HTTPException(422, "凭证有效期必须晚于当前时间")
@@ -383,7 +389,10 @@ async def rotate(
     if body.expires_at and body.expires_at <= datetime.now(UTC):
         raise HTTPException(422, "凭证有效期必须晚于当前时间")
     supplier.check_track(
-        connection.compliance_level, connection.base_url, secret, request.app.state.settings
+        connection.compliance_level,
+        connection.base_url,
+        secret,
+        await service_endpoints.configured(session, request.app.state.settings),
     )
     connection.secret_kek, connection.secret_sealed = box.seal(connection.id, secret)
     connection.expires_at = body.expires_at
@@ -550,7 +559,12 @@ async def trial(
         raise HTTPException(503, "连接密钥不可用") from exc
     assert secret
     result = await model_trial.run_trial(
-        c, body.candidate, secret, rule, getattr(request.app.state, "model_trial_transport", None)
+        c,
+        body.candidate,
+        secret,
+        rule,
+        getattr(request.app.state, "model_trial_transport", None),
+        approved=await service_endpoints.bound(session, c.id, "trial"),
     )
     b.trial = result.model_dump(mode="json")
     b.candidate = body.candidate
@@ -625,6 +639,8 @@ async def stage(
             raise HTTPException(409, "价目已更新，请重新试跑")
         if not b.trial or not b.trial["ok"] or b.candidate != body.candidate or not b.candidate:
             raise HTTPException(409, "请先通过该版本的试跑")
+        if request.app.state.settings.env == "prod" and b.trial.get("simulated") is not False:
+            raise HTTPException(409, "请在当前环境完成真实试跑")
         if datetime.now(UTC) - datetime.fromisoformat(b.trial["checked_at"]) > timedelta(
             minutes=30
         ):

@@ -105,6 +105,8 @@ async def target(session: AsyncSession, channel_id: uuid.UUID, lock: bool = Fals
     channel = await session.get(Channel, channel_id, with_for_update=lock, populate_existing=lock)
     if not channel:
         raise HTTPException(404, "找不到渠道")
+    if channel.personal_connection_id is not None:
+        raise HTTPException(403, "个人套餐仅允许本人在渠道或 Playground 手动调用")
     if channel.model_kind not in (ModelKind.LARGE_CHAT, ModelKind.SMALL_CHAT):
         raise HTTPException(422, "五库仅适用于对话模型")
     if lock and channel.status == ChannelStatus.ARCHIVED:

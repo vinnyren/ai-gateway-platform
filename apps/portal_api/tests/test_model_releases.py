@@ -223,6 +223,14 @@ async def test_trial_denies_unconfigured_base(monkeypatch: pytest.MonkeyPatch) -
         Channel(base_url="https://invalid.test"), "v2", "test", PriceRule(TokenPrices(0, 0))
     )
     assert not result.ok and "未获" in result.summary
+    result = await run_trial(
+        Channel(base_url="https://gateway.example.org/v1"),
+        "v2",
+        "test",
+        PriceRule(TokenPrices(0, 0)),
+        httpx.MockTransport(_trial),
+    )
+    assert not result.ok and not result.simulated and "未获" in result.summary
 
 
 @pytest.mark.parametrize("kind", [ModelKind.IMAGE, ModelKind.AUDIO])

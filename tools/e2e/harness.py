@@ -681,6 +681,18 @@ async def main() -> int:
                     else str(ROOT / "docs/verification/model-1214-live.jsonl")
                 ),
                 env="e2e",
+                gateway_targets={}
+                if root
+                else {
+                    name: "https://demo.invalid/" + name
+                    for name in (
+                        "mcp.search",
+                        "agent.assistant",
+                        "pass.catalog",
+                        "guard.service",
+                        "guard.mask",
+                    )
+                },
                 ledger_drill_file=str(ROOT / "docs/verification/ledger-restore.json"),
                 recovery_issuer=idp.issuer("recovery") if os.getenv("E2E_RECOVERY") == "1" else "",
                 recovery_accounts={
@@ -777,12 +789,22 @@ async def main() -> int:
 
                             save(app, fake, root, kek)
                         return
+                    if os.getenv("E2E_EMPTY") == "1":
+                        # New-install acceptance. No price books, tasks, demo models or identities
+                        # are written here. Accounts are registered on first interactive sign-in.
+                        logger.info("Empty installation on %s", base_url)
+                        yield state
+                        return
                     await seed(app, idp)
                     if root:
                         from demo_persistence import save
 
                         save(app, fake, root, kek)
-                    if not root and os.getenv("E2E_PLAN_TRACES") == "1":
+                    if (
+                        not root
+                        and not settings.recovery_issuer
+                        and os.getenv("E2E_PLAN_TRACES") == "1"
+                    ):
                         from plan_meter import import_spans
 
                         await import_spans(app, idp, base_url)

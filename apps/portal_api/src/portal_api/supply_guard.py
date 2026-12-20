@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from gw_contracts import valkey
 from gw_domain.pricing import PriceRule, TokenPrices
-from portal_api import audit, channels, model_trial
+from portal_api import audit, channels, model_trial, service_endpoints
 from portal_api.models import Channel, ChannelStatus
 
 logger = logging.getLogger(__name__)
@@ -216,7 +216,8 @@ async def ping(
 ) -> tuple[bool | None, str]:
     if not channel.base_url or not channel.secret_sealed or not box:
         return None, "需配置兼容地址及有效凭证"
-    if not production and not isinstance(transport, httpx.MockTransport):
+    approved = await service_endpoints.bound(session, channel.id, "trial")
+    if not approved and not production and not isinstance(transport, httpx.MockTransport):
         return None, "隔离环境未接入本地模拟上游"
     try:
         secret = box.open(channel)
@@ -226,10 +227,15 @@ async def ping(
         return None, "未设置凭证"
     # 使用固定样本验证当前部署协议，不向客户结算。生产复用试跑地址白名单。
     result = await model_trial.run_trial(
-        channel, channel.upstream_model, secret, PriceRule(TokenPrices(0, 0)), transport
+        channel,
+        channel.upstream_model,
+        secret,
+        PriceRule(TokenPrices(0, 0)),
+        transport,
+        approved=approved,
     )
     if "未获服务端授权" in result.summary:
-        return None, "未授权试跑地址，请联系部署管理员"
+        return None, "未授权试跑地址，请在 Gateway 管理中申请复核"
     return result.ok, result.summary
 
 

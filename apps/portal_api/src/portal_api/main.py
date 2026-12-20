@@ -24,6 +24,7 @@ from portal_api.api import (
     customer_management_routes,
     customer_routes,
     downstream_routes,
+    endpoint_routes,
     gateway_routes,
     governance_routes,
     insight_routes,
@@ -234,6 +235,7 @@ def create_app(
     app.include_router(traffic_routes.router)
     app.include_router(integration_routes.router)
     app.include_router(component_routes.router)
+    app.include_router(endpoint_routes.router)
     app.include_router(gateway_routes.router)
     app.include_router(key_policy_routes.router)
     app.include_router(lens_insight_routes.router)

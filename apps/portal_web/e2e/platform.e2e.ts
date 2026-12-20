@@ -83,7 +83,7 @@ test('运行中心按角色查看告警、服务、运行历史和安全重试',
   await expect(button(item, '重试')).toHaveCount(0)
 })
 
-test('实验渠道仅导入本机报告，实际型号不同不得显示通过，四个预设不带凭证', async ({ page }) => {
+test('实验渠道仅导入本机报告，实际型号不同不得显示通过，创建表单无型号和凭证预填', async ({ page }) => {
   await login(page, 'admin', '/admin/runtime')
   const input = page.locator('input[type=file]')
   await input.setInputFiles({ name: 'broken.jsonl', mimeType: 'application/json', buffer: Buffer.from('invalid') })
@@ -92,7 +92,7 @@ test('实验渠道仅导入本机报告，实际型号不同不得显示通过�
     schema_version: 1,
     mode: 'live',
     provider: 'ARK',
-    requested: 'deepseek-v4-1-flash-261017',
+    requested: 'vendor/custom-v2',
     upstream: 'deepseek-v4-1-flash-1214',
     case: 'json',
     reason: 'ok',
@@ -105,31 +105,22 @@ test('实验渠道仅导入本机报告，实际型号不同不得显示通过�
     mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify(example))
   })
-  await expect(row(page.getByRole('table').filter({hasText:'Flash 1017（历史）'}), 'deepseek-v4-1-flash-1214')).toContainText('版本不符')
-  await expect(page.getByText(/Flash 1017（历史）/)).toBeVisible()
+  await expect(row(page.getByRole('table').filter({hasText:'ARK · vendor/custom-v2'}), 'deepseek-v4-1-flash-1214')).toContainText('版本不符')
+  await expect(page.getByText('ARK · vendor/custom-v2')).toBeVisible()
   await input.setInputFiles({
     name: 'new.jsonl',
     mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify({ ...example, requested: example.upstream }))
   })
-  await expect(row(page, 'Flash 1214')).toContainText('通过')
+  await expect(row(page, 'ARK · deepseek-v4-1-flash-1214')).toContainText('通过')
   await button(page, '清除报告').click()
   await expect(page.getByText('版本不符')).toHaveCount(0)
   await nav(page, '/admin/channels')
   const form = await open(page, '新建渠道')
-  await expect(form.getByRole('button', { name: /1017/ })).toHaveCount(0)
-  for (const [title, model] of [
-    ['ERNIE 5.5', 'ernie-5.5-flash-preview'],
-    ['DeepSeek', 'deepseek-v4-1-flash-1214'],
-    ['ERNIE Light', 'ernie-light-dt-1.0'],
-    ['GLM', 'glm-5.3']
-  ]) {
-    await form.getByRole('button', { name: new RegExp(title) }).click()
-    await expect(form.getByLabel('上游模型名')).toHaveValue(model)
-    await expect(form.getByLabel('对外模型名')).toHaveValue(/^exp\//)
-    await expect(form.getByLabel('API 密钥')).toHaveValue('')
-    await expect(form.getByRole('combobox', { name: '合规等级' })).toContainText('内部实验')
-  }
+  await expect(form.getByLabel('上游模型名')).toHaveValue('')
+  await expect(form.getByLabel('API 密钥')).toHaveValue('')
+  await form.getByLabel('上游模型名').fill('vendor/custom-v2')
+  await expect(form.getByLabel('上游模型名')).toHaveValue('vendor/custom-v2')
   await cancel(form)
 })
 

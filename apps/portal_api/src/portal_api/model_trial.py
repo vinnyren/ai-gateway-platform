@@ -9,17 +9,20 @@ import time
 import wave
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 from pydantic import BaseModel
 
 from gw_contracts.events import normalize_usage
 from gw_domain.pricing import PriceRule, Usage, compute_amount
+from portal_api import service_endpoints
 from portal_api.models import Channel
 
 
 class TrialResult(BaseModel):
     ok: bool
+    simulated: bool = False
     summary: str
     duration_ms: int
     estimated_micros: int | None
@@ -170,6 +173,8 @@ async def run_trial(
     secret: str,
     rule: PriceRule,
     transport: httpx.AsyncBaseTransport | None = None,
+    *,
+    approved: str | None = None,
 ) -> TrialResult:
     start = time.monotonic()
     amount = None
@@ -179,8 +184,16 @@ async def run_trial(
         for s in os.getenv("PORTAL_MODEL_TRIAL_BASES", "").split(",")
         if s.strip()
     }
-    if not base or (transport is None and (base not in allowed or not base.startswith("https://"))):
-        summary = "试跑地址未获服务端授权，请检查 PORTAL_MODEL_TRIAL_BASES"
+    registered = approved is not None and approved == base
+    if registered or not (urlsplit(base).hostname or "").endswith(".invalid"):
+        transport = None
+    if not base or (
+        transport is None
+        and not registered
+        and (base not in allowed or not base.startswith("https://"))
+    ):
+        summary = "试跑地址未获服务端授权，请在 Gateway 管理申请试跑地址并复核"
+
     else:
         path, body = _request(channel, model)
         payload: dict[str, Any] = {"json": body}
@@ -191,6 +204,9 @@ async def run_trial(
                 audio.writeframes(bytes(16000))
             payload = {"data": body, "files": {"file": ("sample.wav", buf.getvalue(), "audio/wav")}}
         try:
+            target, headers, extensions = await service_endpoints.request_url(
+                base, pin=registered, suffix="/" + path
+            )
             async with (
                 asyncio.timeout(min(10, channel.timeout_seconds or 10)),
                 httpx.AsyncClient(
@@ -198,9 +214,10 @@ async def run_trial(
                 ) as client,
                 client.stream(
                     "POST",
-                    f"{base}/{path}",
+                    target,
                     **payload,
-                    headers={"Authorization": f"Bearer {secret}"},
+                    extensions=extensions,
+                    headers={"Authorization": f"Bearer {secret}", **headers},
                 ) as response,
             ):
                 response.raise_for_status()
@@ -226,13 +243,14 @@ async def run_trial(
             summary = "上游试跑超时，请核查版本或回退"
         except httpx.HTTPStatusError as exc:
             summary = f"试跑失败，HTTP {exc.response.status_code}"
-        except httpx.HTTPError:
+        except (httpx.HTTPError, OSError):
             summary = "试跑连接失败，请检查连接与证书"
         except (ValueError, KeyError, TypeError, AttributeError, OverflowError, RecursionError):
             summary = "响应与模型契约不一致，请核对流式工具、维度、索引和模型版本"
     return TrialResult(
         ok=amount is not None,
-        summary=summary,
+        simulated=transport is not None,
+        summary=("隔离演练 · " if transport is not None else "") + summary,
         estimated_micros=amount,
         duration_ms=round((time.monotonic() - start) * 1000),
         checked_at=datetime.now(UTC),

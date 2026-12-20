@@ -2271,6 +2271,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/gateway/endpoints": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Endpoints */
+        get: operations["list_endpoints_api_v1_gateway_endpoints_get"];
+        put?: never;
+        /** Request Endpoint */
+        post: operations["request_endpoint_api_v1_gateway_endpoints_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/gateway/endpoints/{key}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decide Endpoint */
+        post: operations["decide_endpoint_api_v1_gateway_endpoints__key__decision_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/gateway/guard-test": {
         parameters: {
             query?: never;
@@ -8500,6 +8535,72 @@ export interface components {
          * @enum {string}
          */
         EmployeeStatus: "active" | "disabled";
+        /** EndpointDecision */
+        EndpointDecision: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "activate" | "reject" | "revoke";
+            /** Note */
+            note: string;
+        };
+        /** EndpointRecord */
+        EndpointRecord: {
+            /** Channel Id */
+            channel_id: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Decision Note */
+            decision_note: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "trial" | "supplier" | "probe" | "mcp" | "guard" | "pass" | "agent" | "subscription";
+            /** Mine */
+            mine: boolean;
+            /** Name */
+            name: string;
+            /** Note */
+            note: string;
+            /** Reviewed At */
+            reviewed_at: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "pending" | "active" | "rejected" | "revoked";
+            /** Url */
+            url: string;
+        };
+        /** EndpointRequest */
+        EndpointRequest: {
+            /** Channel Id */
+            channel_id?: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "trial" | "supplier" | "probe" | "mcp" | "guard" | "pass" | "agent" | "subscription";
+            /**
+             * Name
+             * @default
+             */
+            name: string;
+            /** Note */
+            note: string;
+            /** Url */
+            url: string;
+        };
         /** EndpointVersion */
         EndpointVersion: {
             /**
@@ -15647,6 +15748,11 @@ export interface components {
             estimated_micros: number | null;
             /** Ok */
             ok: boolean;
+            /**
+             * Simulated
+             * @default false
+             */
+            simulated: boolean;
             /** Summary */
             summary: string;
         };
@@ -20872,6 +20978,94 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EmployeeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_endpoints_api_v1_gateway_endpoints_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EndpointRecord"][];
+                };
+            };
+        };
+    };
+    request_endpoint_api_v1_gateway_endpoints_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EndpointRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EndpointRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decide_endpoint_api_v1_gateway_endpoints__key__decision_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EndpointDecision"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EndpointRecord"];
                 };
             };
             /** @description Validation Error */

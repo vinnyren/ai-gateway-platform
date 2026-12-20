@@ -15,7 +15,15 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from gw_contracts.litellm_admin import LiteLLMAdminError
 from gw_domain.catalog import ChannelRuleError, ComplianceLevel, check_channel, team_groups
-from portal_api import audit, channels, internal_models, projection, supplier, token_issue
+from portal_api import (
+    audit,
+    channels,
+    internal_models,
+    projection,
+    service_endpoints,
+    supplier,
+    token_issue,
+)
 from portal_api.api import release_routes, supplier_routes, supply_routes
 from portal_api.api.deps import ActorDep, LiteLLMDep, PrincipalDep, SessionDep, require
 from portal_api.api.schemas import (
@@ -88,7 +96,9 @@ async def supplier_endpoints(
     request: Request, session: SessionDep, principal: PrincipalDep
 ) -> list[str]:
     await require(request, session, principal, None, "channel", "read")
-    return sorted(supplier.plan_bases(request.app.state.settings))
+    return sorted(
+        supplier.plan_bases(await service_endpoints.configured(session, request.app.state.settings))
+    )
 
 
 @router.get("/channels", response_model=list[ChannelOut])
@@ -159,7 +169,9 @@ async def create_channel(
         and body.compliance_level == ComplianceLevel.INTERNAL_EXPERIMENT
         and (body.base_url or "").rstrip("/")
         in (
-            supplier.plan_bases(request.app.state.settings)
+            supplier.plan_bases(
+                await service_endpoints.configured(session, request.app.state.settings)
+            )
             | {c.base_url for c in scope.connections.values()}
         )
     ):
@@ -173,7 +185,10 @@ async def create_channel(
     except (ChannelRuleError, channels.ChannelError) as exc:
         raise _http(exc) from exc
     supplier.check_track(
-        body.compliance_level, body.base_url, body.secret, request.app.state.settings
+        body.compliance_level,
+        body.base_url,
+        body.secret,
+        await service_endpoints.configured(session, request.app.state.settings),
     )
     channel = Channel(
         id=uuid.uuid4(),
@@ -281,7 +296,10 @@ async def update_channel(
         ):
             raise HTTPException(409, "已配置凭证的生产渠道不能变更端点，请新建独立渠道")
         supplier.check_track(
-            channel.compliance_level, channel.base_url, None, request.app.state.settings
+            channel.compliance_level,
+            channel.base_url,
+            None,
+            await service_endpoints.configured(session, request.app.state.settings),
         )
     if body.upstream_model is not None:
         channel.upstream_model = body.upstream_model
@@ -339,7 +357,10 @@ async def rotate_secret(
     if body.expires_at is not None and body.expires_at <= datetime.now(UTC):
         raise HTTPException(422, "渠道凭据到期时间必须在将来")
     supplier.check_track(
-        channel.compliance_level, channel.base_url, body.secret, request.app.state.settings
+        channel.compliance_level,
+        channel.base_url,
+        body.secret,
+        await service_endpoints.configured(session, request.app.state.settings),
     )
     had_secret = channel.secret_sealed is not None
     channel.secret_expires_at = body.expires_at

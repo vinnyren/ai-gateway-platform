@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 
 from gw_domain.catalog import ComplianceLevel
 from gw_domain.plans import BILLING_TZ
-from portal_api import audit, channels, supplier
+from portal_api import audit, channels, service_endpoints, supplier
 from portal_api.api.deps import ActorDep, LiteLLMDep, PrincipalDep, SessionDep, require
 from portal_api.models import Channel, ChannelStatus
 from portal_api.probes import service
@@ -49,6 +49,8 @@ async def _channel(
     c = await session.get(Channel, channel_id, with_for_update=write)
     if c is None:
         raise HTTPException(404, "渠道不存在")
+    if c.personal_connection_id:
+        raise HTTPException(403, "个人套餐不支持外部采集和商业准入")
     if write and c.status == ChannelStatus.ARCHIVED:
         raise HTTPException(409, "已归档渠道只读")
     if c.compliance_level == ComplianceLevel.INTERNAL_EXPERIMENT:
@@ -65,19 +67,25 @@ async def supplier_board(
     settings = request.app.state.settings
     factor = data.adjustment.factor
     blocked = await supplier.block_reason(session, c, data)
-    requirement = await supplier.admission_reason(session, c, approval=True)
+    requirement = await supplier.admission_reason(
+        session, c, approval=True, require_real=settings.env == "prod"
+    )
     if c.created_by == principal.subject:
         requirement = "渠道创建人与准入复核人须分离"
+    adapter = bool(await service_endpoints.bound(session, c.id, "supplier")) or (
+        c.name in settings.supplier_sources and settings.env == "prod"
+    )
     return SupplierBoard(
         control=data,
-        local=settings.env != "prod",
+        local=settings.env != "prod" and not adapter,
         key_source="disabled"
         if request.app.state.channel_box is None
         else "transit"
         if settings.channel_transit_decrypt_url
         else "local",
-        probe_service=c.name in settings.probe_collectors and settings.env == "prod",
-        adapter=c.name in settings.supplier_sources and settings.env == "prod",
+        probe_service=bool(await service_endpoints.bound(session, c.id, "probe"))
+        or (c.name in settings.probe_collectors and settings.env == "prod"),
+        adapter=adapter,
         blocked=blocked,
         requirement=requirement,
         weight=0 if blocked else max(1, c.weight * factor // 100),
@@ -112,7 +120,9 @@ async def change_supplier(
                 raise HTTPException(409, "仅处理已启用门禁的在用渠道")
             if actor.subject == c.created_by:
                 raise HTTPException(403, "渠道创建人与准入复核人须分离")
-            if reason := await supplier.admission_reason(session, c, approval=True):
+            if reason := await supplier.admission_reason(
+                session, c, approval=True, require_real=settings.env == "prod"
+            ):
                 raise HTTPException(409, reason)
             board = (
                 await service.board(session, c, datetime.now(BILLING_TZ))
@@ -134,7 +144,11 @@ async def change_supplier(
             if not body.policy:
                 raise HTTPException(422, "请填写完整调速策略")
             data.policy = body.policy
-        if body.sample and (settings.env == "prod" or body.action != "sync"):
+        if body.sample and (
+            settings.env == "prod"
+            or body.action != "sync"
+            or await service_endpoints.bound(session, c.id, "supplier")
+        ):
             raise HTTPException(403, "仅隔离环境支持本地采集样本")
         await supplier.sync(session, c, data, settings, body.sample)
     await audit.append(

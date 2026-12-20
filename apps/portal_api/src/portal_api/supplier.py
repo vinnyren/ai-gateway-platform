@@ -1,4 +1,4 @@
-"""渠道双轨、供应商快照与准入。采集地址由部署管理员维护，业务表单不接受 URL。"""
+"""渠道双轨、供应商快照与准入。采集地址由平台复核或由部署管理员维护。"""
 
 import asyncio
 import json
@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from gw_contracts.litellm_admin import Deployment
 from gw_domain.catalog import ComplianceLevel
 from gw_domain.plans import BILLING_TZ
-from portal_api import audit, price_book
+from portal_api import audit, price_book, service_endpoints
 from portal_api.models import Channel, ChannelStatus
 from portal_api.probes import service
 from portal_api.release_models import ReleaseBinding
@@ -167,7 +167,9 @@ def identity(c: Channel) -> dict[str, Any]:
     }
 
 
-async def admission_reason(session: AsyncSession, c: Channel, *, approval: bool) -> str | None:
+async def admission_reason(
+    session: AsyncSession, c: Channel, *, approval: bool, require_real: bool = False
+) -> str | None:
     at = datetime.now(UTC)
     binding = await session.get(ReleaseBinding, c.id)
     if not c.secret_sealed or (c.secret_expires_at and c.secret_expires_at <= at):
@@ -189,6 +191,7 @@ async def admission_reason(session: AsyncSession, c: Channel, *, approval: bool)
         not binding
         or not binding.trial
         or not binding.trial.get("ok")
+        or (require_real and binding.trial.get("simulated") is not False)
         or (binding.candidate != c.upstream_model and approval)
     ):
         return "请先绑定连接并对当前上游版本执行受控试跑"
@@ -346,7 +349,12 @@ def adjust(p: SupplierPolicy, s: SupplierSample | None, spend: int, missing: int
 
 
 async def fetch(
-    url: str, transport: httpx.AsyncBaseTransport | None = None, *, ca: str = "", model: str = ""
+    url: str,
+    transport: httpx.AsyncBaseTransport | None = None,
+    *,
+    ca: str = "",
+    model: str = "",
+    pin: bool = False,
 ) -> SupplierSample:
     target = urlsplit(url)
     if (
@@ -356,6 +364,7 @@ async def fetch(
         or target.fragment
     ):
         raise ValueError("采集源须使用受控 HTTPS 服务")
+    uri, headers, extensions = await service_endpoints.request_url(url, pin=pin)
     async with (
         asyncio.timeout(4),
         httpx.AsyncClient(
@@ -365,7 +374,7 @@ async def fetch(
             timeout=3,
             verify=ssl.create_default_context(cafile=ca) if ca else True,
         ) as client,
-        client.stream("GET", url) as response,
+        client.stream("GET", uri, headers=headers, extensions=extensions) as response,
     ):
         response.raise_for_status()
         metrics = response.headers.get("content-type", "").split(";")[0] in {
@@ -453,12 +462,16 @@ async def sync(
             args,
         )
     ).one()
-    url = settings.supplier_sources.get(c.name)
+    approved = await service_endpoints.bound(session, c.id, "supplier")
+    url = approved or (settings.supplier_sources.get(c.name) if settings.env == "prod" else None)
     data.error = None
-    if url and settings.env == "prod":
+    if url:
+        sample = None
         try:
-            sample = await fetch(url, ca=settings.adapter_ca_file, model=c.upstream_model)
-        except (ValueError, TimeoutError, httpx.HTTPError):
+            sample = await fetch(
+                url, ca=settings.adapter_ca_file, model=c.upstream_model, pin=bool(approved)
+            )
+        except (ValueError, OSError, httpx.HTTPError):
             data.error = "采集失败，保留上次快照。请检查受控适配器。"
     if sample:
         data.sample = sample
@@ -593,7 +606,10 @@ async def scheduled(sessions: async_sessionmaker[AsyncSession], settings: Settin
             await session.scalars(
                 text("""
             SELECT c.id FROM channel c LEFT JOIN channel_control k ON k.channel_id=c.id
-            WHERE k.channel_id IS NOT NULL OR c.name=ANY(CAST(:sources AS text[]))
+            WHERE c.personal_connection_id IS NULL AND (k.channel_id IS NOT NULL
+              OR c.name=ANY(CAST(:sources AS text[]))
+              OR EXISTS (SELECT 1 FROM service_endpoint e WHERE e.channel_id=c.id
+                AND e.state='active' AND e.kind='supplier'))
         """),
                 {"sources": list(settings.supplier_sources)},
             )

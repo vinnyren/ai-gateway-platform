@@ -51,6 +51,8 @@ async def _lock(
     channel = await session.get(Channel, key, with_for_update=True)
     if not channel:
         raise HTTPException(404, "渠道不存在")
+    if channel.personal_connection_id:
+        raise HTTPException(403, "个人套餐不支持自动巡检")
     if channel.compliance_level == ComplianceLevel.INTERNAL_EXPERIMENT:
         await require(request, session, principal, None, "channel", "manage_experiment")
     if channel.status == ChannelStatus.ARCHIVED:
@@ -92,7 +94,8 @@ async def guard_board(
     channel_id: UUID, request: Request, session: SessionDep, principal: PrincipalDep
 ) -> GuardBoard:
     await require(request, session, principal, None, "channel", "read")
-    if not await session.get(Channel, channel_id):
+    channel = await session.get(Channel, channel_id)
+    if not channel or channel.personal_connection_id:
         raise HTTPException(404, "渠道不存在")
     rows = await session.execute(
         text("""

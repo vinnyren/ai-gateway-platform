@@ -10,6 +10,7 @@ import PlaygroundPanel from '../customer/PlaygroundPanel.vue'
 import {usePlans} from './personal/usePlans'
 import ManagementApi from './ManagementApi.vue'
 import ProtocolPanel from './ProtocolPanel.vue'
+import ServiceEndpoints from './ServiceEndpoints.vue'
 import ActionDialog from '../../staff/ActionDialog.vue'
 
 type Spec = Schemas['ResourceSpec']
@@ -246,6 +247,7 @@ async function verify() {
         >刷新网关</SButton
       >
     </div>
+    <ServiceEndpoints v-if="can('integration:read')" />
     <section v-if="personalPlans && canRun" class="work-panel p-4 grid gap-3 min-w-0" aria-label="Playground">
       <div class="spread"><h2 class="text-lg font-semibold">Playground</h2>
         <RouterLink class="text-primary" to="/admin/routing">路由设置 ↗</RouterLink>
@@ -499,7 +501,7 @@ async function verify() {
                 <option v-for="t in targets" :key="t">{{ t }}</option>
               </select></label
             >
-            <p v-if="!targets.length">尚未配置同类服务。请在 PORTAL_GATEWAY_TARGETS 登记受信地址。</p>
+            <p v-if="!targets.length">尚未配置同类服务。请在上方「受信服务地址」登记并复核。</p>
           </template>
           <template v-if="kind === 'pass'">
             <label

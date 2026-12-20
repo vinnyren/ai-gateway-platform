@@ -106,15 +106,6 @@ class GatewayStatus(BaseModel):
 
 def references(settings: Settings) -> dict[str, str]:
     refs = dict(settings.gateway_targets)
-    if settings.env == "e2e":
-        for name in (
-            "mcp.search",
-            "agent.assistant",
-            "pass.catalog",
-            "guard.service",
-            "guard.mask",
-        ):
-            refs.setdefault(name, "https://demo.invalid/" + name)
     result = {}
     for name, endpoint in refs.items():
         url = urlsplit(endpoint)

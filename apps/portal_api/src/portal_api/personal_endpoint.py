@@ -1,4 +1,4 @@
-"""Validate user-configured personal endpoints at registration and pin DNS at use."""
+"""Validate user-configured public endpoints at registration and pin DNS at use."""
 
 import ipaddress
 import re
@@ -26,7 +26,7 @@ def hostname(base: str) -> str:
     return host
 
 
-def destination(base: str) -> tuple[httpx.URL, str]:
+def destination(base: str, suffix: str = "/chat/completions") -> tuple[httpx.URL, str]:
     host = hostname(base)
     records = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
     ips = [ipaddress.ip_address(info[4][0]) for info in records]
@@ -35,4 +35,4 @@ def destination(base: str) -> tuple[httpx.URL, str]:
     # Connect directly to the validated IP. The original hostname is still
     # required for both the HTTP virtual host and TLS certificate verification.
     ip = min(ips, key=lambda addr: addr.version)
-    return httpx.URL(base + "/chat/completions").copy_with(host=str(ip)), host
+    return httpx.URL(base + suffix).copy_with(host=str(ip)), host

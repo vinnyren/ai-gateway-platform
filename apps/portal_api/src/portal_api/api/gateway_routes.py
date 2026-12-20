@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select, text
 
 from gw_domain.catalog import ComplianceLevel, ModelKind
-from portal_api import audit
+from portal_api import audit, service_endpoints
 from portal_api import gateway_resources as gw
 from portal_api.api.deps import ActorDep, LiteLLMDep, PrincipalDep, SessionDep, require
 from portal_api.auth import STAFF_REALM
@@ -118,7 +118,7 @@ async def resources(
     settings = request.app.state.settings
     out = gw.GatewayStatus(
         objects=[],
-        targets=sorted(gw.references(settings)),
+        targets=sorted(gw.references(await service_endpoints.configured(session, settings))),
         checks={},
         metrics={},
         tools=[],
@@ -332,7 +332,14 @@ async def save_resource(
             )
         ):
             raise HTTPException(422, "信号不存在或当前租户未启用组织洞察")
-    body = {} if retire else gw.payload(spec, gw.references(request.app.state.settings))
+    body = (
+        {}
+        if retire
+        else gw.payload(
+            spec,
+            gw.references(await service_endpoints.configured(session, request.app.state.settings)),
+        )
+    )
     if (
         not retire
         and family == "guard"
