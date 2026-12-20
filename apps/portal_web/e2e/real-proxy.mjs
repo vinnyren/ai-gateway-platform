@@ -213,7 +213,7 @@ async function onboard() {
   console.log('PASS isolated onboarding controls', n)
 }
 
-const account = port === 8890 ? 'demo' : 'local-client'
+const account = port === 8890 ? 'demo' : process.env.TEST_PROXY_USER || 'local-client'
 const org = '验收组织-' + alias
 async function customer() {
   if (port === 8890) throw Error('isolated only')

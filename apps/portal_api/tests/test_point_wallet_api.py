@@ -105,3 +105,43 @@ async def test_refill_scope_limits_stale_and_disable(
     assert (
         len((await client.get(path.removesuffix("/refill"), headers=alice)).json()["batches"]) == 1
     )
+
+
+async def test_failure_does_not_credit_or_spam_org(
+    client: httpx.AsyncClient, idp: FakeIdP, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    ops = idp.headers("ops", ["operations"])
+    org = await _opened(
+        client, idp, {"ops": ops, "compliance": idp.headers("cmp", ["compliance"])}, sessionmaker
+    )
+    await _publish(client, ops, idp.headers("fin", ["finance"]), _content())
+    alice = idp.customer_headers("alice")
+    path = f"/api/v1/customer-orgs/{org['id']}/point-wallet"
+    for revision in (0, 1):
+        response = await client.put(
+            path + "/refill",
+            headers=alice,
+            json=dict(
+                revision=revision,
+                version=1,
+                enabled=True,
+                funded=True,
+                threshold=20000,
+                amount=10000,
+                daily=10000,
+            ),
+        )
+        assert response.status_code == 200
+        assert "余额不足" in response.json()["outcome"]
+    assert not (await client.get(path, headers=alice)).json()["batches"]
+    async with sessionmaker() as db:
+        assert (
+            await db.scalar(
+                text("""
+            SELECT count(*) FROM customer_notification
+            WHERE customer_org_id=:org AND kind='refill_failed'
+        """),
+                {"org": uuid.UUID(org["id"])},
+            )
+            == 1
+        )

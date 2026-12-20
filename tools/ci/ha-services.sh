@@ -203,6 +203,34 @@ case "${1:-}" in
       packages/contracts/tests/test_valkey.py::test_writes_survive_failover
     ha_ready
     ;;
+  full-local)
+    # Give DDL-heavy worker tests their own data directory and background pool.
+    # Browser harnesses keep their original URL and cannot drop these databases.
+    (
+      scratch=$(mktemp -d)
+      container=""
+      cleanup_clickhouse() {
+        if [[ -n "$container" ]]; then docker rm -f -v "$container" >/dev/null || true; fi
+        rm -f "$scratch/pool.xml"
+        rmdir "$scratch"
+      }
+      trap cleanup_clickhouse EXIT
+      echo '<clickhouse><background_schedule_pool_size>16</background_schedule_pool_size></clickhouse>' > "$scratch/pool.xml"
+      chmod 644 "$scratch/pool.xml"
+      container=$(docker run --pull never --detach --publish 127.0.0.1::8123 \
+        -e CLICKHOUSE_SKIP_USER_SETUP=1 --tmpfs /var/lib/clickhouse --tmpfs /var/log/clickhouse-server \
+        --mount "type=bind,src=$scratch/pool.xml,dst=/etc/clickhouse-server/config.d/pool.xml,readonly" \
+        clickhouse/clickhouse-server:25.8)
+      WORKER_TEST_CLICKHOUSE_URL="http://$(docker port "$container" 8123/tcp)"
+      export WORKER_TEST_CLICKHOUSE_URL
+      deadline=$((SECONDS + 90))
+      until curl --noproxy '*' --max-time 2 -sf "$WORKER_TEST_CLICKHOUSE_URL/ping" | grep -q '^Ok'; do
+        if ((SECONDS >= deadline)); then echo '独立 ClickHouse 未就绪' >&2; exit 1; fi
+        sleep 1
+      done
+      bash tools/ci/ha-services.sh full
+    )
+    ;;
   full)
     # Keep the two replicas and Keeper alive only for the files using them.
     # Other service tests run separately with the same deadlines and fixtures.
@@ -245,5 +273,5 @@ PYTHON
     run_suite "${tests[@]/#/--ignore=}"
     ;;
   down) ha_compose down --volumes ;;
-  *) echo "用法 $0 {up|env|test|full|down}" >&2; exit 2 ;;
+  *) echo "用法 $0 {up|env|test|full|full-local|down}" >&2; exit 2 ;;
 esac

@@ -28,6 +28,20 @@ const main = async () => {
     return res.json()
   }
   const start = await snapshot()
+  const blocked = process.argv.includes('--no-spend')
+  const deny = '本机验收已阻止上游调用'
+  if (blocked) {
+    if (['--probe', '--send', '--send-four'].some((flag) => process.argv.includes(flag))) {
+      throw new Error('拒绝测试与实际调用不可混用')
+    }
+    await p.route(baseURL + path + '/run', (r) => r.fulfill({ status: 403, json: { detail: deny } }))
+  }
+  const denied = async (label, container) => {
+    const response = p.waitForResponse((r) => r.url() === baseURL + path + '/run' && r.status() === 403)
+    await btn(label, container).click()
+    await response
+    await expect(p.getByText(deny, { exact: false }).first()).toBeVisible()
+  }
   expect(start.ready).toBe(true)
   expect(
     Object.values(start.config.models)
@@ -210,6 +224,12 @@ const main = async () => {
   await snap('price-book')
   console.log('PASS department scope and channel procurement')
   await visit('channels')
+  if (blocked) {
+    await btn('新建渠道', p).click()
+    await btn('使用自托管地址', p).click()
+    await expect(p.getByLabel('上游模型名')).not.toHaveValue('')
+    await p.keyboard.press('Escape')
+  }
   await p.getByLabel('仅个人套餐').check()
   const deep = 'deepseek-v4-1-flash-1214'
   await expect(btn('真实试调', p)).toHaveCount(4)
@@ -235,6 +255,7 @@ const main = async () => {
     const saved = await post('保存渠道')
     expect(saved.channels['ark-1214'].enabled).toBe(true)
   }
+  if (blocked) await denied('真实试调', row(deep))
   if (process.argv.includes('--probe') && !process.env.CI) {
     const result = await post('真实试调', row(deep), '/run')
     expect(result.row.error).toBe('')
@@ -297,6 +318,10 @@ const main = async () => {
     await selector.selectOption(id)
     const m = start.config.models[binding.alias].model
     await expect(play).toContainText(m)
+    if (blocked && id === dest) {
+      await play.getByLabel('提问').fill('本地拒绝测试')
+      await denied('发送真实请求', play)
+    }
     if (
       !process.env.CI &&
       (process.argv.includes('--send-four') ||
@@ -330,6 +355,7 @@ const main = async () => {
   await p.keyboard.press('Escape')
   await p.getByLabel('统计范围').selectOption('personal')
   const result = await snapshot()
+  if (blocked) expect(result.history).toHaveLength(start.history.length)
   const calls = result.history.filter((r) => !!r.tokens)
   const range =
     '?start=' +
