@@ -1,4 +1,4 @@
-"""本地试运行的对账与到期提醒。仅写站内信，无外部通知或支付。"""
+"""点账对账、到期提醒及已授权的余额补点，不连接外部支付。"""
 
 import uuid
 from datetime import datetime, timedelta
@@ -26,8 +26,7 @@ async def run(engine: AsyncEngine, now: datetime, *, trial: bool = True) -> int:
                 differences += len(report.discrepancies)
                 continue
             await point_store.expire(db, org, now)
-            if trial:
-                await point_refill.evaluate(db, org, now)
+            await point_refill.evaluate(db, org, now, trial=trial)
             terms = await db.execute(
                 text("""
                 SELECT o.key,s.name,s.retired,o.action,EXISTS (

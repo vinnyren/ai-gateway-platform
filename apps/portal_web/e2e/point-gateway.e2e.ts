@@ -71,7 +71,7 @@ test('组织灰度汇率由第二人复核并按全量基线回退',async({page,
   await page.reload()
   await expect(panel).toContainText('暂无分批发布安排')
   await page.goto('/admin/plans')
-  const offer=await open(page,'上架试运行套餐')
+  const offer=await open(page,'上架点点套餐')
   await offer.getByLabel('优先扣减').selectOption({index:1})
   await offer.getByLabel('两项额度都不足时').selectOption('points_cash')
   await offer.getByLabel('并发上限').fill('3')

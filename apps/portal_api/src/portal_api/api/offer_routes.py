@@ -1,4 +1,4 @@
-"""本地试运行的点点套餐，使用组织点账与同一扣减、退款、到期逻辑。"""
+"""实付余额订阅与隔离试运行的点点套餐，使用组织点账与同一扣减、退款、到期逻辑。"""
 
 import uuid
 from datetime import UTC, datetime
@@ -12,7 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from gw_contracts import point_store
 from gw_domain.point_wallet import WalletError
 from gw_domain.price_book import PriceBook
-from portal_api import audit, customer
+from portal_api import audit, customer, point_funding
 from portal_api.api.deps import ActorDep, PrincipalDep, SessionDep, require, require_org
 from portal_api.api.point_routes import _enabled
 from portal_api.models import CustomerOrgStatus
@@ -32,6 +32,7 @@ class OfferIn(BaseModel):
     models: list[str] = Field(default_factory=list, max_length=100)
     concurrency: int = Field(default=0, ge=0, le=100000, strict=True)
     rpm: int = Field(default=0, ge=0, le=1000000, strict=True)
+    funded: bool = Field(default=False, strict=True)
     addon_first: bool = False
     fallback: Literal["points", "points_cash", "block", "cash"] = "points"
     trial_days: int = Field(ge=0, le=30, strict=True)
@@ -39,6 +40,8 @@ class OfferIn(BaseModel):
 
     @model_validator(mode="after")
     def valid(self) -> "OfferIn":
+        if any(m.startswith("exp/") for m in (self.model, *self.models)):
+            raise ValueError("不能将内部实验模型用于商业套餐")
         if self.models and (
             self.models[0] != self.model
             or len(self.models) != len(set(self.models))
@@ -68,6 +71,8 @@ class TrialSubscription(BaseModel):
     price_micros: int
     credit_micros: int
     cancel_micros: int
+    ledger_txn_id: uuid.UUID | None
+    funded: bool
     current: bool
 
 
@@ -86,6 +91,7 @@ class OfferMetrics(BaseModel):
 class Shelf(BaseModel):
     metrics: list[OfferMetrics] = Field(default_factory=list)
     pending_change: bool = False
+    simulation_allowed: bool
     enabled: bool
     version: int | None
     offers: list[OfferOut]
@@ -99,6 +105,7 @@ class Subscribe(BaseModel):
     version: int = Field(gt=0)
     offer: uuid.UUID
     action: Literal["trial", "purchase", "renew", "upgrade", "downgrade", "cancel"]
+    use_balance: bool = Field(default=False, strict=True)
     previous: str = Field(default="", max_length=100)
 
 
@@ -113,8 +120,7 @@ async def offers(
         await require_org(request, session, principal, org_id, "ledger", "read")
     else:
         await require(request, session, principal, None, "payment", "read")
-    if not _enabled(request):
-        return Shelf(enabled=False, version=None, offers=[], subscriptions=[], tried=[])
+    simulation_allowed = _enabled(request)
     now = datetime.now(UTC)
     subscriptions = []
     tried = []
@@ -129,7 +135,8 @@ async def offers(
         batches = {b.id: b for b in await point_store.batches(session, org_id)}
         rows = await session.execute(
             text("""
-            SELECT origin.key,origin.offer,origin.action FROM point_offer_order origin
+            SELECT origin.key,origin.offer,origin.action,paid.ledger_txn_id
+            FROM point_offer_order origin LEFT JOIN point_payment paid USING(org,key)
             WHERE origin.org=:org AND origin.action<>'cancel'
             AND NOT EXISTS (
                 SELECT 1 FROM point_txn t
@@ -138,13 +145,15 @@ async def offers(
         """),
             {"org": org_id},
         )
-        for key, offer, action in rows:
+        for key, offer, action, txn in rows:
             lot = batches[key]
             assert lot.expires is not None
             current = lot.active(now)
             subscriptions.append(
                 TrialSubscription(
                     key=key,
+                    funded=key.startswith("wallet-plan:"),
+                    ledger_txn_id=txn,
                     offer=offer,
                     action=action,
                     starts=lot.starts,
@@ -208,12 +217,14 @@ async def offers(
     rows = await session.execute(
         text("""
         SELECT id,name,model,models,concurrency,rpm,addon_first,fallback,unit,
-               quantity,price_micros,months,trial_days,trial_quantity,retired
-        FROM point_offer ORDER BY retired,created_at DESC
-    """)
+               quantity,price_micros,months,trial_days,trial_quantity,retired,funded
+        FROM point_offer WHERE funded OR :sandbox ORDER BY retired,created_at DESC
+    """),
+        {"sandbox": simulation_allowed},
     )
     return Shelf(
         enabled=True,
+        simulation_allowed=simulation_allowed,
         metrics=metrics,
         pending_change=blocked,
         version=current_book.version if current_book else None,
@@ -236,7 +247,8 @@ async def publish_offer(
     principal: PrincipalDep,
     actor: ActorDep,
 ) -> uuid.UUID:
-    _trial(request)
+    if not body.funded:
+        _trial(request)
     await require(request, session, principal, None, "plan", "request")
     book = await latest(session)
     if not book or (
@@ -249,9 +261,9 @@ async def publish_offer(
         await session.execute(
             text("""
             INSERT INTO point_offer(id,name,model,unit,quantity,price_micros,months,
-                                    trial_days,trial_quantity,models,concurrency,rpm,addon_first,fallback)
+                                    trial_days,trial_quantity,models,concurrency,rpm,addon_first,fallback,funded)
             VALUES(:id,:name,:model,:unit,:quantity,:price_micros,:months,
-                   :trial_days,:trial_quantity,:models,:concurrency,:rpm,:addon_first,:fallback)
+                   :trial_days,:trial_quantity,:models,:concurrency,:rpm,:addon_first,:fallback,:funded)
         """),
             {"id": id_, **body.model_dump()},
         )
@@ -272,7 +284,6 @@ async def retire_offer(
     principal: PrincipalDep,
     actor: ActorDep,
 ) -> uuid.UUID:
-    _trial(request)
     await require(request, session, principal, None, "plan", "retire")
     if not await session.scalar(
         text("""
@@ -295,25 +306,33 @@ async def subscribe(
     principal: PrincipalDep,
     actor: ActorDep,
 ) -> str:
-    _trial(request)
+    if not body.use_balance:
+        _trial(request)
     await require_org(request, session, principal, org_id, "plan", "purchase")
     org = await customer.load_org(session, org_id, share=True)
     if org.status != CustomerOrgStatus.ACTIVE:
         raise HTTPException(409, "当前组织不可订阅")
     await point_store.lock(session, org_id)
-    key = f"sub:{body.request_id}"
+    prefix = "wallet-plan:" if body.use_balance else "sub:"
+    key = prefix + str(body.request_id)
+    alternate = ("sub:" if body.use_balance else "wallet-plan:") + str(body.request_id)
     args = {"org": org_id, "key": key, "offer": body.offer, "action": body.action}
     prior = (
         await session.execute(
             text("""
-        SELECT o.offer,o.action,t.body FROM point_offer_order o
-        JOIN point_txn t USING(org,key) WHERE o.org=:org AND o.key=:key
+        SELECT o.key,o.offer,o.action,t.body FROM point_offer_order o
+        JOIN point_txn t USING(org,key) WHERE o.org=:org AND o.key IN (:key,:alternate)
     """),
-            args,
+            {**args, "alternate": alternate},
         )
     ).first()
     if prior:
-        if (prior.offer, prior.action, prior.body["batch"], prior.body["version"]) != (
+        if prior.key != key or (
+            prior.offer,
+            prior.action,
+            prior.body["batch"],
+            prior.body["version"],
+        ) != (
             body.offer,
             body.action,
             body.previous,
@@ -331,6 +350,8 @@ async def subscribe(
     ).first()
     if not sku or (sku.retired and body.action != "cancel"):
         raise HTTPException(409, "套餐已下架")
+    if sku.funded != body.use_balance or (body.previous and not body.previous.startswith(prefix)):
+        raise HTTPException(409, "套餐结算方式不匹配，请重新确认")
     current = await latest(session, org_id)
     if not current or current.version != body.version:
         raise HTTPException(409, "价目已更新，请刷新")
@@ -387,12 +408,19 @@ async def subscribe(
         trial_days=sku.trial_days if trial else 0,
     )
     try:
-        await point_store.order(session, org_id, key, order, datetime.now(UTC))
+        if not await point_store.order(session, org_id, key, order, datetime.now(UTC)):
+            raise HTTPException(409, "订阅请求号已使用")
     except WalletError as exc:
         raise HTTPException(409, str(exc)) from exc
+    txn = (
+        await point_funding.settle(session, org_id, key, actor.subject)
+        if body.use_balance
+        else None
+    )
     await session.execute(
         text("""
-        INSERT INTO point_offer_order(org,key,offer,action) VALUES(:org,:key,:offer,:action)
+        INSERT INTO point_offer_order(org,key,offer,action)
+        VALUES(:org,:key,:offer,:action)
     """),
         args,
     )
@@ -402,7 +430,7 @@ async def subscribe(
         "point_offer." + body.action,
         "customer_org",
         str(org_id),
-        after=body.model_dump(mode="json"),
+        after={**body.model_dump(mode="json"), "ledger_txn_id": str(txn) if txn else None},
     )
     await session.commit()
     return key

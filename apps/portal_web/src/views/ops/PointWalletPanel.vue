@@ -62,7 +62,7 @@ function active(b: Batch) {
   return Date.parse(b.starts) <= Date.now() && (!b.expires || Date.parse(b.expires) > Date.now())
 }
 const targets = computed(() => state.value?.batches.filter(b =>
-  active(b) && b.source === (form.value.kind === 'refund' ? 'paid' : 'plan') &&
+  active(b) && !b.id.startsWith('wallet-') && b.source === (form.value.kind === 'refund' ? 'paid' : 'plan') &&
   (b.remaining || ['renew', 'downgrade'].includes(form.value.kind))))
 const amountUnits = computed(() => Math.round(amount.value * (unit.value === 'points' ? 100 : 1)))
 const ready = computed(() => state.value && !state.value.frozen && !pending.value &&
@@ -170,7 +170,7 @@ async function reconcile() {
 }
 </script>
 <template>
-  <PointRefill v-if="canRefill&&orgId&&state?.trial_enabled&&state.current_version" :org-id="orgId" :version="state.current_version" @changed="load()" />
+  <PointRefill v-if="canRefill&&orgId&&state?.rate&&state.current_version" :rate="state.rate" :sandbox="state.trial_enabled" :org-id="orgId" :version="state.current_version" @changed="load()" />
   <section v-if="!orgId || state?.transactions.length || state?.policy || error" aria-label="点点账户" class="wallet work-panel p-5">
     <div class="flex items-center flex-wrap gap-2">
       <h2 class="font-semibold text-base mr-auto">点点账户{{ state?.trial_enabled ? " · 本地试运行" : "" }}</h2>
@@ -179,7 +179,7 @@ async function reconcile() {
         <option v-for="o in orgs.data.value" :key="o.id" :value="o.id">{{ o.name }} · {{ o.id.slice(0,8) }}</option>
       </select>
       <SButton v-if="org" size="sm" variant="outline" :disabled="pending" @click="load">刷新点账</SButton>
-      <SButton v-if="state?.trial_enabled && writable" size="sm" variant="outline" :disabled="pending" @click="reconcile">三账核对</SButton>
+      <SButton v-if="state && writable" size="sm" variant="outline" :disabled="pending" @click="reconcile">三账核对</SButton>
     </div>
     <p class="text-muted-foreground">先选客户组织，再核对批次和网关预扣状态。试运行订单只记录模拟收付。</p>
     <SAlert v-if="error || orgs.error.value" color="destructive" :description="error || errorText(orgs.error.value)" />
@@ -203,7 +203,7 @@ async function reconcile() {
           <PointChainFields v-if="policy.enabled" v-model="policy" />
           <p v-else>关闭后，新请求使用普通套餐与现金账户。已预扣的请求继续按原批次结算。</p>
           <p v-if="policy.enabled">普通套餐优先。其余调用先校验令牌、组织、成员与标签预算，再按以下规则分配额度。额度不足且未允许转现金时，网关拒绝本次请求。</p>
-          <p v-if="state.trial_enabled">本环境按试运行批次预扣，不会发起外部支付。</p>
+          <p v-if="state.trial_enabled">模拟批次只供演练，实付余额批次可查资金流水。</p>
         </ActionDialog>
       </div>
       <p v-if="state.policy && (state.policy.enabled || state.policy.synced!==state.policy.revision || state.policy.held)" class="text-muted-foreground">退款、升级、退订及手工按量扣减前，请先关闭预扣，待同步且在途为零后再操作。下方余额为已入账数，展开批次可查看在途预扣。</p>
@@ -261,6 +261,7 @@ async function reconcile() {
         <div v-for="t in state.transactions" :key="t.key" class="line">
           <b>{{ titles[t.kind] }} · {{ formatTime(t.at) }}</b>
           <span>价目 v{{ t.version }} · 汇率 v{{ t.rate_id }}</span>
+          <span v-if="t.ledger_txn_id">资金流水 {{ t.ledger_txn_id }}</span>
           <span v-if="t.micros !== null">{{ formatMicros(t.micros) }}</span>
           <span v-if="t.quote">{{ formatMicros(t.quote.sale_micros) }} × {{ t.rate }} × {{ t.quote.factors_ppm.map(n => n/1e6).join(' × ') }} ≈ {{ t.quote.charged }} 点，尾差 {{ t.quote.residue }} 点</span>
           <span v-for="e in t.entries" :key="e.batch">{{ sources[batchById(e.batch)?.source ?? ''] }} {{ e.batch.slice(-8) }} {{ display(e.units,batchById(e.batch)?.unit) }}</span>

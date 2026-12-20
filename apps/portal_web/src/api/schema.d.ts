@@ -11683,6 +11683,11 @@ export interface components {
              * @enum {string}
              */
             fallback: "points" | "points_cash" | "block" | "cash";
+            /**
+             * Funded
+             * @default false
+             */
+            funded: boolean;
             /** Model */
             model: string;
             /** Models */
@@ -11755,6 +11760,11 @@ export interface components {
              * @enum {string}
              */
             fallback: "points" | "points_cash" | "block" | "cash";
+            /**
+             * Funded
+             * @default false
+             */
+            funded: boolean;
             /**
              * Id
              * Format: uuid
@@ -12430,6 +12440,8 @@ export interface components {
             key: string;
             /** Kind */
             kind: string;
+            /** Ledger Txn Id */
+            ledger_txn_id: string | null;
             /** Micros */
             micros: number | null;
             quote: components["schemas"]["PointQuote"] | null;
@@ -12453,6 +12465,8 @@ export interface components {
                 [key: string]: string;
             };
             policy: components["schemas"]["PointGatewayState"] | null;
+            /** Rate */
+            rate: number | null;
             /** Transactions */
             transactions: components["schemas"]["PointTransaction"][];
             /** Trial Enabled */
@@ -13400,6 +13414,11 @@ export interface components {
             daily: number;
             /** Enabled */
             enabled: boolean;
+            /**
+             * Funded
+             * @default false
+             */
+            funded: boolean;
             /** Revision */
             revision: number;
             /** Threshold */
@@ -13417,6 +13436,11 @@ export interface components {
             daily: number;
             /** Enabled */
             enabled: boolean;
+            /**
+             * Funded
+             * @default false
+             */
+            funded: boolean;
             /** Outcome */
             outcome: string | null;
             /** Revision */
@@ -14823,6 +14847,8 @@ export interface components {
              * @default false
              */
             pending_change: boolean;
+            /** Simulation Allowed */
+            simulation_allowed: boolean;
             /** Subscriptions */
             subscriptions: components["schemas"]["TrialSubscription"][];
             /** Tried */
@@ -15205,6 +15231,11 @@ export interface components {
              * Format: uuid
              */
             request_id: string;
+            /**
+             * Use Balance
+             * @default false
+             */
+            use_balance: boolean;
             /** Version */
             version: number;
         };
@@ -15771,8 +15802,12 @@ export interface components {
              * Format: date-time
              */
             expires: string;
+            /** Funded */
+            funded: boolean;
             /** Key */
             key: string;
+            /** Ledger Txn Id */
+            ledger_txn_id: string | null;
             /**
              * Offer
              * Format: uuid

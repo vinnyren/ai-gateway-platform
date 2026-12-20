@@ -527,6 +527,24 @@ async def reconcile(db: Db, org: uuid.UUID, at: datetime, *, save: bool = False)
         {"org": org},
     )
     errors.extend(orphaned)
+    unbalanced = await db.scalars(
+        text("""
+        SELECT f.key FROM point_funds f
+        LEFT JOIN point_payment p USING(org,key)
+        LEFT JOIN ledger_txn l ON l.id=p.ledger_txn_id
+        LEFT JOIN ledger_entry e ON e.txn_id=l.id
+        LEFT JOIN ledger_account a ON a.id=e.account_id
+        WHERE f.org=:org AND (p.ledger_txn_id IS NOT NULL OR
+              ((f.key LIKE 'wallet-plan:%' OR f.key LIKE 'wallet-refill:%') AND f.micros<>0))
+        GROUP BY f.org,f.key,f.micros,l.id
+        HAVING l.customer_org_id IS DISTINCT FROM f.org OR l.kind<>'plan_purchase'
+          OR sum(e.amount_micros) FILTER (WHERE a.code='org_paid' AND a.customer_org_id=f.org)
+             IS DISTINCT FROM f.micros
+          OR sum(e.amount_micros) FILTER (WHERE a.code='revenue') IS DISTINCT FROM -f.micros
+    """),
+        {"org": org},
+    )
+    errors.extend(k for k in unbalanced if k not in errors)
     if save:
         await db.execute(
             text("""

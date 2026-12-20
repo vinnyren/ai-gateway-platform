@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test'
-import { button, decide, download, open, runId, seed, submit, test } from './staff-helpers'
+import { button, decide, download, open, row, runId, seed, submit, test } from './staff-helpers'
 
 async function customer(page:Page, tag:string) {
   page.on('response', r=>{
@@ -74,7 +74,7 @@ test('点点套餐货架从限次试用、转正式到按剩余额度退订',asy
   const {tag}=await seed(request,'customer')
   const ops=await colleague('ops','/admin/payments')
   const name='点点月包-'+runId()
-  const offer=await open(ops,'上架试运行套餐')
+  const offer=await open(ops,'上架点点套餐')
   await offer.getByLabel('套餐名称').fill(name)
   await offer.getByLabel('模型范围').selectOption('e2e-chat')
   await offer.getByLabel('试用额度').fill('9')
@@ -99,7 +99,7 @@ test('点点套餐货架从限次试用、转正式到按剩余额度退订',asy
   await submit(cancel)
   await expect(button(sku,'模拟订阅')).toBeVisible()
   await expect(button(sku,'开始试用')).toHaveCount(0)
-  await submit(await open(ops.getByRole('article',{name}),'下架试运行套餐'))
+  await submit(await open(ops.getByRole('article',{name}),'下架点点套餐'))
   await button(page,'刷新货架').click()
   await expect(sku).toHaveCount(0)
 })
@@ -219,7 +219,7 @@ test('试运行套餐直接购买、按剩余价值升级、预订降级与同�
   const key='阶梯'+runId()
   const names=[key+'标准',key+'专业']
   for(const [i,name] of names.entries()){
-    const d=await open(ops,'上架试运行套餐')
+    const d=await open(ops,'上架点点套餐')
     await d.getByLabel('套餐名称').fill(name)
     await d.getByLabel('模型范围').selectOption('e2e-chat')
     await d.getByLabel('售价（元）').fill(i?'60':'20')
@@ -256,4 +256,37 @@ test('经营总览按账期查看渠道损益，审核角色不能修改费用',
   await report.getByLabel('筛选经营明细').fill('不存在的模型')
   await auditor.setViewportSize({width:390,height:844})
   await expect.poll(()=>auditor.evaluate(()=>document.documentElement.scrollWidth)).toBe(390)
+})
+
+
+test('余额套餐在实付账本扣款、退回，自动补点须单独授权', async ({ page,request,colleague }) => {
+  const {tag}=await seed(request,'customer')
+  const ops=await colleague('ops','/admin/payments')
+  const name='余额订阅-'+runId()
+  const offer=await open(ops,'上架点点套餐')
+  await offer.getByLabel('套餐名称').fill(name)
+  await offer.getByLabel('使用组织实付余额结算').check()
+  await submit(offer)
+  await customer(page,tag)
+  await page.getByLabel('充值金额').fill('100')
+  await button(page,'去支付').click()
+  const payment=row(page,'沙箱（测试）')
+  await button(payment,'模拟支付').click()
+  await expect(payment).toContainText('已入账')
+  const sku=page.getByRole('article',{name})
+  await submit(await open(sku,'余额订阅'))
+  await expect(sku).toContainText('资金流水')
+  await submit(await open(sku,'退订余额套餐'))
+  await expect(button(sku,'余额订阅')).toBeVisible()
+  const panel=page.getByRole('region',{name:'自动补点'})
+  const config=await open(panel,'设置自动补点')
+  await config.getByLabel('启用策略').check()
+  await config.getByLabel('使用实付余额补点').check()
+  await config.getByLabel('单次补充（点）').fill('1')
+  await expect(button(config,'提交')).toBeDisabled()
+  await config.getByLabel('同意按以上限额自动扣除组织实付余额').check()
+  await submit(config)
+  await expect(panel).toContainText('实付余额补充')
+  await page.getByText('逐笔分账与月度尾差',{exact:false}).click()
+  await expect(page.getByText(/^资金流水 /)).toHaveCount(3)
 })

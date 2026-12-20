@@ -55,7 +55,7 @@ async def test_review_registry_and_live_consumers(
             assert checked.status_code == 200, checked.text
             assert checked.json()["state"] == "active"
             assert (await http.post(path, headers=other, json=decision)).status_code == 409
-            return path
+            return str(path)
 
         path = await approve(trial)
         async with sessionmaker() as db:

@@ -54,6 +54,7 @@ class PointCommand(BaseModel):
 
 
 class PointTransaction(BaseModel):
+    ledger_txn_id: uuid.UUID | None
     key: str
     kind: str
     at: datetime
@@ -86,6 +87,7 @@ class PointGatewayState(PointGatewayPolicy):
 
 
 class PointWallet(BaseModel):
+    rate: int | None
     policy: PointGatewayState | None
     trial_enabled: bool
     current_version: int | None
@@ -104,12 +106,13 @@ async def _snapshot(session: AsyncSession, org_id: uuid.UUID, request: Request) 
     args = {"org": org_id}
     rows = await session.execute(
         text("""
-        SELECT t.key,t.kind,t.at,t.version,t.rate_id,r.rate,f.micros,t.quote,
+        SELECT p.ledger_txn_id,t.key,t.kind,t.at,t.version,t.rate_id,r.rate,f.micros,t.quote,
             coalesce((SELECT jsonb_agg(jsonb_build_object(
                 'batch',e.batch,'units',e.units,'covered',e.covered) ORDER BY e.batch)
                 FROM point_entry e WHERE (e.org,e.key)=(t.org,t.key)), '[]'::jsonb) entries
         FROM point_txn t JOIN point_rate r ON t.rate_id=r.id
         LEFT JOIN point_funds f ON (f.org,f.key)=(t.org,t.key)
+        LEFT JOIN point_payment p ON (p.org,p.key)=(t.org,t.key)
         WHERE t.org=:org ORDER BY t.seq DESC LIMIT 100
     """),
         args,
@@ -131,6 +134,14 @@ async def _snapshot(session: AsyncSession, org_id: uuid.UUID, request: Request) 
         policy=PointGatewayState.model_validate(policy, from_attributes=True) if policy else None,
         trial_enabled=_enabled(request),
         current_version=version.version if version else None,
+        rate=await session.scalar(
+            text("""
+          SELECT rate FROM point_rate WHERE since_version<=:v ORDER BY since_version DESC LIMIT 1
+        """),
+            {"v": version.version},
+        )
+        if version
+        else None,
         batches=await point_store.batches(session, org_id),
         transactions=[PointTransaction.model_validate(row) for row in rows.mappings()],
         frozen=bool(
@@ -220,6 +231,8 @@ async def point_order(
     if row is None:
         raise HTTPException(404, "价目不存在")
     book = PriceBook.parse(row.content)
+    if body.batch and body.batch.startswith(("wallet-plan:", "wallet-refill:")):
+        raise HTTPException(409, "实付余额批次不支持模拟变更")
     key = f"trial:{body.request_id}"
     await point_store.lock(session, org_id)
     now = datetime.now(UTC)
@@ -307,8 +320,6 @@ async def check_points(
     actor: ActorDep,
 ) -> point_store.PointCheck:
     await require(request, session, principal, None, "ledger", "adjust_request")
-    if not _enabled(request):
-        raise HTTPException(403, "当前环境未开放点点试运行")
     await customer.load_org(session, org_id)
     await point_store.lock(session, org_id)
     now = datetime.now(UTC)
@@ -323,6 +334,7 @@ async def check_points(
 
 
 class RefillRule(BaseModel, extra="forbid"):
+    funded: bool = Field(default=False, strict=True)
     enabled: bool
     revision: int = Field(ge=0)
     version: int = Field(ge=1)
@@ -341,8 +353,6 @@ async def refill_state(
     org_id: uuid.UUID, request: Request, session: SessionDep, principal: PrincipalDep
 ) -> RefillState | None:
     await require_org(request, session, principal, org_id, "ledger", "read")
-    if not _enabled(request):
-        return None
     row = (
         await session.execute(text("SELECT * FROM point_refill WHERE org=:org"), {"org": org_id})
     ).first()
@@ -361,8 +371,8 @@ async def refill_config(
     from portal_api import point_refill
 
     roles = await require_org(request, session, principal, org_id, "plan", "purchase")
-    if "org_admin" not in roles or not _enabled(request):
-        raise HTTPException(403, "仅试运行客户管理员可设置自动补点")
+    if "org_admin" not in roles or (body.enabled and not body.funded and not _enabled(request)):
+        raise HTTPException(403, "需要组织管理员权限及有效的资金来源")
     if body.daily < body.amount:
         raise HTTPException(422, "每日上限不得小于单次补充")
     await point_store.lock(session, org_id)
@@ -374,15 +384,15 @@ async def refill_config(
         raise HTTPException(409, "策略已被修改，请刷新")
     await session.execute(
         text("""
-        INSERT INTO point_refill(org,revision,version,enabled,threshold,amount,daily)
-        VALUES (:org,:revision+1,:version,:enabled,:threshold,:amount,:daily)
+        INSERT INTO point_refill(org,revision,version,enabled,threshold,amount,daily,funded)
+        VALUES (:org,:revision+1,:version,:enabled,:threshold,:amount,:daily,:funded)
         ON CONFLICT(org) DO UPDATE SET revision=EXCLUDED.revision,version=EXCLUDED.version,
             enabled=EXCLUDED.enabled,threshold=EXCLUDED.threshold,amount=EXCLUDED.amount,
-            daily=EXCLUDED.daily,outcome=NULL,checked_at=NULL
+            funded=EXCLUDED.funded,daily=EXCLUDED.daily,outcome=NULL,checked_at=NULL
     """),
         {"org": org_id, **body.model_dump()},
     )
-    await point_refill.evaluate(session, org_id, datetime.now(UTC))
+    await point_refill.evaluate(session, org_id, datetime.now(UTC), trial=_enabled(request))
     result = await refill_state(org_id, request, session, principal)
     assert result
     await audit.append(

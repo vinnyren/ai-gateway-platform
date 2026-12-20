@@ -398,3 +398,84 @@ async def test_digest_outbox_sends_and_records_acknowledgement(
         await billing_delivery.publish(sessionmaker, "memory", now)
     async with sessionmaker() as session:
         assert await session.scalar(text("SELECT status FROM billing_delivery")) == "delivered"
+
+
+async def test_balance_offer_atomic_replay_refund_and_no_sandbox_conversion(
+    client: httpx.AsyncClient,
+    idp: FakeIdP,
+    sessionmaker: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from gw_contracts import ledger_store
+    from gw_domain.ledger import Account, top_up
+    from portal_api.api import offer_routes
+
+    org = await _active_org(client, idp, sessionmaker, "buyer")
+    own = idp.customer_headers("buyer")
+    ops = idp.headers("ops", ["operations"])
+    await _publish(client, ops, idp.headers("finance", ["finance"]), _content())
+    shelf = "/api/v1/point-offers"
+    data = dict(
+        name="sandbox",
+        model="chat",
+        unit="requests",
+        quantity=9,
+        price_micros=3000000,
+        months=1,
+        trial_days=0,
+        trial_quantity=0,
+    )
+    legacy = (await client.post(shelf, headers=ops, json=data)).json()
+    monkeypatch.setattr(offer_routes, "_enabled", lambda request: False)
+    assert (await client.post(shelf, headers=ops, json=data)).status_code == 403
+    sku = (
+        await client.post(shelf, headers=ops, json={**data, "name": "paid", "funded": True})
+    ).json()
+    assert [s["id"] for s in (await client.get(shelf, headers=ops)).json()["offers"]] == [sku]
+    url = f"/api/v1/customer-orgs/{org}/point-subscriptions"
+    buy = dict(
+        request_id=str(uuid.uuid4()), offer=sku, version=1, action="purchase", use_balance=True
+    )
+    assert (await client.post(url, headers=own, json={**buy, "offer": legacy})).status_code == 409
+    assert (await client.post(url, headers=own, json=buy)).status_code == 402
+    async with sessionmaker() as db:
+        assert not await point_store.batches(db, org)
+        await ledger_store.post(
+            db,
+            top_up(org, 5000000, Account.CLEARING_BANK_TRANSFER),
+            kind="top_up",
+            actor="finance",
+            customer_org_id=org,
+            idempotency_key="posted",
+        )
+        await db.commit()
+    a, b = await asyncio.gather(*(client.post(url, headers=own, json=buy) for _ in range(2)))
+    assert a.status_code == b.status_code == 200 and a.json() == b.json()
+    sub = (await client.get(f"{shelf}?org_id={org}", headers=own)).json()["subscriptions"][0]
+    assert sub["key"] == a.json() and sub["ledger_txn_id"] and sub["funded"]
+    async with sessionmaker() as db:
+        assert (await ledger.balances(db, org)).paid_micros == 2000000
+    cancel = {**buy, "action": "cancel", "previous": a.json(), "request_id": str(uuid.uuid4())}
+    for _ in range(2):
+        assert (await client.post(url, headers=own, json=cancel)).status_code == 200
+    async with sessionmaker() as db:
+        assert (await ledger.balances(db, org)).paid_micros == 5000000
+        assert await db.scalar(text("SELECT count(ledger_txn_id) FROM point_payment")) == 2
+        check = await point_store.reconcile(db, org, datetime.now(UTC))
+        assert not check.discrepancies and check.funds_micros == 0
+    refill = url.removesuffix("point-subscriptions") + "point-wallet/refill"
+    rule = dict(
+        version=1, enabled=True, threshold=10000, amount=100, daily=100, revision=0, funded=True
+    )
+    paid = await client.put(refill, headers=own, json=rule)
+    assert paid.status_code == 200 and "实付余额补充" in paid.json()["outcome"], paid.text
+    assert (
+        "已达当日"
+        in (await client.put(refill, headers=own, json={**rule, "revision": 1})).json()["outcome"]
+    )
+    async with sessionmaker() as db:
+        check = await point_store.reconcile(db, org, datetime.now(UTC))
+        assert not check.discrepancies and check.funds_micros > 0
+        assert (await ledger.balances(db, org)).paid_micros == 5000000 - check.funds_micros
+        await db.execute(text("DELETE FROM point_payment WHERE key LIKE 'wallet-refill:%'"))
+        assert (await point_store.reconcile(db, org, datetime.now(UTC))).discrepancies

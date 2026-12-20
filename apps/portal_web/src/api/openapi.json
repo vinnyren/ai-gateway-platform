@@ -16992,6 +16992,11 @@
             "title": "Fallback",
             "type": "string"
           },
+          "funded": {
+            "default": false,
+            "title": "Funded",
+            "type": "boolean"
+          },
           "model": {
             "maxLength": 200,
             "minLength": 1,
@@ -17154,6 +17159,11 @@
             ],
             "title": "Fallback",
             "type": "string"
+          },
+          "funded": {
+            "default": false,
+            "title": "Funded",
+            "type": "boolean"
           },
           "id": {
             "format": "uuid",
@@ -18769,6 +18779,18 @@
             "title": "Kind",
             "type": "string"
           },
+          "ledger_txn_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ledger Txn Id"
+          },
           "micros": {
             "anyOf": [
               {
@@ -18804,6 +18826,7 @@
           }
         },
         "required": [
+          "ledger_txn_id",
           "key",
           "kind",
           "at",
@@ -18858,6 +18881,17 @@
               }
             ]
           },
+          "rate": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate"
+          },
           "transactions": {
             "items": {
               "$ref": "#/components/schemas/PointTransaction"
@@ -18871,6 +18905,7 @@
           }
         },
         "required": [
+          "rate",
           "policy",
           "trial_enabled",
           "current_version",
@@ -21542,6 +21577,11 @@
             "title": "Enabled",
             "type": "boolean"
           },
+          "funded": {
+            "default": false,
+            "title": "Funded",
+            "type": "boolean"
+          },
           "revision": {
             "minimum": 0.0,
             "title": "Revision",
@@ -21599,6 +21639,11 @@
           },
           "enabled": {
             "title": "Enabled",
+            "type": "boolean"
+          },
+          "funded": {
+            "default": false,
+            "title": "Funded",
             "type": "boolean"
           },
           "outcome": {
@@ -25588,6 +25633,10 @@
             "title": "Pending Change",
             "type": "boolean"
           },
+          "simulation_allowed": {
+            "title": "Simulation Allowed",
+            "type": "boolean"
+          },
           "subscriptions": {
             "items": {
               "$ref": "#/components/schemas/TrialSubscription"
@@ -25616,6 +25665,7 @@
           }
         },
         "required": [
+          "simulation_allowed",
           "enabled",
           "version",
           "offers",
@@ -26640,6 +26690,11 @@
             "format": "uuid",
             "title": "Request Id",
             "type": "string"
+          },
+          "use_balance": {
+            "default": false,
+            "title": "Use Balance",
+            "type": "boolean"
           },
           "version": {
             "exclusiveMinimum": 0.0,
@@ -28409,9 +28464,25 @@
             "title": "Expires",
             "type": "string"
           },
+          "funded": {
+            "title": "Funded",
+            "type": "boolean"
+          },
           "key": {
             "title": "Key",
             "type": "string"
+          },
+          "ledger_txn_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ledger Txn Id"
           },
           "offer": {
             "format": "uuid",
@@ -28447,6 +28518,8 @@
           "price_micros",
           "credit_micros",
           "cancel_micros",
+          "ledger_txn_id",
+          "funded",
           "current"
         ],
         "title": "TrialSubscription",
