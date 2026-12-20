@@ -16,7 +16,7 @@ import ActionDialog from '../../staff/ActionDialog.vue'
 type Order = Schemas['PaymentOrderOut']
 type Refund = Schemas['RefundOut']
 
-const props = defineProps<{ orders: Order[] }>()
+const props = defineProps<{ orders: Order[]; ordersReady: boolean; ordersFailed: boolean }>()
 const emit = defineEmits<{ done: [] }>()
 
 const CHANNELS: Record<string, string> = { alipay: '支付宝', wechat: '微信支付', sandbox: '沙箱（测试）' }
@@ -54,10 +54,14 @@ const form = reactive({
 function reset() {
   Object.assign(form, { route: originals.value.length ? 'original' : 'bank_transfer', order: originals.value[0]?.value ?? '', amount: '', accountName: '', accountNo: '', bankName: '' })
 }
+const canApply = computed(() => props.ordersReady && refunds.isSuccess.value && !refunds.isFetching.value)
 const micros = computed(() => parseYuan(form.amount))
 const ready = computed(() => {
-  if (micros.value === null) return false
-  if (form.route === 'original') return form.order !== ''
+  if (!canApply.value || micros.value === null || micros.value <= 0) return false
+  if (form.route === 'original') {
+    const order = props.orders.find(o => o.id === form.order && o.status === 'credited' && o.channel !== 'bank_transfer')
+    return !!order && refundable(order) > 0
+  }
   return form.accountName.trim() !== '' && form.accountNo.trim().length >= 4 && form.bankName.trim() !== ''
 })
 
@@ -92,9 +96,12 @@ const columns = [
 
 <template>
   <SCard title="退款" description="只退实付余额；申请后金额先冻结，财务审核通过后原路退回或对公转账，驳回则解冻。">
-    <div v-if="isAdmin" class="mb-3 flex justify-end">
+    <div v-if="isAdmin" class="mb-3 flex items-center gap-3 justify-end">
+      <p v-if="ordersFailed || refunds.isError.value" role="alert">支付或退款记录读取失败，请刷新后重试。</p>
+      <p v-else-if="!canApply" role="status">正在核对原支付和退款记录…</p>
       <ActionDialog
         label="申请退款"
+        :disabled="!canApply"
         field="退款原因"
         confirm-text="提交申请"
         :ready="ready"

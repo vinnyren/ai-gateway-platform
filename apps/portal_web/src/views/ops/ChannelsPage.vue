@@ -39,7 +39,7 @@ const { can } = useStaff()
 const channels = useQuery({ queryKey: ['channels'], queryFn: () => unwrap(api.GET('/api/v1/channels')) })
 const releases = useQuery({ queryKey: ['model-releases'], queryFn: () => unwrap(api.GET('/api/v1/model-releases')) })
 const guardId = ref('')
-const guarded = computed(() => channels.data.value?.find(c => c.id === guardId.value))
+const guarded = computed(() => channels.data.value?.find(c => c.id === guardId.value && c.status !== 'archived'))
 const guardPanel = ref<HTMLElement>()
 async function showGuard(id: string) {
   guardId.value = id
@@ -292,7 +292,7 @@ const columns = [
       <template #id="{ row }">
         <div class="flex flex-wrap gap-1">
           <SButton size="sm" variant="ghost" @click="checkHealth(row)">健康</SButton>
-          <SButton size="sm" variant="ghost" @click="showGuard(row.id)">渠道预案</SButton>
+          <SButton v-if="row.status !== 'archived'" size="sm" variant="ghost" @click="showGuard(row.id)">渠道预案</SButton>
           <SButton v-if="row.status === 'active'" size="sm" variant="ghost" @click="sample = row; copied = ''">调用示例</SButton>
           <template v-if="manageable(row) && row.status !== 'archived'">
             <SButton v-if="row.status === 'active' && releases.data.value" size="sm" variant="ghost" @click="releaseId = row.id">模型发布</SButton>

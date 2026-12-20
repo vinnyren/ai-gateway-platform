@@ -147,8 +147,19 @@ test('客户从注册到调用计费的完整旅程', async ({ page, browser, re
   await expect(limitDialog).toBeHidden()
   await expect(tokenRow).toContainText('日 ¥50.00')
 
+  // 进入账单页时原支付可能晚于退款卡片返回，不能提前默认对公退款。
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release=resolve })
+  await page.route('**/payment-orders', async route => {
+    await gate
+    await route.continue()
+  }, { times: 1 })
   await nav(page, '充值与账单').click()
-  await page.getByRole('button', { name: '申请退款' }).click()
+  const applyRefund = page.getByRole('button', { name: '申请退款' })
+  try {
+    await expect(applyRefund).toBeDisabled()
+  } finally { release() }
+  await applyRefund.click()
   const refundDialog = page.getByRole('dialog', { name: '申请退款' })
   await expect(refundDialog.getByRole('combobox', { name: '退回到哪笔支付' })).toContainText('可退 ¥100.00')
   await refundDialog.getByLabel('退款金额（元）').fill('10')
@@ -192,7 +203,7 @@ test('客户从注册到调用计费的完整旅程', async ({ page, browser, re
   await expect(item).toContainText('组织已被冻结')
   await expect(item).toContainText('未读')
   await expect(page.getByRole('list', { name: '通知列表' })).toContainText('充值 ¥100.00 已到账')
-  await expect(page.getByText(`通知同时发送到你的邮箱 customer-${RUN}@e2e.invalid。`)).toBeVisible()
+  await expect(page.getByText(`支持邮件的通知会投递到 customer-${RUN}@e2e.invalid。`)).toBeVisible()
   await page.getByRole('button', { name: '全部标为已读' }).click()
   await expect(item).not.toContainText('未读')
   await expect(page.getByLabel('2 条未读')).toBeHidden()

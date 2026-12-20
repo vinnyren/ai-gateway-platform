@@ -303,7 +303,12 @@ const firstError = computed(() =>
       </STable>
     </SCard>
 
-    <RefundCard :orders="orders.data.value ?? []" @done="refresh" />
+    <RefundCard
+      :orders="orders.data.value ?? []"
+      :orders-ready="orders.isSuccess.value && !orders.isFetching.value"
+      :orders-failed="orders.isError.value"
+      @done="refresh"
+    />
 
     <SCard v-if="org.data.value?.billing_mode === 'postpaid'" title="月结账单" description="不足一分的零头计入下一期。">
       <SAlert v-if="exportError" color="destructive" :description="exportError" class="mb-3" />

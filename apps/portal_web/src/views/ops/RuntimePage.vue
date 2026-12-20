@@ -123,7 +123,6 @@ const retryLabel = (j: Job) => {
       </SButton>
     </div>
     <IncidentDesk />
-    <DutyDesk />
     <SAlert v-if="services.isError.value" color="destructive" :description="errorText(services.error.value)" />
     <div v-else class="services">
       <span v-if="!portal.isPending.value">
@@ -192,6 +191,7 @@ const retryLabel = (j: Job) => {
         </template>
       </STable>
     </template>
+    <DutyDesk />
     <details class="ds-panel p-4">
       <summary class="font-semibold cursor-pointer">公开状态与维护公告</summary>
       <ServiceStatus managed :write="can('maintenance:retry')" />
