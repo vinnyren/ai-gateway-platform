@@ -26,7 +26,7 @@ const directory = computed(() => {
 const choice = ref<Schemas['KeyChoice']>()
 const info = ref<Schemas['GatewayKeyInfo']>()
 const values = ref<Schemas['PolicyValues']>()
-const endpoints = {chat:'对话', text:'文本补全', messages:'Anthropic 消息', responses:'Responses', embedding:'向量', rerank:'重排', image_generation:'图片生成', audio_transcription:'音频转写', passthrough:'认证透传'}
+const endpoints = {chat:'对话', text:'文本补全', messages:'Anthropic 消息', responses:'Responses', embedding:'向量', rerank:'重排', image_generation:'图片生成', audio_transcription:'音频转写', passthrough:'认证透传', google_text:'Google 原生文本'}
 const blockedNets = ref('')
 const regions = ref('')
 const tags = ref(''),

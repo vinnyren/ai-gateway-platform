@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import String, cast, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from gw_contracts.inference import normalize_chat
+from gw_contracts.inference import normalize_chat, normalize_google
 from gw_contracts.litellm_admin import LiteLLMAdmin, LiteLLMAdminError
 from gw_contracts.routing import (
     ADVANCED_CACHE,
@@ -755,7 +755,7 @@ async def publish_routing(
 
 
 class InferenceSample(BaseModel):
-    protocol: Literal["openai", "anthropic"]
+    protocol: Literal["openai", "anthropic", "google"]
     model: str = Field(default="", max_length=128)
     prompt: str = Field(min_length=1, max_length=4000, pattern=r"\S")
     system: str = Field(default="", max_length=500)
@@ -787,6 +787,40 @@ async def preflight(sample: InferenceSample, session: SessionDep) -> InferencePr
     ]
     if sample.model and not matches:
         raise HTTPException(400, "找不到已同步的公开对话模型，请重新核对渠道")
+    context = min((d.context for d in matches if d.context is not None), default=None)
+    candidates = [f"{d.name} · {d.provider.value}" for d in matches]
+    if sample.protocol == "google":
+        if sample.mode != "text" or sample.stream:
+            raise HTTPException(400, "Google 原生入口仅支持非流式文本")
+        config: dict[str, Any] = {"temperature": sample.temperature}
+        if sample.output:
+            config["maxOutputTokens"] = sample.output
+        if sample.stop:
+            config["stopSequences"] = [sample.stop]
+        native: dict[str, Any] = {
+            "contents": [{"role": "user", "parts": [{"text": sample.prompt}]}],
+            "generationConfig": config,
+        }
+        if sample.system:
+            native["systemInstruction"] = {"parts": [{"text": sample.system}]}
+        try:
+            normalize_google(native, policy.admission.default_output)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        estimate = estimate_tokens(sample.system + sample.prompt) + native["max_output_tokens"]
+        if context and estimate > context:
+            raise HTTPException(
+                400, f"预计约 {estimate} Token，超过上下文窗口 {context}，请缩短输入或输出"
+            )
+        return InferencePreview(
+            path=f"/v1beta/models/{sample.model or 'sample'}:generateContent",
+            fields=[k for k in native if k not in ("input", "max_output_tokens")] + list(config),
+            estimate=estimate,
+            context=context,
+            output=native["max_output_tokens"],
+            streaming=False,
+            candidates=candidates,
+        )
     anthropic = sample.protocol == "anthropic"
     messages = [{"role": "user", "content": sample.prompt}]
     data: dict[str, Any] = {
@@ -835,7 +869,6 @@ async def preflight(sample: InferenceSample, session: SessionDep) -> InferencePr
         raise HTTPException(400, str(exc)) from exc
     if anthropic and not data.get("max_tokens"):
         raise HTTPException(400, "Anthropic 消息接口需要输出上限，请填写正整数")
-    context = min((d.context for d in matches if d.context is not None), default=None)
     estimate = estimate_tokens(sample.system + sample.prompt) + (data.get("max_tokens") or 0)
     if sample.mode != "text":
         estimate += estimate_tokens(str(schema))
@@ -850,5 +883,5 @@ async def preflight(sample: InferenceSample, session: SessionDep) -> InferencePr
         context=context,
         output=data.get("max_tokens"),
         streaming=data["stream"],
-        candidates=[f"{d.name} · {d.provider.value}" for d in matches],
+        candidates=candidates,
     )

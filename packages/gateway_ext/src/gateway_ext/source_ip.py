@@ -183,6 +183,8 @@ def access(
         endpoint = {
             "acompletion": "chat",
             "pass_through_endpoint": "passthrough",
+            "agenerate_content": "google_text",
+            "generate_content": "google_text",
             "image_generation": "image_generation",
             "aimage_generation": "image_generation",
             "transcription": "audio_transcription",

@@ -151,6 +151,18 @@ async def test_no_implicit_or_client_supplied_authorization(local: Any) -> None:
     local.state.reserve.assert_not_awaited()
 
 
+async def test_pass_rejects_raw_data_if_policy_requires_redaction(local: Any) -> None:
+    async def mask(auth: Any, data: dict[str, Any]) -> None:
+        data["input"] = "[内容已隐藏]"
+
+    local.hooks.moderation.check_input = mask
+    async with local.http as http:
+        rejected = await http.post("/portal-proxy/catalog", json={"value": "需脱敏"})
+    assert rejected.status_code == 400
+    assert rejected.json()["error"]["code"] == "content_policy_violation"
+    local.state.reserve.assert_not_awaited()
+
+
 async def test_rate_limit_and_concurrency_release(
     local: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:

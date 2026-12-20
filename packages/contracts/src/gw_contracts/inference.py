@@ -196,3 +196,98 @@ def normalize_chat(data: dict[str, Any], call_type: str, default_output: int = 0
         _positive_text(stop) or (isinstance(stop, list) and stop and all(map(_positive_text, stop)))
     ):
         raise ValueError("stop 应为非空文本或文本数组")
+
+
+GOOGLE_TEXT = ("agenerate_content", "generate_content")
+
+
+def google_parts(data: dict[str, Any]) -> list[dict[str, Any]]:
+    rows = data.get("contents")
+    if not isinstance(rows, list) or not rows:
+        raise ValueError("请在 contents 中填写一条或多条文本消息")
+    system = data.get("systemInstruction")
+    parts = []
+    for row in ([system] if system is not None else []) + rows:
+        if (
+            not isinstance(row, dict)
+            or row.keys() - {"role", "parts"}
+            or row.get("role", "user") not in ("user", "model", "system")
+            or not isinstance(row.get("parts"), list)
+            or not row["parts"]
+        ):
+            raise ValueError("请使用 Google 原生消息和文本分段格式")
+        for part in row["parts"]:
+            if (
+                not isinstance(part, dict)
+                or set(part) != {"text"}
+                or not _positive_text(part["text"])
+            ):
+                raise ValueError("Google 原生入口仅接受非空文本分段")
+            parts.append(part)
+    return parts
+
+
+def normalize_google(data: dict[str, Any], default_output: int = 0) -> None:
+    """Google 原生单候选文本。只在网关准入阶段投影输入与上限，返回上游前移除。"""
+    if any(
+        data.get(k) is not None
+        for k in (
+            "config",
+            "generation_config",
+            "max_output_tokens",
+            "max_tokens",
+            "max_completion_tokens",
+            "system_instruction",
+            "tools",
+            "toolConfig",
+            "tool_config",
+            "messages",
+            "prompt",
+            "input",
+            "cachedContent",
+            "cached_content",
+            "extra_body",
+            "extra_query",
+            "response_format",
+            "mock_response",
+        )
+    ) or data.get("stream") not in (None, False):
+        raise ValueError("Google 原生入口仅支持非流式文本，请将生成选项放在 generationConfig")
+    parts = google_parts(data)
+    config = data.setdefault("generationConfig", {})
+    if not isinstance(config, dict) or config.keys() - {
+        "temperature",
+        "topP",
+        "topK",
+        "maxOutputTokens",
+        "stopSequences",
+        "candidateCount",
+    }:
+        raise ValueError("请仅填写温度、采样、停止序列、单候选和输出上限")
+    count = config.get("candidateCount", 1)
+    if type(count) is not int or count != 1:
+        raise ValueError("Google 原生入口仅支持单个候选")
+    for field, bound in (("temperature", 2), ("topP", 1)):
+        if field in config and (
+            type(config[field]) not in (int, float) or not 0 <= config[field] <= bound
+        ):
+            raise ValueError(f"{field} 应为 0 到 {bound} 之间的数值")
+    if "topK" in config and (type(config["topK"]) is not int or config["topK"] < 1):
+        raise ValueError("topK 必须为正整数")
+    stops = config.get("stopSequences")
+    if stops is not None and not (
+        isinstance(stops, list) and 1 <= len(stops) <= 5 and all(map(_positive_text, stops))
+    ):
+        raise ValueError("请填写 1 至 5 个非空停止序列")
+    n = config.setdefault("maxOutputTokens", default_output)
+    if type(n) is not int or not 1 <= n <= 1_000_000:
+        raise ValueError("Google 原生入口需要输出上限，请填写 1 至 1000000 的整数")
+    data["input"] = [p["text"] for p in parts]
+    data["max_output_tokens"] = n
+
+
+def finish_google(data: dict[str, Any]) -> None:
+    # 准入审核可能已替换敏感文本。只使用审核后的文本更新对应原生片段。
+    for part, text in zip(google_parts(data), data.pop("input"), strict=True):
+        part["text"] = text
+    data.pop("max_output_tokens")

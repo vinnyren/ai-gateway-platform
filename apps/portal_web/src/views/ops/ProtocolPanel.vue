@@ -20,10 +20,18 @@ const sample = reactive<Schemas['InferenceSample']>({
 const check = useMutation({
   mutationFn: () => unwrap(api.POST('/api/v1/routing/preflight', {body: {...sample}}))
 })
+watch(() => sample.protocol, value => {
+  if (value === 'google') {
+    sample.stream = false
+    sample.mode = 'text'
+  }
+})
 watch(sample, () => check.reset())
 const result = computed(() => check.data.value)
 const fields: Record<string, string> = {
   model: '模型', messages: '消息', temperature: '采样温度', stream: '流式开关', max_tokens: '输出上限',
+  contents: '原生消息', systemInstruction: '系统提示', generationConfig: '生成选项',
+  maxOutputTokens: '输出上限', stopSequences: '停止序列',
   system: '系统提示', stop: '停止序列', stop_sequences: '停止序列', tools: '工具说明',
   tool_choice: '指定工具', output_config: '输出约束', response_format: '输出约束'
 }
@@ -38,6 +46,7 @@ const paths = computed(() => routing.data.value?.traffic)
           <select v-model="sample.protocol">
             <option value="openai">OpenAI 对话</option>
             <option value="anthropic">Anthropic 消息</option>
+            <option value="google">Google 原生文本</option>
           </select>
         </label>
         <label>公开模型
@@ -47,7 +56,7 @@ const paths = computed(() => routing.data.value?.traffic)
           </select>
         </label>
         <label>输出方式
-          <select v-model="sample.mode">
+          <select v-model="sample.mode" :disabled="sample.protocol === 'google'">
             <option value="text">文本</option>
             <option value="tool">指定工具 · 查询天气</option>
             <option value="schema">结构化输出 · 提取城市</option>
@@ -58,16 +67,17 @@ const paths = computed(() => routing.data.value?.traffic)
         <label>停止序列<input v-model="sample.stop" maxlength="80" placeholder="可留空" /></label>
         <label>采样温度<input v-model.number="sample.temperature" type="number" step=".01" required /></label>
         <label>输出上限（Token）<input v-model.number="sample.output" type="number" min="0" max="1000000" required /></label>
-        <label class="tick"><input v-model="sample.stream" type="checkbox" />流式转发</label>
+        <label class="tick"><input v-model="sample.stream" type="checkbox" :disabled="sample.protocol === 'google'" />流式转发</label>
       </fieldset>
       <div class="spread mt-4">
-        <p>输出填 0 使用策略默认值。Anthropic 温度范围为 0 至 1，OpenAI 为 0 至 2。</p>
+        <p v-if="sample.protocol === 'google'">原生 generateContent 只接收单候选、非流式文本，温度为 0 至 2。请设置输出上限或策略默认值。若令牌限定接口，需勾选 Google 原生文本。</p>
+        <p v-else>输出填 0 使用策略默认值。Anthropic 温度范围为 0 至 1，OpenAI 为 0 至 2。</p>
         <SButton type="submit" :loading="check.isPending.value" :disabled="!sample.prompt.trim()">预检参数</SButton>
       </div>
     </form>
     <SAlert v-if="check.isError.value" color="destructive" :description="errorText(check.error.value)" />
     <section v-if="result" class="edit" role="status">
-      <strong>参数通过 · {{ result.path }} · {{ result.streaming ? '流式' : '非流式' }}</strong>
+      <strong class="break-all">参数通过 · {{ result.path }} · {{ result.streaming ? '流式' : '非流式' }}</strong>
       <div class="flex flex-wrap gap-3">
         <span v-for="name in result.fields" :key="name">{{ fields[name] }} <code>{{ name }}</code></span>
       </div>
@@ -93,7 +103,7 @@ const paths = computed(() => routing.data.value?.traffic)
           </tr></thead>
           <tbody>
             <tr v-for="row in paths" :key="row.path">
-              <td><code>{{ row.path === '/portal/proxy' ? '认证透传（汇总）' : row.path }}</code><small v-if="row.media_quantity"> · {{ row.media_quantity }} {{ row.path.endsWith('/generations') ? '张' : '秒' }}</small></td><td>{{ row.requests }} / {{ row.streamed }} / {{ row.cache_hits ?? 0 }}</td>
+              <td><code>{{ row.path === '/portal/proxy' ? '认证透传（汇总）' : row.path === '/google/generate' ? 'Google 原生文本' : row.path }}</code><small v-if="row.media_quantity"> · {{ row.media_quantity }} {{ row.path.endsWith('/generations') ? '张' : '秒' }}</small></td><td>{{ row.requests }} / {{ row.streamed }} / {{ row.cache_hits ?? 0 }}</td>
               <td>{{ row.failed }} / {{ row.interrupted }}</td><td>{{ row.retries }} / {{ row.fallbacks }}</td>
               <td>{{ row.mean_ms }} ms</td><td>{{ row.overhead_p99_ms === null ? '—' : row.overhead_p99_ms + ' ms' }}</td>
               <td>{{ row.first_samples }}</td><td>{{ row.latest_error || '—' }}</td>

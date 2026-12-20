@@ -35,11 +35,12 @@
                 "text",
                 "image_generation",
                 "audio_transcription",
-                "passthrough"
+                "passthrough",
+                "google_text"
               ],
               "type": "string"
             },
-            "maxItems": 9,
+            "maxItems": 10,
             "title": "Endpoints",
             "type": "array"
           },
@@ -10166,7 +10167,8 @@
           "protocol": {
             "enum": [
               "openai",
-              "anthropic"
+              "anthropic",
+              "google"
             ],
             "title": "Protocol",
             "type": "string"

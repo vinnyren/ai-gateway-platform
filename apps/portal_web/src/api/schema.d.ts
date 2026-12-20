@@ -5488,7 +5488,7 @@ export interface components {
             /** End */
             end?: string | null;
             /** Endpoints */
-            endpoints?: ("chat" | "messages" | "responses" | "embedding" | "rerank" | "text" | "image_generation" | "audio_transcription" | "passthrough")[];
+            endpoints?: ("chat" | "messages" | "responses" | "embedding" | "rerank" | "text" | "image_generation" | "audio_transcription" | "passthrough" | "google_text")[];
             /** Regions */
             regions?: string[];
             /** Start */
@@ -9084,7 +9084,7 @@ export interface components {
              * Protocol
              * @enum {string}
              */
-            protocol: "openai" | "anthropic";
+            protocol: "openai" | "anthropic" | "google";
             /**
              * Stop
              * @default

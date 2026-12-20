@@ -9,7 +9,7 @@ from fastapi.routing import APIRoute
 
 from gateway_ext import media_meter
 from gateway_ext.billing import _reject
-from gw_contracts.inference import normalize_chat
+from gw_contracts.inference import GOOGLE_TEXT, normalize_chat, normalize_google
 from gw_domain.catalog import ModelKind
 from gw_domain.moderation import estimate_tokens
 
@@ -138,10 +138,13 @@ def check_request(
         entries = router.registry().deployments(model_name=model, source="routing_groups")
     infos = [e.get("model_info") or {} for e in entries or ()]
     managed = [info for info in infos if info.get("gw_model_kind")]
+    if call_type in GOOGLE_TEXT and not managed:
+        raise _reject(400, "model_endpoint_mismatch", "Google 原生入口仅允许平台已登记的对话模型")
     if not managed and mode in media_meter.MODES.values():
         raise _reject(400, "model_endpoint_mismatch", "请先绑定专用的图片生成或转写渠道")
     if managed:
         if mode == "chat" and call_type not in {
+            *GOOGLE_TEXT,
             "completion",
             "acompletion",
             "text_completion",
@@ -185,7 +188,10 @@ def check_request(
         return True
     if mode == "chat" and managed:
         try:
-            normalize_chat(data, call_type, default_output)
+            if call_type in GOOGLE_TEXT:
+                normalize_google(data, default_output)
+            else:
+                normalize_chat(data, call_type, default_output)
         except ValueError as exc:
             raise _reject(400, "invalid_request_error", str(exc)) from exc
     if mode != "chat":

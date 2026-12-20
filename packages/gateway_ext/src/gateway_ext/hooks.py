@@ -32,6 +32,7 @@ from gateway_ext import (
     cost_routing,
     downstream,
     experiment,
+    google_text,
     managed_pass,
     media_meter,
     project_budget,
@@ -42,7 +43,7 @@ from gateway_ext import (
     source_ip,
 )
 from gateway_ext.attempts import AttemptWindow, retryable
-from gateway_ext.billing import BILLING_FIELD, Reserver
+from gateway_ext.billing import BILLING_FIELD, Reserver, _reject
 from gateway_ext.content import MAX_BYTES, build_content_record, mark_retention
 from gateway_ext.http_contract import current
 from gateway_ext.key_grants import check_grant
@@ -52,6 +53,7 @@ from gateway_ext.trace import Trace, TracePublisher, failure_code
 from gateway_ext.usage import build_usage_event, token_principal
 from gw_contracts import metrics
 from gw_contracts.events import ContentRecord, UsageEvent, UsageSource, UsageTokens
+from gw_contracts.inference import GOOGLE_TEXT, finish_google
 from gw_contracts.request_trace import RequestTrace
 
 logger = logging.getLogger("gateway_ext.hooks")
@@ -167,6 +169,14 @@ class GatewayHooks(CustomLogger):
             await source_ip.authorize(user_api_key_dict, data, call_type, limits)
             stage = "key_grant"
             check_grant(user_api_key_dict, data)
+            if (
+                context
+                and context.google_model
+                and (call_type not in GOOGLE_TEXT or context.google_model != data.get("model"))
+            ):
+                raise _reject(
+                    400, "invalid_request_error", "请使用路径中的模型和非流式 Google 文本入口"
+                )
             if passthrough or call_type == managed_pass.CALL_TYPE:
                 managed_pass.authorize(user_api_key_dict, original, passthrough, call_type)
             stage = "customer"
@@ -210,8 +220,6 @@ class GatewayHooks(CustomLogger):
             ):
                 cost.remaining = await project.remaining()
             if passthrough and self.project.get():
-                from gateway_ext.billing import _reject
-
                 raise _reject(503, "project_cost_unknown", "透传无法核验项目渠道成本")
             if limits.scopes:
                 # TPM 按估算输入与请求的输出上限计数，重试不重复消费入口额度。
@@ -230,7 +238,10 @@ class GatewayHooks(CustomLogger):
             await routing_capacity.acquire(self.proxy)
             mark_retention(user_api_key_dict, data)
             stage = "input"
+            pass_input = data.get("input") if passthrough else None
             await self.moderation.check_input(user_api_key_dict, data)
+            if passthrough and pass_input != data.get("input"):
+                raise _reject(400, "content_policy_violation", "透传正文需要脱敏，请处理后重新提交")
             stage = "billing"
             await self.reserver.reserve(user_api_key_dict, data, input_only=input_only)
             if (
@@ -253,6 +264,8 @@ class GatewayHooks(CustomLogger):
         stash = metadata.get(BILLING_FIELD) if isinstance(metadata, dict) else None
         if trace and isinstance(stash, dict) and stash.get("hold_id"):
             trace.identity["hold_id"] = str(stash["hold_id"])
+        if call_type in GOOGLE_TEXT:
+            finish_google(data)
         if passthrough:
             managed_pass.bind(
                 passthrough, user_api_key_dict, data, trace, self.publisher, self.reserver
@@ -469,10 +482,19 @@ class GatewayHooks(CustomLogger):
         if trace:
             trace.check_cache(data, response)
         try:
-            await self.moderation.check_output(user_api_key_dict, data, response)
+            if ctx and ctx.google_model:
+                await google_text.verify(
+                    self.moderation, user_api_key_dict, data, response, self.project.get()
+                )
+                ctx.google_verified = True
+            else:
+                await self.moderation.check_output(user_api_key_dict, data, response)
             if ctx and ctx.media_unit and quantity:
                 ctx.media_quantity = quantity
         except (Exception, asyncio.CancelledError) as exc:
+            if ctx and ctx.google_model and isinstance(exc, ProxyException):
+                ctx.local_error = (exc.type, exc.message)
+                ctx.local_status = int(exc.code)
             if trace:
                 trace.finish("output", failure_code(exc))
             raise
