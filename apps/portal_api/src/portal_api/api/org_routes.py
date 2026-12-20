@@ -553,3 +553,96 @@ async def apply_directory_change(
     )
     await session.commit()
     return impact
+
+
+class DirectoryRecord(BaseModel):
+    subject: str = Field(min_length=1, max_length=255, pattern=r"^\S+$")
+    display_name: str = Field(min_length=1, max_length=100)
+    active: bool
+    version: int | None = None
+    simulated: bool = False
+
+
+@router.get("/employees/directory/record")
+async def directory_record(
+    source: Literal["SCIM", "LDAP"],
+    subject: Annotated[str, Query(pattern=r"^[A-Za-z0-9_@-][A-Za-z0-9_.@-]{0,254}$")],
+    session: SessionDep,
+    request: Request,
+    principal: PrincipalDep,
+    actor: ActorDep,
+) -> DirectoryRecord:
+
+    import httpx
+
+    from portal_api.offboarding import DirectoryError, KeycloakDirectory
+
+    await require(request, session, principal, None, "staff_account", "manage")
+    cfg = request.app.state.settings
+    if cfg.env == "e2e":
+        result = DirectoryRecord(
+            subject=subject, display_name="演示目录成员", active=True, version=1, simulated=True
+        )
+    else:
+        try:
+            if source == "SCIM":
+                if not cfg.scim_url.startswith("https://") or not cfg.scim_token.get_secret_value():
+                    raise HTTPException(409, "请先为部署配置受信任的 SCIM 服务")
+                async with httpx.AsyncClient(timeout=5, trust_env=False) as client:
+                    r = await client.get(
+                        cfg.scim_url.rstrip("/") + "/Users/" + subject,
+                        headers={"Authorization": "Bearer " + cfg.scim_token.get_secret_value()},
+                    )
+                    r.raise_for_status()
+                    result = parse_scim(r.json(), subject)
+            else:
+                if not cfg.idp_sync_client_secret.get_secret_value():
+                    raise HTTPException(409, "请先在员工身份源配置 LDAP 联邦及只读目录服务")
+                directory = KeycloakDirectory.create(
+                    cfg.idp_admin_url,
+                    cfg.idp_realm,
+                    cfg.idp_sync_client_id,
+                    cfg.idp_sync_client_secret.get_secret_value(),
+                )
+                try:
+                    user = await directory.employee(subject)
+                finally:
+                    await directory.aclose()
+                result = DirectoryRecord(
+                    subject=subject, display_name=user["username"], active=user["enabled"]
+                )
+        except (DirectoryError, KeyError, ValueError, TypeError, httpx.HTTPError) as exc:
+            raise HTTPException(
+                502, "读取失败或身份状态不完整，请核实目录绑定，未更改账号"
+            ) from exc
+    await audit.append(
+        session,
+        actor,
+        "employee.directory_read",
+        "directory",
+        result.subject,
+        after={"source": source, "simulated": result.simulated},
+    )
+    await session.commit()
+    return result
+
+
+def parse_scim(data: object, user_id: str) -> DirectoryRecord:
+    from datetime import datetime
+
+    if (
+        not isinstance(data, dict)
+        or data.get("id") != user_id
+        or type(data.get("active")) is not bool
+    ):
+        raise ValueError("不明确的目录状态")
+    raw = data["meta"]["lastModified"]
+    stamp = datetime.fromisoformat(raw)
+    if not stamp.tzinfo:
+        raise ValueError("时间缺少时区")
+    return DirectoryRecord(
+        subject=data["externalId"],
+        display_name=data["displayName"],
+        active=data["active"],
+        version=int(stamp.timestamp() * 1000),
+    )

@@ -7444,6 +7444,50 @@
         "title": "DirectoryImpact",
         "type": "object"
       },
+      "DirectoryRecord": {
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "display_name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Display Name",
+            "type": "string"
+          },
+          "simulated": {
+            "default": false,
+            "title": "Simulated",
+            "type": "boolean"
+          },
+          "subject": {
+            "maxLength": 255,
+            "minLength": 1,
+            "pattern": "^\\S+$",
+            "title": "Subject",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "subject",
+          "display_name",
+          "active"
+        ],
+        "title": "DirectoryRecord",
+        "type": "object"
+      },
       "Drill": {
         "additionalProperties": false,
         "properties": {
@@ -34170,6 +34214,62 @@
           }
         },
         "summary": "Search Employees",
+        "tags": [
+          "organization"
+        ]
+      }
+    },
+    "/api/v1/employees/directory/record": {
+      "get": {
+        "operationId": "directory_record_api_v1_employees_directory_record_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "source",
+            "required": true,
+            "schema": {
+              "enum": [
+                "SCIM",
+                "LDAP"
+              ],
+              "title": "Source",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "subject",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_@-][A-Za-z0-9_.@-]{0,254}$",
+              "title": "Subject",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DirectoryRecord"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Directory Record",
         "tags": [
           "organization"
         ]

@@ -62,3 +62,28 @@ async def test_ancestor_abac_cannot_be_relaxed_by_descendant(
         issue, headers=h, json={"alias": "valid", "allowed_cidrs": ["192.0.2.16"]}
     )
     assert key.status_code == 201
+
+
+def test_scim_requires_bound_subject_timestamp_and_explicit_status() -> None:
+    import pytest
+
+    from portal_api.api.org_routes import parse_scim
+
+    user = {
+        "id": "scim-1",
+        "externalId": "oidc-user",
+        "active": False,
+        "displayName": "安宁",
+        "meta": {"lastModified": "2026-12-19T10:20:33Z"},
+    }
+    row = parse_scim(user, "scim-1")
+    assert row.subject == "oidc-user" and row.version and not row.active
+    for invalid in [
+        {"id": "other"},
+        {"active": None},
+        {"active": "false"},
+        {"meta": {"lastModified": "2026-01-01"}},
+    ]:
+        with pytest.raises(ValueError):
+            assert isinstance(invalid, dict)
+            parse_scim({**user, **invalid}, "scim-1")

@@ -89,6 +89,25 @@ class KeycloakDirectory:
         except httpx.HTTPError as exc:
             raise DirectoryError(f"{type(exc).__name__}: {exc}") from exc
 
+    async def employee(self, subject: str) -> dict[str, Any]:
+        from urllib.parse import quote
+
+        r = await self._request(
+            "GET",
+            f"/admin/realms/{self._realm}/users/{quote(subject, safe='')}",
+            headers={"Authorization": f"Bearer {await self._token()}"},
+        )
+        if r.status_code != 200:
+            raise DirectoryError("目录身份不存在或读取失败")
+        row = r.json()
+        if (
+            not isinstance(row, dict)
+            or row.get("id") != subject
+            or type(row.get("enabled")) is not bool
+        ):
+            raise DirectoryError("目录缺少明确的账号状态")
+        return row
+
     async def gone(self, subjects: list[str]) -> dict[str, str]:
         headers = {"Authorization": f"Bearer {await self._token()}"}
         users_path = f"/admin/realms/{self._realm}/users"
@@ -104,7 +123,14 @@ class KeycloakDirectory:
             if r.status_code != 200:
                 raise DirectoryError(f"list users {r.status_code}: {r.text[:200]}")
             page = r.json()
-            enabled.update({str(u["id"]): bool(u.get("enabled", False)) for u in page})
+            if not isinstance(page, list):
+                raise DirectoryError("目录列表无效")
+            for u in page:
+                if not isinstance(u, dict) or not u.get("id") or type(u.get("enabled")) is not bool:
+                    raise DirectoryError("目录账号缺少明确的在职状态，已中止同步")
+                if str(u["id"]) in enabled:
+                    raise DirectoryError("目录分页包含重复账号，已中止同步")
+                enabled[str(u["id"])] = u["enabled"]
             if len(page) < self.PAGE:
                 break
             first += self.PAGE
@@ -119,7 +145,14 @@ class KeycloakDirectory:
             if r.status_code == 404:
                 result[subject] = "deleted"
             elif r.status_code == 200:
-                if not r.json().get("enabled", False):
+                row = r.json()
+                if (
+                    not isinstance(row, dict)
+                    or row.get("id") != subject
+                    or type(row.get("enabled")) is not bool
+                ):
+                    raise DirectoryError("核对身份或在职状态失败，已中止同步")
+                if not row["enabled"]:
                     result[subject] = "disabled"
             else:
                 raise DirectoryError(f"get user {r.status_code}: {r.text[:200]}")

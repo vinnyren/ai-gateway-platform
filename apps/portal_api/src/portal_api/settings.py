@@ -48,6 +48,8 @@ class Settings(BaseSettings):
     # 离职断权同步（sync-staff）：Keycloak 根地址与 staff realm 内的只读服务账号客户端
     idp_admin_url: str = "http://localhost:8080"
     idp_realm: str = "staff"
+    scim_url: str = ""
+    scim_token: SecretStr = SecretStr("")
     idp_sync_client_id: str = "portal-sync"
     idp_sync_client_secret: SecretStr = SecretStr("")
 

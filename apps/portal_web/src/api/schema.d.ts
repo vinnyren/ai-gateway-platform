@@ -2157,6 +2157,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/employees/directory/record": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Directory Record */
+        get: operations["directory_record_api_v1_employees_directory_record_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/employees/directory/sync": {
         parameters: {
             query?: never;
@@ -7844,6 +7861,22 @@ export interface components {
             revoked: number;
             /** Stamp */
             stamp: string;
+        };
+        /** DirectoryRecord */
+        DirectoryRecord: {
+            /** Active */
+            active: boolean;
+            /** Display Name */
+            display_name: string;
+            /**
+             * Simulated
+             * @default false
+             */
+            simulated: boolean;
+            /** Subject */
+            subject: string;
+            /** Version */
+            version?: number | null;
         };
         /** Drill */
         Drill: {
@@ -19718,6 +19751,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Page_EmployeeRowOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    directory_record_api_v1_employees_directory_record_get: {
+        parameters: {
+            query: {
+                source: "SCIM" | "LDAP";
+                subject: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DirectoryRecord"];
                 };
             };
             /** @description Validation Error */

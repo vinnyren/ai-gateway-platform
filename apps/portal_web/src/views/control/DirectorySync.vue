@@ -5,6 +5,23 @@ import { api, errorText, unwrap, type Schemas } from '../../api/client'
 defineProps<{ departments: { value: string; label: string }[] }>()
 const emit = defineEmits<{ applied: [] }>()
 const event = reactive<Schemas['DirectoryChange']>({ source: 'SCIM', externalId: '', displayName: '', active: true, version: 1, department_id: '' })
+const external=ref('')
+const reading=ref('')
+async function lookup(){
+  if(busy.value || !external.value) return
+  busy.value=true
+  error.value=reading.value=''
+  try {
+    const item=await unwrap(api.GET('/api/v1/employees/directory/record',{params:{query:{source:event.source,subject:external.value}}}))
+    impact.value=undefined
+    event.externalId=item.subject
+    event.displayName=item.display_name
+    event.active=item.active
+    event.version=item.version??event.version
+    reading.value=(item.simulated?'本地演示样本':'已读取目录')+' · 请核对账号、姓名、部门和变更序号后再预览。'
+  }catch(e){ error.value=errorText(e) }
+  finally{ busy.value=false }
+}
 const impact = ref<Schemas['DirectoryImpact']>()
 const error = ref('')
 const success = ref('')
@@ -37,6 +54,9 @@ async function sync() {
     <form @submit.prevent="sync">
       <fieldset class="grid gap-3 sm:grid-cols-3" :disabled="busy">
         <label>目录来源<select v-model="event.source"><option>SCIM</option><option>LDAP</option></select></label>
+        <label>目录用户标识<input v-model.trim="external" maxlength="255" placeholder="用于读取目录资料" /></label>
+        <div class="flex items-end"><SButton type="button" variant="outline" :disabled="!external || busy" @click="lookup">读取目录资料</SButton></div>
+        <p class="text-xs text-muted-foreground sm:col-span-3">SCIM 取用户的外部标识为登录账号，使用上次修改时间作为序号。LDAP 通过员工身份源联合读取，请核对目录变更序号。{{ reading }}</p>
         <label>账号 ID<input v-model.trim="event.externalId" maxlength="255" required pattern="\S+" /></label>
         <label>员工姓名<input v-model.trim="event.displayName" maxlength="100" required /></label>
         <label>归属部门<select v-model="event.department_id" required><option value="" disabled>选择部门</option><option v-for="d in departments" :key="d.value" :value="d.value">{{ d.label }}</option></select></label>
