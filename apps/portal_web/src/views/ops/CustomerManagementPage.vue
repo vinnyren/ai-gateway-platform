@@ -70,8 +70,16 @@ const rows = directory.data
 const org = computed(() => data.value?.org)
 const active = computed(() => org.value?.status !== 'closed')
 const path = computed(() => ({ org_id: selected.value }))
-const tag = ref('')
-watch(selected, () => { tag.value = '' })
+const budgetScope=ref('tag')
+const appGroup=ref('')
+const freeTag=ref('')
+const tag = computed(()=> budgetScope.value==='tag'?freeTag.value : budgetScope.value==='group'?(/^[A-Za-z0-9_.-]{1,40}$/.test(appGroup.value)?'app.'+appGroup.value:'') : 'env.'+budgetScope.value)
+function tagLabel(t:string) {
+  if (t==='env.prod') return '生产环境'
+  if (t==='env.test') return '测试环境'
+  return t.startsWith('app.')?'应用分组 · '+t.slice(4):'标签 · '+t
+}
+watch(selected, () => { freeTag.value=''; appGroup.value=''; budgetScope.value='tag' })
 const chosen = computed(() => data.value?.versions.find(v => v.tag === tag.value))
 const current = (id: string) => data.value?.versions.find(v => v.subject_id === id)
 const money = (v?: Schemas['BudgetRevision']) => v?.cap_micros
@@ -254,20 +262,24 @@ x-shuheng-customer-team-id: &lt;可选团队编号&gt;</pre>
         <template v-else-if="tab === '预算版本'">
           <section v-if="active && finance" aria-label="标签预算" class="space-y-2">
             <div class="ds-fields">
-              <label>计费标签<input v-model.trim="tag" maxlength="64" placeholder="输入令牌标签，如 support" list="billing-tag-list" /></label>
+              <label>共享预算范围<select v-model="budgetScope">
+                <option value="tag">计费标签</option><option value="test">测试环境</option><option value="prod">生产环境</option><option value="group">应用分组</option>
+              </select></label>
+              <label v-if="budgetScope==='group'">应用分组名<input v-model.trim="appGroup" maxlength="40" placeholder="与签发时的分组一致"></label>
+              <label v-if="budgetScope==='tag'">计费标签<input v-model.trim="freeTag" maxlength="64" placeholder="输入令牌标签，如 support" list="billing-tag-list" /></label>
               <datalist id="billing-tag-list">
                 <option v-for="value in new Set(data.versions.map(v=>v.tag).filter(Boolean))" :key="String(value)" :value="value ?? ''"/>
               </datalist>
               <div v-if="/^[a-zA-Z0-9_.-]{1,64}$/.test(tag)" class="flex items-end gap-2">
-                <CustomerBudgetDialog :key="tag" :org-id="selected" :subject="selected" :tag="tag" :name="'标签 · ' + tag" :current="chosen" @saved="changed()"/>
+                <CustomerBudgetDialog :key="tag" :org-id="selected" :subject="selected" :tag="tag" :name="tagLabel(tag)" :current="chosen" @saved="changed()"/>
               </div>
             </div>
-            <p class="ds-tip">同一组织中带此标签的令牌共享预算。标签由管理员在虚拟密钥策略中绑定，多标签同时受限。只接受字母、数字、点、横线和下划线。</p>
+            <p class="ds-tip">环境和应用分组取自签发记录，从启用计量后累计。组织、成员、标签和分组限额同时生效，任一命中即拒绝。组织钱包共享，环境分别限额。分组名区分大小写。</p>
           </section>
           <div v-if="data.versions.length" class="ds-scroll"><table>
             <thead><tr><th>生效时间</th><th>对象</th><th>版本</th><th>预算</th><th>RPM / TPM</th><th>Webhook</th><th>期中重置时间</th></tr></thead>
             <tbody><tr v-for="v of data.versions" :key="v.subject_id+v.version">
-              <td>{{ formatTime(v.effective_at) }}</td><td>{{ v.tag ? '标签' : v.subject_id===selected ? '组织' : '成员' }} · {{ v.tag || subject(v.subject_id) }}</td>
+              <td>{{ formatTime(v.effective_at) }}</td><td>{{ v.tag ? tagLabel(v.tag) : (v.subject_id===selected ? '组织' : '成员')+' · '+subject(v.subject_id) }}</td>
               <td>V{{ v.version }}</td><td>{{ money(v) }}</td><td>{{ v.rpm ?? '不限' }} / {{ v.tpm ?? '不限' }}</td>
               <td>{{ v.webhook ? '已开启' : '已关闭' }}</td><td>{{ formatTime(v.reset_at) }}</td>
             </tr></tbody>

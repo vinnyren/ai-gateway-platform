@@ -202,7 +202,15 @@ class Reserver:
             )
         ):
             raise _reject(403, "invalid_billing_tags", "请联系管理员核对令牌计费标签")
-        tags = tuple(sorted(set(raw_tags)))
+        labels = set(raw_tags)
+        # 仅从受信门户元数据派生，按组织、环境、分组分别取限额。
+        environment = policy.get("environment")
+        group = policy.get("group_name")
+        if environment in ("test", "prod"):
+            labels.add("env." + str(environment))
+        if isinstance(group, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,40}", group):
+            labels.add("app." + group)
+        tags = tuple(sorted(labels))
         point_units = PointPolicy.parse(snapshot.sell.get("points", {})).reserve_units(
             amount, model, tier, from_ms(created_ms)
         )

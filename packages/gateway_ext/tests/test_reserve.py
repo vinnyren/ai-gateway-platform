@@ -394,3 +394,29 @@ async def test_bundle_hold_and_replay_evidence(
             await valkey.set(BUNDLE_KEY, previous)
         else:
             await valkey.delete(BUNDLE_KEY)
+
+
+async def test_environment_and_group_caps_derive_from_persisted_policy(
+    valkey: "redis.Redis",
+) -> None:
+    import json
+
+    org = await _funded(valkey, 50000)
+    reserver = Reserver(valkey, refresh_s=0)
+    auth = _auth(org)
+    auth.metadata["portal_policy"] = {"environment": "test", "group_name": "one"}
+    cap = json.dumps(
+        {"cap": 1, "period": "daily", "version": 1, "rpm": 0, "tpm": 0, "webhook": False}
+    )
+    await valkey.set("gw:cm:rule:tag:" + org + ":env.test", cap)
+    data = _data()
+    data["metadata"]["environment"] = "prod"
+    assert str((await _rejected(reserver, auth, data)).code) == "402"
+    auth.metadata["portal_policy"]["environment"] = "prod"
+    await valkey.set("gw:cm:rule:tag:" + org + ":app.one", cap)
+    assert str((await _rejected(reserver, auth, _data())).code) == "402"
+    auth.metadata["portal_policy"]["group_name"] = "two"
+    data = _data()
+    await reserver.reserve(auth, data)
+    hold = await BillingState(valkey).hold(data["metadata"][BILLING_FIELD]["hold_id"])
+    assert hold and hold.billing_tags == ("app.two", "env.prod")

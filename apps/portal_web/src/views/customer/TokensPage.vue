@@ -156,7 +156,7 @@ async function copyKey() {
           签发
         </SButton>
       </form>
-      <p class="mt-3 text-xs text-muted-foreground">测试和生产应分别签发令牌并单独设置限额，两者仍共用组织资金。分组便于辨认应用，限 40 个英文字母、数字、点、短横线或下划线。临时凭证仅允许指定模型，1 至 60 分钟后失效，可提前吊销。</p>
+      <p class="mt-3 text-xs text-muted-foreground">测试和生产分别签发令牌。财务可在客户管理的预算版本页按环境或应用分组分别限额，组织钱包共享。分组名限 40 个英文字母、数字、点、短横线或下划线。临时凭证仅允许指定模型，1 至 60 分钟后失效，可提前吊销。</p>
       <SAlert v-if="issue.isError.value" class="mt-3" color="destructive" :description="errorText(issue.error.value)" />
     </SCard>
 
