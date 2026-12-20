@@ -397,3 +397,83 @@ async def guard_test(
     )
     await session.commit()
     return {"verdict": verdict}
+
+
+class ManagementStatus(BaseModel):
+    service: str
+    operations: list[str]
+    state: Literal["ready", "unavailable", "unconfigured"]
+
+
+@router.get("/management")
+async def management_status(
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+) -> ManagementStatus:
+    """只由部署端设置目标；探测调用不携带门户用户的认证信息。"""
+    import os
+
+    from portal_api import management_messages as pb
+
+    await access(request, session, principal)
+    service = pb.DESCRIPTOR.services_by_name["Management"]
+    status = ManagementStatus(
+        service=service.full_name,
+        operations=[method.name for method in service.methods],
+        state="unconfigured",
+    )
+    target = os.environ.get("PORTAL_GRPC_PROBE")
+    if not target:
+        return status
+    import grpc
+
+    if target.startswith(("127.0.0.1:", "[::1]:")):
+        channel = grpc.aio.insecure_channel(target)
+    else:
+        channel = grpc.aio.secure_channel(target, grpc.ssl_channel_credentials())
+    status.state = "unavailable"
+    try:
+        async with channel:
+            ping = channel.unary_unary(
+                f"/{status.service}/Check",
+                request_serializer=pb.Empty.SerializeToString,
+                response_deserializer=pb.Status.FromString,
+            )
+            response = await ping(pb.Empty(), timeout=1.5)
+            if response.version == status.service:
+                status.state = "ready"
+    except grpc.RpcError:
+        pass
+    return status
+
+
+@router.get("/management/schema", response_class=Response)
+async def management_schema(
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+) -> Response:
+    from importlib.resources import files
+
+    await access(request, session, principal)
+    return Response(
+        files("portal_api").joinpath("management.proto").read_bytes(),
+        media_type="text/plain",
+        headers={"Content-Disposition": 'attachment; filename="management.proto"'},
+    )
+
+
+@router.get("/management/openapi", response_class=Response)
+async def management_openapi(
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+) -> Response:
+    from fastapi.responses import JSONResponse
+
+    await access(request, session, principal)
+    return JSONResponse(
+        request.app.openapi(),
+        headers={"Content-Disposition": 'attachment; filename="portal-openapi.json"'},
+    )

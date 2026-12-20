@@ -12453,6 +12453,37 @@
         "title": "ManagementNote",
         "type": "object"
       },
+      "ManagementStatus": {
+        "properties": {
+          "operations": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Operations",
+            "type": "array"
+          },
+          "service": {
+            "title": "Service",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "ready",
+              "unavailable",
+              "unconfigured"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "service",
+          "operations",
+          "state"
+        ],
+        "title": "ManagementStatus",
+        "type": "object"
+      },
       "MarketplaceModelOut": {
         "properties": {
           "announcement": {
@@ -31105,6 +31136,47 @@
           }
         },
         "summary": "Save"
+      }
+    },
+    "/api/v1/gateway/management": {
+      "get": {
+        "description": "只由部署端设置目标；探测调用不携带门户用户的认证信息。",
+        "operationId": "management_status_api_v1_gateway_management_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ManagementStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Management Status"
+      }
+    },
+    "/api/v1/gateway/management/openapi": {
+      "get": {
+        "operationId": "management_openapi_api_v1_gateway_management_openapi_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Management Openapi"
+      }
+    },
+    "/api/v1/gateway/management/schema": {
+      "get": {
+        "operationId": "management_schema_api_v1_gateway_management_schema_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Management Schema"
       }
     },
     "/api/v1/gateway/resources": {

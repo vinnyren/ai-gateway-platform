@@ -29,7 +29,7 @@ spec:
     - host: {{ . }}
       http:
         paths:
-          {{- range (list "/v1" "/chat" "/completions" "/embeddings" "/rank" "/rerank" "/v2/rerank" "/models") }}
+          {{- range (list "/v1" "/chat" "/completions" "/embeddings" "/rank" "/rerank" "/v2/rerank" "/models" "/v2/chat/completions" "/v2/messages" "/v2/embeddings" "/v2/completions" "/v2/responses") }}
           - path: {{ . }}
             pathType: Prefix
             backend:

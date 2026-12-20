@@ -2202,6 +2202,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/gateway/management": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Management Status
+         * @description 只由部署端设置目标；探测调用不携带门户用户的认证信息。
+         */
+        get: operations["management_status_api_v1_gateway_management_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/gateway/management/openapi": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Management Openapi */
+        get: operations["management_openapi_api_v1_gateway_management_openapi_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/gateway/management/schema": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Management Schema */
+        get: operations["management_schema_api_v1_gateway_management_schema_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/gateway/resources": {
         parameters: {
             query?: never;
@@ -9262,6 +9316,18 @@ export interface components {
         ManagementNote: {
             /** Note */
             note: string;
+        };
+        /** ManagementStatus */
+        ManagementStatus: {
+            /** Operations */
+            operations: string[];
+            /** Service */
+            service: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "ready" | "unavailable" | "unconfigured";
         };
         /** MarketplaceModelOut */
         MarketplaceModelOut: {
@@ -18210,6 +18276,62 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    management_status_api_v1_gateway_management_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ManagementStatus"];
+                };
+            };
+        };
+    };
+    management_openapi_api_v1_gateway_management_openapi_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    management_schema_api_v1_gateway_management_schema_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

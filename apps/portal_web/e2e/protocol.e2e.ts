@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test'
-import { test, login, button } from './staff-helpers'
+import { test, login, button, download } from './staff-helpers'
 
 test('网关协议预检、工具和结构化输出、流量状态回读', async ({ page }) => {
   await login(page, 'admin', '/admin/gateway')
@@ -24,4 +24,15 @@ test('网关协议预检、工具和结构化输出、流量状态回读', async
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   await button(page, '收起预检与监控').click()
   await expect(button(page, '预检参数')).toHaveCount(0)
+})
+
+test('管理 API 探测和协议下载', async ({ page }) => {
+  await login(page, 'admin', '/admin/gateway')
+  await button(page, '管理接口').click()
+  await button(page, '核对 gRPC').click()
+  await expect(page.getByText('调整渠道权重', { exact: false })).toBeVisible()
+  const proto = await download(page, () => button(page, '下载协议文件').click(), /management\.proto/)
+  expect(proto.toString()).toContain('rpc SetChannelWeight')
+  const spec = await download(page, () => button(page, '门户 OpenAPI').click(), /portal-openapi\.json/)
+  expect(JSON.parse(spec.toString()).paths['/api/v1/channels'].get).toBeTruthy()
 })
