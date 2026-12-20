@@ -13,6 +13,7 @@ from typing import Any
 import httpx
 from pydantic import BaseModel
 
+from gw_contracts.events import normalize_usage
 from gw_domain.pricing import PriceRule, Usage, compute_amount
 from portal_api.models import Channel
 
@@ -41,6 +42,7 @@ def _request(c: Channel, model: str) -> tuple[str, dict[str, Any]]:
     return "chat/completions", {
         "model": model,
         "stream": True,
+        "stream_options": {"include_usage": True},
         "max_tokens": 64,
         "messages": [{"role": "user", "content": "Call ping with no arguments"}],
         "tools": [
@@ -53,10 +55,36 @@ def _request(c: Channel, model: str) -> tuple[str, dict[str, Any]]:
     }
 
 
-def _check(c: Channel, data: bytes, model: str) -> tuple[str, Usage]:
+class MeterError(ValueError):
+    pass
+
+
+def _meter(raw: Any, *, chat: bool) -> Usage:
+    if not isinstance(raw, dict):
+        raise MeterError
+    prompt = raw.get("prompt_tokens")
+    completion = raw.get("completion_tokens", None if chat else 0)
+    total = raw.get("total_tokens")
+    if (
+        any(type(k) is not int or not 0 <= k <= 10**9 for k in (prompt, completion, total))
+        or not prompt
+        or (chat and not completion)
+        or (not chat and completion)
+        or prompt + completion != total
+    ):
+        raise MeterError
+    usage = Usage(**normalize_usage(raw).model_dump())
+    if usage.total_tokens != total:
+        raise MeterError
+    return usage
+
+
+def _check(c: Channel, data: bytes, model: str, token_priced: bool) -> tuple[str, Usage]:
     if c.model_kind.mode == "chat":
         name = arguments = ""
         done = False
+        matched = False
+        metered = None
         for line in data.decode().splitlines():
             if not line.startswith("data:"):
                 continue
@@ -65,16 +93,29 @@ def _check(c: Channel, data: bytes, model: str) -> tuple[str, Usage]:
                 done = True
                 break
             chunk = json.loads(text)
-            if chunk.get("model", model) != model:
+            if "error" in chunk or chunk.get("model", model) != model:
                 raise ValueError
+            matched = matched or chunk.get("model") == model
+            if chunk.get("usage") is not None:
+                sample = _meter(chunk["usage"], chat=True)
+                if metered and metered != sample:
+                    raise MeterError
+                metered = sample
             for choice in chunk["choices"]:
+                if choice.get("finish_reason") not in (None, "stop", "tool_calls"):
+                    raise ValueError
                 for tool in choice["delta"].get("tool_calls", []):
                     fn = tool["function"]
                     name += fn.get("name", "")
                     arguments += fn.get("arguments", "")
-        if not done or name != "ping" or json.loads(arguments) != {}:
+        if not matched or not done or name != "ping" or json.loads(arguments) != {}:
             raise ValueError
-        return "流式结束标记完整，工具 ping 参数通过", Usage(input_tokens=64, output_tokens=64)
+        if not metered:
+            raise MeterError
+        return (
+            f"流式结束标记完整，工具 ping 参数通过，输入 {metered.prompt_tokens}、输出 {metered.output_tokens + metered.reasoning_tokens} Token",
+            metered,
+        )
     result = json.loads(data)
     if result.get("model", model) != model:
         raise ValueError
@@ -105,14 +146,21 @@ def _check(c: Channel, data: bytes, model: str) -> tuple[str, Usage]:
                 or not all(type(n) in (int, float) and math.isfinite(n) for n in vector)
             ):
                 raise ValueError
-        return f"2 条向量，均为 {c.dimensions} 维", Usage(input_tokens=2)
+        if token_priced or result.get("usage") is not None:
+            actual = _meter(result.get("usage"), chat=False)
+            return f"2 条向量，均为 {c.dimensions} 维，输入 {actual.prompt_tokens} Token", actual
+        return f"2 条向量，均为 {c.dimensions} 维，按次计费", Usage()
     if any(
         type(r.get("relevance_score")) not in (int, float)
         or not math.isfinite(r["relevance_score"])
         for r in rows
     ):
         raise ValueError
-    return f"2 篇文档，原文索引 {indices[0]}、{indices[1]}，按次计费", Usage(input_tokens=4)
+    ranked = f"2 篇文档，原文索引 {indices[0]}、{indices[1]}"
+    if token_priced:
+        actual = _meter(result.get("usage"), chat=False)
+        return f"{ranked}，输入 {actual.prompt_tokens} Token", actual
+    return ranked + "，按次计费", Usage()
 
 
 async def run_trial(
@@ -164,8 +212,15 @@ async def run_trial(
                     "content-type", ""
                 ).startswith("text/event-stream"):
                     raise ValueError
-                summary, usage = _check(channel, bytes(content), model)
+                summary, usage = _check(
+                    channel,
+                    bytes(content),
+                    model,
+                    bool(rule.base.input or rule.base.output or rule.tiers),
+                )
                 amount = int(compute_amount(rule, usage))
+        except MeterError:
+            summary = "上游用量缺失或总数不一致，无法核价。请确认支持流式用量回报或调整计价方式。"
         except (TimeoutError, httpx.TimeoutException):
             summary = "上游试跑超时，请核查版本或回退"
         except httpx.HTTPStatusError as exc:

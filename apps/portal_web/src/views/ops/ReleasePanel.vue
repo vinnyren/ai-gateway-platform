@@ -173,7 +173,7 @@ const stage = (action: Action) => perform(() => unwrap(api.POST('/api/v1/model-r
           <SButton variant="outline" :disabled="busy || !candidate.trim()" @click="perform(trial)">受控试跑</SButton>
         </div>
         <p class="break-all">{{ channel.upstream_model }} → {{ candidate.trim() || '待填写' }}</p>
-        <p class="text-xs text-muted-foreground">仅更换上游型号。固定样本会向获准地址发出一次真实请求，可能产生费用。对话验证流式工具，检索验证条数与结构。</p>
+        <p class="text-xs text-muted-foreground">仅更换上游型号。固定样本会向获准地址发出一次真实请求，可能产生费用。对话核对上游型号、流式工具和用量。检索核对条数与结构。按 Token 计价时缺少用量或总数不符会阻止放量。</p>
         <p class="text-xs text-muted-foreground">已开启准入门禁时，先试跑当前版本交独立管理员复核。切换版本前，请用同一连接、模型和契约建立独立渠道并通过候选版本准入。</p>
         <div v-if="binding.trial" class="rounded border p-2 text-xs">
           <strong>{{ binding.candidate }} · {{ binding.trial.ok ? '通过' : '失败' }}</strong> · {{ binding.trial.summary }}

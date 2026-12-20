@@ -20,6 +20,7 @@ def mount_release_upstream(app: FastAPI, admin: Any) -> None:
                 200,
                 json={
                     "model": data["model"],
+                    "usage": {"prompt_tokens": 6, "total_tokens": 6},
                     "data": [
                         {"index": i, "embedding": [0.01] * data["dimensions"]}
                         for i, _ in enumerate(data["input"])
@@ -31,6 +32,7 @@ def mount_release_upstream(app: FastAPI, admin: Any) -> None:
                 200,
                 json={
                     "model": data["model"],
+                    "usage": {"prompt_tokens": 10, "total_tokens": 10},
                     "results": [
                         {"index": i, "relevance_score": float(i)}
                         for i in reversed(range(len(data["documents"])))
@@ -39,6 +41,7 @@ def mount_release_upstream(app: FastAPI, admin: Any) -> None:
             )
         chunk = {
             "model": data["model"],
+            "usage": {"prompt_tokens": 31, "completion_tokens": 7, "total_tokens": 38},
             "choices": [
                 {"delta": {"tool_calls": [{"function": {"name": "ping", "arguments": "{}"}}]}}
             ],

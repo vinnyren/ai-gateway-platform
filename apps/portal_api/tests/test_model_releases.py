@@ -29,7 +29,9 @@ def _trial(request: httpx.Request) -> httpx.Response:
     assert data["stream"] and data["tools"][0]["function"]["name"] == "ping"
     assert data["model"] == "next"
     chunk = {
-        "choices": [{"delta": {"tool_calls": [{"function": {"name": "ping", "arguments": "{}"}}]}}]
+        "model": data["model"],
+        "usage": {"prompt_tokens": 31, "completion_tokens": 7, "total_tokens": 38},
+        "choices": [{"delta": {"tool_calls": [{"function": {"name": "ping", "arguments": "{}"}}]}}],
     }
     return httpx.Response(
         200,
@@ -238,3 +240,47 @@ async def test_media_trial(kind: ModelKind) -> None:
         c, "next", "test", PriceRule(TokenPrices(30_000_000_000, 0)), httpx.MockTransport(reply)
     )
     assert result.ok and result.estimated_micros == 30000
+
+
+@pytest.mark.parametrize(
+    "fault", ["", "missing", "invalid", "cut", "wrong-model", "double", "error"]
+)
+async def test_trial_requires_consistent_stream_metering(fault: str) -> None:
+    c = Channel(
+        id=uuid.uuid4(), model_kind=ModelKind.LARGE_CHAT, base_url="https://controlled.invalid/v1"
+    )
+
+    def serve(request: httpx.Request) -> httpx.Response:
+        assert json.loads(request.content)["stream_options"]["include_usage"]
+        data = _trial(request).text.splitlines()[0][6:]
+        frame = json.loads(data)
+        usage = frame.pop("usage")
+        if fault == "wrong-model":
+            del frame["model"]
+        if fault == "error":
+            frame["error"] = {"message": "secret"}
+        frames = [frame]
+        if fault == "invalid":
+            usage["total_tokens"] += 1
+        if fault == "double":
+            frames.append(
+                {
+                    "choices": [],
+                    "usage": {"prompt_tokens": 1, "completion_tokens": 2, "total_tokens": 3},
+                }
+            )
+        if fault != "missing":
+            frames.append({"choices": [], "usage": usage})
+        stream = "".join("data: " + json.dumps(f) + "\n\n" for f in frames)
+        return httpx.Response(
+            200,
+            headers={"Content-Type": "text/event-stream"},
+            text=stream + ("" if fault == "cut" else "data: [DONE]\n\n"),
+        )
+
+    trial = await run_trial(
+        c, "next", ROTATED, PriceRule(TokenPrices(1000000, 3000000)), httpx.MockTransport(serve)
+    )
+    assert trial.ok is (not fault)
+    assert trial.estimated_micros == (None if fault else 52)
+    assert "secret" not in trial.summary

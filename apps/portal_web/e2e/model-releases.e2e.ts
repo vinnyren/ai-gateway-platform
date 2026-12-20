@@ -43,7 +43,7 @@ test('连接轮换、试跑超时保护、各阶段下发回读与回退', async
   await expect(button(release, '投放测试组')).toBeDisabled()
   await release.getByLabel('候选上游版本').fill('next')
   await click('受控试跑')
-  await expect(release).toContainText('工具 ping 参数通过')
+  await expect(release).toContainText('工具 ping 参数通过，输入 31、输出 7 Token')
   await expect(release).toContainText('样本预估')
   await expect(await request.post(`/e2e/release-fault/${name}/write`)).toBeOK()
   await click('投放测试组')
