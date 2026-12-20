@@ -3440,6 +3440,10 @@
             "title": "Name",
             "type": "string"
           },
+          "personal_plan": {
+            "title": "Personal Plan",
+            "type": "boolean"
+          },
           "priority": {
             "title": "Priority",
             "type": "integer"
@@ -3540,6 +3544,7 @@
           }
         },
         "required": [
+          "personal_plan",
           "model_kind",
           "rpm",
           "tpm",
@@ -27965,6 +27970,17 @@
                 "type": "null"
               }
             ]
+          },
+          "local_schedule": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Local Schedule"
           },
           "minutes": {
             "title": "Minutes",

@@ -141,3 +141,142 @@ async def test_capacity_requires_bound_credential() -> None:
 
     with pytest.raises(ValueError, match="登记"):
         await local_capacity(9999, "alias", None)
+
+
+async def test_persistent_gateway_supports_batch_tools_and_attribution() -> None:
+    app = FastAPI()
+    app.state.settings = Settings(env="e2e", litellm_master_key=SecretStr("sk-" + "m" * 36))
+    demo_gateway.mount(app)
+    seen = []
+
+    async def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(req.url.path)
+        assert req.headers["x-shuheng-customer-team-id"] == "alpha"
+        assert "cookie" not in req.headers and "x-admin" not in req.headers
+        expected = (
+            {"model": "org/model", "max_tokens": "12"}
+            if req.url.path.endswith(("batches", "submit"))
+            else {}
+        )
+        assert dict(req.url.params) == expected
+        return httpx.Response(
+            200, headers={"x-shuheng-attempts": "1", "x-shuheng-internal": "redacted"}
+        )
+
+    prefix = "/v1/shuheng/"
+    uid = "9e763452-05d1-4913-8a59-97cdc1181b42"
+    valid = {
+        "agent": "POST",
+        "mcp": "POST",
+        "a2a/org/model/message/send": "POST",
+        "batches": "POST",
+        "batches/files": "POST",
+        f"batches/files/{uid}/submit": "POST",
+        f"batches/{uid}": "GET",
+        f"batches/{uid}/cancel": "POST",
+        f"batches/{uid}/results": "GET",
+    }
+    async with (
+        httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="http://proxy") as proxy,
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://portal") as user,
+    ):
+        app.state.inference_client = proxy
+        user.headers["x-shuheng-customer-team-id"] = "alpha"
+        for path, method in valid.items():
+            params = {"model": "org/model", "max_tokens": "12", "other": "drop"}
+            res = await user.request(method, prefix + path, params=params)
+            assert res.status_code == 200, path
+            assert res.headers["x-shuheng-attempts"] == "1"
+            assert "x-shuheng-internal" not in res.headers
+            opposite = "POST" if method == "GET" else "GET"
+            assert (await user.request(opposite, prefix + path)).status_code == 404
+        for invalid in (
+            "batches/other",
+            "batches/files/abc/submit",
+            "a2a/./key/generate",
+            "agent/other",
+        ):
+            assert (await user.post(prefix + invalid)).status_code == 404
+        assert (await user.post("/v2/shuheng/mcp")).status_code == 404
+        assert (await user.post(prefix + "batches?model=a&model=b")).status_code == 400
+        assert (
+            await user.post(
+                prefix + "mcp",
+                headers=[
+                    ("x-shuheng-customer-member-id", "a"),
+                    ("x-shuheng-customer-member-id", "b"),
+                ],
+            )
+        ).status_code == 400
+        assert len(seen) == len(valid)
+
+
+async def test_persistent_demo_dispatch_is_strictly_local(
+    database_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import timedelta
+    from unittest.mock import AsyncMock
+
+    import demo_tasks
+    from sqlalchemy import text
+
+    from portal_api import maintenance
+    from portal_api.db import make_engine
+
+    settings = Settings(env="e2e")
+    poll = AsyncMock(return_value=0)
+    alert = AsyncMock(return_value=0)
+    monkeypatch.setattr(maintenance, "poll_payments", poll)
+    monkeypatch.setattr(maintenance, "notify_alerts_task", alert)
+    engine = make_engine(database_url)
+    try:
+        for overrides in (
+            {},
+            {"local_clearing_socket": "test.sock", "alipay_app_id": "merchant"},
+            {"local_clearing_socket": "test.sock", "wechat_mchid": "merchant"},
+            {"local_clearing_socket": "test.sock", "env": "production"},
+        ):
+            with pytest.raises(RuntimeError, match="仅允许独立沙箱收付"):
+                await demo_tasks.due(
+                    engine, settings.model_copy(update=overrides), "poll-payments", timedelta()
+                )
+        poll.assert_not_awaited()
+        async with engine.connect() as db:
+            assert (
+                await db.scalar(
+                    text("SELECT exit_code FROM maintenance_run WHERE task='poll-payments'")
+                )
+                != 0
+            )
+        local = settings.model_copy(update={"local_clearing_socket": "test.sock"})
+        for _ in range(2):
+            await demo_tasks.due(engine, local, "notify-alerts", timedelta(minutes=5))
+        alert.assert_awaited_once_with(local, queue_external=False)
+        await demo_tasks.due(engine, local, "poll-payments", timedelta())
+        poll.assert_awaited_once_with(local)
+    finally:
+        await engine.dispose()
+
+
+async def test_test_cache_is_isolated_and_readiness_retry_bounded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    import harness
+    from redis.exceptions import TimeoutError as RedisTimeout
+
+    client = AsyncMock()
+    monkeypatch.setattr(harness, "asyncio", SimpleNamespace(sleep=AsyncMock()))
+    await harness.prepare_cache(client, tmp_path)
+    client.flushdb.assert_not_awaited()
+    client.flushdb.side_effect = [RedisTimeout(), True]
+    await harness.prepare_cache(client, None)
+    client.flushdb.assert_awaited_with(asynchronous=True)
+    assert client.flushdb.await_count == 2
+    client.flushdb.reset_mock()
+    client.flushdb.side_effect = RedisTimeout()
+    with pytest.raises(RedisTimeout):
+        await harness.prepare_cache(client, None)
+    assert client.flushdb.await_count == 3

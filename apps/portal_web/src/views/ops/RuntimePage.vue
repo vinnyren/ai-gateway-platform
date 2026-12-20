@@ -160,6 +160,7 @@ const retryLabel = (j: Job) => {
         <template #label="{ row }">
           <strong>{{ row.label }}</strong
           ><code class="block text-xs text-muted-foreground">{{ row.task }}</code>
+          <small v-if="row.local_schedule" class="block text-muted-foreground">{{ row.local_schedule }}</small>
         </template>
         <template #state="{ row }">
           <STag
@@ -251,6 +252,7 @@ const retryLabel = (j: Job) => {
     >
       <div v-if="detail" class="grid gap-3 text-sm">
         <p>{{ detail.minutes ? '超时阈值 ' + detail.minutes + ' 分钟' : '人工任务' }} · 最多保留最近 200 条</p>
+        <p v-if="detail.local_schedule">{{ detail.local_schedule }}。执行结果以最近记录为准。</p>
         <p>最近成功时间 {{ formatTime(detail.latest?.last_success_at) }}</p>
         <p v-if="detail.retry">
           重试 #{{ detail.retry.id }} · {{ retryLabel(detail) }} ·

@@ -122,7 +122,7 @@ async function change(action:Schemas['SupplierAction']['action'],note:string,upl
             :action="(note:string)=>change('admit',note)" description="放行当前版本及凭证，配置变更后须重新复核。" />
           <p v-if="board.requirement">{{board.requirement}}</p>
         </template>
-        <RouterLink v-if="channel.model_kind.endsWith('_chat') && can('maintenance:read')"
+        <RouterLink v-if="!channel.personal_plan && channel.model_kind.endsWith('_chat') && can('maintenance:read')"
           :to="{path:'/admin/runtime',query:{probe:channel.id}}">查看五库验真</RouterLink>
       </div>
     </div>

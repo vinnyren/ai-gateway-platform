@@ -6863,6 +6863,8 @@ export interface components {
             model_kind: components["schemas"]["ModelKind"];
             /** Name */
             name: string;
+            /** Personal Plan */
+            personal_plan: boolean;
             /** Priority */
             priority: number;
             /** Projected At */
@@ -15746,6 +15748,8 @@ export interface components {
             /** Label */
             label: string;
             latest: components["schemas"]["Run"] | null;
+            /** Local Schedule */
+            local_schedule?: string | null;
             /** Minutes */
             minutes: number;
             retry: components["schemas"]["Retry"] | null;

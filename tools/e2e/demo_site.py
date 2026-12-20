@@ -18,7 +18,7 @@ STAFF = {
     "compliance": "合规专员",
     "reviewer": "合规复核",
     "auditor": "只读审计",
-    "lead1": "研发部门管理员",
+    "lead1": "员工（需分配部门权限）",
 }
 CUSTOMERS = {"demo": "预付费管理员", "monthly": "月结管理员", "member": "普通成员"}
 
@@ -87,7 +87,7 @@ def guide() -> HTMLResponse:
         account = (
             "demo"
             if slug.startswith("my/")
-            else {"cost-report": "lead1", "content-access": "compliance"}.get(slug, "admin")
+            else {"cost-report": "finance", "content-access": "compliance"}.get(slug, "admin")
         )
         cards.append(f"""<a href="/admin/{slug}?topic={key}"><code>{account}</code>
             <small>{key} · {priority} · {state}</small><strong>{name}</strong><p>{note}</p></a>""")
@@ -95,7 +95,8 @@ def guide() -> HTMLResponse:
         "体验指南",
         f"""
     <p>进入<a href="/admin">统一后台</a>。卡片右上角为建议账号。
-    demo 使用客户登录，其余使用员工登录。</p>
+    标注 demo 的功能请使用客户登录，可输入自己注册的客户账号。其他功能使用员工登录。
+    空库首次使用请先创建部门、添加员工并分配权限，再查看分摊明细。</p>
     <p>配置与历史记录会保留。个人编程调用消耗本人套餐额度。独立收付服务只处理测试账。运行中心可验证本机隔离节点和模型，不转发个人套餐。</p>
     <label>查找功能<input id="search" type="search"
     placeholder="输入功能、编号、优先级或账号"></label>

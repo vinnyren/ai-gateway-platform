@@ -50,7 +50,12 @@ async def task_overview(
     request: Request, session: SessionDep, principal: PrincipalDep
 ) -> list[run_center.TaskStatus]:
     await require(request, session, principal, None, "maintenance", "read")
-    return await run_center.overview(session, request.app.state.settings.internal_control_enabled)
+    rows = await run_center.overview(session, request.app.state.settings.internal_control_enabled)
+    schedule = getattr(request.app.state, "local_schedule", None)
+    if schedule is not None:
+        for row in rows:
+            row.local_schedule = schedule.get(row.task, "本机未调度" if row.minutes else "按需执行")
+    return rows
 
 
 @router.get("/tasks/{task}/history")

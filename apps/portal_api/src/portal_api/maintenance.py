@@ -539,7 +539,7 @@ async def send_email_task(settings: Settings) -> int:
     return 1 if run.failed else 0
 
 
-async def notify_alerts_task(settings: Settings) -> int:
+async def notify_alerts_task(settings: Settings, *, queue_external: bool = True) -> int:
     """余额不足、授信将用尽、套餐将到期提醒（只写通知，投递由 send-email、send-sms 负责）。"""
     engine = make_engine(settings.database_url)
     try:
@@ -548,11 +548,12 @@ async def notify_alerts_task(settings: Settings) -> int:
 
         run = await alerts.scan(make_sessionmaker(engine), settings)
         await deliver(make_sessionmaker(engine), datetime.now(UTC))
-        await billing_delivery.publish(
-            make_sessionmaker(engine),
-            settings.gateway_valkey_url or settings.valkey_url,
-            datetime.now(UTC),
-        )
+        if queue_external:
+            await billing_delivery.publish(
+                make_sessionmaker(engine),
+                settings.gateway_valkey_url or settings.valkey_url,
+                datetime.now(UTC),
+            )
         if settings.internal_control_enabled:
             ch = ClickHouse.create(
                 settings.clickhouse_url,

@@ -923,6 +923,7 @@ class ChannelSecretIn(BaseModel):
 
 
 class ChannelOut(_Out):
+    personal_plan: bool
     secret_expires_at: datetime | None = None
     secret_version: int = 0
     model_kind: ModelKind

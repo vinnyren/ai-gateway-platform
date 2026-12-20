@@ -49,6 +49,7 @@ router.include_router(supplier_routes.router)
 def _out(channel: Channel) -> ChannelOut:
     return ChannelOut(
         id=channel.id,
+        personal_plan=channel.personal_connection_id is not None,
         **channels.state(channel),
         projected_at=channel.projected_at,
         projection_error=channel.projection_error,

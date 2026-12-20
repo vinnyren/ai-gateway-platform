@@ -54,6 +54,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from litellm.proxy._types import ProxyException
 from pydantic import BaseModel, SecretStr
+from redis.exceptions import TimeoutError as RedisTimeout
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "apps" / "portal_api" / "tests"))
@@ -693,6 +694,21 @@ def local_secret(root: Path | None, filename: str) -> bytes:
     return value
 
 
+async def prepare_cache(valkey: redis.Redis, root: Path | None) -> None:
+    """只清空隔离回归库。持久实例包含受理中的预扣和幂等记录，不能清理。"""
+    if root is not None:
+        return
+    # 所有消费者启动前执行。异步回收旧键，不等待旧的用量流释放内存。
+    for attempt in range(3):
+        try:
+            await valkey.flushdb(asynchronous=True)
+            return
+        except (RedisTimeout, redis.ConnectionError):
+            if attempt == 2:
+                raise
+            await asyncio.sleep(0.5 * (attempt + 1))
+
+
 async def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--port", type=int, default=int(os.environ.get("E2E_PORT", "8790")))
@@ -727,8 +743,7 @@ async def main() -> int:
     base_url = f"http://localhost:{args.port}"
 
     valkey = redis.from_url(valkey_url)
-    if not root:
-        await valkey.flushdb()  # 专用库：上一次运行留下的价目快照与余额会干扰本次
+    await prepare_cache(valkey, root)
     from local_services import DiskVouchers, supervise
 
     merchant_secret = local_secret(root, "sandbox.key").hex()

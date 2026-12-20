@@ -22,9 +22,9 @@ const admission = {
 const labels = { profile: '基准建档', review: '复核记录', request: '采样任务', run: '抽检' }
 const triggers = { event:'事件', manual: '手动', daily: '每日', weekly: '每周', retest: '复测', rotation: '月度轮换' }
 const channels = useQuery({ queryKey: ['channels'], queryFn: () => unwrap(api.GET('/api/v1/channels')) })
-const options = computed(() => (channels.data.value ?? []).filter(c => c.model_kind.endsWith('_chat')))
+const options = computed(() => (channels.data.value ?? []).filter(c => !c.personal_plan && c.model_kind.endsWith('_chat')))
 const selected = ref(String(useRoute().query.probe ?? ''))
-const channel = computed(() => options.value.find(c => c.id === selected.value) ?? options.value[0])
+const channel = computed(() => selected.value ? options.value.find(c => c.id === selected.value) : options.value[0])
 const id = computed(() => channel.value?.id ?? '')
 const params = () => ({ path: { channel_id: id.value } })
 const board = useQuery({
@@ -103,18 +103,18 @@ async function refresh() {
   <section aria-label="五库验真" class="min-w-0 rounded-lg border bg-card p-4 text-sm">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h2 class="font-semibold">模型验真 · 五库抽检</h2>
-      <SButton size="sm" variant="outline" :loading="board.isFetching.value" @click="refresh">刷新验真记录</SButton>
+      <SButton size="sm" variant="outline" :disabled="!id" :loading="board.isFetching.value" @click="refresh">刷新验真记录</SButton>
     </div>
-    <p class="mt-1 text-xs text-muted-foreground">抽检只提供复核线索。演练使用本地模拟网关，不调用供应商、不扣用户额度。</p>
+    <p class="mt-1 text-xs text-muted-foreground">个人套餐仅限本人手动调用，不参加抽检。抽检只提供复核线索。演练使用本地模拟网关，不调用供应商、不扣用户额度。</p>
     <SAlert v-if="channels.isError.value || board.isError.value" color="destructive" :description="errorText(channels.error.value || board.error.value)" />
     <SAlert v-if="error" color="destructive" :description="error" />
-    <p v-if="channels.isSuccess.value && !channel" class="mt-3">请先在渠道管理登记对话模型。</p>
-    <div v-if="channel" class="mt-3 flex flex-wrap items-center gap-2">
+    <p v-if="channels.isSuccess.value && !channel" class="mt-3">当前无可用验真目标，请在渠道管理选择非个人套餐的对话模型。</p>
+    <div v-if="options.length" class="mt-3 flex flex-wrap items-center gap-2">
       <SSelect
         :model-value="id" :items="options.map(c => ({ value: c.id, label: c.name }))"
         aria-label="验真渠道" class="w-56 max-w-full" @update:model-value="selected = String($event)"
       />
-      <code class="min-w-0 break-all">{{ channel.model }} · {{ channel.upstream_model }}</code>
+      <code v-if="channel" class="min-w-0 break-all">{{ channel.model }} · {{ channel.upstream_model }}</code>
       <SButton variant="ghost" size="sm" @click="save()">下载当月题集</SButton>
     </div>
     <template v-if="state && channel">
