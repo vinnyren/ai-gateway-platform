@@ -15,7 +15,7 @@ const names={signup:'注册',invite:'领取邀请',payment:'充值申请'}
 const draft=ref<Schemas['Controls']>()
 const state=query.data
 watch(state,value=>{
-  if(value)draft.value={...value.controls,require_mfa:[...(value.controls.require_mfa??[])],denied:[...(value.controls.denied??[])]}
+  if(value)draft.value={...value.controls,human_check:[...(value.controls.human_check??[])],require_mfa:[...(value.controls.require_mfa??[])],denied:[...(value.controls.denied??[])]}
 },{immediate:true})
 async function save(reason:string) {
   if(!draft.value||!state.value)return
@@ -28,11 +28,12 @@ async function save(reason:string) {
     <summary class="cursor-pointer font-medium">注册与资金行为风控</summary>
     <SAlert v-if="query.isError.value" color="destructive" :description="errorText(query.error.value)" />
     <div v-if="state && draft" class="mt-3 space-y-3">
-      <p class="text-muted-foreground">每 10 分钟独立计数。注册按来源地址，其余按账号。超限或手工限制后拒绝办理。多因素校验依赖身份源签发的认证记录，请先确认已部署。模型请求在路由和单钥规则中控制。</p>
+      <p class="text-muted-foreground">每 10 分钟独立计数。注册按来源地址，其余按账号。超限或手工限制后拒绝办理。多因素校验依赖身份源签发的认证记录，请先确认已部署。人机核验为两分钟内有效的一次性算术题，仅作基础交互检查。模型请求在路由和单钥规则中控制。</p>
       <fieldset :disabled="!can('moderation:configure')" class="space-y-3">
         <div class="grid gap-4 sm:grid-cols-3">
           <div v-for="(label,k) in names" :key="k" class="grid gap-2">
             <label>{{ label }}次数上限<input v-model.number="draft[k]" type="number" required min="1" max="10000" class="block w-full rounded border bg-background p-2" /></label>
+            <label><input v-model="draft.human_check" type="checkbox" :value="k" /> {{ label }}须人机核验</label>
             <label><input v-model="draft.require_mfa" type="checkbox" :value="k" /> {{ label }}须多因素认证</label>
           </div>
         </div>

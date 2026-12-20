@@ -83,6 +83,15 @@ async def set_onboarding(
     return OnboardingOut(enabled=flag.enabled)
 
 
+@router.post("/human-check/{action}")
+async def human_check(
+    action: behavior.Action, actor: ActorDep, principal: PrincipalDep, session: SessionDep
+) -> behavior.Question:
+    if principal.realm != CUSTOMER_REALM:
+        raise HTTPException(403, "仅客户可申请核验")
+    return await behavior.issue(session, actor, action)
+
+
 # ---- 客户组织 ----
 
 

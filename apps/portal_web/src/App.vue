@@ -4,6 +4,8 @@ import { RouterLink, RouterView } from 'vue-router'
 import { Icon } from '@iconify/vue'
 
 import { logout, session } from './auth'
+import HumanCheck from './HumanCheck.vue'
+import { pendingCheck } from './verification'
 import SessionPanel from './views/SessionPanel.vue'
 import RecoveryGate from './views/RecoveryGate.vue'
 import { site } from './site'
@@ -13,6 +15,7 @@ const year = new Date().getFullYear()
 
 <template>
   <SConfigProvider locale="zh-CN">
+    <HumanCheck v-if="pendingCheck" />
     <div class="min-h-screen flex flex-col">
       <header class="app-header">
         <RouterLink to="/models" class="wordmark">

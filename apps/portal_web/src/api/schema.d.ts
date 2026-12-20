@@ -2691,6 +2691,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/human-check/{action}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Human Check */
+        post: operations["human_check_api_v1_human_check__action__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/insights": {
         parameters: {
             query?: never;
@@ -7046,6 +7063,11 @@ export interface components {
         Controls: {
             /** Denied */
             denied?: string[];
+            /**
+             * Human Check
+             * @default []
+             */
+            human_check: ("signup" | "invite" | "payment")[];
             /**
              * Invite
              * @default 20
@@ -12805,6 +12827,16 @@ export interface components {
             channels: components["schemas"]["Rating"][];
             /** More */
             more: boolean;
+        };
+        /** Question */
+        Question: {
+            /** Nonce */
+            nonce?: string | null;
+            /**
+             * Prompt
+             * @default
+             */
+            prompt: string;
         };
         /**
          * QuoteIn
@@ -21370,6 +21402,37 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    human_check_api_v1_human_check__action__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                action: "signup" | "invite" | "payment";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Question"];
+                };
             };
             /** @description Validation Error */
             422: {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { verification } from '../verification'
 import {computed,ref} from 'vue'
 import {useQuery} from '@tanstack/vue-query'
 import {api,unwrap,errorText,type Schemas} from '../api/client'
@@ -38,7 +39,7 @@ async function invite(){
   created.value=result.id
 }
 async function redeem(){
-  await unwrap(api.POST('/api/v1/partners/{org_id}/invites/{code}',{params:{path:{org_id:props.orgId!,code:code.value}}}))
+  await unwrap(api.POST('/api/v1/partners/{org_id}/invites/{code}',{headers:await verification('invite'),params:{path:{org_id:props.orgId!,code:code.value}}}))
   await refetch()
   emit('changed')
 }

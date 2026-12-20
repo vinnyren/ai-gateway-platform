@@ -4545,6 +4545,19 @@
             "title": "Denied",
             "type": "array"
           },
+          "human_check": {
+            "default": [],
+            "items": {
+              "enum": [
+                "signup",
+                "invite",
+                "payment"
+              ],
+              "type": "string"
+            },
+            "title": "Human Check",
+            "type": "array"
+          },
           "invite": {
             "default": 20,
             "maximum": 10000.0,
@@ -20101,6 +20114,29 @@
           "more"
         ],
         "title": "QualityPanel",
+        "type": "object"
+      },
+      "Question": {
+        "properties": {
+          "nonce": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nonce"
+          },
+          "prompt": {
+            "default": "",
+            "title": "Prompt",
+            "type": "string"
+          }
+        },
+        "title": "Question",
         "type": "object"
       },
       "QuoteIn": {
@@ -36574,6 +36610,50 @@
           }
         },
         "summary": "Review Retention"
+      }
+    },
+    "/api/v1/human-check/{action}": {
+      "post": {
+        "operationId": "human_check_api_v1_human_check__action__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "action",
+            "required": true,
+            "schema": {
+              "enum": [
+                "signup",
+                "invite",
+                "payment"
+              ],
+              "title": "Action",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Question"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Human Check"
       }
     },
     "/api/v1/insights": {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { verification } from './verification'
 import { computed, onMounted, onUnmounted, ref, watchEffect } from 'vue'
 import { useCommands } from './useCommands'
 import PageHelp from './PageHelp.vue'
@@ -75,9 +76,10 @@ async function copySubject() {
 const orgName = ref('')
 const displayName = ref('')
 const signup = useMutation({
-  mutationFn: () =>
+  mutationFn: async () =>
     unwrap(
       api.POST('/api/v1/customer-orgs', {
+        headers: await verification('signup'),
         body: { org_name: orgName.value.trim(), display_name: displayName.value.trim() }
       })
     ),

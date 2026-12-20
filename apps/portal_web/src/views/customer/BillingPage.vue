@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { verification } from '../../verification'
 import { computed, ref } from 'vue'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import QRCode from 'qrcode'
@@ -60,7 +61,7 @@ const checkout = useMutation({
     if (micros === null) throw new Error('请输入正确的金额（元，最多两位小数）')
     const ch = channel.value || channels.value[0]?.value
     if (!ch) throw new Error('暂未开通在线支付')
-    return unwrap(api.POST('/api/v1/customer-orgs/{org_id}/payment-orders', { params: path.value, body: { channel: ch as OnlineChannel, amount_micros: micros } }))
+    return unwrap(api.POST('/api/v1/customer-orgs/{org_id}/payment-orders', { headers: await verification('payment'), params: path.value, body: { channel: ch as OnlineChannel, amount_micros: micros } }))
   },
   onSuccess: async result => {
     refresh()
@@ -118,7 +119,7 @@ const transfer = useMutation({
       reader.readAsDataURL(file)
     })
     return unwrap(
-      api.POST('/api/v1/customer-orgs/{org_id}/bank-transfers', {
+      api.POST('/api/v1/customer-orgs/{org_id}/bank-transfers', { headers: await verification('payment'),
         params: path.value,
         body: {
           amount_micros: micros,
