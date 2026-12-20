@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import { topics } from './featureGuide'
 import { useStaff } from './staff/perms'
 import { pageGuides } from './pageGuides'
+const boundaries:Record<string,string>={兼容:'需联调',沙箱:'沙箱',外验:'需集群验收',隔离:'内部演练'}
 const props=defineProps<{path:string}>()
 const {can}=useStaff()
 const route=useRoute()
@@ -20,8 +21,8 @@ const guide=computed(()=>pageGuides[props.path.replace(/^\/admin\//,'')])
       <section><strong>如何操作</strong><p>{{guide[0]}}</p></section>
       <section><strong>影响与核对</strong><p>{{guide[1]}}</p></section>
       <dl v-if="sections.length">
-        <div v-for="[id,name,,,,description] in sections" :key="id" class="topic">
-          <dt>{{name}}<small>{{id}}</small></dt>
+        <div v-for="[id,name,,,scope,description] in sections" :key="id" class="topic">
+          <dt>{{name}}<small>{{id}}</small><small v-if="boundaries[scope]" class="scope">{{boundaries[scope]}}</small></dt>
           <dd>{{description}}</dd>
         </div>
       </dl>
@@ -42,5 +43,6 @@ dl{grid-column:1/-1;border-top:1px solid hsl(var(--border))}
 .topic:last-child{border-bottom:none;padding-bottom:0}
 dt{color:var(--ink);font-weight:550;overflow-wrap:anywhere}
 small{font-weight:400;margin-left:8px;color:hsl(var(--muted-foreground));white-space:nowrap}
+.scope{display:inline-block;padding:1px 5px;border-radius:4px;background:hsl(var(--muted));color:hsl(var(--foreground));font-size:11px}
 @media(max-width:760px){.topic,.help>div{grid-template-columns:auto;gap:10px}}
 </style>

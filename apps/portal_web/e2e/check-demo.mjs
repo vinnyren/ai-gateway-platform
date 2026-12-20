@@ -50,6 +50,25 @@ try {
       console.error(user,slug,e.message.split('\n')[0])
     }
   }
+  if (process.argv.includes('--links')) {
+    const entries=await index.locator('tbody tr').evaluateAll(lines=>lines.map(line=>({
+      url:line.querySelector('a').href,user:line.dataset.user,id:line.cells[0].textContent
+    })))
+    let count=0
+    for (const entry of entries) {
+      const p=pages.get(entry.user)
+      const target=new URL(entry.url)
+      if (!p || target.origin!==baseURL || target.searchParams.get('topic')!==entry.id) throw Error('无效入口 '+entry.id)
+      await p.goto(target.href)
+      const body=rows.find(r=>r[0]===entry.id)[5]
+      try {
+        await p.locator('details.help[open] section').filter({hasText:entry.id}).getByText(body,{exact:true}).waitFor()
+        count++
+      } catch(e) { console.error(entry.id,e.message.split('\n')[0]) }
+    }
+    console.log('说明直达',count,'/',rows.length)
+    if(count!==rows.length) process.exitCode=1
+  }
   console.log('已展示',seen.size,'/',rows.length)
   if(seen.size!==rows.length) process.exitCode=1
 } finally {

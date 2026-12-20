@@ -233,6 +233,7 @@ test('经营总览按账期查看渠道损益，审核角色不能修改费用',
   const report=auditor.getByRole('region',{name:'经营与渠道损益'})
   await expect(report).toContainText('实际覆盖时长')
   await report.getByLabel('经营账期').selectOption({label:'上月'})
+  await button(report,'刷新经营数据').click()
   await expect(report).toContainText('渠道经营明细 · 上月')
   await expect(button(report,'登记运营成本')).toHaveCount(0)
   await report.getByText(/渠道损益 · /).click()

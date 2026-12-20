@@ -49,6 +49,8 @@ test('网关目录和受控发布，护栏试检，工具、代理和透传', as
       await page.keyboard.press('Tab')
       await publish()
       await click('版本记录')
+      await click('关闭版本记录')
+      await click('版本记录')
       await expect(page.getByRole('region',{name:'资源版本记录'})).toContainText('历史配置')
       await click('载入此版')
       await expect(page.getByLabel('匹配关键词')).toHaveValue('forbidden')

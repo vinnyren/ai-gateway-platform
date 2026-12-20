@@ -27,6 +27,7 @@ test('运营发布价目，财务审批后试算、上架模型、编辑与隐�
   await expect(book).toContainText('e2e-chat')
   await close(book)
   await expect(button(page, '试算')).toBeDisabled()
+  await button(page,'刷新发布状态').click()
   await choose(page, '模型', 'e2e-chat')
   await choose(page, '价格等级', 'staff_test')
   await numberField(page, '输入 token', 1200)

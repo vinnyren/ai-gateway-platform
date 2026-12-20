@@ -49,6 +49,10 @@ test('Lens 追踪导入、时间线、调查证据、发布回滚与评测门禁
   await expand.click()
   await click('下一步')
   await expect(page.getByText(/第 2 \/ 2 步/)).toBeVisible()
+  await click('上一步')
+  await expect(page.getByText(/第 1 \/ 2 步/)).toBeVisible()
+  await click('自动回放')
+  await expect(page.getByText(/第 2 \/ 2 步/)).toBeVisible()
   const purpose='取证-'+tag
   await submit(await open(page,'申请导出证据'),purpose)
   await expect(button(page,'加密导出')).toHaveCount(0)
@@ -169,6 +173,7 @@ test('Lens 追踪导入、时间线、调查证据、发布回滚与评测门禁
   await page.goto('/admin/intelligence')
   await page.getByLabel('筛选模型 ID').fill('beta')
   await page.getByText('质量抽检与渠道评分',{exact:true}).click()
+  await button(page,'刷新抽检').click()
   const sample=page.locator('article').filter({hasText:tag+' / 样例'})
   const label=await open(sample,'标注质量')
   await label.getByLabel('实际渠道').selectOption({label:channel})

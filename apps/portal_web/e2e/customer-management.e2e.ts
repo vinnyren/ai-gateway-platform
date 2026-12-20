@@ -89,6 +89,8 @@ test('门户组织、成员、团队、财务预算和版本审计', async ({ pa
   const download = finance.waitForEvent('download')
   await button(finance, '导出 CSV').click()
   expect((await download).suggestedFilename()).toMatch(/客户用量.*csv/)
+  await button(finance,'清空费用筛选').click()
+  await expect(finance.getByLabel('筛选标签')).toHaveValue('')
   await button(finance, '操作记录').click()
   await expect(row(finance, '测试期中重置')).toContainText('期中重置')
   await submit(await open(row(page, '负责人助理'), '停用成员'), '停用助理')

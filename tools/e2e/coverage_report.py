@@ -10,6 +10,19 @@ from zipfile import ZipFile
 
 SRC = Path(__file__).resolve().parents[2] / "apps/portal_web/src"
 SPECIAL = {
+    "/api/v1/customer-management/{org_id}/teams/{team_id}/observations.csv": (
+        "views/ops/CustomerManagementPage.vue"
+    ),
+    "/api/v1/customer-orgs/{org_id}/billing-digest": "views/customer/BillingDigest.vue",
+    "/api/v1/customer-orgs/{org_id}/billing-digest/exports/{job_id}": (
+        "views/customer/BillingDigest.vue"
+    ),
+    "/api/v1/customer-orgs/{org_id}/point-wallet/refill": "views/customer/PointRefill.vue",
+    "/api/v1/daily-closing.csv": "views/ops/DailyClosing.vue",
+    "/api/v1/gateway/management/openapi": "views/ops/ManagementApi.vue",
+    "/api/v1/gateway/management/schema": "views/ops/ManagementApi.vue",
+    "/api/v1/governance/retention/evidence.csv": "views/control/RetentionMatrix.vue",
+    "/api/v1/status/feed.xml": "views/ServiceStatus.vue",
     "/api/v1/lens/v1/traces": "views/ops/LensPage.vue",
     "/api/v1/lens/internal-view/skills/{fingerprint}": "views/ops/LensInsightsPage.vue",
     "/api/v1/governance/retention/evidence.json": "views/control/GovernancePage.vue",

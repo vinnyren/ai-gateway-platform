@@ -9,11 +9,11 @@ th{background:#e7eff2;position:sticky;top:0}td:nth-child(5){width:41%}td:nth-chi
 a,output{color:#006c68}output{font-size:18px;font-weight:600}nav{display:flex;gap:10px;flex-wrap:wrap;margin:16px 0}
 input,select{border:1px solid #c4d3db;padding:10px;border-radius:7px;font:inherit;background:white}input{flex:auto}tr:hover{background:#f0fbf9}
 </style><main><header><h1>枢衡 v1.9 逐项核对</h1><output></output></header>
-<p>_DOC_</p><nav><input type="search" aria-label="关键词" placeholder="编号、功能、入口或待补内容">
+<p>_DOC_</p><nav><input type="search" aria-label="关键词" placeholder="编号、功能、入口或使用范围">
 <select id="priority" aria-label="优先级"><option value="">全部优先级</option><option>P0</option><option>P1</option><option>P2</option></select>
 <select id="role" aria-label="演示账号"><option value="">全部账号</option><option>admin</option><option>compliance</option><option>lead1</option><option>demo</option></select>
 <select id="state" aria-label="状态"><option value="">全部边界</option>_OPTIONS_</select></nav>
-<section><table><thead><tr><th>编号</th><th>功能</th><th>优先级</th><th>边界</th><th>操作和待补内容</th><th>本机入口</th><th>同域场景</th></tr></thead>
+<section><table><thead><tr><th>编号</th><th>功能</th><th>优先级</th><th>边界</th><th>操作及验证范围</th><th>本机入口</th><th>同域场景</th></tr></thead>
 <tbody>_ROWS_</tbody></table></section><p>_KEYS_</p></main>
 <script>
 const $=q=>document.querySelector(q),rows=Array.from(document.querySelectorAll('tbody tr'))

@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "docs/verification"
 WEB = ROOT / "apps/portal_web"
 BROWSER = {
-    "GW": "zz-gateway",
+    "GW": "protocol",
     "CH": "model-releases",
     "RT": "routing",
     "IAM": "identity",
@@ -25,14 +25,71 @@ BROWSER = {
     "FIN": "governance",
     "VER": "probes",
     "OPE": "commerce",
-    "SUB": "platform",
-    "PRX": "platform",
+    "SUB": "offline-lab",
+    "PRX": "offline-lab",
     "GW-13": "batch",
+    "GW-06": "routing",
+    "GW-11": "routing",
+    "GW-08": "channel-models",
+    "GW-14": "zz-gateway",
+    "GW-16": "zz-gateway",
+    "IAM-01": "customer-management",
+    "IAM-06": "staff-control",
+    "IAM-07": "staff-control",
+    "CH-02": "alert-dispatch",
+    "CH-04": "supply-control",
+    "CH-05": "staff-products",
+    "CH-07": "supply-control",
+    "CH-09": "supply-control",
+    "CH-10": "supply-control",
+    "CH-13": "supply-control",
+    "KEY-03": "alert-dispatch",
+    "KEY-07": "customer-management",
+    "BIL-06": "point-gateway",
+    "BIL-07": "commerce",
+    "BIL-15": "point-gateway",
+    "BIL-16": "customer-management",
+    "WAL-02": "sandbox-payments",
+    "WAL-03": "alert-dispatch",
+    "WAL-04": "point-gateway",
+    "WAL-06": "sandbox-payments",
+    "SEC-02": "routing",
+    "SEC-05": "staff-organizations",
+    "SEC-07": "staff-organizations",
+    "SEC-08": "governance",
+    "SEC-09": "staff-organizations",
+    "SEC-10": "staff-organizations",
+    "OBS-04": "lens",
+    "OBS-05": "governance",
+    "OBS-06": "lens",
+    "OBS-07": "lens",
+    "OBS-08": "zzz-customer-directory",
+    "OBS-10": "customer-management",
+    "OPS-02": "alert-dispatch",
+    "OPS-03": "alert-dispatch",
+    "OPS-04": "platform",
+    "OPS-05": "platform",
+    "OPS-06": "model-releases",
+    "OPS-07": "platform",
+    "POR-05": "staff-control",
+    "POR-06": "alert-dispatch",
+    "POR-09": "zz-gateway",
+    "FIN-02": "routing",
+    "FIN-03": "staff-control",
+    "FIN-06": "staff-control",
+    "FIN-07": "staff-control",
+    "VER-01": "supply-control",
+    "VER-02": "supply-control",
+    "VER-03": "supply-control",
+    "VER-05": "supply-control",
+    "OPE-01": "customer-management",
+    "OPE-03": "supply-control",
+    "OPE-06": "supply-control",
     "IAM-05": "detail-controls",
     "CH-01": "staff-products",
     "CH-03": "zzzz-product",
     "CH-08": "zzzz-product",
-    "CH-11": "staff-products",
+    "CH-11": "supply-control",
     "CH-12": "zzzz-product",
     "BIL-04": "commerce",
     "BIL-05": "governance",
@@ -51,7 +108,7 @@ BROWSER = {
     "OBS-11": "lens",
     "OBS-12": "intelligence",
     "SEC-04": "staff-organizations",
-    "FIN-01": "budget-checks",
+    "FIN-01": "routing",
 }
 DOC = (
     "链接旁列出可查看说明的演示账号。demo 从客户入口登录，其余从员工入口登录。"
@@ -59,9 +116,9 @@ DOC = (
     "原清单保留流程、验收用例和代码锚点。"
 )
 KEYS = {
-    "本地": "已有本地业务路径，按说明范围核验",
+    "本地": "已落地的本地业务路径，限说明所列范围",
     "部分": "有入口或部分逻辑，仍缺具体行为",
-    "兼容": "已有接入路径，需要供应商或身份源联试",
+    "兼容": "已有接入路径，需要目标系统或实际提供商联试",
     "沙箱": "模拟资金或模拟外部依赖",
     "外验": "依赖真实集群、故障域或恢复演练",
     "隔离": "仅内部实验边界，未开放生产能力",
@@ -108,7 +165,7 @@ def main() -> None:
         + ["- " + k + "　" + v for k, v in KEYS.items()]
         + [
             "",
-            "| 编号 | 功能 | 优先级 | 边界 | 本机入口 | 操作和待补内容 | 同域场景 |",
+            "| 编号 | 功能 | 优先级 | 边界 | 本机入口 | 操作及验证范围 | 同域场景 |",
             "| --- | --- | --- | --- | --- | --- | --- |",
         ]
     )
@@ -120,7 +177,7 @@ def main() -> None:
         assert file.is_file()
         assert re.search(r"""page\(\s*["']""" + re.escape(page) + r"""["']""", routes), key
         entry = "/admin/" + page
-        url = "http://localhost:8890" + entry
+        url = "http://localhost:8890" + entry + "?topic=" + key
         user = (
             "demo"
             if page.startswith("my/")
