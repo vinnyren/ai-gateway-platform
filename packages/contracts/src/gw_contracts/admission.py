@@ -31,9 +31,12 @@ class EndpointVersion(BaseModel):
     v2: Literal["off", "pilot", "all"] = "off"
     tenants: list[UUID] = Field(default_factory=list, max_length=256)
     sunset: date | None = None
+    retire: bool = False
 
     @model_validator(mode="after")
     def audience(self) -> Self:
+        if self.retire and (not self.sunset or self.v2 != "all"):
+            raise ValueError("定时停用 v1 须指定日期并向全部租户开放 v2")
         if self.v2 == "pilot" and not self.tenants:
             raise ValueError("选择试用范围后，须登记租户或部门")
         if len(self.tenants) != len(set(self.tenants)):
@@ -50,6 +53,13 @@ class AdmissionLimits(BaseModel):
     idempotency_seconds: int = Field(default=3600, ge=60, le=86400, strict=True)
     scopes: list[ScopeLimit] = Field(default_factory=list, max_length=4)
     projects: list[ProjectLimit] = Field(default_factory=list, max_length=256)
+    max_attempts: int = Field(default=8, ge=1, le=32, strict=True)
+    first_token_ms: int = Field(default=0, ge=0, le=600000, strict=True)
+    connect_ms: int = Field(default=0, ge=0, le=600000, strict=True)
+    breaker_samples: int = Field(default=20, ge=2, le=100, strict=True)
+    breaker_percent: int = Field(default=0, ge=0, le=100, strict=True)
+    fallback_text: str = Field(default="", max_length=300)
+    default_output: int = Field(default=0, ge=0, le=1000000, strict=True)
     wait_ms: int = Field(default=0, ge=0, le=30_000, strict=True)
 
     @model_validator(mode="after")

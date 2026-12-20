@@ -514,3 +514,69 @@ async def test_channel_health_cooldown_and_fallback_candidates(
     litellm.routing_runtime.update(cooldowns=[])
     ref = {"simulation_id": report["simulation_id"]}
     assert (await client.post(PATH + "/submit", headers=actor, json=ref)).status_code == 409
+
+
+async def test_offline_protocol_preflight_and_scoped_metrics(
+    client: httpx.AsyncClient, idp: FakeIdP, litellm: FakeLiteLLM
+) -> None:
+    admin = idp.headers("admin", ["platform_admin"])
+    reader = idp.headers("reader", ["auditor"])
+    path = PATH + "/preflight"
+    sample = {
+        "prompt": "private-synthetic",
+        "temperature": 0.5,
+        "system": "use Chinese",
+        "stop": "END",
+        "output": 32,
+        "protocol": "anthropic",
+        "stream": True,
+        "mode": "tool",
+    }
+    rejected = await client.post(path, headers=idp.customer_headers("a"), json=sample)
+    assert rejected.status_code == 403
+    response = await client.post(path, headers=reader, json=sample)
+    assert response.status_code == 200 and "private-synthetic" not in response.text
+    assert {"system", "stop_sequences", "tools", "tool_choice"} <= set(response.json()["fields"])
+    invalid = await client.post(path, headers=reader, json=sample | {"temperature": 1.5})
+    assert invalid.status_code == 400 and "temperature" in invalid.text
+    valid = await client.post(
+        path,
+        headers=reader,
+        json=sample | {"temperature": 1.5, "protocol": "openai", "mode": "schema"},
+    )
+    assert {"response_format", "stop"} <= set(valid.json()["fields"])
+    start = (await client.get(PATH, headers=reader)).json()
+    policy = start["policy"]
+    body = {"previous": 0, "observed": start["observed"], "note": "演练熔断", "policy": policy}
+    policy["admission"].update(
+        default_output=512, breaker_percent=55, max_attempts=5, first_token_ms=2000, connect_ms=3000
+    )
+    invalid = await client.post(PATH + "/simulate", headers=admin, json=body)
+    assert invalid.status_code == 422 and "首包时限" in invalid.text
+    policy["admission"]["connect_ms"] = 1000
+    litellm.routing_runtime.update(
+        circuits={"hidden-experiment": {"owner": "secret"}},
+        waiting=4,
+        traffic=[
+            {
+                "path": "/v1/messages",
+                "requests": 2,
+                "streamed": 1,
+                "interrupted": 1,
+                "failed": 1,
+                "retries": 0,
+                "fallbacks": 0,
+                "first_samples": 1,
+                "overhead_p99_ms": 12,
+                "mean_ms": 24,
+                "latest_error": "stream_interrupted",
+            }
+        ],
+    )
+    response = await _publish(client, idp, admin, body)
+    assert response.status_code == 200 and response.json()["state"] == "matched"
+    assert response.json()["traffic"][0]["overhead_p99_ms"] == 12
+    assert response.json()["waiting"] == 4
+    assert "hidden-experiment" not in response.text
+    check = await client.post(path, headers=reader, json=sample | {"output": 0})
+    assert check.json()["output"] == 512

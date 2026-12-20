@@ -1,6 +1,8 @@
 """只包装推理入口。请求号从 ASGI 传到代理子任务，成功响应和 SSE 不做缓冲。"""
 
 import asyncio
+import re
+import time as clock
 import uuid
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -13,6 +15,7 @@ from starlette.datastructures import Headers, MutableHeaders
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from gateway_ext import traffic
 from gateway_ext.billing import _reject
 from gateway_ext.replay import Replay
 from gateway_ext.usage import token_principal
@@ -36,6 +39,7 @@ _HINTS = {
     403: ("permission_denied", "请检查模型授权和访问策略"),
     404: ("not_found_error", "请检查模型别名和接口地址"),
     409: ("conflict", "检查幂等键和原请求号。新请求请使用新键"),
+    410: ("version_retired", "此版本已退役，请将地址中的 /v1/ 改为 /v2/"),
     413: ("request_too_large", "请缩短请求正文"),
     422: ("invalid_request_error", "请检查请求字段的类型和取值"),
     429: ("rate_limit_exceeded", "请降低并发，按 Retry-After 等待后重试"),
@@ -50,6 +54,16 @@ class RequestContext:
     local_status: int | None = None
     upstream_status: int | None = None
     fallback: bool = False
+    attempts: int = 0
+    retryable: bool = False
+    fallback_text: str = ""
+    alias: str = ""
+    stream: bool = False
+    interrupted: bool = False
+    upstream_started: float | None = None
+    first_upstream: float | None = None
+    upstream_error: dict[str, str] = field(default_factory=dict)
+    rate_headers: dict[str, str] = field(default_factory=dict)
     retry_after: int = 1
     path: str = ""
     replay: Replay | None = None
@@ -57,6 +71,59 @@ class RequestContext:
     sunset: str = ""
     deadline: asyncio.Timeout | None = None
     started: float = field(default_factory=lambda: asyncio.get_running_loop().time())
+
+    def capture_error(self, exc: Exception) -> None:
+        # 从 SDK 提取结构化错误分类；消息及请求参数可能带输入或凭据。
+        self.upstream_error.clear()
+        self.rate_headers.clear()
+        body = getattr(exc, "body", None)
+        if isinstance(body, dict):
+            body = body.get("error", body)
+        if isinstance(body, dict):
+            for key in ("code", "type"):
+                value = body.get(key)
+                if isinstance(value, str) and re.fullmatch("[a-z][a-z0-9_]{0,63}", value):
+                    self.upstream_error[key] = value
+        headers = getattr(getattr(exc, "response", None), "headers", {}) or {}
+        for key, value in headers.items():
+            if (key.lower().startswith("x-ratelimit-") or key.lower() == "retry-after") and (
+                re.fullmatch("[a-zA-Z0-9 .,:+-]{1,100}", str(value))
+            ):
+                self.rate_headers[key.lower()] = str(value)
+
+    def static_reply(self) -> JSONResponse:
+        self.fallback = True
+        usage = {"input_tokens": 0, "output_tokens": 0}
+        model = self.alias
+        if self.path.endswith("/messages"):
+            return JSONResponse(
+                {
+                    "id": "msg_" + self.request_id,
+                    "type": "message",
+                    "role": "assistant",
+                    "model": model,
+                    "content": [{"type": "text", "text": self.fallback_text}],
+                    "stop_reason": "end_turn",
+                    "stop_sequence": None,
+                    "usage": usage,
+                }
+            )
+        return JSONResponse(
+            {
+                "id": "chatcmpl-" + self.request_id,
+                "object": "chat.completion",
+                "created": int(clock.time()),
+                "model": model,
+                "choices": [
+                    {
+                        "index": 0,
+                        "finish_reason": "stop",
+                        "message": {"role": "assistant", "content": self.fallback_text},
+                    }
+                ],
+                "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+            }
+        )
 
     async def check(self, auth: Any, limits: AdmissionLimits) -> None:
         endpoint = self.path.removeprefix("/v1").removeprefix("/v2").strip("/")
@@ -77,6 +144,8 @@ class RequestContext:
             self.sunset = format_datetime(
                 datetime.combine(version.sunset, time(), tzinfo=UTC), usegmt=True
             )
+            if version.retire and datetime.now(UTC).date() >= version.sunset:
+                raise _reject(410, "version_retired", "接口 v1 已停用，请迁移至 v2")
         if self.replay:
             await self.replay.claim(auth, self.request_id, self.digest, limits.idempotency_seconds)
 
@@ -102,6 +171,7 @@ def _error(status: int, ctx: RequestContext, anthropic: bool) -> JSONResponse:
         "request_id": ctx.request_id,
         # 不透传供应商原文，其中可能包含输入、凭据、内部模型或地址。
         "upstream_status": ctx.upstream_status,
+        "upstream_error": ctx.upstream_error or None,
     }
     if ctx.replay and ctx.replay.original:
         error.update(original_request_id=ctx.replay.original, original_status=ctx.replay.status)
@@ -138,6 +208,8 @@ class InferenceContract:
 
         async def read() -> Message:
             chunk = await receive()
+            if chunk["type"] == "http.disconnect":
+                ctx.interrupted = True
             if ctx.replay and chunk["type"] == "http.request":
                 digest.update(chunk.get("body", b""))
                 ctx.digest = digest.hexdigest()
@@ -147,9 +219,11 @@ class InferenceContract:
         token = current.set(ctx)
         started = False
         replaced = False
+        overhead = None
+        code = ""
 
         async def respond(event: Message) -> None:
-            nonlocal started, replaced, final_status
+            nonlocal started, replaced, final_status, overhead, code
             if replaced:
                 return
             if event["type"] == "http.response.start":
@@ -159,30 +233,70 @@ class InferenceContract:
                 headers["x-shuheng-api-version"] = "v2" if v2 else "v1"
                 if ctx.sunset:
                     headers["sunset"] = ctx.sunset
+                    headers["link"] = (
+                        f'</v2/{path.removeprefix("/v1").strip("/")}>; rel="successor-version"'
+                    )
                 status = event["status"]
+                ctx.stream |= "text/event-stream" in headers.get("content-type", "")
+                headers["x-shuheng-attempts"] = str(ctx.attempts)
                 # Router 可能把本地预算拒绝包装为通用的「无可用部署」。
                 if status >= 400 and ctx.local_status is not None:
                     status = ctx.local_status
                 final_status = str(status)
                 if status >= 400:
                     replaced = True
-                    response = _error(status, ctx, path.endswith("/messages"))
+                    static = bool(
+                        ctx.fallback_text
+                        and ctx.retryable
+                        and not ctx.local_error
+                        and (status >= 500 or status in (408, 429))
+                        and not ctx.stream
+                        and path.endswith(("/chat/completions", "/messages"))
+                    )
+                    if static:
+                        response = ctx.static_reply()
+                        final_status = "200"
+                        response.headers["x-shuheng-fallback"] = "static"
+                    else:
+                        response = _error(status, ctx, path.endswith("/messages"))
+                        code = (
+                            ctx.local_error[0]
+                            if ctx.local_error
+                            else _HINTS.get(status, ("api_error", ""))[0]
+                        )
+                    for key, value in ctx.rate_headers.items():
+                        response.headers[key] = value
                     for key, value in headers.items():
                         if key.startswith(("x-ratelimit-", "access-control-")) or key in (
                             "x-request-id",
                             "sunset",
+                            "link",
+                            "x-shuheng-attempts",
                             "x-shuheng-api-version",
                             "retry-after",
                             "www-authenticate",
                             "vary",
                         ):
                             response.headers[key] = value
+                    if status == 429:
+                        response.headers.setdefault("x-ratelimit-remaining-requests", "0")
                     if status == 429 and not response.headers.get("retry-after"):
                         response.headers["retry-after"] = str(ctx.retry_after)
                     await response(scope, receive, send)
                     return
                 if ctx.fallback:
                     headers["x-shuheng-fallback"] = "true"
+            if (
+                event["type"] == "http.response.body"
+                and event.get("body")
+                and overhead is None
+                and ctx.first_upstream is not None
+                and ctx.upstream_started is not None
+            ):
+                now = asyncio.get_running_loop().time()
+                overhead = (
+                    max(0, now - ctx.first_upstream + ctx.upstream_started - ctx.started) * 1000
+                )
             await send(event)
 
         try:
@@ -191,6 +305,7 @@ class InferenceContract:
                 await self.app(scope, read, respond)
         except TimeoutError:
             if started:
+                final_status = "interrupted"
                 # 已发 SSE 响应头，不能追加 JSON 或伪造成功结束。
                 raise
             await respond({"type": "http.response.start", "status": 504, "headers": []})
@@ -198,6 +313,20 @@ class InferenceContract:
             final_status = "interrupted"
             raise
         finally:
+            if ctx.interrupted and ctx.stream:
+                final_status = "interrupted"
+            traffic.samples.append(
+                traffic.Sample(
+                    path,
+                    final_status,
+                    ctx.stream,
+                    ctx.attempts,
+                    ctx.fallback,
+                    (asyncio.get_running_loop().time() - ctx.started) * 1000,
+                    overhead,
+                    "stream_interrupted" if final_status == "interrupted" else code,
+                )
+            )
             current.reset(token)
             if ctx.replay:
                 await ctx.replay.finish(ctx.request_id, final_status)

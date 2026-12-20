@@ -14,7 +14,7 @@ from litellm.router_api import ChangeSet
 from litellm.router_utils.pre_call_checks.deployment_affinity_check import DeploymentAffinityCheck
 from litellm.types.utils import BudgetConfig, PriorityReservationSettings
 
-from gateway_ext import admission, routing_capacity
+from gateway_ext import admission, circuit, routing_capacity, traffic
 from gateway_ext.billing import _reject
 from gateway_ext.metrics import BILLING_CIRCUIT_OPEN
 from gateway_ext.usage import token_principal
@@ -230,7 +230,16 @@ async def runtime(router: Any, proxy: Any = None) -> dict[str, Any]:
     ids = router.registry().names(kind="ids")
     cooldowns = await router.health().cooldowns.async_get_active_cooldowns(ids, None)
     consent = sorted(_semantic_opt_ins())
+    circuits = None
+    if proxy and admission.config(proxy).breaker_percent:
+        try:
+            circuits = await circuit.status(list(ids))
+        except Exception:
+            logging.getLogger(__name__).warning("channel circuit state unavailable")
     return {
+        "circuits": circuits,
+        "traffic": traffic.summary(),
+        "waiting": int(next(iter(admission.QUEUE.collect())).samples[0].value),
         "semantic_opt_ins": len(consent),
         "semantic_consent_revision": fingerprint(consent),
         "billing_circuit_open": bool(next(iter(BILLING_CIRCUIT_OPEN.collect())).samples[0].value),

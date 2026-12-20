@@ -62,6 +62,14 @@ def normalize_usage(usage: dict[str, Any]) -> UsageTokens:
 
     prompt_tokens 含缓存读写，completion_tokens 含推理 token（见 gw_domain.pricing.Usage）。
     """
+    # Anthropic Messages 原生回报的 input_tokens 不包含缓存读写，不能再减一次。
+    if "prompt_tokens" not in usage and "input_tokens" in usage:
+        return UsageTokens(
+            input_tokens=_positive_int(usage.get("input_tokens")),
+            cache_read_tokens=_positive_int(usage.get("cache_read_input_tokens")),
+            cache_write_tokens=_positive_int(usage.get("cache_creation_input_tokens")),
+            output_tokens=_positive_int(usage.get("output_tokens")),
+        )
     prompt_details = usage.get("prompt_tokens_details") or {}
     completion_details = usage.get("completion_tokens_details") or {}
     cache_read = _positive_int(prompt_details.get("cached_tokens")) or _positive_int(

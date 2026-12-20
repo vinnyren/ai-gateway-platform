@@ -4,6 +4,7 @@ import { useRoute, RouterLink } from 'vue-router'
 import { useQuery } from '@tanstack/vue-query'
 import { api, unwrap, errorText, type Schemas } from '../../api/client'
 import { useStaff } from '../../staff/perms'
+import ProtocolPanel from './ProtocolPanel.vue'
 import ActionDialog from '../../staff/ActionDialog.vue'
 
 type Spec = Schemas['ResourceSpec']
@@ -44,6 +45,7 @@ const activeTag = ref('')
 const verb = ref('')
 const page = ref(0)
 const expanded = ref(false)
+const protocols = ref(false)
 const pending = ref(false)
 const notice = ref('')
 const error = ref('')
@@ -226,6 +228,7 @@ async function verify() {
         <RouterLink to="/admin/key-policies">密钥与限流 →</RouterLink
         ><RouterLink to="/admin/integrations">集成回读 →</RouterLink>
       </div>
+      <SButton variant="outline" :aria-expanded="protocols" @click="protocols = !protocols">{{ protocols ? '收起预检与监控' : '协议预检与转发监控' }}</SButton>
       <SButton variant="ghost" @click="expanded = !expanded"
         >{{ expanded ? '收起接口' : '接口目录' }} · {{ ops.length }}</SButton
       >
@@ -235,6 +238,7 @@ async function verify() {
       color="destructive"
       :description="errorText(report.error.value || inventory.error.value)"
     />
+    <ProtocolPanel v-if="protocols" />
     <SCard
       v-if="expanded"
       title="代理接口目录"

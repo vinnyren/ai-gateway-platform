@@ -128,6 +128,10 @@ class RoutingPolicy(Rule):
         }
 
     def check(self, deployments: list[RouteDeployment], *, production: bool = False) -> None:
+        if max(self.admission.first_token_ms, self.admission.connect_ms) > self.timeout * 1000:
+            raise ValueError("连接或首包时限不能超过请求总超时")
+        if 0 < self.admission.first_token_ms < self.admission.connect_ms:
+            raise ValueError("首包时限包含连接时间，不能小于连接时限")
         if self.strategy == "cost-based-routing":
             ratings = {r.channel: r.quality for r in self.cost_plan.channels}
             if len(ratings) != len(self.cost_plan.channels):

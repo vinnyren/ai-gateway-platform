@@ -172,6 +172,20 @@
       "AdmissionLimits": {
         "additionalProperties": false,
         "properties": {
+          "breaker_percent": {
+            "default": 0,
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Breaker Percent",
+            "type": "integer"
+          },
+          "breaker_samples": {
+            "default": 20,
+            "maximum": 100.0,
+            "minimum": 2.0,
+            "title": "Breaker Samples",
+            "type": "integer"
+          },
           "ceilings": {
             "items": {
               "$ref": "#/components/schemas/Ceiling"
@@ -179,6 +193,20 @@
             "maxItems": 1024,
             "title": "Ceilings",
             "type": "array"
+          },
+          "connect_ms": {
+            "default": 0,
+            "maximum": 600000.0,
+            "minimum": 0.0,
+            "title": "Connect Ms",
+            "type": "integer"
+          },
+          "default_output": {
+            "default": 0,
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Default Output",
+            "type": "integer"
           },
           "endpoints": {
             "items": {
@@ -188,11 +216,31 @@
             "title": "Endpoints",
             "type": "array"
           },
+          "fallback_text": {
+            "default": "",
+            "maxLength": 300,
+            "title": "Fallback Text",
+            "type": "string"
+          },
+          "first_token_ms": {
+            "default": 0,
+            "maximum": 600000.0,
+            "minimum": 0.0,
+            "title": "First Token Ms",
+            "type": "integer"
+          },
           "idempotency_seconds": {
             "default": 3600,
             "maximum": 86400.0,
             "minimum": 60.0,
             "title": "Idempotency Seconds",
+            "type": "integer"
+          },
+          "max_attempts": {
+            "default": 8,
+            "maximum": 32.0,
+            "minimum": 1.0,
+            "title": "Max Attempts",
             "type": "integer"
           },
           "networks": {
@@ -3248,6 +3296,82 @@
           "pay_url"
         ],
         "title": "CheckoutOut",
+        "type": "object"
+      },
+      "CircuitStatus": {
+        "properties": {
+          "failures": {
+            "minimum": 0.0,
+            "title": "Failures",
+            "type": "integer"
+          },
+          "opened": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opened"
+          },
+          "probed": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Probed"
+          },
+          "recovered": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recovered"
+          },
+          "samples": {
+            "minimum": 0.0,
+            "title": "Samples",
+            "type": "integer"
+          },
+          "seconds": {
+            "minimum": 0.0,
+            "title": "Seconds",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "open",
+              "half_open",
+              "probing",
+              "closed"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "samples",
+          "failures",
+          "seconds",
+          "opened",
+          "probed",
+          "recovered"
+        ],
+        "title": "CircuitStatus",
         "type": "object"
       },
       "ClosingRow": {
@@ -6505,6 +6629,11 @@
             "title": "Endpoint",
             "type": "string"
           },
+          "retire": {
+            "default": false,
+            "title": "Retire",
+            "type": "boolean"
+          },
           "sunset": {
             "anyOf": [
               {
@@ -7673,6 +7802,139 @@
           "total"
         ],
         "title": "IncreaseQueue",
+        "type": "object"
+      },
+      "InferencePreview": {
+        "properties": {
+          "candidates": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
+          "context": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Context"
+          },
+          "estimate": {
+            "title": "Estimate",
+            "type": "integer"
+          },
+          "fields": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
+          "output": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "streaming": {
+            "title": "Streaming",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path",
+          "fields",
+          "candidates",
+          "estimate",
+          "context",
+          "output",
+          "streaming"
+        ],
+        "title": "InferencePreview",
+        "type": "object"
+      },
+      "InferenceSample": {
+        "properties": {
+          "mode": {
+            "enum": [
+              "text",
+              "tool",
+              "schema"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "model": {
+            "default": "",
+            "maxLength": 128,
+            "title": "Model",
+            "type": "string"
+          },
+          "output": {
+            "maximum": 1000000.0,
+            "minimum": 0.0,
+            "title": "Output",
+            "type": "integer"
+          },
+          "prompt": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Prompt",
+            "type": "string"
+          },
+          "protocol": {
+            "enum": [
+              "openai",
+              "anthropic"
+            ],
+            "title": "Protocol",
+            "type": "string"
+          },
+          "stop": {
+            "default": "",
+            "maxLength": 80,
+            "title": "Stop",
+            "type": "string"
+          },
+          "stream": {
+            "title": "Stream",
+            "type": "boolean"
+          },
+          "system": {
+            "default": "",
+            "maxLength": 500,
+            "title": "System",
+            "type": "string"
+          },
+          "temperature": {
+            "title": "Temperature",
+            "type": "number"
+          }
+        },
+        "required": [
+          "protocol",
+          "prompt",
+          "temperature",
+          "output",
+          "stream",
+          "mode"
+        ],
+        "title": "InferenceSample",
         "type": "object"
       },
       "InsightCall": {
@@ -18452,6 +18714,20 @@
             "title": "Checked At",
             "type": "string"
           },
+          "circuits": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/CircuitStatus"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Circuits"
+          },
           "deployments": {
             "items": {
               "$ref": "#/components/schemas/RouteDeployment"
@@ -18581,9 +18857,37 @@
             ],
             "title": "State",
             "type": "string"
+          },
+          "traffic": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TrafficSummary"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Traffic"
+          },
+          "waiting": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Waiting"
           }
         },
         "required": [
+          "waiting",
+          "circuits",
+          "traffic",
           "revision",
           "observed",
           "policy",
@@ -21468,6 +21772,79 @@
           "duration_samples"
         ],
         "title": "Traffic",
+        "type": "object"
+      },
+      "TrafficSummary": {
+        "properties": {
+          "failed": {
+            "title": "Failed",
+            "type": "integer"
+          },
+          "fallbacks": {
+            "title": "Fallbacks",
+            "type": "integer"
+          },
+          "first_samples": {
+            "title": "First Samples",
+            "type": "integer"
+          },
+          "interrupted": {
+            "title": "Interrupted",
+            "type": "integer"
+          },
+          "latest_error": {
+            "pattern": "^[a-z0-9_]{0,64}$",
+            "title": "Latest Error",
+            "type": "string"
+          },
+          "mean_ms": {
+            "title": "Mean Ms",
+            "type": "number"
+          },
+          "overhead_p99_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overhead P99 Ms"
+          },
+          "path": {
+            "maxLength": 64,
+            "pattern": "^/[a-z0-9/]+$",
+            "title": "Path",
+            "type": "string"
+          },
+          "requests": {
+            "title": "Requests",
+            "type": "integer"
+          },
+          "retries": {
+            "title": "Retries",
+            "type": "integer"
+          },
+          "streamed": {
+            "title": "Streamed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "path",
+          "requests",
+          "streamed",
+          "interrupted",
+          "failed",
+          "fallbacks",
+          "retries",
+          "first_samples",
+          "overhead_p99_ms",
+          "mean_ms",
+          "latest_error"
+        ],
+        "title": "TrafficSummary",
         "type": "object"
       },
       "TrialIn": {
@@ -33927,6 +34304,45 @@
           }
         },
         "summary": "Capacity Snapshot"
+      }
+    },
+    "/api/v1/routing/preflight": {
+      "post": {
+        "description": "使用网关同一份参数约束离线预检，不触发模型、工具、留存或计费。",
+        "operationId": "preflight_api_v1_routing_preflight_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InferenceSample"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InferencePreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preflight"
       }
     },
     "/api/v1/routing/reject": {

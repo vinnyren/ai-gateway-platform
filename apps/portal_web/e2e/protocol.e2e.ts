@@ -1,0 +1,27 @@
+import { expect } from '@playwright/test'
+import { test, login, button } from './staff-helpers'
+
+test('网关协议预检、工具和结构化输出、流量状态回读', async ({ page }) => {
+  await login(page, 'admin', '/admin/gateway')
+  await button(page, '协议预检与转发监控').click()
+  await page.getByLabel('停止序列').fill('END')
+  await button(page, '预检参数').click()
+  await expect(page.getByText('参数通过 · /v1/chat/completions · 流式')).toBeVisible()
+  await page.getByLabel('接入协议').selectOption('anthropic')
+  await page.getByLabel('输出方式').selectOption('tool')
+  await page.getByLabel('用户消息').fill('请查询太原的天气')
+  await page.getByLabel('流式转发').uncheck()
+  await button(page, '预检参数').click()
+  await expect(page.getByText('参数通过 · /v1/messages · 非流式')).toBeVisible()
+  await expect(page.getByText('tool_choice', { exact: true })).toBeVisible()
+  await expect(page.getByText('stop_sequences', { exact: true })).toBeVisible()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByLabel('输出方式').selectOption('schema')
+  await button(page, '预检参数').click()
+  await expect(page.getByText('output_config', { exact: true })).toBeVisible()
+  await button(page, '刷新转发统计').click()
+  await expect(page.getByText(/网关未上报转发统计|本进程暂无请求样本|当前网关进程最近/)).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  await button(page, '收起预检与监控').click()
+  await expect(button(page, '预检参数')).toHaveCount(0)
+})

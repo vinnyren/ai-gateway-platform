@@ -4011,6 +4011,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/routing/preflight": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preflight
+         * @description 使用网关同一份参数约束离线预检，不触发模型、工具、留存或计费。
+         */
+        post: operations["preflight_api_v1_routing_preflight_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/routing/reject": {
         parameters: {
             query?: never;
@@ -4562,15 +4582,50 @@ export interface components {
         };
         /** AdmissionLimits */
         AdmissionLimits: {
+            /**
+             * Breaker Percent
+             * @default 0
+             */
+            breaker_percent: number;
+            /**
+             * Breaker Samples
+             * @default 20
+             */
+            breaker_samples: number;
             /** Ceilings */
             ceilings?: components["schemas"]["Ceiling"][];
+            /**
+             * Connect Ms
+             * @default 0
+             */
+            connect_ms: number;
+            /**
+             * Default Output
+             * @default 0
+             */
+            default_output: number;
             /** Endpoints */
             endpoints?: components["schemas"]["EndpointVersion"][];
+            /**
+             * Fallback Text
+             * @default
+             */
+            fallback_text: string;
+            /**
+             * First Token Ms
+             * @default 0
+             */
+            first_token_ms: number;
             /**
              * Idempotency Seconds
              * @default 3600
              */
             idempotency_seconds: number;
+            /**
+             * Max Attempts
+             * @default 8
+             */
+            max_attempts: number;
             /** Networks */
             networks?: components["schemas"]["RegionNetwork"][];
             /** Projects */
@@ -5594,6 +5649,26 @@ export interface components {
             order: components["schemas"]["PaymentOrderOut"];
             /** Pay Url */
             pay_url: string | null;
+        };
+        /** CircuitStatus */
+        CircuitStatus: {
+            /** Failures */
+            failures: number;
+            /** Opened */
+            opened: string | null;
+            /** Probed */
+            probed: string | null;
+            /** Recovered */
+            recovered: string | null;
+            /** Samples */
+            samples: number;
+            /** Seconds */
+            seconds: number;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "open" | "half_open" | "probing" | "closed";
         };
         /** ClosingRow */
         ClosingRow: {
@@ -6680,6 +6755,11 @@ export interface components {
              * @enum {string}
              */
             endpoint: "chat/completions" | "completions" | "messages" | "responses" | "embeddings" | "rerank";
+            /**
+             * Retire
+             * @default false
+             */
+            retire: boolean;
             /** Sunset */
             sunset?: string | null;
             /** Tenants */
@@ -7101,6 +7181,59 @@ export interface components {
             requests: components["schemas"]["CustomerIncrease"][];
             /** Total */
             total: number;
+        };
+        /** InferencePreview */
+        InferencePreview: {
+            /** Candidates */
+            candidates: string[];
+            /** Context */
+            context: number | null;
+            /** Estimate */
+            estimate: number;
+            /** Fields */
+            fields: string[];
+            /** Output */
+            output: number | null;
+            /** Path */
+            path: string;
+            /** Streaming */
+            streaming: boolean;
+        };
+        /** InferenceSample */
+        InferenceSample: {
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "text" | "tool" | "schema";
+            /**
+             * Model
+             * @default
+             */
+            model: string;
+            /** Output */
+            output: number;
+            /** Prompt */
+            prompt: string;
+            /**
+             * Protocol
+             * @enum {string}
+             */
+            protocol: "openai" | "anthropic";
+            /**
+             * Stop
+             * @default
+             */
+            stop: string;
+            /** Stream */
+            stream: boolean;
+            /**
+             * System
+             * @default
+             */
+            system: string;
+            /** Temperature */
+            temperature: number;
         };
         /** InsightCall */
         InsightCall: {
@@ -11060,6 +11193,10 @@ export interface components {
              * Format: date-time
              */
             checked_at: string;
+            /** Circuits */
+            circuits: {
+                [key: string]: components["schemas"]["CircuitStatus"];
+            } | null;
             /** Deployments */
             deployments: components["schemas"]["RouteDeployment"][];
             /** Differences */
@@ -11098,6 +11235,10 @@ export interface components {
              * @enum {string}
              */
             state: "new" | "matched" | "drift" | "unavailable";
+            /** Traffic */
+            traffic: components["schemas"]["TrafficSummary"][] | null;
+            /** Waiting */
+            waiting: number | null;
         };
         /** RoutingChange */
         RoutingChange: {
@@ -12059,6 +12200,31 @@ export interface components {
             requests: number;
             /** Updated Ms */
             updated_ms: number | null;
+        };
+        /** TrafficSummary */
+        TrafficSummary: {
+            /** Failed */
+            failed: number;
+            /** Fallbacks */
+            fallbacks: number;
+            /** First Samples */
+            first_samples: number;
+            /** Interrupted */
+            interrupted: number;
+            /** Latest Error */
+            latest_error: string;
+            /** Mean Ms */
+            mean_ms: number;
+            /** Overhead P99 Ms */
+            overhead_p99_ms: number | null;
+            /** Path */
+            path: string;
+            /** Requests */
+            requests: number;
+            /** Retries */
+            retries: number;
+            /** Streamed */
+            streamed: number;
         };
         /** TrialIn */
         TrialIn: {
@@ -20460,6 +20626,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["LimitsSnapshot"];
+                };
+            };
+        };
+    };
+    preflight_api_v1_routing_preflight_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InferenceSample"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InferencePreview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

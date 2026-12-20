@@ -6,10 +6,11 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import String, cast, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from gw_contracts.inference import normalize_chat
 from gw_contracts.litellm_admin import LiteLLMAdmin, LiteLLMAdminError
 from gw_contracts.routing import (
     ADVANCED_CACHE,
@@ -20,6 +21,7 @@ from gw_contracts.routing import (
     fingerprint,
 )
 from gw_domain.catalog import ComplianceLevel, Provider
+from gw_domain.moderation import estimate_tokens
 from portal_api import audit, limits_board
 from portal_api.api.deps import ActorDep, LiteLLMDep, PrincipalDep, SessionDep, require
 from portal_api.auth import STAFF_REALM
@@ -102,7 +104,34 @@ class RouteSpend(BaseModel):
     reset_at: str | None
 
 
+class CircuitStatus(BaseModel):
+    state: Literal["open", "half_open", "probing", "closed"]
+    samples: int = Field(ge=0)
+    failures: int = Field(ge=0)
+    seconds: int = Field(ge=0)
+    opened: datetime | None
+    probed: datetime | None
+    recovered: datetime | None
+
+
+class TrafficSummary(BaseModel):
+    path: str = Field(pattern=r"^/[a-z0-9/]+$", max_length=64)
+    requests: int
+    streamed: int
+    interrupted: int
+    failed: int
+    fallbacks: int
+    retries: int
+    first_samples: int
+    overhead_p99_ms: float | None
+    mean_ms: float
+    latest_error: str = Field(pattern=r"^[a-z0-9_]{0,64}$")
+
+
 class RoutingBoard(BaseModel):
+    waiting: int | None
+    circuits: dict[str, CircuitStatus] | None
+    traffic: list[TrafficSummary] | None
     revision: int
     observed: str
     policy: RoutingPolicy
@@ -406,7 +435,24 @@ async def _board(
                 )
             else:
                 issues.append("供应商用量回读异常")
+    states = observed.runtime.get("circuits")
+    traffic = observed.runtime.get("traffic")
+    circuits = None
+    samples = None
+    if isinstance(states, dict):
+        with contextlib.suppress(ValidationError):
+            circuits = {
+                d.name: CircuitStatus.model_validate(states[d.name])
+                for d in deployments
+                if d.name in states
+            }
+    if isinstance(traffic, list):
+        with contextlib.suppress(ValidationError):
+            samples = [TrafficSummary.model_validate(item) for item in traffic]
     return RoutingBoard(
+        waiting=_count(observed.runtime.get("waiting")),
+        circuits=circuits,
+        traffic=samples,
         revision=latest.revision if latest else 0,
         observed=observed.observed(deployments),
         production=production,
@@ -687,3 +733,103 @@ async def publish_routing(
     )
     await session.commit()
     return board
+
+
+class InferenceSample(BaseModel):
+    protocol: Literal["openai", "anthropic"]
+    model: str = Field(default="", max_length=128)
+    prompt: str = Field(min_length=1, max_length=4000, pattern=r"\S")
+    system: str = Field(default="", max_length=500)
+    stop: str = Field(default="", max_length=80)
+    temperature: float = Field(allow_inf_nan=False)
+    output: int = Field(ge=0, le=1000000, strict=True)
+    stream: bool
+    mode: Literal["text", "tool", "schema"]
+
+
+class InferencePreview(BaseModel):
+    path: str
+    fields: list[str]
+    candidates: list[str]
+    estimate: int
+    context: int | None
+    output: int | None
+    streaming: bool
+
+
+@router.post("/preflight")
+async def preflight(sample: InferenceSample, session: SessionDep) -> InferencePreview:
+    """使用网关同一份参数约束离线预检，不触发模型、工具、留存或计费。"""
+    policy = next((v.policy for v in await _history(session)), RoutingPolicy())
+    matches = [
+        d
+        for d in await _deployments(session)
+        if d.ready and d.model == sample.model and d.kind.mode == "chat"
+    ]
+    if sample.model and not matches:
+        raise HTTPException(400, "找不到已同步的公开对话模型，请重新核对渠道")
+    anthropic = sample.protocol == "anthropic"
+    messages = [{"role": "user", "content": sample.prompt}]
+    data: dict[str, Any] = {
+        "model": sample.model or "sample",
+        "messages": messages,
+        "temperature": sample.temperature,
+        "stream": sample.stream,
+    }
+    if sample.output:
+        data["max_tokens"] = sample.output
+    if sample.system:
+        if anthropic:
+            data["system"] = sample.system
+        else:
+            messages.insert(0, {"role": "system", "content": sample.system})
+    if sample.stop:
+        data["stop_sequences" if anthropic else "stop"] = [sample.stop]
+    schema = {
+        "type": "object",
+        "properties": {"city": {"type": "string"}},
+        "required": ["city"],
+        "additionalProperties": False,
+    }
+    if sample.mode == "tool":
+        if anthropic:
+            data["tools"] = [{"name": "weather", "input_schema": schema}]
+            data["tool_choice"] = {"type": "tool", "name": "weather"}
+        else:
+            data["tools"] = [
+                {"type": "function", "function": {"name": "weather", "parameters": schema}}
+            ]
+            data["tool_choice"] = {"type": "function", "function": {"name": "weather"}}
+    if sample.mode == "schema":
+        if anthropic:
+            data["output_config"] = {"format": {"type": "json_schema", "schema": schema}}
+        else:
+            data["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {"name": "location", "schema": schema},
+            }
+    try:
+        normalize_chat(
+            data, "messages" if anthropic else "acompletion", policy.admission.default_output
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    if anthropic and not data.get("max_tokens"):
+        raise HTTPException(400, "Anthropic 消息接口需要输出上限，请填写正整数")
+    context = min((d.context for d in matches if d.context is not None), default=None)
+    estimate = estimate_tokens(sample.system + sample.prompt) + (data.get("max_tokens") or 0)
+    if sample.mode != "text":
+        estimate += estimate_tokens(str(schema))
+    if context and estimate > context:
+        raise HTTPException(
+            400, f"预计约 {estimate} Token，超过上下文窗口 {context}，请缩短输入或输出"
+        )
+    return InferencePreview(
+        path="/v1/messages" if anthropic else "/v1/chat/completions",
+        fields=list(data.keys()),
+        estimate=estimate,
+        context=context,
+        output=data.get("max_tokens"),
+        streaming=data["stream"],
+        candidates=[f"{d.name} · {d.provider.value}" for d in matches],
+    )

@@ -37,12 +37,12 @@ from gateway_ext import (
     routing_policy,
     source_ip,
 )
-from gateway_ext.attempts import AttemptWindow
+from gateway_ext.attempts import AttemptWindow, retryable
 from gateway_ext.billing import BILLING_FIELD, Reserver
 from gateway_ext.content import MAX_BYTES, build_content_record, mark_retention
 from gateway_ext.http_contract import current
 from gateway_ext.key_grants import check_grant
-from gateway_ext.moderation import CONTENT_FILTER, ModerationGate
+from gateway_ext.moderation import CONTENT_FILTER, ModerationGate, channel_of
 from gateway_ext.publisher import ContentPublisher, UsagePublisher
 from gateway_ext.trace import Trace, TracePublisher, failure_code
 from gateway_ext.usage import build_usage_event, token_principal
@@ -157,15 +157,17 @@ class GatewayHooks(CustomLogger):
             experiment.check(user_api_key_dict, data)
             stage = "routing"
             router = self.proxy.llm_router if self.proxy else None
-            self.attempts.set(AttemptWindow.begin(router, data))
+            self.attempts.set(AttemptWindow.begin(router, data, limits))
             routing_policy.enforce(user_api_key_dict, data, call_type)
-            input_only = routing.check_request(router, data, call_type)
+            input_only = routing.check_request(router, data, call_type, limits.default_output)
             self.cost.set(
                 cost_routing.CostFilter.begin(
                     router, data, 0 if input_only else self.reserver.default_max_output_tokens
                 )
             )
             if ctx := current.get():
+                ctx.stream = data.get("stream") is True
+                ctx.alias = str(data.get("model") or "")
                 await ctx.check(user_api_key_dict, limits)
             if limits.projects or limits.ceilings or limits.require_project:
                 self.project.set(
@@ -197,9 +199,18 @@ class GatewayHooks(CustomLogger):
             await self.moderation.check_input(user_api_key_dict, data)
             stage = "billing"
             await self.reserver.reserve(user_api_key_dict, data, input_only=input_only)
+            if (
+                (ctx := current.get())
+                and not any(
+                    data.get(k) for k in ("tools", "functions", "response_format", "output_config")
+                )
+                and (data.get("n") or 1) == 1
+            ):
+                ctx.fallback_text = limits.fallback_text.strip()
         except (Exception, asyncio.CancelledError) as exc:
             if isinstance(exc, ProxyException) and (ctx := current.get()):
                 ctx.local_error = (exc.type, exc.message)
+                ctx.local_status = int(exc.code)
             await routing_capacity.release()
             if trace:
                 trace.finish(stage, failure_code(exc))
@@ -219,6 +230,16 @@ class GatewayHooks(CustomLogger):
         parent_otel_span: Any = None,
     ) -> list[dict[str, Any]]:
         cost = self.cost.get()
+        attempts = self.attempts.get()
+        if attempts:
+            healthy_deployments = await attempts.narrow(healthy_deployments)
+            if not cost and attempts.channels:
+                unused = [
+                    d
+                    for d in healthy_deployments
+                    if (d.get("model_info") or {}).get("id") not in attempts.channels
+                ]
+                healthy_deployments = unused or healthy_deployments
         if (
             not cost
             or not healthy_deployments
@@ -231,7 +252,6 @@ class GatewayHooks(CustomLogger):
         managed = [
             d for d in healthy_deployments if (d.get("model_info") or {}).get("gw_model_kind")
         ]
-        attempts = self.attempts.get()
         await cost.refresh(managed)
         decision = cost.choose(model, managed, attempts.channels if attempts else set())
         if trace := self.trace.get():
@@ -241,6 +261,8 @@ class GatewayHooks(CustomLogger):
     async def async_pre_call_deployment_hook(self, kwargs: dict[str, Any], call_type: Any) -> None:
         if attempts := self.attempts.get():
             attempts.before(kwargs)
+            if attempts.circuit and attempts.active:
+                await attempts.circuit.start(attempts.active)
         if project := self.project.get():
             try:
                 await project.reserve(kwargs)
@@ -250,6 +272,8 @@ class GatewayHooks(CustomLogger):
                     ctx.local_status = int(exc.code)
                 if attempts := self.attempts.get():
                     attempts.terminal = exc
+                    if attempts.circuit:
+                        await attempts.circuit.finish(None)
                 raise
         release_routing.select_version(kwargs, self.proxy.llm_router if self.proxy else None)
         if cost := self.cost.get():
@@ -266,6 +290,8 @@ class GatewayHooks(CustomLogger):
     ) -> None:
         if attempts := self.attempts.get():
             attempts.failed(exception)
+            if attempts.circuit:
+                await attempts.circuit.finish(True if retryable(exception) else None)
         if cost := self.cost.get():
             await cost.finish(exception)
         if trace := self.trace.get():
@@ -274,6 +300,8 @@ class GatewayHooks(CustomLogger):
     async def async_post_call_success_deployment_hook(
         self, request_data: dict[str, Any], response: Any, call_type: Any
     ) -> None:
+        if (attempts := self.attempts.get()) and attempts.circuit:
+            await attempts.circuit.finish(False)
         if cost := self.cost.get():
             await cost.finish()
         if project := self.project.get():
@@ -304,29 +332,50 @@ class GatewayHooks(CustomLogger):
         if trace:
             trace.check_cache(request_data, response)
 
+        attempts = self.attempts.get()
+
         async def upstream() -> Any:
             async for chunk in response:
+                if attempts and not attempts.released:
+                    attempts.received()
                 if project := self.project.get():
                     await project.settle(chunk)
                 if trace:
                     trace.upstream_chunk()
                 yield chunk
+            if attempts and attempts.circuit:
+                await attempts.circuit.finish(False)
             if trace:
                 trace.end_attempt()
 
         truncated = partial(self._truncated, user_api_key_dict, request_data)
+        released: list[str] = []
+        channel = ""
+        interrupted = ""
+        filtered = False
         try:
             async for chunk in self.moderation.stream(
                 user_api_key_dict, upstream(), request_data, truncated
             ):
+                channel = channel or channel_of(chunk)
+                filtered |= _filtered(chunk)
+                if not filtered:
+                    released.extend(_fragments(chunk))
                 if trace:
                     trace.released_chunk()
                     if _filtered(chunk):
                         trace.finish("output", CONTENT_FILTER)
                 yield chunk
         except (Exception, asyncio.CancelledError, GeneratorExit) as exc:
+            ctx = current.get()
+            timed_out = bool(ctx and ctx.deadline and ctx.deadline.expired())
+            interrupted = "timeout" if timed_out else failure_code(exc)
+            if ctx:
+                ctx.interrupted = True
+            if attempts and attempts.circuit:
+                await attempts.circuit.finish(True if timed_out or retryable(exc) else None)
             if trace:
-                trace.finish("stream", failure_code(exc))
+                trace.finish("stream", interrupted)
             raise
         finally:
             # 断连或审核截断都要立刻关闭真实上游迭代器，不能等垃圾回收。
@@ -337,7 +386,15 @@ class GatewayHooks(CustomLogger):
             except Exception:
                 logger.warning("stream close failed")
             finally:
+                if attempts and attempts.circuit:
+                    await attempts.circuit.finish(None)
                 await routing_capacity.release()
+                if released and interrupted and not filtered:
+                    await truncated(
+                        {0: "".join(released)},
+                        channel or (attempts.active if attempts else ""),
+                        reason=interrupted,
+                    )
         if trace:
             trace.finish("complete")
 
@@ -369,8 +426,10 @@ class GatewayHooks(CustomLogger):
         request_data: dict[str, Any],
         released: dict[int, str],
         channel: str,
+        *,
+        reason: str = CONTENT_FILTER,
     ) -> None:
-        """流被内容安全截断：自报结算事件（usage 按已下发内容估算）与留存内容。
+        """流中断或被内容安全截断：自报结算事件（usage 按已下发内容估算）与留存内容。
 
         若上游恰好在同一块结束、LiteLLM 也发了成功回调，两条结算事件带同一预扣 id，
         worker 按预扣 id 幂等结算，只记一次。
@@ -414,6 +473,9 @@ class GatewayHooks(CustomLogger):
                     reservation=stash.get("reservation") if stash.get("hold_id") else None,
                 )
             )
+            if reason != CONTENT_FILTER:
+                # 仅补报计量，不因客户端断开额外留存内容或工具参数。
+                return
             record = ContentRecord(
                 call_id=call_id or "truncated",
                 principal_kind=kind,
@@ -453,6 +515,29 @@ class GatewayHooks(CustomLogger):
     ) -> None:
         # 有 usage 即计费（失败、断连的调用也可能有 usage，PoC #3）；请求正文已发出，同样留存
         await self._emit(kwargs)
+
+
+def _fragments(chunk: Any) -> list[str]:
+    """取审核后实际输出的增量，避免对每个小块单独分词。"""
+
+    def get(obj: Any, name: str) -> Any:
+        return obj.get(name) if isinstance(obj, dict) else getattr(obj, name, None)
+
+    pieces: list[Any] = []
+    for choice in get(chunk, "choices") or ():
+        delta = get(choice, "delta")
+        pieces.extend((get(delta, "content"), get(delta, "reasoning_content")))
+        for tool in get(delta, "tool_calls") or ():
+            pieces.append(get(get(tool, "function"), "arguments"))
+    if get(chunk, "type") == "content_block_delta":
+        delta = get(chunk, "delta")
+        pieces.extend((get(delta, "text"), get(delta, "partial_json"), get(delta, "thinking")))
+    if get(chunk, "type") in (
+        "response.output_text.delta",
+        "response.function_call_arguments.delta",
+    ):
+        pieces.append(get(chunk, "delta"))
+    return [piece for piece in pieces if isinstance(piece, str) and piece]
 
 
 def _filtered(response: Any) -> bool:

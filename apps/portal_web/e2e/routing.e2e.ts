@@ -83,6 +83,13 @@ test('网关配置仿真、双人审批、路由分组、降级、缓存和预�
   await page.getByLabel('默认策略').selectOption('latency-based-routing')
   await page.getByLabel('延迟容差').fill('15')
   await page.getByLabel('会话亲和').check()
+  await page.getByLabel('跨渠道总尝试上限').fill('4')
+  await page.getByLabel('连接时限（毫秒）').fill('1500')
+  await page.getByLabel('首包时限（毫秒）').fill('5000')
+  await page.getByLabel('共享熔断故障率').fill('50')
+  await page.getByLabel('熔断样本数').fill('30')
+  await page.getByLabel('最终兜底话术').fill('服务暂不可用，请稍后重试。')
+  await page.getByLabel('默认输出上限').fill('512')
   await click('添加分组')
   await page.getByLabel('组名', { exact: true }).fill('priority-' + id)
   for (const name of names) await page.getByLabel('组成员 ' + name).check()
@@ -111,6 +118,7 @@ test('网关配置仿真、双人审批、路由分组、降级、缓存和预�
   await page.getByLabel('部门或客户组织 ID').fill('22222222-2222-4222-8222-222222222222')
   await page.getByLabel('v1 预计弃用日期').fill('2028-01-01')
   await page.getByLabel('幂等窗口（秒）').fill('7200')
+  await expect(page.getByLabel('到期停用 v1')).toBeDisabled()
   await page.getByLabel('v2 开放范围').selectOption('all')
   await click('刷新预算执行')
   await click('添加联动额度')
@@ -124,6 +132,7 @@ test('网关配置仿真、双人审批、路由分组、降级、缓存和预�
   await page.getByLabel('地域网段').fill('192.0.2.0/24')
   await page.getByText('归属与访问记录',{exact:true}).click()
   await page.getByLabel('筛选访问结果').selectOption('attribution_required')
+  await page.getByLabel('到期停用 v1').check()
   await click('添加项目预算')
   await page.getByLabel('项目日上限（微元）').fill('5000000')
   await click('添加限流维度')
@@ -150,7 +159,9 @@ test('网关配置仿真、双人审批、路由分组、降级、缓存和预�
   const next = await save('发布容错策略')
   expect(next.policy).toMatchObject({
     key_rules: { style: 'ascii', prefix: 'svc-', rpm: 120, tpm: 32000, parallel: 6, pseudonym: true },
-    admission: {networks:[{code:"CN_BJ",cidr:"192.0.2.0/24"}],ceilings:[{level:"team",period:"week",micros:125900000}],require_project:true,idempotency_seconds:7200, endpoints:[{endpoint:'messages',v2:'all',sunset:'2028-01-01'}],wait_ms:150, projects:[{daily_micros:5000000}], scopes:[{scope:'ip',rpm:60,parallel:8}]},
+    admission: {networks:[{code:"CN_BJ",cidr:"192.0.2.0/24"}],ceilings:[{level:"team",period:"week",micros:125900000}],require_project:true,max_attempts:4, connect_ms:1500, first_token_ms:5000, breaker_percent:50, breaker_samples:30,
+      fallback_text:'服务暂不可用，请稍后重试。', default_output:512, idempotency_seconds:7200,
+      endpoints:[{endpoint:'messages',v2:'all',sunset:'2028-01-01',retire:true}],wait_ms:150, projects:[{daily_micros:5000000}], scopes:[{scope:'ip',rpm:60,parallel:8}]},
     global_limit: 18, dynamic: true, borrow: ['team'], split: ['key'], saturation: 78,
     cache_plan: 'valkey-semantic', similarity: 93,
     strategy: 'latency-based-routing', weighted: false, sticky: true, cache: 'redis',

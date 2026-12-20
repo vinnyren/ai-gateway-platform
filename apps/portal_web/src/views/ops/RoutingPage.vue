@@ -48,13 +48,14 @@ function describe(key: string) {
   return (runtime ? '进程 · ' : '配置 · ') + (fieldNames[name] ?? name)
 }
 const { can, me } = useStaff()
+const circuitStates = { closed:'正常', open:'熔断', half_open:'半开待探测', probing:'半开探测中' }
 const healthLabels = { healthy: '健康', unhealthy: '异常', partial: '部分异常' }
 const client = useQueryClient()
 const endpoints: Schemas['EndpointVersion']['endpoint'][] = ['chat/completions', 'completions', 'messages', 'responses', 'embeddings', 'rerank']
 function addVersion(p: Policy) {
   const rows = p.admission.endpoints ??= []
   const endpoint = endpoints.find(path => !rows.some(r => r.endpoint === path))
-  if (endpoint) rows.push({endpoint, v2:'off', tenants:[], sunset:null})
+  if (endpoint) rows.push({endpoint, v2:'off', tenants:[], sunset:null, retire:false})
 }
 function setSunset(rule: Schemas['EndpointVersion'], event: Event) {
   rule.sunset = (event.target as HTMLInputElement).value || null
@@ -248,9 +249,27 @@ function newBudget(p: Policy) {
         <div class="fields">
           <div><p>全局并发水位</p><strong>{{ board.active_limit ? (board.in_flight ?? '未上报') + ' / ' + board.active_limit : board.preflight === null ? '未上报' : '未设上限' }}</strong></div>
           <div><p>排队 / 拒绝请求</p><strong>{{ board.queued ?? '未上报' }} / {{ board.rejected ?? '未上报' }}</strong></div>
+          <div><p>本进程入口等待</p><strong>{{ board.waiting ?? '未上报' }}</strong></div>
           <div><p>计费熔断</p><strong :class="{unavailable: board.billing_circuit_open}">{{ board.billing_circuit_open === null ? '未上报' : board.billing_circuit_open ? '已熔断' : '未熔断' }}</strong></div>
           <div><p>渠道冷却</p><strong>{{ board.deployments.some(d => d.cooldown === null) ? '未上报' : board.deployments.filter(d => d.cooldown).length + ' / ' + board.deployments.length }}</strong></div>
         </div>
+        <template v-if="board.policy.admission?.breaker_percent">
+          <h2>共享熔断状态</h2>
+          <p v-if="!board.circuits">尚未回读熔断状态，请核对网关策略同步及 Valkey 连接。</p>
+          <p v-else-if="!Object.keys(board.circuits).length">暂无可监控的公开渠道。</p>
+          <div v-else class="overflow-auto">
+            <table class="w-full whitespace-nowrap text-left">
+              <thead><tr>
+                <th>渠道</th><th>状态</th><th>故障 / 样本</th><th>剩余秒数</th><th>最近熔断</th><th>最近探测</th><th>最近恢复</th>
+              </tr></thead>
+              <tbody><tr v-for="(c, name) in board.circuits" :key="name">
+                <td>{{ name }}</td><td :class="{unavailable: c.state !== 'closed'}">{{ circuitStates[c.state] }}</td>
+                <td>{{ c.failures }} / {{ c.samples }}</td><td>{{ c.seconds }}</td>
+                <td>{{ formatTime(c.opened) }}</td><td>{{ formatTime(c.probed) }}</td><td>{{ formatTime(c.recovered) }}</td>
+              </tr></tbody>
+            </table>
+          </div>
+        </template>
         <div v-for="usage in board.spend" :key="usage.provider" class="bar">
           <b>{{ usage.provider }} · 实际用量 {{ usage.spend }} / {{ usage.daily }} 元</b>
           <progress :max="usage.daily" :value="usage.spend" :aria-label="usage.provider + ' 日预算用量'" />
@@ -270,6 +289,16 @@ function newBudget(p: Policy) {
             <label>同组重试次数<input v-model.number="policy.retries" type="number" min="0" max="5" required /></label>
             <label>最短重试间隔（秒）<input v-model.number="policy.retry_after" type="number" min="0" max="60" required /></label>
           </div>
+          <div class="bar subsection"><h2>超时与故障切换</h2></div>
+          <div class="fields">
+            <label>跨渠道总尝试上限<input type="number" min="1" max="32" v-model.number="policy.admission.max_attempts" required /></label>
+            <label>连接时限（毫秒）<input type="number" min="0" :max="policy.timeout * 1000" v-model.number="policy.admission.connect_ms" required /></label>
+            <label>首包时限（毫秒）<input type="number" min="0" :max="policy.timeout * 1000" v-model.number="policy.admission.first_token_ms" required /></label>
+            <label>共享熔断故障率（%）<input type="number" min="0" max="100" v-model.number="policy.admission.breaker_percent" required /></label>
+            <label>熔断样本数<input type="number" min="2" max="100" v-model.number="policy.admission.breaker_samples" required /></label>
+          </div>
+          <p>总尝试包含首次、重试和跨模型降级。连接时限按上游 SDK 支持情况生效。首包时限从入口算至收到第一块流式响应。两项填 0 均沿用请求总时限。</p>
+          <p>故障率填 0 关闭共享熔断。启用后，最近指定数量的调用中超时、限流、连接失败和服务端错误占比达到阈值，渠道进入冷却。冷却结束后仅放行一次探测，成功恢复，否则重新冷却。所有副本共用 Valkey，连接失败将拒绝调用。</p>
           <template v-if="policy.strategy === 'cost-based-routing'">
             <div class="bar subsection">
               <h2>成本与质量约束</h2>
@@ -363,6 +392,8 @@ function newBudget(p: Policy) {
             <div v-if="editable" class="actions switches"><label v-for="m in options.chat.filter(item => item !== f.source)" :key="m"><input v-model="f.targets" type="checkbox" :value="m" :aria-label="'降级目标 ' + m" />{{ m }}</label></div>
             <div class="bar"><b>{{ [f.source, ...f.targets].join(' → ') }}</b><SButton v-if="editable" size="sm" type="button" variant="ghost" @click="policy.fallback.splice(i,1)">移除降级</SButton></div>
           </div>
+          <label>最终兜底话术<input v-model.trim="policy.admission.fallback_text" maxlength="300" placeholder="留空时向调用方返回错误" /></label>
+          <p>仅对非流式普通对话生效。上游可重试故障耗尽机会后，返回 HTTP 200、零用量和固定回复，响应头 X-Shuheng-Fallback 为 static。工具、结构化输出、参数错误、预算和审核拒绝保留错误。</p>
           <div class="bar subsection"><h2>按异常重试</h2>
             <SButton v-if="editable" size="sm" type="button" variant="outline" @click="policy.retry_rules.push({ model: null, error: 'TimeoutErrorRetries', count: 1 })">添加重试</SButton>
           </div>
@@ -398,7 +429,7 @@ function newBudget(p: Policy) {
             <SButton v-if="editable" size="sm" type="button" variant="outline"
               :disabled="policy.admission.endpoints?.length === endpoints.length" @click="addVersion(policy)">登记接口</SButton>
           </div>
-          <p>v1 保持开放。v2 使用相同的请求格式、权限和计费流程，默认关闭。可先为指定部门或客户组织试用，再向全部门户令牌开放。弃用公告会在 v1 响应头返回 Sunset 日期，到期不会自动关闭接口。</p>
+          <p>v1 默认保持开放。v2 使用相同的请求格式、权限和计费流程，默认关闭。可先为指定部门或客户组织试用，再向全部门户令牌开放。弃用公告会在 v1 响应头返回 Sunset 日期，可选择到期按 UTC 零点停用并返回 410，停用前必须全面开放 v2。</p>
           <div v-for="(version,i) in policy.admission.endpoints" :key="i" class="rule">
             <div class="fields">
               <label>接口路径<select v-model="version.endpoint" aria-label="接口路径">
@@ -409,6 +440,7 @@ function newBudget(p: Policy) {
               </select></label>
               <label>v1 预计弃用日期<input type="date" :value="version.sunset ?? ''" @input="setSunset(version, $event)" /></label>
             </div>
+            <div class="switches"><label><input type="checkbox" v-model="version.retire" :disabled="!version.retire && (!version.sunset || version.v2 !== 'all')" />到期停用 v1</label></div>
             <template v-if="version.v2 === 'pilot'">
               <div v-for="(_,j) in version.tenants" :key="j" class="fields">
                 <label>部门或客户组织 ID<input v-if="version.tenants" v-model.trim="version.tenants[j]" required maxlength="36" placeholder="填写主体 UUID" /></label>
@@ -419,8 +451,10 @@ function newBudget(p: Policy) {
             <SButton v-if="editable" type="button" size="sm" variant="ghost" @click="policy.admission.endpoints?.splice(i,1)">移除接口登记</SButton>
           </div>
           <div class="fields">
+            <label>默认输出上限（Token）<input type="number" v-model.number="policy.admission.default_output" min="0" max="1000000" required /></label>
             <label>幂等窗口（秒）<input type="number" v-model.number="policy.admission.idempotency_seconds" min="60" max="86400" required /></label>
           </div>
+          <p>对已接管对话模型，客户端未提供上限时按此值补齐，并参加上下文窗口校验和预扣。填 0 保留原有行为。</p>
           <p>门户令牌调用时可携带 Idempotency-Key。相同密钥、幂等键、路径和正文重试将返回 409 与原请求状态，不重复执行。更换请求内容须更换幂等键。窗口从请求结束计时。</p>
           <div class="bar subsection"><h2>项目日预算</h2>
             <SButton v-if="editable" size="sm" type="button" variant="outline"
