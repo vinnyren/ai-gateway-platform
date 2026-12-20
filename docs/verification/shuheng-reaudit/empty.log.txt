@@ -1,0 +1,12 @@
+PASS grant by second administrator, manager cannot invoke
+PASS department, owner and project
+PASS scoped employee test token
+PASS connection 研发甲
+PASS connection 研发乙
+PASS add model unlisted/Chat-v1
+PASS add model unlisted/Chat-v2
+PASS add model unlisted/Chat-v3
+PASS add model unlisted/Chat-v4
+PASS immutable endpoint and credential rotation
+PASS request channel costs
+PASS independent approval

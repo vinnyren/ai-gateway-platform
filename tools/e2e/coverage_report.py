@@ -10,6 +10,7 @@ from zipfile import ZipFile
 
 SRC = Path(__file__).resolve().parents[2] / "apps/portal_web/src"
 SPECIAL = {
+    "/api/v1/routing/internal": "views/ops/personal/api.ts",
     "/api/v1/customer-management/{org_id}/teams/{team_id}/observations.csv": (
         "views/ops/CustomerManagementPage.vue"
     ),
@@ -55,7 +56,13 @@ def sources() -> dict[Operation, list[str]]:
             refs = []
             direct = re.compile(r"api\." + verb + r"""\(\s*['"]""" + re.escape(path) + r"""['"]""")
             for name, code in files.items():
-                custom = SPECIAL.get(path) == name and path.split("{")[0] in code
+                custom = SPECIAL.get(path) == name and (
+                    path.split("{")[0] in code
+                    or (
+                        path == "/api/v1/routing/internal"
+                        and "send('/routing/internal', 'PUT'" in code
+                    )
+                )
                 statement = (
                     path.endswith("/{statement_id}/export")
                     and name.endswith("BillingPage.vue")
@@ -129,7 +136,7 @@ PUBLIC_LABELS = {
 }
 
 
-def report(dirs: list[Path]) -> str:
+def report(dirs: list[Path], *, readback: Path | None = None) -> str:
     ops = sources()
     patterns = {
         op: re.compile(re.sub(r"\\\{\w+\\\}", "[^/]+", re.escape(op[1])))
@@ -176,12 +183,36 @@ def report(dirs: list[Path]) -> str:
         return sum(n for code, n in statuses.items() if 200 <= code < 300)
 
     n = sum(bool(successes(c)) for c in counts.values())
+    extra: set[Operation] = set()
+    if readback:
+        logs = readback.read_text().splitlines()
+        if not logs or not re.fullmatch(r"PASS \d+ receipts, \d+ trace views, .*", logs[-1]):
+            raise ValueError("需要通过的实机回读日志")
+        for log_line in logs:
+            hit = re.fullmatch(
+                r"PASS (PUT) (/api/v1/routing/internal), read-back matched original settings",
+                log_line,
+            )
+            if hit:
+                extra.add((hit[1], hit[2]))
+        if not extra or not extra.issubset(ops):
+            raise ValueError("缺少相关路由的写入及回读证据")
+    total = sum(bool(successes(c)) or op in extra for op, c in counts.items())
     lines = [
         "# 门户 API 与浏览器测试矩阵",
         "",
-        f"OpenAPI 共 {len(ops)} 个操作，{n} 个在本机测试中观察到 2xx。"
+        f"OpenAPI 共 {len(ops)} 个操作，{n} 个在常规跟踪中观察到 2xx。"
         f"共 {traces} 条 Playwright 跟踪记录，含 {sum(pages.values())} 次已完成的点击。",
         "",
+        *(
+            [
+                f"计入[实机专项](shuheng-reaudit.md)后共 {total} 个操作有成功响应。"
+                "专项断言 HTTP 200 并回读配置。实机流量单列。",
+                "",
+            ]
+            if extra
+            else []
+        ),
         "统计仅保留方法、路径模板与响应次数。静态引用是入口线索，"
         "浏览器请求可能来自页面加载、刷新或操作后的查询。"
         "仅统计浏览器帧的网络记录，排除测试脚本单独发出的 API 请求。负状态值表示未取得 HTTP 响应。"
@@ -195,9 +226,8 @@ def report(dirs: list[Path]) -> str:
         statuses = counts[(verb, path)]
         refs = "、".join(f"[{Path(f).stem}](../../apps/portal_web/src/{f})" for f in files_for_op)
         other = "、".join(f"{k} × {v}" for k, v in sorted(statuses.items()) if not 200 <= k < 300)
-        lines.append(
-            f"| `{verb} {path}` | {refs or '待核对'} | {successes(statuses)} | {other or '—'} |"
-        )
+        result = str(successes(statuses)) + (" + 实机通过" if (verb, path) in extra else "")
+        lines.append(f"| `{verb} {path}` | {refs or '待核对'} | {result} | {other or '—'} |")
     lines.extend(
         [
             "",
@@ -219,4 +249,6 @@ def report(dirs: list[Path]) -> str:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("traces", type=Path, nargs="+")
-    print(report(parser.parse_args().traces))
+    parser.add_argument("--readback", type=Path)
+    args = parser.parse_args()
+    print(report(args.traces, readback=args.readback))

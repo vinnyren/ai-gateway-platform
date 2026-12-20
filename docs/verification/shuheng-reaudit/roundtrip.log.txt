@@ -1,0 +1,6 @@
+PASS role isolation
+PASS department scope and channel procurement
+PASS PUT /api/v1/routing/internal, read-back matched original settings
+PASS metered calls in platform and scoped reports 12
+PASS missing index response → sync and refetch
+PASS 12 receipts, 24 trace views, 12 metered, amount micros 4547

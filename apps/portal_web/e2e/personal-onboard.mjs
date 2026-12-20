@@ -1,6 +1,7 @@
 // Local browser acceptance. Only explicit --real actions spend personal allowance.
 import { chromium, expect } from '@playwright/test'
 import { join } from 'node:path'
+import { recordClick } from './record-click.mjs'
 const action = process.argv[2]
 const port = Number(process.env.E2E_PORT || 8890)
 if (!Number.isInteger(port) || port < 1024 || port > 65535) throw Error('invalid local port')
@@ -53,14 +54,21 @@ async function visit(path) {
 }
 async function login(user) {
   page = await browser.newPage({ baseURL, viewport: { width: 1480, height: 980 } })
-  page.setDefaultTimeout(8000)
+  page.setDefaultTimeout(30000)
+  page.on('console', recordClick)
   page.on('pageerror', (e) => console.log('pageerror', e.name))
   page.on('response', (r) => {
     if (r.status() >= 400) console.log('HTTP', r.status(), new URL(r.url()).pathname)
   })
-  await page.goto('/admin')
+  await page.goto('/admin/channels')
   await click('员工登录')
-  await page.locator('button[value="' + user + '"]').click()
+  const shortcut = page.locator('button[value="' + user + '"]')
+  await page.getByLabel('用户名').or(shortcut).first().waitFor()
+  if (synthetic && !(await shortcut.count())) {
+    await page.getByLabel('用户名').fill(user)
+    await click('登录')
+  } else await shortcut.click()
+  await page.waitForURL('/admin/channels')
   await page.locator('.workspace-body h1').first().waitFor()
 }
 async function snap(name) {

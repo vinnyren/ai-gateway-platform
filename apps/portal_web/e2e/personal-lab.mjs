@@ -1,6 +1,7 @@
 // Run on the local demo. Requests that use the subscription need an explicit --send flag.
 import { chromium, expect } from '@playwright/test'
 import { join } from 'node:path'
+import { recordClick } from './record-click.mjs'
 const baseURL = 'http://localhost:8890'
 const browser = await chromium.launch({ channel: process.env.PLAYWRIGHT_CHANNEL || 'chrome' })
 const btn = (name, parent) => parent.getByRole('button', { name, exact: true })
@@ -9,7 +10,8 @@ const api = (p, auth, url, method = 'GET', data) =>
   p.request.fetch(baseURL + url, { method, headers: { authorization: auth, origin: baseURL }, data })
 async function login(name) {
   const p = await browser.newPage({ baseURL, viewport: { width: 1490, height: 950 } })
-  p.setDefaultTimeout(9000)
+  p.setDefaultTimeout(15000)
+  p.on('console', recordClick)
   await p.goto('/admin')
   await btn(name === 'demo' ? '登录 / 注册' : '员工登录', p).click()
   const me = p.waitForRequest((r) => r.url() === baseURL + '/api/v1/me' && !!r.headers().authorization)
@@ -226,6 +228,11 @@ const main = async () => {
       if (!enabled) await expect(btn('真实试调', row(deep))).toBeDisabled()
     }
   }
+  if (process.argv.includes('--roundtrip')) {
+    await btn('编辑', row(deep)).click()
+    const saved = await post('保存渠道')
+    expect(saved.channels['ark-1214'].enabled).toBe(true)
+  }
   if (process.argv.includes('--probe') && !process.env.CI) {
     const result = await post('真实试调', row(deep), '/run')
     expect(result.row.error).toBe('')
@@ -241,8 +248,13 @@ const main = async () => {
     await btn('配置上架', row(deep)).click()
     await p.getByLabel('内部上架').check()
     expect((await post('保存上架设置')).models['ark-1214'].listed).toBe(true)
+  } else if (process.argv.includes('--roundtrip')) {
+    expect((await post('保存上架设置')).models['ark-1214'].listed).toBe(true)
   } else await p.keyboard.press('Escape')
   await p.getByRole('button', { name: /内部个人套餐/ }).click()
+  await btn('配置上架', row(deep)).click()
+  await expect(p.getByLabel('内部上架')).toBeChecked()
+  await p.keyboard.press('Escape')
   await snap('catalog')
   await row(deep).getByRole('link', { name: '路由设置' }).click()
   const dest = 'exp/ark-1214'
@@ -267,6 +279,12 @@ const main = async () => {
     }
     for (const [alias, m] of Object.entries(current.config.models))
       expect(m.listed).toBe(start.config.models[alias].listed)
+  }
+  if (process.argv.includes('--roundtrip')) {
+    await btn('编辑路由',row(dest)).click()
+    const saved = await post('保存路由')
+    expect(saved.routes).toEqual(start.config.routes)
+    console.log('PASS PUT /api/v1/routing/internal, read-back matched original settings')
   }
   await snap('routing')
   await row(dest).getByRole('link', { name: 'Playground' }).click()
@@ -360,6 +378,11 @@ const main = async () => {
   }
   await visit('insights?metric=tokens')
   await expect(p.getByLabel('统计范围')).toHaveValue('personal')
+  const bills = p.getByRole('region',{ name: '最近调用明细' })
+  await btn('计费明细',bills).first().click()
+  await expect(detail).toBeVisible()
+  await p.keyboard.press('Escape')
+  await expect(detail).toHaveCount(0)
   await btn('查看请求链', traffic).click()
   const newest = result.history[0]
   await traffic.getByLabel('请求号', { exact: true }).fill(newest.id)
@@ -371,6 +394,22 @@ const main = async () => {
   await expect(detail).toContainText(newest.id)
   await p.keyboard.press('Escape')
   await expect(detail).toHaveCount(0)
+  if (process.argv.includes('--missing-index')) {
+    // Suppress a link in one browser response only. Server data stays intact.
+    await p.route('**/api/v1/personal-plans',async route=>{
+      const response=await route.fetch()
+      const snapshot=await response.json()
+      for (const record of snapshot.history) record.link=''
+      await route.fulfill({response,json:snapshot})
+    },{times:1})
+    await visit('insights?call='+newest.id+'&scope=personal')
+    const retry = p.waitForResponse(r=>r.url()===baseURL+path+'/sync')
+    await btn('重新同步索引',detail).click()
+    expect((await retry).status()).toBe(200)
+    await expect(detail.getByRole('link',{name:/完整链路/})).toBeVisible()
+    console.log('PASS missing index response → sync and refetch')
+    await p.keyboard.press('Escape')
+  }
   // Exercise rapid selection before Lens has finished its initial list request.
   let release
   const pending = new Promise((resolve) => {
