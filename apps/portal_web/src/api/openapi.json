@@ -15525,6 +15525,60 @@
         "title": "OfferIn",
         "type": "object"
       },
+      "OfferMetrics": {
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "integer"
+          },
+          "cancellations": {
+            "title": "Cancellations",
+            "type": "integer"
+          },
+          "due": {
+            "title": "Due",
+            "type": "integer"
+          },
+          "net_micros": {
+            "title": "Net Micros",
+            "type": "integer"
+          },
+          "offer": {
+            "format": "uuid",
+            "title": "Offer",
+            "type": "string"
+          },
+          "queued": {
+            "title": "Queued",
+            "type": "integer"
+          },
+          "renewals": {
+            "title": "Renewals",
+            "type": "integer"
+          },
+          "trials": {
+            "title": "Trials",
+            "type": "integer"
+          },
+          "upgrades": {
+            "title": "Upgrades",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "offer",
+          "trials",
+          "active",
+          "due",
+          "queued",
+          "renewals",
+          "upgrades",
+          "cancellations",
+          "net_micros"
+        ],
+        "title": "OfferMetrics",
+        "type": "object"
+      },
       "OfferOut": {
         "additionalProperties": false,
         "properties": {
@@ -23369,12 +23423,24 @@
             "title": "Enabled",
             "type": "boolean"
           },
+          "metrics": {
+            "items": {
+              "$ref": "#/components/schemas/OfferMetrics"
+            },
+            "title": "Metrics",
+            "type": "array"
+          },
           "offers": {
             "items": {
               "$ref": "#/components/schemas/OfferOut"
             },
             "title": "Offers",
             "type": "array"
+          },
+          "pending_change": {
+            "default": false,
+            "title": "Pending Change",
+            "type": "boolean"
           },
           "subscriptions": {
             "items": {

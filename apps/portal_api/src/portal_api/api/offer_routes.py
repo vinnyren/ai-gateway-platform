@@ -71,7 +71,21 @@ class TrialSubscription(BaseModel):
     current: bool
 
 
+class OfferMetrics(BaseModel):
+    offer: uuid.UUID
+    trials: int
+    active: int
+    due: int
+    queued: int
+    renewals: int
+    upgrades: int
+    cancellations: int
+    net_micros: int
+
+
 class Shelf(BaseModel):
+    metrics: list[OfferMetrics] = Field(default_factory=list)
+    pending_change: bool = False
     enabled: bool
     version: int | None
     offers: list[OfferOut]
@@ -143,6 +157,53 @@ async def offers(
                     cancel_micros=lot.unused_credit if current else 0,
                 )
             )
+    metrics = []
+    blocked = False
+    if org_id:
+        blocked = bool(
+            await session.scalar(
+                text("""
+            SELECT 1 FROM point_policy WHERE org=:org AND
+                (enabled OR revision<>synced OR held>0)
+        """),
+                {"org": org_id},
+            )
+        )
+    else:
+        # 所有已结束的原订阅由后续退订或升级事件标记，不能只凭额度是否用尽推断。
+        summary = await session.execute(
+            text("""
+            WITH orders AS (
+               SELECT o.org,o.key,o.offer,o.action,t.body->>'batch' prior,b.starts,b.expires,
+                      coalesce(f.micros,0) funds
+               FROM point_offer_order o JOIN point_txn t USING(org,key)
+               LEFT JOIN point_batch b ON b.org=o.org AND b.id=o.key
+               LEFT JOIN point_funds f ON f.org=o.org AND f.key=o.key
+            ), flags AS (
+               SELECT o.*,
+                   (o.starts<=:now AND o.expires>:now AND NOT EXISTS(
+                       SELECT 1 FROM orders ended WHERE ended.org=o.org
+                         AND ended.prior=o.key AND ended.action IN ('upgrade','cancel')
+                   )) current_term,
+                   EXISTS(SELECT 1 FROM orders later WHERE later.org=o.org AND later.prior=o.key
+                       AND later.action IN ('downgrade','renew')) scheduled
+               FROM orders o
+            )
+            SELECT offer,
+               count(*) FILTER(WHERE current_term AND action='trial') trials,
+               count(*) FILTER(WHERE current_term AND action<>'trial') active,
+               count(*) FILTER(WHERE current_term AND NOT scheduled
+                               AND expires<=:now+interval '7 days') due,
+               count(*) FILTER(WHERE starts>:now) queued,
+               count(*) FILTER(WHERE action='renew') renewals,
+               count(*) FILTER(WHERE action='upgrade') upgrades,
+               count(*) FILTER(WHERE action='cancel') cancellations,
+               sum(funds) net_micros
+            FROM flags GROUP BY offer
+        """),
+            {"now": now},
+        )
+        metrics = [OfferMetrics.model_validate(r) for r in summary.mappings()]
     current_book = await latest(session, org_id)
     rows = await session.execute(
         text("""
@@ -153,6 +214,8 @@ async def offers(
     )
     return Shelf(
         enabled=True,
+        metrics=metrics,
+        pending_change=blocked,
         version=current_book.version if current_book else None,
         offers=[OfferOut.model_validate(r) for r in rows.mappings()],
         subscriptions=subscriptions,
@@ -277,6 +340,17 @@ async def subscribe(
         and not set(sku.models or [sku.model]) <= PriceBook.parse(current.content).models.keys()
     ):
         raise HTTPException(409, "模型已停止定价")
+    if body.action in ("purchase", "trial") and await session.scalar(
+        text("""
+        SELECT 1 FROM point_offer_order o JOIN point_batch b ON b.org=o.org AND b.id=o.key
+        WHERE o.org=:org AND b.starts<=now() AND b.expires>now()
+        AND NOT EXISTS (
+            SELECT 1 FROM point_txn t WHERE t.org=o.org AND t.kind IN ('upgrade','cancel')
+            AND t.body->>'batch'=o.key)
+    """),
+        args,
+    ):
+        raise HTTPException(409, "当前订阅尚未到期，请使用加量包或安排下周期续订")
     trial = body.action == "trial"
     if trial and (
         not sku.trial_days
@@ -297,7 +371,7 @@ async def subscribe(
         )
         if origin is None or (body.action in ("cancel", "renew") and origin != body.offer):
             raise HTTPException(409, "原订阅与套餐不匹配")
-        if body.action == "renew" and await session.scalar(
+        if await session.scalar(
             text("""
             SELECT 1 FROM point_offer_order o JOIN point_txn t USING(org,key)
             WHERE o.org=:org AND o.action IN ('cancel','upgrade')

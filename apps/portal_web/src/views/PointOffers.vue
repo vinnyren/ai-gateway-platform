@@ -18,6 +18,15 @@ const shelf = useQuery({
 const {content} = useLatestPriceBook(() => Boolean(props.publish))
 const visible = computed(() => (shelf.data.value?.offers ?? []).filter(o => !props.orgId || !o.retired ||
   shelf.data.value?.subscriptions.some(s => s.offer===o.id && (s.current || Date.parse(s.starts)>Date.now()))))
+const compare=ref('')
+const dueOnly=ref(false)
+const metric=(id:string)=>shelf.data.value?.metrics?.find(m=>m.offer===id)
+const compared=computed(()=>visible.value.filter(o=>
+  (!dueOnly.value||!!metric(o.id)?.due)&&[o.name,o.model,...(o.models??[])].some(name=>name.toLowerCase().includes(compare.value.trim().toLowerCase()))))
+const per=(o:Offer)=>{
+  const count=o.unit==='points'?100:o.unit==='tokens'?1000000:1
+  return formatMicros(Math.round(o.price_micros*count/o.quantity))+' / '+(o.unit==='tokens'?'百万 Token':o.unit==='points'?'点':'次')
+}
 const active = computed(() => shelf.data.value?.subscriptions.find(s => s.current))
 const next = computed(() => shelf.data.value?.subscriptions.find(s => Date.parse(s.starts)>Date.now()))
 const title = (id:string) => visible.value.find(o=>o.id===id)?.name
@@ -103,6 +112,34 @@ async function subscribe(o:Offer, action:Order['action']) {
     <SAlert v-if="shelf.error.value" color="destructive" :description="errorText(shelf.error.value)" />
     <p v-if="message" role="status">{{ message }}</p>
     <p v-if="next">下一周期已安排「{{ title(next.offer) }}」，{{ formatTime(next.starts) }} 生效。</p>
+    <details class="compare">
+      <summary>{{orgId?'对比套餐单价与额度':'套餐销售与续费跟踪'}}</summary>
+      <div class="buttons">
+        <label>套餐或模型<input type="search" v-model="compare" placeholder="按名称筛选"/></label>
+        <label v-if="!orgId" class="due"><input type="checkbox" v-model="dueOnly"/>仅看七天内待续订</label>
+      </div>
+      <p>单价按正式额度全部用完时估算。{{orgId?'选择下方套餐可在确认前核对升级差价。':'生效和试用按当前订阅统计，七日待续不含已安排下一期的批次。其余为累计记录，模拟净额扣除退订和升级抵扣。'}}</p>
+      <div class="scroll" v-if="compared.length">
+        <table>
+          <thead><tr><th>套餐</th><th>正式额度</th><th>周期售价</th><th>折合单价</th><th>并发 / 每分钟</th>
+            <template v-if="!orgId"><th>试用 / 生效</th><th>七日待续</th><th>已排期</th><th>续订 / 升级 / 退订</th><th>模拟净额</th></template>
+          </tr></thead>
+          <tbody><tr v-for="o in compared" :key="o.id">
+            <td>{{o.name}} {{o.retired?'（已下架）':''}}</td><td>{{display(o.unit,o.quantity)}}</td>
+            <td>{{formatMicros(o.price_micros)}} / {{o.months}} 个月</td><td>{{per(o)}}</td>
+            <td>{{o.concurrency||'不限'}} / {{o.rpm||'不限'}}</td>
+            <template v-if="!orgId">
+              <td>{{metric(o.id)?.trials??0}} / {{metric(o.id)?.active??0}}</td>
+              <td>{{metric(o.id)?.due??0}}</td><td>{{metric(o.id)?.queued??0}}</td>
+              <td>{{metric(o.id)?.renewals??0}} / {{metric(o.id)?.upgrades??0}} / {{metric(o.id)?.cancellations??0}}</td>
+              <td>{{formatMicros(metric(o.id)?.net_micros??0)}}</td>
+            </template>
+          </tr></tbody>
+        </table>
+      </div>
+      <p v-else>暂无符合条件的套餐。</p>
+    </details>
+    <p v-if="active && shelf.data.value?.pending_change" class="warning">修改本期权益前请联系财务关闭点点预扣，等待网关同步并结清在途请求。下一期可正常续订或降级。</p>
     <div class="grid-offers">
       <article v-for="o in visible" :key="o.id" :aria-label="o.name">
         <h3>{{ o.name }} <span v-if="o.retired"> · 已下架</span></h3>
@@ -120,6 +157,7 @@ async function subscribe(o:Offer, action:Order['action']) {
           <template v-if="active?.offer===o.id">
             <progress :value="active.remaining" :max="active.quantity" aria-label="剩余额度"></progress>
             <p>{{ active.action==='trial'?'试用中':'生效中' }} · 剩余 {{ display(o.unit,active.remaining) }} · 至 {{ formatTime(active.expires) }}</p>
+            <p v-if="!next && Date.parse(active.expires)-Date.now()<=604800000" class="warning">七天内到期。{{o.retired?'该套餐已下架，请查看其他套餐。':active.action==='trial'?'可转为正式订阅。':'可提前安排续订。'}}未确认不会自动扣款。</p>
             <div class="buttons">
               <ActionDialog v-if="active.action==='trial' && !o.retired" label="转正式订阅" :field="null"
                 :description="'结束试用，按 '+formatMicros(o.price_micros)+' 重新计算正式周期。'" :action="()=>subscribe(o,'upgrade')" />
@@ -131,6 +169,7 @@ async function subscribe(o:Offer, action:Order['action']) {
             </div>
           </template>
           <template v-else-if="active && !next && !o.retired">
+            <p v-if="o.price_micros>active.price_micros && active.remaining">升级可抵 {{formatMicros(active.credit_micros)}}，预估补差 {{formatMicros(o.price_micros-active.credit_micros)}}。</p>
             <ActionDialog v-if="o.price_micros > active.price_micros && active.remaining" label="立即升级" :field="null"
               :description="'剩余周期与未用额度取较低值抵扣，预计补差 '+formatMicros(o.price_micros-active.credit_micros)+'，以确认时刻为准。'"
               :action="()=>subscribe(o,'upgrade')" />
@@ -145,7 +184,7 @@ async function subscribe(o:Offer, action:Order['action']) {
   </section>
 </template>
 <style scoped>
-.offers {display:grid;gap:10px;font-size:13px;overflow-wrap:anywhere}
+.offers {display:grid;grid-template-columns:minmax(0,1fr);min-width:0;gap:10px;font-size:13px;overflow-wrap:anywhere}
 header,.buttons {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 h2 {font-weight:600;font-size:16px;margin-right:auto}
 h3 {font-weight:600}
@@ -159,4 +198,12 @@ progress {width:100%}
 .extra-models {max-height:10rem;overflow:auto;overflow-wrap:anywhere}
 .extra-models label {display:flex;align-items:center;gap:6px}
 .extra-models input {width:auto}
+.compare summary {cursor:pointer;font-weight:600;padding:5px 0}
+.compare p {margin:8px 0}
+.compare .due {display:flex;align-items:center;gap:6px}
+.due input {width:auto;margin:0;accent-color:hsl(var(--primary))}
+.scroll {overflow:auto;max-width:100%}
+table {border-collapse:collapse;width:100%;text-align:left;white-space:nowrap;font-variant-numeric:tabular-nums}
+td,th {border-bottom:1px solid hsl(var(--border));padding:10px 12px}
+.warning {color:#a65310}
 </style>

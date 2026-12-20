@@ -30,6 +30,15 @@ class Stage(BaseModel):
     cost_micros: int | None = None
 
 
+def prorated_sale(fixed: int, completed: int, count: int, succeeded: bool) -> int:
+    """未执行和失败的成员不计价，按实际产出比例折算，最后一次舍入到微元。"""
+    if not succeeded:
+        return 0
+    if not 0 <= completed <= count or count == 0:
+        raise ValueError("组合阶段数量有误")
+    return (fixed * completed + count // 2) // count
+
+
 class BundleEvidence(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
     version: str
@@ -38,12 +47,9 @@ class BundleEvidence(BaseModel):
     stages: tuple[Stage, ...] = Field(min_length=2, max_length=32)
 
     def sale(self, fixed: int, succeeded: bool) -> int:
-        if not succeeded:
-            return 0
-        completed = sum(stage.produced for stage in self.stages)
-        count = len(self.stages)
-        # 未执行和失败的成员不计价，按实际产出比例折算，最后一次舍入到微元。
-        return (fixed * completed + count // 2) // count
+        return prorated_sale(
+            fixed, sum(stage.produced for stage in self.stages), len(self.stages), succeeded
+        )
 
     def costs(self, book: PriceBook) -> tuple[list[Stage], int | None]:
         rows = []

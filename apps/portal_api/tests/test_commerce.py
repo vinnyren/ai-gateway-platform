@@ -150,6 +150,26 @@ async def test_trial_upgrade_refund_and_replay(
     url = f"/api/v1/customer-orgs/{org}/point-subscriptions"
     trial = (await client.post(url, headers=own, json=command)).json()
     assert (await client.post(url, headers=own, json=command)).json() == trial
+    from sqlalchemy.ext.asyncio import AsyncEngine
+
+    from portal_api import point_maintenance
+
+    async with sessionmaker() as db:
+        engine = db.bind
+        assert isinstance(engine, AsyncEngine)
+        for _ in range(2):
+            assert await point_maintenance.run(engine, datetime.now(UTC)) == 0
+        reminder = await db.scalar(
+            text("""
+            SELECT body FROM customer_notification WHERE kind='point_plan_expiring'
+        """)
+        )
+        assert reminder and "Coding Plan" in reminder and "转为正式订阅" in reminder
+    stats = (await client.get(shelf, headers=ops)).json()["metrics"]
+    assert len(stats) == 1 and stats[0]["due"] == 1 and stats[0]["trials"] == 1
+    assert (await client.get(shelf, params={"org_id": str(org)}, headers=own)).json()[
+        "metrics"
+    ] == []
     dup = {**command, "request_id": str(uuid.uuid4())}
     assert (await client.post(url, headers=own, json=dup)).status_code == 409
     upgrade = {**dup, "action": "upgrade", "previous": trial}
@@ -165,6 +185,9 @@ async def test_trial_upgrade_refund_and_replay(
         "request_id": str(uuid.uuid4()),
     }
     assert (await client.post(url, headers=own, json=cancel)).status_code == 200
+    [summary_row] = (await client.get(shelf, headers=ops)).json()["metrics"]
+    assert summary_row["due"] == summary_row["active"] == summary_row["net_micros"] == 0
+    assert summary_row["upgrades"] == summary_row["cancellations"] == 1
     async with sessionmaker() as db:
         report = await point_store.reconcile(db, org, datetime.now(UTC))
         assert not report.discrepancies and report.funds_micros == 0

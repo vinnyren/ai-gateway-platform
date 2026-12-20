@@ -157,7 +157,19 @@ async def quote(
         rule = book.sell_rule(body.model, body.tier, body.customer_org_id)
         if rule is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "model or tier is not priced")
-        sell = book.billing.amount(rule, usage, body.succeeded)
+        if await session.scalar(
+            text(
+                "SELECT 1 FROM bundle_manifest WHERE model=:model "
+                "AND config->>'audience'<>'preview'"
+            ),
+            {"model": body.model},
+        ):
+            if not rule.per_request:
+                raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "该版本缺少组合按次价")
+            # 未指定阶段的公开试算按全量成功估算，部分产出可在上架页单独试算。
+            sell = rule.per_request if body.succeeded else 0
+        else:
+            sell = book.billing.amount(rule, usage, body.succeeded)
     if body.channel is not None:
         cost_rule = book.cost_rule(body.channel)
         if cost_rule is None:

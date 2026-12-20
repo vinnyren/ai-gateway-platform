@@ -1,5 +1,7 @@
 """价目表发布：运营起草 → 财务复核 → 新的不可变版本；按版本试算。"""
 
+import json
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -8,8 +10,9 @@ from portal_fakes import FakeIdP
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from test_plans_api import _active_org
 
-from portal_api.models import AuditLog
+from portal_api.models import AuditLog, UsageRecord
 
 
 def _rule(input_: int, output: int, currency: str = "CNY") -> dict[str, Any]:
@@ -260,3 +263,64 @@ async def test_shadow_points_are_versioned_and_never_replace_the_cash_quote(
         json={"content": price, "reason": "invalid"},
     )
     assert r.status_code == 422
+
+
+async def test_point_replay_prices_produced_members_and_ignores_final_alias_tokens(
+    client: httpx.AsyncClient,
+    ops: dict[str, str],
+    fin: dict[str, str],
+    sessionmaker: async_sessionmaker[AsyncSession],
+    idp: FakeIdP,
+) -> None:
+    org = await _active_org(client, idp, sessionmaker, "replay")
+    price = _content(1_000_000)
+    price["models"]["chat"]["base_cost"]["per_request"] = 10_000
+    await _publish(client, ops, fin, price)
+    async with sessionmaker.begin() as db:
+        await db.execute(text("INSERT INTO catalog_release(model) VALUES ('chat')"))
+        await db.execute(
+            text("INSERT INTO bundle_manifest(model,config) VALUES('chat',CAST(:config AS jsonb))"),
+            {"config": json.dumps({"audience": "all"})},
+        )
+        db.add(
+            UsageRecord(
+                settle_key="replay",
+                call_id="call",
+                customer_org_id=org,
+                token_id="key",
+                model="chat",
+                channel_id="chan-a",
+                usage={"input_tokens": 1_000},
+                usage_source="real",
+                succeeded=True,
+                price_tier="standard",
+                price_version=1,
+                bill_micros=0,
+                point_quote={"wallet": True, "micros": 5_000},
+                occurred_at=datetime.now(UTC),
+            )
+        )
+        await db.execute(
+            text("""
+            INSERT INTO bundle_settlement(settle_key,model,version,price_version,at,mode,
+              fixed_micros,sale_micros,threshold_bps,stages)
+            VALUES('replay','chat','1',1,now(),'点点',10000,5000,-1500,CAST(:stages AS jsonb))
+        """),
+            {"stages": json.dumps([{"produced": ok} for ok in (True, False, True)])},
+        )
+    for ok, expected in ((True, 10_000), (False, 0)):
+        quote = await client.post(
+            "/api/v1/price-books/1/quote",
+            headers=fin,
+            json={"model": "chat", "usage": {"input_tokens": 1_000}, "succeeded": ok},
+        )
+        assert quote.status_code == 200, quote.text
+        assert quote.json()["sell_micros"] == expected
+    result = await client.get("/api/v1/price-books/1/points-replay", headers=fin)
+    assert result.status_code == 200, result.text
+    report = result.json()
+    assert report["original_micros"] == report["replay_micros"] == 5_000
+    assert report["ledger_mismatch"] == 0 and report["matched"] == 1
+    await _publish(client, ops, fin, _content())
+    missing = await client.get("/api/v1/price-books/2/points-replay", headers=fin)
+    assert missing.json()["missing_price"] == 1

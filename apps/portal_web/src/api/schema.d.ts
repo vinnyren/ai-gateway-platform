@@ -10794,6 +10794,30 @@ export interface components {
              */
             unit: "requests" | "tokens" | "points";
         };
+        /** OfferMetrics */
+        OfferMetrics: {
+            /** Active */
+            active: number;
+            /** Cancellations */
+            cancellations: number;
+            /** Due */
+            due: number;
+            /** Net Micros */
+            net_micros: number;
+            /**
+             * Offer
+             * Format: uuid
+             */
+            offer: string;
+            /** Queued */
+            queued: number;
+            /** Renewals */
+            renewals: number;
+            /** Trials */
+            trials: number;
+            /** Upgrades */
+            upgrades: number;
+        };
         /** OfferOut */
         OfferOut: {
             /**
@@ -13669,8 +13693,15 @@ export interface components {
         Shelf: {
             /** Enabled */
             enabled: boolean;
+            /** Metrics */
+            metrics?: components["schemas"]["OfferMetrics"][];
             /** Offers */
             offers: components["schemas"]["OfferOut"][];
+            /**
+             * Pending Change
+             * @default false
+             */
+            pending_change: boolean;
             /** Subscriptions */
             subscriptions: components["schemas"]["TrialSubscription"][];
             /** Tried */

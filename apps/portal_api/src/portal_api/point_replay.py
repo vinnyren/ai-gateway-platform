@@ -1,12 +1,14 @@
-"""按指定价目回放最近 30 天的已结算现金调用。只读，不写钱包。"""
+"""按指定价目回放最近 30 天的已结算现金和点点调用。只读，不写钱包。"""
 
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, localcontext
 
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import column, func, select, table
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from gw_contracts.bundles import prorated_sale
 from gw_domain.points import PointPolicy
 from gw_domain.price_book import PriceBook
 from gw_domain.pricing import Usage
@@ -48,9 +50,11 @@ async def replay(session: AsyncSession, row: PriceBookVersion) -> Replay:
         .correlate(UsageRecord)
         .scalar_subquery()
     )
+    bundles = table("bundle_settlement", column("settle_key"), column("stages", JSONB))
     records = (
         await session.execute(
-            select(UsageRecord, debit)
+            select(UsageRecord, debit, bundles.c.stages)
+            .outerjoin(bundles, bundles.c.settle_key == UsageRecord.settle_key)
             .where(UsageRecord.occurred_at >= start, UsageRecord.occurred_at < end)
             .order_by(UsageRecord.occurred_at.desc(), UsageRecord.id.desc())
             .limit(SAMPLE_LIMIT + 1)
@@ -60,19 +64,30 @@ async def replay(session: AsyncSession, row: PriceBookVersion) -> Replay:
     amount = residue = Decimal(0)
     with localcontext() as ctx:
         ctx.prec = 64
-        for item, actual in records[:SAMPLE_LIMIT]:
+        for item, actual, stages in records[:SAMPLE_LIMIT]:
             if item.bill_micros != (actual or 0):
                 mismatch += 1
             if item.plan_bucket_id is not None:
                 plan += 1
                 continue
             rule = book.sell_rule(item.model, item.price_tier, str(item.customer_org_id))
-            if item.unpriced or rule is None:
+            if item.unpriced or rule is None or (stages is not None and not rule.per_request):
                 missing += 1
                 continue
             usage = Usage(**item.usage)
+            if stages is not None:
+                # 归档末行是别名的整合成本，不是参与计价的成员。
+                members = stages[:-1]
+                sell = prorated_sale(
+                    rule.per_request,
+                    sum(stage["produced"] for stage in members),
+                    len(members),
+                    item.succeeded,
+                )
+            else:
+                sell = book.billing.amount(rule, usage, item.succeeded)
             quote = book.points.convert(
-                book.billing.amount(rule, usage, item.succeeded),
+                sell,
                 model=item.model,
                 channel=item.channel_id,
                 group=item.price_tier,
@@ -80,7 +95,8 @@ async def replay(session: AsyncSession, row: PriceBookVersion) -> Replay:
                 tokens=usage.total_tokens,
             )
             matched += 1
-            original += item.bill_micros
+            snapshot = item.point_quote or {}
+            original += int(snapshot["micros"]) if snapshot.get("wallet") else item.bill_micros
             forecast += quote.micros
             amount += Decimal(quote.charged)
             residue += Decimal(quote.residue)
