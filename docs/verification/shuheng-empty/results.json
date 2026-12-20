@@ -1,0 +1,46 @@
+{
+  "usage": {
+    "records": 24,
+    "distinct_calls": 24,
+    "transactions": 24,
+    "matched": 24,
+    "cost_micros": 2022,
+    "billed_micros": 4044,
+    "input": 120,
+    "output": 305,
+    "cache_read": 682
+  },
+  "personal_calls": 0,
+  "empty_holds": 0,
+  "ledger": {
+    "plan_purchase": 4,
+    "refund": 2,
+    "top_up": 2,
+    "adjustment": 1,
+    "consumption": 24
+  },
+  "tasks": {
+    "reconcile-payments": 0,
+    "issue-statements": 0,
+    "reconcile-ledger": 0,
+    "notify-alerts": 0,
+    "reconcile": 0,
+    "budget-guard": 0,
+    "probe-schedule": 0,
+    "experiment-guard": 0,
+    "poll-payments": 0,
+    "retry-checks": 0
+  },
+  "channel_setup": {
+    "small_chat": 2,
+    "large_chat": 4,
+    "image_generation": 2,
+    "transcription": 2,
+    "rerank": 1
+  },
+  "audit": 1084,
+  "departments": 14,
+  "approvals": 30,
+  "point_events": 6,
+  "pending_unmatched": 0
+}

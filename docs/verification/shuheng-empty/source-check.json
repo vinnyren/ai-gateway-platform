@@ -1,0 +1,72 @@
+{
+  "revision": "ab87422",
+  "directories": [
+    "apps/portal_api/src",
+    "apps/portal_worker/src",
+    "apps/portal_web/src",
+    "packages/contracts/src",
+    "packages/domain/src",
+    "packages/gateway_ext/src"
+  ],
+  "include": [
+    ".py",
+    ".ts",
+    ".vue"
+  ],
+  "excluded": [
+    ".d.ts",
+    ".test.ts",
+    ".spec.ts"
+  ],
+  "files": 585,
+  "findings": {
+    "样例账号、占位地址和测试路由": {
+      "pattern": "e2e-chat|local-client|local-ledger|lead1|example\\.invalid|/e2e/",
+      "files": {}
+    },
+    "指定模型与个人端点": {
+      "pattern": "(?i)/tokenplan/personal|/api/coding/v3|deepseek-v4-1-flash|ernie-5\\.5|ernie-light-dt-1|glm-5\\.3",
+      "files": {}
+    },
+    "离线样本与模拟标志": {
+      "pattern": "(?i)sample_[ab]\\b|fake(litellm|idp)|mock_gateway|fixture[s]?\\b",
+      "files": {
+        "apps/portal_api/src/portal_api/offline_lab.py": [
+          10,
+          17,
+          33,
+          34,
+          48,
+          64,
+          65,
+          79,
+          101,
+          102,
+          104
+        ],
+        "apps/portal_web/src/views/ops/OfflineLab.vue": [
+          10,
+          28,
+          100
+        ]
+      }
+    },
+    "外部命令、工具路径和报告": {
+      "pattern": "\\bsubprocess\\b|\\btools/e2e\\b|model_probe",
+      "files": {
+        "apps/portal_api/src/portal_api/personal/client.py": [
+          7,
+          224,
+          241,
+          242
+        ],
+        "apps/portal_api/src/portal_api/probes/service.py": [
+          30
+        ],
+        "apps/portal_web/src/views/ops/ProbeResults.vue": [
+          42
+        ]
+      }
+    }
+  }
+}
