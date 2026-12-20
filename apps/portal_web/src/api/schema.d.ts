@@ -3445,6 +3445,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/moderation/policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Screening State */
+        get: operations["screening_state_api_v1_moderation_policy_get"];
+        /** Screening Release */
+        put: operations["screening_release_api_v1_moderation_policy_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/moderation/policy/trial": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Screening Trial */
+        post: operations["screening_trial_api_v1_moderation_policy_trial_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/moderation/settings": {
         parameters: {
             query?: never;
@@ -6262,6 +6297,34 @@ export interface components {
             code: string;
             /** Phone */
             phone: string;
+        };
+        /** ContentPolicy */
+        ContentPolicy: {
+            /** Detectors */
+            detectors?: ("phone" | "email" | "identity" | "injection" | "entity")[];
+            /**
+             * Inbound
+             * @default off
+             * @enum {string}
+             */
+            inbound: "off" | "log" | "mask" | "block";
+            /**
+             * Outbound
+             * @default off
+             * @enum {string}
+             */
+            outbound: "off" | "log" | "mask" | "block";
+            /**
+             * Service
+             * @default false
+             */
+            service: boolean;
+            /**
+             * Unavailable
+             * @default block
+             * @enum {string}
+             */
+            unavailable: "block" | "local";
         };
         /** ContractOut */
         ContractOut: {
@@ -11319,6 +11382,12 @@ export interface components {
              */
             state: "处理中" | "恢复观察" | "已恢复" | "计划维护" | "取消维护";
         };
+        /** PublishedContent */
+        PublishedContent: {
+            policy: components["schemas"]["ContentPolicy"];
+            /** Version */
+            version: number;
+        };
         /**
          * QuoteIn
          * @description 按某个价目表版本试算一次调用：给 model 算售价，给 channel 算成本价，可同时给。
@@ -12618,6 +12687,50 @@ export interface components {
              * @default 0
              */
             tpm: number;
+        };
+        /** ScreeningHistory */
+        ScreeningHistory: {
+            /** Actor */
+            actor: string;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Note */
+            note: string;
+            policy: components["schemas"]["ContentPolicy"];
+            /** Version */
+            version: number;
+        };
+        /** ScreeningPreview */
+        ScreeningPreview: {
+            /** Labels */
+            labels: string[];
+            /** Masked */
+            masked: string;
+        };
+        /** ScreeningRelease */
+        ScreeningRelease: {
+            /** Note */
+            note: string;
+            policy: components["schemas"]["ContentPolicy"];
+            /** Previous */
+            previous: number;
+        };
+        /** ScreeningState */
+        ScreeningState: {
+            current: components["schemas"]["PublishedContent"];
+            /** Delivered */
+            delivered: number | null;
+            /** History */
+            history: components["schemas"]["ScreeningHistory"][];
+        };
+        /** ScreeningTest */
+        ScreeningTest: {
+            policy: components["schemas"]["ContentPolicy"];
+            /** Sample */
+            sample: string;
         };
         /**
          * SellPriceOut
@@ -20724,6 +20837,90 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ModerationEventOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    screening_state_api_v1_moderation_policy_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScreeningState"];
+                };
+            };
+        };
+    };
+    screening_release_api_v1_moderation_policy_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScreeningRelease"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    screening_trial_api_v1_moderation_policy_trial_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScreeningTest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScreeningPreview"];
                 };
             };
             /** @description Validation Error */

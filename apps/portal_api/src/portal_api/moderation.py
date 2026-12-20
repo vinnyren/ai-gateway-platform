@@ -58,7 +58,9 @@ async def recent_hits(session: AsyncSession, org: CustomerOrg, now: datetime) ->
         since = org.moderation_cleared_at
     count = await session.scalar(
         select(func.count()).where(
-            ModerationEvent.customer_org_id == org.id, ModerationEvent.occurred_at > since
+            ModerationEvent.customer_org_id == org.id,
+            ModerationEvent.provider.notin_(["guard:log", "guard:mask", "guard:whole"]),
+            ModerationEvent.occurred_at > since,
         )
     )
     return int(count or 0)
@@ -102,7 +104,10 @@ async def moderation_guard(
         candidates = list(
             await session.scalars(
                 select(ModerationEvent.customer_org_id)
-                .where(ModerationEvent.occurred_at > now - WINDOW)
+                .where(
+                    ModerationEvent.provider.notin_(["guard:log", "guard:mask", "guard:whole"]),
+                    ModerationEvent.occurred_at > now - WINDOW,
+                )
                 .group_by(ModerationEvent.customer_org_id)
                 .having(func.count() >= limit)
             )

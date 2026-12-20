@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { api, errorText, send, unwrap } from '../../api/client'
 import type { Schemas } from '../../api/client'
 import { formatTime } from '../../format'
+import ScreeningPanel from './ScreeningPanel.vue'
 import ActionDialog from '../../staff/ActionDialog.vue'
 import { useStaff } from '../../staff/perms'
 
@@ -63,6 +64,7 @@ const removeTerm = useMutation({
         <label class="flex flex-col gap-1 text-sm">违规次数阈值<SInputNumber v-model="threshold" :min="1" /></label>
       </ActionDialog>
     </div>
+    <ScreeningPanel />
     <STabs v-model="tab" :items="[{ value: 'events', label: '违规事件' }, { value: 'terms', label: '自定义敏感词' }]" />
 
     <template v-if="tab === 'events'">
@@ -84,6 +86,7 @@ const removeTerm = useMutation({
         <template #occurred_at="{ value }">{{ formatTime(value as string) }}</template>
         <template #customer_org_id="{ value }"><code class="text-xs">{{ value }}</code></template>
         <template #stage="{ value }">{{ value === 'input' ? '输入' : '输出' }}</template>
+        <template #provider="{ value }">{{ ({'guard:whole':'整体替换','guard:mask':'命中替换','guard:log':'观察放行','guard:block':'规则拦截'} as Record<string,string>)[String(value)] || value }}</template>
         <template #labels="{ value }">{{ (value as string[]).join('、') }}</template>
       </STable>
     </template>

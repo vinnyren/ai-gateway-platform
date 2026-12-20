@@ -3,14 +3,25 @@
 解除冻结走通用审批（/api/v1/approvals/{id}/approve）。
 """
 
+import asyncio
 import uuid
 from datetime import datetime
 
 from fastapi import APIRouter, HTTPException, Request, status
+from pydantic import BaseModel, Field
+from redis.exceptions import RedisError
 from sqlalchemy import Select, select
 from sqlalchemy.exc import IntegrityError
 
-from portal_api import approvals, audit
+from gw_contracts import valkey
+from gw_contracts.content_policy import (
+    KEY,
+    RESOURCE,
+    ContentPolicy,
+    PublishedContent,
+    publish_content,
+)
+from portal_api import approvals, audit, governance
 from portal_api.api.deps import ActorDep, PrincipalDep, SessionDep, require, require_org
 from portal_api.api.schemas import (
     ApprovalOut,
@@ -24,7 +35,7 @@ from portal_api.api.schemas import (
     ReasonIn,
 )
 from portal_api.customer import load_org
-from portal_api.models import Approval, CustomerOrg, ModerationEvent, ModerationTerm
+from portal_api.models import Approval, AuditLog, CustomerOrg, ModerationEvent, ModerationTerm
 from portal_api.moderation import ORG_UNFREEZE, freeze, set_threshold, threshold
 
 router = APIRouter(prefix="/api/v1", tags=["moderation"])
@@ -187,3 +198,119 @@ async def request_unfreeze(
         raise HTTPException(exc.code, str(exc)) from exc
     await session.commit()
     return approval
+
+
+class ScreeningHistory(PublishedContent):
+    actor: str
+    at: datetime
+    note: str
+
+
+class ScreeningState(BaseModel):
+    current: PublishedContent
+    delivered: int | None
+    history: list[ScreeningHistory]
+
+
+class ScreeningTest(BaseModel):
+    policy: ContentPolicy
+    sample: str = Field(min_length=1, max_length=4096)
+
+
+class ScreeningPreview(BaseModel):
+    labels: list[str]
+    masked: str
+
+
+class ScreeningRelease(BaseModel):
+    previous: int
+    policy: ContentPolicy
+    note: str = Field(min_length=1, max_length=500, pattern=r"\S")
+
+
+@router.get("/moderation/policy")
+async def screening_state(
+    request: Request, session: SessionDep, principal: PrincipalDep
+) -> ScreeningState:
+    await require(request, session, principal, None, "moderation", "read")
+    events = await session.scalars(
+        select(AuditLog)
+        .where(AuditLog.resource_type == RESOURCE, AuditLog.resource_id == "active")
+        .order_by(AuditLog.id.desc())
+        .limit(10)
+    )
+    history = [
+        ScreeningHistory(
+            version=e.id,
+            actor=e.actor,
+            at=e.occurred_at,
+            note=e.note or "",
+            policy=ContentPolicy.model_validate(e.after),
+        )
+        for e in events
+    ]
+    current = (
+        PublishedContent(version=history[0].version, policy=history[0].policy)
+        if history
+        else PublishedContent(version=0, policy=ContentPolicy())
+    )
+    delivered = None
+    if current.version:
+        config = request.app.state.settings
+        try:
+            async with (
+                asyncio.timeout(0.5),
+                valkey.connect(config.gateway_valkey_url or config.valkey_url) as cache,
+            ):
+                raw = await cache.get(KEY)
+                delivered = PublishedContent.model_validate_json(raw).version if raw else 0
+        except (RedisError, TimeoutError, ValueError):
+            pass
+    return ScreeningState(current=current, delivered=delivered, history=history)
+
+
+@router.post("/moderation/policy/trial")
+async def screening_trial(
+    body: ScreeningTest, request: Request, session: SessionDep, principal: PrincipalDep
+) -> ScreeningPreview:
+    await require(request, session, principal, None, "moderation", "configure")
+    return ScreeningPreview(
+        labels=body.policy.labels(body.sample), masked=body.policy.mask(body.sample)
+    )
+
+
+@router.put("/moderation/policy", status_code=204)
+async def screening_release(
+    body: ScreeningRelease,
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    actor: ActorDep,
+) -> None:
+    await require(request, session, principal, None, "moderation", "configure")
+    await governance.lock(session, RESOURCE)
+    active = await governance.latest_event(session, RESOURCE, "active")
+    if body.previous != (active.id if active else 0):
+        raise HTTPException(409, "审核策略已更新，请重新加载")
+    entry = await audit.append(
+        session,
+        actor,
+        "moderation.policy",
+        RESOURCE,
+        "active",
+        before=active.after if active else None,
+        after=body.policy.model_dump(),
+        note=body.note,
+    )
+    record = PublishedContent(version=entry.id, policy=body.policy)
+    await session.commit()
+    config = request.app.state.settings
+    try:
+        async with (
+            asyncio.timeout(0.5),
+            valkey.connect(config.gateway_valkey_url or config.valkey_url) as cache,
+        ):
+            await publish_content(cache, record)
+    except (RedisError, TimeoutError, ValueError):
+        # 已提交的版本由 worker 补投；界面区分已保存与已送达。
+        return

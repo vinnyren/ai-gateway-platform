@@ -16,6 +16,7 @@ import redis.asyncio as redis
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from gw_contracts.content_policy import RESOURCE, ContentPolicy, PublishedContent, publish_content
 from gw_contracts.lens_guard import GUARDS, LensGuard, publish_guard
 from gw_contracts.moderation import (
     MODERATION_STREAM,
@@ -124,12 +125,30 @@ async def sync_guards(engine: AsyncEngine, valkey: "redis.Redis") -> int:
     return restored
 
 
+async def sync_content_policy(engine: AsyncEngine, valkey: "redis.Redis") -> None:
+    async with engine.connect() as conn:
+        row = (
+            await conn.execute(
+                text(
+                    "SELECT id,after FROM audit_log WHERE resource_type=:res "
+                    "AND resource_id='active' ORDER BY id DESC LIMIT 1"
+                ),
+                {"res": RESOURCE},
+            )
+        ).first()
+    if row:
+        await publish_content(
+            valkey, PublishedContent(version=row.id, policy=ContentPolicy.model_validate(row.after))
+        )
+
+
 async def run_periodic(
     engine: AsyncEngine, valkey: "redis.Redis", stop: asyncio.Event, *, interval: float
 ) -> None:
     while not stop.is_set():
         try:
             await sync_terms(engine, valkey)
+            await sync_content_policy(engine, valkey)
         except Exception:
             logger.exception("moderation term sync failed")
         try:

@@ -218,3 +218,25 @@ test('内容安全阈值、违规筛选、敏感词增删、短信黑名单和�
   await expect(row(page, masked)).toContainText('已发送')
   await clearFilter(page, '客户组织 ID')
 })
+
+test('增强审核试样、发布与历史回退',async({page})=>{
+  await login(page,'ops','/admin/moderation')
+  await page.getByText('双向检测与版本管理').click()
+  await page.getByLabel('输入处置').selectOption('mask')
+  await page.getByLabel('输出处置').selectOption('block')
+  await page.getByLabel('提示注入').check()
+  await page.getByLabel('同时送审').check()
+  await page.getByLabel('服务不可用').selectOption('local')
+  await page.getByLabel('同时送审').uncheck()
+  for (const title of ['本地验证','还原']) {
+    if(title==='还原') {
+      await button(page,'重读审核版本').click()
+      await page.getByLabel('历史版本').selectOption('0')
+      await button(page,'载入历史配置').click()
+    }
+    await button(page,'试验本地规则').click()
+    await expect(page.getByText(/替换预览.*已隐藏邮箱/)).toBeVisible()
+    await submit(await open(page,'发布审核版本'),title)
+    await expect(page.getByLabel('历史版本').locator('option').nth(1)).toContainText(title)
+  }
+})

@@ -3853,6 +3853,65 @@
         "title": "ContactPhoneIn",
         "type": "object"
       },
+      "ContentPolicy": {
+        "additionalProperties": false,
+        "properties": {
+          "detectors": {
+            "items": {
+              "enum": [
+                "phone",
+                "email",
+                "identity",
+                "injection",
+                "entity"
+              ],
+              "type": "string"
+            },
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Detectors",
+            "type": "array"
+          },
+          "inbound": {
+            "default": "off",
+            "enum": [
+              "off",
+              "log",
+              "mask",
+              "block"
+            ],
+            "title": "Inbound",
+            "type": "string"
+          },
+          "outbound": {
+            "default": "off",
+            "enum": [
+              "off",
+              "log",
+              "mask",
+              "block"
+            ],
+            "title": "Outbound",
+            "type": "string"
+          },
+          "service": {
+            "default": false,
+            "title": "Service",
+            "type": "boolean"
+          },
+          "unavailable": {
+            "default": "block",
+            "enum": [
+              "block",
+              "local"
+            ],
+            "title": "Unavailable",
+            "type": "string"
+          }
+        },
+        "title": "ContentPolicy",
+        "type": "object"
+      },
       "ContractOut": {
         "properties": {
           "dimensions": {
@@ -17919,6 +17978,23 @@
         "title": "Publish",
         "type": "object"
       },
+      "PublishedContent": {
+        "properties": {
+          "policy": {
+            "$ref": "#/components/schemas/ContentPolicy"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "policy"
+        ],
+        "title": "PublishedContent",
+        "type": "object"
+      },
       "QuoteIn": {
         "description": "按某个价目表版本试算一次调用：给 model 算售价，给 channel 算成本价，可同时给。",
         "properties": {
@@ -21592,6 +21668,136 @@
           "scope"
         ],
         "title": "ScopeLimit",
+        "type": "object"
+      },
+      "ScreeningHistory": {
+        "properties": {
+          "actor": {
+            "title": "Actor",
+            "type": "string"
+          },
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/ContentPolicy"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "policy",
+          "actor",
+          "at",
+          "note"
+        ],
+        "title": "ScreeningHistory",
+        "type": "object"
+      },
+      "ScreeningPreview": {
+        "properties": {
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "masked": {
+            "title": "Masked",
+            "type": "string"
+          }
+        },
+        "required": [
+          "labels",
+          "masked"
+        ],
+        "title": "ScreeningPreview",
+        "type": "object"
+      },
+      "ScreeningRelease": {
+        "properties": {
+          "note": {
+            "maxLength": 500,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Note",
+            "type": "string"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/ContentPolicy"
+          },
+          "previous": {
+            "title": "Previous",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "previous",
+          "policy",
+          "note"
+        ],
+        "title": "ScreeningRelease",
+        "type": "object"
+      },
+      "ScreeningState": {
+        "properties": {
+          "current": {
+            "$ref": "#/components/schemas/PublishedContent"
+          },
+          "delivered": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivered"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/ScreeningHistory"
+            },
+            "title": "History",
+            "type": "array"
+          }
+        },
+        "required": [
+          "current",
+          "delivered",
+          "history"
+        ],
+        "title": "ScreeningState",
+        "type": "object"
+      },
+      "ScreeningTest": {
+        "properties": {
+          "policy": {
+            "$ref": "#/components/schemas/ContentPolicy"
+          },
+          "sample": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Sample",
+            "type": "string"
+          }
+        },
+        "required": [
+          "policy",
+          "sample"
+        ],
+        "title": "ScreeningTest",
         "type": "object"
       },
       "SellPriceOut": {
@@ -34843,6 +35049,100 @@
           }
         },
         "summary": "List Events",
+        "tags": [
+          "moderation"
+        ]
+      }
+    },
+    "/api/v1/moderation/policy": {
+      "get": {
+        "operationId": "screening_state_api_v1_moderation_policy_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScreeningState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Screening State",
+        "tags": [
+          "moderation"
+        ]
+      },
+      "put": {
+        "operationId": "screening_release_api_v1_moderation_policy_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScreeningRelease"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Screening Release",
+        "tags": [
+          "moderation"
+        ]
+      }
+    },
+    "/api/v1/moderation/policy/trial": {
+      "post": {
+        "operationId": "screening_trial_api_v1_moderation_policy_trial_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScreeningTest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScreeningPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Screening Trial",
         "tags": [
           "moderation"
         ]
