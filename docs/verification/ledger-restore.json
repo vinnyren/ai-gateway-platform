@@ -1,1 +1,1 @@
-{"at":"2026-12-20T03:26:58Z","engine":"PostgreSQL 17","seconds":6,"backup_verified":true,"before":2,"after":1,"entries":2,"difference":0,"target":"ledger_checkpoint"}
+{"at":"2026-12-20T04:01:11Z","engine":"PostgreSQL 17","seconds":10,"backup_verified":true,"before":2,"after":1,"entries":2,"difference":0,"target":"ledger_checkpoint"}
