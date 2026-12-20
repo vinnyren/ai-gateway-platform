@@ -1,0 +1,97 @@
+{
+  "z2/customer": [
+    "PASS registration and sandbox identity",
+    "PASS new organization and gateway team"
+  ],
+  "z/product": [
+    "PASS local-only listing submission",
+    "PASS listing approved by second operator"
+  ],
+  "z/pricing": [
+    "PASS submit sale and cost",
+    "PASS independent pricing approval"
+  ],
+  "z/play": [
+    "PASS virtual key issued",
+    "PASS discovery true",
+    "PASS actual stream fa87b989c7bc41d992ad3ba015b2db41",
+    "PASS upstream usage 返回用量 · 输入 40 / 输出 2 Token",
+    "PASS Messages usage 11 2",
+    "PASS employee models unavailable 403",
+    "PASS test token revoked"
+  ],
+  "z/activate": [
+    "PASS new organization and gateway team"
+  ],
+  "z/pay": [
+    "PASS sandbox recharge credited"
+  ],
+  "z/create": [
+    "PASS create channel with discovered inference endpoint"
+  ],
+  "z/bind": [
+    "PASS register encrypted provider connection",
+    "PASS pool and binding",
+    "PASS live tool call with metering and artifact receipt 414"
+  ],
+  "z/onboard": [
+    "PASS isolated onboarding controls 7"
+  ],
+  "z/routing": [
+    "PASS verified weight and priority 3 0"
+  ],
+  "z/check": [
+    "PASS deployment listed"
+  ],
+  "demo-ranker/play": [
+    "PASS virtual key issued",
+    "PASS discovery true",
+    "PASS real media local-ranker cfafca7dbffd4eacb2122f82733d6eef",
+    "PASS scoped receipt b2bd63e1-f596-48db-8f40-19d83a15a90b",
+    "PASS test token revoked"
+  ],
+  "demo-asr/play": [
+    "PASS virtual key issued",
+    "PASS discovery true",
+    "PASS real media local-asr 24243ece60e4427c9031ce1706db5bba",
+    "PASS measured audio 64035 16000 5",
+    "PASS scoped receipt a4b81f1b-cf8a-42b5-bd32-19a9549bde58",
+    "PASS test token revoked"
+  ],
+  "ac/setup": [
+    "PASS grant by second administrator, manager cannot invoke",
+    "PASS department, owner and project"
+  ],
+  "ac/publish": [
+    "PASS unverified model blocked unlisted/Chat-v1",
+    "PASS unverified model blocked unlisted/Chat-v2",
+    "PASS unverified model blocked unlisted/Chat-v3",
+    "PASS unverified model blocked unlisted/Chat-v4"
+  ],
+  "ac/pricing": [
+    "PASS request channel costs"
+  ],
+  "ac/round": [
+    "PASS role isolation",
+    "PASS department scope and channel procurement",
+    "PASS PUT /api/v1/routing/internal, read-back matched original settings",
+    "PASS metered calls in platform and scoped reports 28",
+    "PASS missing index response → sync and refetch",
+    "PASS 28 receipts, 56 trace views, 28 metered, amount micros 10134"
+  ],
+  "ac/approval": [
+    "PASS independent approval"
+  ],
+  "ac/scope": [
+    "PASS scoped employee test token"
+  ],
+  "ac/channels": [
+    "PASS connection 研发甲",
+    "PASS connection 研发乙",
+    "PASS add model unlisted/Chat-v1",
+    "PASS add model unlisted/Chat-v2",
+    "PASS add model unlisted/Chat-v3",
+    "PASS add model unlisted/Chat-v4",
+    "PASS immutable endpoint and credential rotation"
+  ]
+}

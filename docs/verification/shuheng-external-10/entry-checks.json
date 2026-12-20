@@ -1,0 +1,2217 @@
+{
+  "evidence": [
+    {
+      "id": "GW-01",
+      "page": "/admin/gateway",
+      "user": "admin",
+      "controls": 16,
+      "modules": [
+        "console",
+        "gateway",
+        "me",
+        "personal-plans",
+        "web-config"
+      ]
+    },
+    {
+      "id": "GW-02",
+      "page": "/admin/gateway",
+      "user": "admin",
+      "controls": 16,
+      "modules": [
+        "console",
+        "gateway",
+        "me",
+        "personal-plans",
+        "web-config"
+      ]
+    },
+    {
+      "id": "GW-03",
+      "page": "/admin/gateway",
+      "user": "admin",
+      "controls": 16,
+      "modules": [
+        "console",
+        "gateway",
+        "me",
+        "personal-plans",
+        "web-config"
+      ]
+    },
+    {
+      "id": "GW-04",
+      "page": "/admin/gateway",
+      "user": "admin",
+      "controls": 16,
+      "modules": [
+        "console",
+        "gateway",
+        "me",
+        "personal-plans",
+        "web-config"
+      ]
+    },
+    {
+      "id": "GW-05",
+      "page": "/admin/routing",
+      "user": "admin",
+      "controls": 38,
+      "modules": [
+        "console",
+        "gateway",
+        "me",
+        "personal-plans",
+        "routing",
+        "web-config"
+      ]
+    },
+    {
+      "id": "GW-06",
+      "page": "/admin/routing",
+      "user": "admin",
+      "controls": 38,
+      "modules": [
+        "console",
+        "gateway",
+        "me",
+        "personal-plans",
+        "routing",
+        "web-config"
+      ]
+    },
+    {
+      "id": "GW-07",
+      "page": "/admin/gateway",
+      "user": "admin",
+      "controls": 16,
+      "modules": [
+        "console",
+        "gateway",
+        "me",
+        "personal-plans",
+        "web-config"
+      ]
+    },
+    {
+      "id": "GW-08",
+      "page": "/admin/channels",
+      "user": "admin",
+      "controls": 77,
+      "modules": [
+        "channels",
+        "console",
+        "me",
+        "model-releases",
+        "personal-plans",
+        "supplier-endpoints",
+        "web-config"
+      ]
+    },
+    {
+      "id": "GW-09",
+      "page": "/admin/gateway",
+      "user": "admin",
+      "controls": 16,
+      "modules": [
+        "console",
+        "gateway",
+        "me",
+        "personal-plans",
+        "web-config"
+      ]
+    },
+    {
+      "id": "GW-10",
+      "page": "/admin/gateway",
+      "user": "admin",
+      "controls": 16,
+      "modules": [
+        "console",
+        "gateway",
+        "me",
+        "personal-plans",
+        "web-config"
+      ]
+    },
+    {
+      "id": "GW-11",
+      "page": "/admin/routing",
+      "user": "admin",
+      "controls": 38,
+      "modules": [
+        "console",
+        "gateway",
+        "me",
+        "personal-plans",
+        "routing",
+        "web-config"
+      ]
+    },
+    {
+      "id": "GW-12",
+      "page": "/admin/gateway",
+      "user": "admin",
+      "controls": 16,
+      "modules": [
+        "console",
+        "gateway",
+        "me",
+        "personal-plans",
+        "web-config"
+      ]
+    },
+    {
+      "id": "GW-13",
+      "page": "/admin/my/overview",
+      "user": "customer",
+      "controls": 12,
+      "modules": [
+        "console",
+        "customer-orgs",
+        "me",
+        "web-config"
+      ]
+    },
+    {
+      "id": "GW-14",
+      "page": "/admin/gateway",
+      "user": "admin",
+      "controls": 16,
+      "modules": [
+        "console",
+        "gateway",
+        "me",
+        "personal-plans",
+        "web-config"
+      ]
+    },
+    {
+      "id": "GW-15",
+      "page": "/admin/gateway",
+      "user": "admin",
+      "controls": 16,
+      "modules": [
+        "console",
+        "gateway",
+        "me",
+        "personal-plans",
+        "web-config"
+      ]
+    },
+    {
+      "id": "GW-16",
+      "page": "/admin/gateway",
+      "user": "admin",
+      "controls": 16,
+      "modules": [
+        "console",
+        "gateway",
+        "me",
+        "personal-plans",
+        "web-config"
+      ]
+    },
+    {
+      "id": "CH-01",
+      "page": "/admin/channels",
+      "user": "admin",
+      "controls": 77,
+      "modules": [
+        "channels",
+        "console",
+        "me",
+        "model-releases",
+        "personal-plans",
+        "supplier-endpoints",
+        "web-config"
+      ]
+    },
+    {
+      "id": "CH-02",
+      "page": "/admin/channels",
+      "user": "admin",
+      "controls": 77,
+      "modules": [
+        "channels",
+        "console",
+        "me",
+        "model-releases",
+        "personal-plans",
+        "supplier-endpoints",
+        "web-config"
+      ]
+    },
+    {
+      "id": "CH-03",
+      "page": "/admin/catalog",
+      "user": "admin",
+      "controls": 31,
+      "modules": [
+        "catalog",
+        "console",
+        "me",
+        "model-listings",
+        "personal-plans",
+        "web-config"
+      ]
+    },
+    {
+      "id": "CH-04",
+      "page": "/admin/channels",
+      "user": "admin",
+      "controls": 77,
+      "modules": [
+        "channels",
+        "console",
+        "me",
+        "model-releases",
+        "personal-plans",
+        "supplier-endpoints",
+        "web-config"
+      ]
+    },
+    {
+      "id": "CH-05",
+      "page": "/admin/channels",
+      "user": "admin",
+      "controls": 77,
+      "modules": [
+        "channels",
+        "console",
+        "me",
+        "model-releases",
+        "personal-plans",
+        "supplier-endpoints",
+        "web-config"
+      ]
+    },
+    {
+      "id": "CH-06",
+      "page": "/admin/channels",
+      "user": "admin",
+      "controls": 77,
+      "modules": [
+        "channels",
+        "console",
+        "me",
+        "model-releases",
+        "personal-plans",
+        "supplier-endpoints",
+        "web-config"
+      ]
+    },
+    {
+      "id": "CH-07",
+      "page": "/admin/channels",
+      "user": "admin",
+      "controls": 77,
+      "modules": [
+        "channels",
+        "console",
+        "me",
+        "model-releases",
+        "personal-plans",
+        "supplier-endpoints",
+        "web-config"
+      ]
+    },
+    {
+      "id": "CH-08",
+      "page": "/admin/catalog",
+      "user": "admin",
+      "controls": 31,
+      "modules": [
+        "catalog",
+        "console",
+        "me",
+        "model-listings",
+        "personal-plans",
+        "web-config"
+      ]
+    },
+    {
+      "id": "CH-09",
+      "page": "/admin/channels",
+      "user": "admin",
+      "controls": 77,
+      "modules": [
+        "channels",
+        "console",
+        "me",
+        "model-releases",
+        "personal-plans",
+        "supplier-endpoints",
+        "web-config"
+      ]
+    },
+    {
+      "id": "CH-10",
+      "page": "/admin/channels",
+      "user": "admin",
+      "controls": 77,
+      "modules": [
+        "channels",
+        "console",
+        "me",
+        "model-releases",
+        "personal-plans",
+        "supplier-endpoints",
+        "web-config"
+      ]
+    },
+    {
+      "id": "CH-11",
+      "page": "/admin/channels",
+      "user": "admin",
+      "controls": 77,
+      "modules": [
+        "channels",
+        "console",
+        "me",
+        "model-releases",
+        "personal-plans",
+        "supplier-endpoints",
+        "web-config"
+      ]
+    },
+    {
+      "id": "CH-12",
+      "page": "/admin/catalog",
+      "user": "admin",
+      "controls": 31,
+      "modules": [
+        "catalog",
+        "console",
+        "me",
+        "model-listings",
+        "personal-plans",
+        "web-config"
+      ]
+    },
+    {
+      "id": "CH-13",
+      "page": "/admin/channels",
+      "user": "admin",
+      "controls": 77,
+      "modules": [
+        "channels",
+        "console",
+        "me",
+        "model-releases",
+        "personal-plans",
+        "supplier-endpoints",
+        "web-config"
+      ]
+    },
+    {
+      "id": "RT-01",
+      "page": "/admin/routing",
+      "user": "admin",
+      "controls": 38,
+      "modules": [
+        "console",
+        "gateway",
+        "me",
+        "personal-plans",
+        "routing",
+        "web-config"
+      ]
+    },
+    {
+      "id": "RT-02",
+      "page": "/admin/routing",
+      "user": "admin",
+      "controls": 38,
+      "modules": [
+        "console",
+        "gateway",
+        "me",
+        "personal-plans",
+        "routing",
+        "web-config"
+      ]
+    },
+    {
+      "id": "RT-03",
+      "page": "/admin/routing",
+      "user": "admin",
+      "controls": 38,
+      "modules": [
+        "console",
+        "gateway",
+        "me",
+        "personal-plans",
+        "routing",
+        "web-config"
+      ]
+    },
+    {
+      "id": "RT-04",
+      "page": "/admin/routing",
+      "user": "admin",
+      "controls": 38,
+      "modules": [
+        "console",
+        "gateway",
+        "me",
+        "personal-plans",
+        "routing",
+        "web-config"
+      ]
+    },
+    {
+      "id": "RT-05",
+      "page": "/admin/routing",
+      "user": "admin",
+      "controls": 38,
+      "modules": [
+        "console",
+        "gateway",
+        "me",
+        "personal-plans",
+        "routing",
+        "web-config"
+      ]
+    },
+    {
+      "id": "RT-06",
+      "page": "/admin/routing",
+      "user": "admin",
+      "controls": 38,
+      "modules": [
+        "console",
+        "gateway",
+        "me",
+        "personal-plans",
+        "routing",
+        "web-config"
+      ]
+    },
+    {
+      "id": "RT-07",
+      "page": "/admin/routing",
+      "user": "admin",
+      "controls": 38,
+      "modules": [
+        "console",
+        "gateway",
+        "me",
+        "personal-plans",
+        "routing",
+        "web-config"
+      ]
+    },
+    {
+      "id": "RT-08",
+      "page": "/admin/channels",
+      "user": "admin",
+      "controls": 77,
+      "modules": [
+        "channels",
+        "console",
+        "me",
+        "model-releases",
+        "personal-plans",
+        "supplier-endpoints",
+        "web-config"
+      ]
+    },
+    {
+      "id": "RT-09",
+      "page": "/admin/routing",
+      "user": "admin",
+      "controls": 38,
+      "modules": [
+        "console",
+        "gateway",
+        "me",
+        "personal-plans",
+        "routing",
+        "web-config"
+      ]
+    },
+    {
+      "id": "RT-10",
+      "page": "/admin/routing",
+      "user": "admin",
+      "controls": 38,
+      "modules": [
+        "console",
+        "gateway",
+        "me",
+        "personal-plans",
+        "routing",
+        "web-config"
+      ]
+    },
+    {
+      "id": "RT-11",
+      "page": "/admin/routing",
+      "user": "admin",
+      "controls": 38,
+      "modules": [
+        "console",
+        "gateway",
+        "me",
+        "personal-plans",
+        "routing",
+        "web-config"
+      ]
+    },
+    {
+      "id": "RT-12",
+      "page": "/admin/routing",
+      "user": "admin",
+      "controls": 38,
+      "modules": [
+        "console",
+        "gateway",
+        "me",
+        "personal-plans",
+        "routing",
+        "web-config"
+      ]
+    },
+    {
+      "id": "RT-13",
+      "page": "/admin/routing",
+      "user": "admin",
+      "controls": 38,
+      "modules": [
+        "console",
+        "gateway",
+        "me",
+        "personal-plans",
+        "routing",
+        "web-config"
+      ]
+    },
+    {
+      "id": "RT-14",
+      "page": "/admin/routing",
+      "user": "admin",
+      "controls": 38,
+      "modules": [
+        "console",
+        "gateway",
+        "me",
+        "personal-plans",
+        "routing",
+        "web-config"
+      ]
+    },
+    {
+      "id": "RT-15",
+      "page": "/admin/routing",
+      "user": "admin",
+      "controls": 38,
+      "modules": [
+        "console",
+        "gateway",
+        "me",
+        "personal-plans",
+        "routing",
+        "web-config"
+      ]
+    },
+    {
+      "id": "IAM-01",
+      "page": "/admin/customer-management",
+      "user": "admin",
+      "controls": 13,
+      "modules": [
+        "console",
+        "customer-management",
+        "me",
+        "web-config"
+      ]
+    },
+    {
+      "id": "IAM-02",
+      "page": "/admin/system/accounts",
+      "user": "admin",
+      "controls": 14,
+      "modules": [
+        "console",
+        "me",
+        "staff",
+        "web-config"
+      ]
+    },
+    {
+      "id": "IAM-03",
+      "page": "/admin/system/roles",
+      "user": "admin",
+      "controls": 14,
+      "modules": [
+        "console",
+        "me",
+        "staff",
+        "web-config"
+      ]
+    },
+    {
+      "id": "IAM-04",
+      "page": "/admin/key-policies",
+      "user": "admin",
+      "controls": 21,
+      "modules": [
+        "console",
+        "gateway",
+        "me",
+        "web-config"
+      ]
+    },
+    {
+      "id": "IAM-05",
+      "page": "/admin/my/members",
+      "user": "customer",
+      "controls": 12,
+      "modules": [
+        "console",
+        "customer-orgs",
+        "me",
+        "web-config"
+      ]
+    },
+    {
+      "id": "IAM-06",
+      "page": "/admin/departments",
+      "user": "admin",
+      "controls": 23,
+      "modules": [
+        "console",
+        "departments",
+        "me",
+        "reports",
+        "web-config"
+      ]
+    },
+    {
+      "id": "IAM-07",
+      "page": "/admin/employees",
+      "user": "admin",
+      "controls": 30,
+      "modules": [
+        "console",
+        "departments",
+        "employees",
+        "me",
+        "web-config"
+      ]
+    },
+    {
+      "id": "IAM-08",
+      "page": "/admin/system/roles",
+      "user": "admin",
+      "controls": 14,
+      "modules": [
+        "console",
+        "me",
+        "staff",
+        "web-config"
+      ]
+    },
+    {
+      "id": "IAM-09",
+      "page": "/admin/system/accounts",
+      "user": "admin",
+      "controls": 14,
+      "modules": [
+        "console",
+        "me",
+        "staff",
+        "web-config"
+      ]
+    },
+    {
+      "id": "IAM-10",
+      "page": "/admin/system/accounts",
+      "user": "admin",
+      "controls": 14,
+      "modules": [
+        "console",
+        "me",
+        "staff",
+        "web-config"
+      ]
+    },
+    {
+      "id": "KEY-01",
+      "page": "/admin/my/tokens",
+      "user": "customer",
+      "controls": 34,
+      "modules": [
+        "console",
+        "customer-orgs",
+        "me",
+        "web-config"
+      ]
+    },
+    {
+      "id": "KEY-02",
+      "page": "/admin/my/tokens",
+      "user": "customer",
+      "controls": 34,
+      "modules": [
+        "console",
+        "customer-orgs",
+        "me",
+        "web-config"
+      ]
+    },
+    {
+      "id": "KEY-03",
+      "page": "/admin/my/notifications",
+      "user": "customer",
+      "controls": 5,
+      "modules": [
+        "console",
+        "customer-orgs",
+        "me",
+        "web-config"
+      ]
+    },
+    {
+      "id": "KEY-04",
+      "page": "/admin/my/tokens",
+      "user": "customer",
+      "controls": 34,
+      "modules": [
+        "console",
+        "customer-orgs",
+        "me",
+        "web-config"
+      ]
+    },
+    {
+      "id": "KEY-05",
+      "page": "/admin/my/tokens",
+      "user": "customer",
+      "controls": 34,
+      "modules": [
+        "console",
+        "customer-orgs",
+        "me",
+        "web-config"
+      ]
+    },
+    {
+      "id": "KEY-06",
+      "page": "/admin/my/tokens",
+      "user": "customer",
+      "controls": 34,
+      "modules": [
+        "console",
+        "customer-orgs",
+        "me",
+        "web-config"
+      ]
+    },
+    {
+      "id": "KEY-07",
+      "page": "/admin/my/tokens",
+      "user": "customer",
+      "controls": 34,
+      "modules": [
+        "console",
+        "customer-orgs",
+        "me",
+        "web-config"
+      ]
+    },
+    {
+      "id": "KEY-08",
+      "page": "/admin/key-policies",
+      "user": "admin",
+      "controls": 21,
+      "modules": [
+        "console",
+        "gateway",
+        "me",
+        "web-config"
+      ]
+    },
+    {
+      "id": "BIL-01",
+      "page": "/admin/my/usage",
+      "user": "customer",
+      "controls": 4,
+      "modules": [
+        "console",
+        "customer-orgs",
+        "me",
+        "web-config"
+      ]
+    },
+    {
+      "id": "BIL-02",
+      "page": "/admin/price-books",
+      "user": "admin",
+      "controls": 32,
+      "modules": [
+        "console",
+        "customer-orgs",
+        "me",
+        "price-books",
+        "web-config"
+      ]
+    },
+    {
+      "id": "BIL-03",
+      "page": "/admin/statements",
+      "user": "admin",
+      "controls": 5,
+      "modules": [
+        "billing-settings",
+        "console",
+        "me",
+        "statements",
+        "web-config"
+      ]
+    },
+    {
+      "id": "BIL-04",
+      "page": "/admin/my/billing",
+      "user": "customer",
+      "controls": 35,
+      "modules": [
+        "commerce",
+        "console",
+        "customer-orgs",
+        "me",
+        "plans",
+        "point-offers",
+        "web-config"
+      ]
+    },
+    {
+      "id": "BIL-05",
+      "page": "/admin/governance",
+      "user": "admin",
+      "controls": 9,
+      "modules": [
+        "console",
+        "governance",
+        "me",
+        "web-config"
+      ]
+    },
+    {
+      "id": "BIL-06",
+      "page": "/admin/price-books",
+      "user": "admin",
+      "controls": 32,
+      "modules": [
+        "console",
+        "customer-orgs",
+        "me",
+        "price-books",
+        "web-config"
+      ]
+    },
+    {
+      "id": "BIL-07",
+      "page": "/admin/overview",
+      "user": "admin",
+      "controls": 6,
+      "modules": [
+        "approvals",
+        "console",
+        "insights",
+        "me",
+        "partners",
+        "web-config"
+      ]
+    },
+    {
+      "id": "BIL-08",
+      "page": "/admin/price-books",
+      "user": "admin",
+      "controls": 32,
+      "modules": [
+        "console",
+        "customer-orgs",
+        "me",
+        "price-books",
+        "web-config"
+      ]
+    },
+    {
+      "id": "BIL-09",
+      "page": "/admin/customer-orgs",
+      "user": "admin",
+      "controls": 6,
+      "modules": [
+        "console",
+        "customer-orgs",
+        "me",
+        "web-config"
+      ]
+    },
+    {
+      "id": "BIL-10",
+      "page": "/admin/statements",
+      "user": "admin",
+      "controls": 5,
+      "modules": [
+        "billing-settings",
+        "console",
+        "me",
+        "statements",
+        "web-config"
+      ]
+    },
+    {
+      "id": "BIL-11",
+      "page": "/admin/price-books",
+      "user": "admin",
+      "controls": 32,
+      "modules": [
+        "console",
+        "customer-orgs",
+        "me",
+        "price-books",
+        "web-config"
+      ]
+    },
+    {
+      "id": "BIL-12",
+      "page": "/admin/my/billing",
+      "user": "customer",
+      "controls": 35,
+      "modules": [
+        "commerce",
+        "console",
+        "customer-orgs",
+        "me",
+        "plans",
+        "point-offers",
+        "web-config"
+      ]
+    },
+    {
+      "id": "BIL-13",
+      "page": "/admin/price-books",
+      "user": "admin",
+      "controls": 32,
+      "modules": [
+        "console",
+        "customer-orgs",
+        "me",
+        "price-books",
+        "web-config"
+      ]
+    },
+    {
+      "id": "BIL-14",
+      "page": "/admin/catalog",
+      "user": "admin",
+      "controls": 31,
+      "modules": [
+        "catalog",
+        "console",
+        "me",
+        "model-listings",
+        "personal-plans",
+        "web-config"
+      ]
+    },
+    {
+      "id": "BIL-15",
+      "page": "/admin/price-books",
+      "user": "admin",
+      "controls": 32,
+      "modules": [
+        "console",
+        "customer-orgs",
+        "me",
+        "price-books",
+        "web-config"
+      ]
+    },
+    {
+      "id": "BIL-16",
+      "page": "/admin/customer-management",
+      "user": "admin",
+      "controls": 13,
+      "modules": [
+        "console",
+        "customer-management",
+        "me",
+        "web-config"
+      ]
+    },
+    {
+      "id": "CUS-01",
+      "page": "/admin/customer-management",
+      "user": "admin",
+      "controls": 13,
+      "modules": [
+        "console",
+        "customer-management",
+        "me",
+        "web-config"
+      ]
+    },
+    {
+      "id": "CUS-02",
+      "page": "/admin/customer-management",
+      "user": "admin",
+      "controls": 13,
+      "modules": [
+        "console",
+        "customer-management",
+        "me",
+        "web-config"
+      ]
+    },
+    {
+      "id": "CUS-03",
+      "page": "/admin/customer-management",
+      "user": "admin",
+      "controls": 13,
+      "modules": [
+        "console",
+        "customer-management",
+        "me",
+        "web-config"
+      ]
+    },
+    {
+      "id": "CUS-04",
+      "page": "/admin/customer-management",
+      "user": "admin",
+      "controls": 13,
+      "modules": [
+        "console",
+        "customer-management",
+        "me",
+        "web-config"
+      ]
+    },
+    {
+      "id": "WAL-01",
+      "page": "/admin/my/billing",
+      "user": "customer",
+      "controls": 35,
+      "modules": [
+        "commerce",
+        "console",
+        "customer-orgs",
+        "me",
+        "plans",
+        "point-offers",
+        "web-config"
+      ]
+    },
+    {
+      "id": "WAL-02",
+      "page": "/admin/payments",
+      "user": "admin",
+      "controls": 14,
+      "modules": [
+        "billing-settings",
+        "commerce",
+        "console",
+        "me",
+        "payment-orders",
+        "point-offers",
+        "price-books",
+        "web-config"
+      ]
+    },
+    {
+      "id": "WAL-03",
+      "page": "/admin/my/notifications",
+      "user": "customer",
+      "controls": 5,
+      "modules": [
+        "console",
+        "customer-orgs",
+        "me",
+        "web-config"
+      ]
+    },
+    {
+      "id": "WAL-04",
+      "page": "/admin/customer-orgs",
+      "user": "admin",
+      "controls": 6,
+      "modules": [
+        "console",
+        "customer-orgs",
+        "me",
+        "web-config"
+      ]
+    },
+    {
+      "id": "WAL-05",
+      "page": "/admin/payments",
+      "user": "admin",
+      "controls": 14,
+      "modules": [
+        "billing-settings",
+        "commerce",
+        "console",
+        "me",
+        "payment-orders",
+        "point-offers",
+        "price-books",
+        "web-config"
+      ]
+    },
+    {
+      "id": "WAL-06",
+      "page": "/admin/refunds",
+      "user": "admin",
+      "controls": 2,
+      "modules": [
+        "console",
+        "me",
+        "refund-orders",
+        "web-config"
+      ]
+    },
+    {
+      "id": "WAL-07",
+      "page": "/admin/redeem",
+      "user": "admin",
+      "controls": 1,
+      "modules": [
+        "console",
+        "me",
+        "redeem-batches",
+        "web-config"
+      ]
+    },
+    {
+      "id": "WAL-08",
+      "page": "/admin/plans",
+      "user": "admin",
+      "controls": 9,
+      "modules": [
+        "console",
+        "me",
+        "plans",
+        "point-offers",
+        "price-books",
+        "web-config"
+      ]
+    },
+    {
+      "id": "WAL-09",
+      "page": "/admin/statements",
+      "user": "admin",
+      "controls": 5,
+      "modules": [
+        "billing-settings",
+        "console",
+        "me",
+        "statements",
+        "web-config"
+      ]
+    },
+    {
+      "id": "WAL-10",
+      "page": "/admin/my/billing",
+      "user": "customer",
+      "controls": 35,
+      "modules": [
+        "commerce",
+        "console",
+        "customer-orgs",
+        "me",
+        "plans",
+        "point-offers",
+        "web-config"
+      ]
+    },
+    {
+      "id": "WAL-11",
+      "page": "/admin/price-books",
+      "user": "admin",
+      "controls": 32,
+      "modules": [
+        "console",
+        "customer-orgs",
+        "me",
+        "price-books",
+        "web-config"
+      ]
+    },
+    {
+      "id": "WAL-12",
+      "page": "/admin/plans",
+      "user": "admin",
+      "controls": 9,
+      "modules": [
+        "console",
+        "me",
+        "plans",
+        "point-offers",
+        "price-books",
+        "web-config"
+      ]
+    },
+    {
+      "id": "SEC-01",
+      "page": "/admin/routing",
+      "user": "admin",
+      "controls": 38,
+      "modules": [
+        "console",
+        "gateway",
+        "me",
+        "personal-plans",
+        "routing",
+        "web-config"
+      ]
+    },
+    {
+      "id": "SEC-02",
+      "page": "/admin/routing",
+      "user": "admin",
+      "controls": 38,
+      "modules": [
+        "console",
+        "gateway",
+        "me",
+        "personal-plans",
+        "routing",
+        "web-config"
+      ]
+    },
+    {
+      "id": "SEC-03",
+      "page": "/admin/content-access",
+      "user": "compliance",
+      "controls": 3,
+      "modules": [
+        "approvals",
+        "console",
+        "content-archive",
+        "departments",
+        "me",
+        "web-config"
+      ]
+    },
+    {
+      "id": "SEC-04",
+      "page": "/admin/moderation",
+      "user": "admin",
+      "controls": 6,
+      "modules": [
+        "console",
+        "me",
+        "moderation",
+        "web-config"
+      ]
+    },
+    {
+      "id": "SEC-05",
+      "page": "/admin/moderation",
+      "user": "admin",
+      "controls": 6,
+      "modules": [
+        "console",
+        "me",
+        "moderation",
+        "web-config"
+      ]
+    },
+    {
+      "id": "SEC-06",
+      "page": "/admin/compliance",
+      "user": "admin",
+      "controls": 1,
+      "modules": [
+        "compliance",
+        "console",
+        "me",
+        "onboarding",
+        "web-config"
+      ]
+    },
+    {
+      "id": "SEC-07",
+      "page": "/admin/moderation",
+      "user": "admin",
+      "controls": 6,
+      "modules": [
+        "console",
+        "me",
+        "moderation",
+        "web-config"
+      ]
+    },
+    {
+      "id": "SEC-08",
+      "page": "/admin/governance",
+      "user": "admin",
+      "controls": 9,
+      "modules": [
+        "console",
+        "governance",
+        "me",
+        "web-config"
+      ]
+    },
+    {
+      "id": "SEC-09",
+      "page": "/admin/moderation",
+      "user": "admin",
+      "controls": 6,
+      "modules": [
+        "console",
+        "me",
+        "moderation",
+        "web-config"
+      ]
+    },
+    {
+      "id": "SEC-10",
+      "page": "/admin/moderation",
+      "user": "admin",
+      "controls": 6,
+      "modules": [
+        "console",
+        "me",
+        "moderation",
+        "web-config"
+      ]
+    },
+    {
+      "id": "OBS-01",
+      "page": "/admin/insights",
+      "user": "admin",
+      "controls": 56,
+      "modules": [
+        "console",
+        "insights",
+        "me",
+        "personal-plans",
+        "web-config"
+      ]
+    },
+    {
+      "id": "OBS-02",
+      "page": "/admin/insights",
+      "user": "admin",
+      "controls": 56,
+      "modules": [
+        "console",
+        "insights",
+        "me",
+        "personal-plans",
+        "web-config"
+      ]
+    },
+    {
+      "id": "OBS-03",
+      "page": "/admin/system/audit",
+      "user": "admin",
+      "controls": 62,
+      "modules": [
+        "audit",
+        "console",
+        "me",
+        "web-config"
+      ]
+    },
+    {
+      "id": "OBS-04",
+      "page": "/admin/lens",
+      "user": "admin",
+      "controls": 65,
+      "modules": [
+        "console",
+        "lens",
+        "me",
+        "personal-plans",
+        "web-config"
+      ]
+    },
+    {
+      "id": "OBS-05",
+      "page": "/admin/governance",
+      "user": "admin",
+      "controls": 9,
+      "modules": [
+        "console",
+        "governance",
+        "me",
+        "web-config"
+      ]
+    },
+    {
+      "id": "OBS-06",
+      "page": "/admin/lens",
+      "user": "admin",
+      "controls": 65,
+      "modules": [
+        "console",
+        "lens",
+        "me",
+        "personal-plans",
+        "web-config"
+      ]
+    },
+    {
+      "id": "OBS-07",
+      "page": "/admin/intelligence",
+      "user": "admin",
+      "controls": 25,
+      "modules": [
+        "console",
+        "lens",
+        "me",
+        "web-config"
+      ]
+    },
+    {
+      "id": "OBS-08",
+      "page": "/admin/customer-management",
+      "user": "admin",
+      "controls": 13,
+      "modules": [
+        "console",
+        "customer-management",
+        "me",
+        "web-config"
+      ]
+    },
+    {
+      "id": "OBS-09",
+      "page": "/admin/insights",
+      "user": "admin",
+      "controls": 56,
+      "modules": [
+        "console",
+        "insights",
+        "me",
+        "personal-plans",
+        "web-config"
+      ]
+    },
+    {
+      "id": "OBS-10",
+      "page": "/admin/customer-management",
+      "user": "admin",
+      "controls": 13,
+      "modules": [
+        "console",
+        "customer-management",
+        "me",
+        "web-config"
+      ]
+    },
+    {
+      "id": "OBS-11",
+      "page": "/admin/lens-insights",
+      "user": "admin",
+      "controls": 16,
+      "modules": [
+        "console",
+        "lens",
+        "me",
+        "web-config"
+      ]
+    },
+    {
+      "id": "OBS-12",
+      "page": "/admin/intelligence",
+      "user": "admin",
+      "controls": 25,
+      "modules": [
+        "console",
+        "lens",
+        "me",
+        "web-config"
+      ]
+    },
+    {
+      "id": "OPS-01",
+      "page": "/admin/insights",
+      "user": "admin",
+      "controls": 56,
+      "modules": [
+        "console",
+        "insights",
+        "me",
+        "personal-plans",
+        "web-config"
+      ]
+    },
+    {
+      "id": "OPS-02",
+      "page": "/admin/runtime",
+      "user": "admin",
+      "controls": 53,
+      "modules": [
+        "channels",
+        "console",
+        "integrations",
+        "me",
+        "operations",
+        "status",
+        "web-config"
+      ]
+    },
+    {
+      "id": "OPS-03",
+      "page": "/admin/channels",
+      "user": "admin",
+      "controls": 77,
+      "modules": [
+        "channels",
+        "console",
+        "me",
+        "model-releases",
+        "personal-plans",
+        "supplier-endpoints",
+        "web-config"
+      ]
+    },
+    {
+      "id": "OPS-04",
+      "page": "/admin/runtime",
+      "user": "admin",
+      "controls": 53,
+      "modules": [
+        "channels",
+        "console",
+        "integrations",
+        "me",
+        "operations",
+        "status",
+        "web-config"
+      ]
+    },
+    {
+      "id": "OPS-05",
+      "page": "/admin/runtime",
+      "user": "admin",
+      "controls": 53,
+      "modules": [
+        "channels",
+        "console",
+        "integrations",
+        "me",
+        "operations",
+        "status",
+        "web-config"
+      ]
+    },
+    {
+      "id": "OPS-06",
+      "page": "/admin/channels",
+      "user": "admin",
+      "controls": 77,
+      "modules": [
+        "channels",
+        "console",
+        "me",
+        "model-releases",
+        "personal-plans",
+        "supplier-endpoints",
+        "web-config"
+      ]
+    },
+    {
+      "id": "OPS-07",
+      "page": "/admin/runtime",
+      "user": "admin",
+      "controls": 53,
+      "modules": [
+        "channels",
+        "console",
+        "integrations",
+        "me",
+        "operations",
+        "status",
+        "web-config"
+      ]
+    },
+    {
+      "id": "OPS-08",
+      "page": "/admin/runtime",
+      "user": "admin",
+      "controls": 53,
+      "modules": [
+        "channels",
+        "console",
+        "integrations",
+        "me",
+        "operations",
+        "status",
+        "web-config"
+      ]
+    },
+    {
+      "id": "POR-01",
+      "page": "/admin/my/overview",
+      "user": "customer",
+      "controls": 12,
+      "modules": [
+        "console",
+        "customer-orgs",
+        "me",
+        "web-config"
+      ]
+    },
+    {
+      "id": "POR-02",
+      "page": "/admin/overview",
+      "user": "admin",
+      "controls": 6,
+      "modules": [
+        "approvals",
+        "console",
+        "insights",
+        "me",
+        "partners",
+        "web-config"
+      ]
+    },
+    {
+      "id": "POR-03",
+      "page": "/admin/my/overview",
+      "user": "customer",
+      "controls": 12,
+      "modules": [
+        "console",
+        "customer-orgs",
+        "me",
+        "web-config"
+      ]
+    },
+    {
+      "id": "POR-04",
+      "page": "/admin/my/overview",
+      "user": "customer",
+      "controls": 12,
+      "modules": [
+        "console",
+        "customer-orgs",
+        "me",
+        "web-config"
+      ]
+    },
+    {
+      "id": "POR-05",
+      "page": "/admin/approvals",
+      "user": "admin",
+      "controls": 8,
+      "modules": [
+        "approval-flows",
+        "approvals",
+        "console",
+        "me",
+        "web-config"
+      ]
+    },
+    {
+      "id": "POR-06",
+      "page": "/admin/my/notifications",
+      "user": "customer",
+      "controls": 5,
+      "modules": [
+        "console",
+        "customer-orgs",
+        "me",
+        "web-config"
+      ]
+    },
+    {
+      "id": "POR-07",
+      "page": "/admin/overview",
+      "user": "admin",
+      "controls": 6,
+      "modules": [
+        "approvals",
+        "console",
+        "insights",
+        "me",
+        "partners",
+        "web-config"
+      ]
+    },
+    {
+      "id": "POR-08",
+      "page": "/admin/my/overview",
+      "user": "customer",
+      "controls": 12,
+      "modules": [
+        "console",
+        "customer-orgs",
+        "me",
+        "web-config"
+      ]
+    },
+    {
+      "id": "POR-09",
+      "page": "/admin/gateway",
+      "user": "admin",
+      "controls": 16,
+      "modules": [
+        "console",
+        "gateway",
+        "me",
+        "personal-plans",
+        "web-config"
+      ]
+    },
+    {
+      "id": "FIN-01",
+      "page": "/admin/routing",
+      "user": "admin",
+      "controls": 38,
+      "modules": [
+        "console",
+        "gateway",
+        "me",
+        "personal-plans",
+        "routing",
+        "web-config"
+      ]
+    },
+    {
+      "id": "FIN-02",
+      "page": "/admin/routing",
+      "user": "admin",
+      "controls": 38,
+      "modules": [
+        "console",
+        "gateway",
+        "me",
+        "personal-plans",
+        "routing",
+        "web-config"
+      ]
+    },
+    {
+      "id": "FIN-03",
+      "page": "/admin/cost-report",
+      "user": "finance",
+      "controls": 6,
+      "modules": [
+        "console",
+        "me",
+        "reports",
+        "web-config"
+      ]
+    },
+    {
+      "id": "FIN-04",
+      "page": "/admin/governance",
+      "user": "admin",
+      "controls": 9,
+      "modules": [
+        "console",
+        "governance",
+        "me",
+        "web-config"
+      ]
+    },
+    {
+      "id": "FIN-05",
+      "page": "/admin/governance",
+      "user": "admin",
+      "controls": 9,
+      "modules": [
+        "console",
+        "governance",
+        "me",
+        "web-config"
+      ]
+    },
+    {
+      "id": "FIN-06",
+      "page": "/admin/cost-report",
+      "user": "finance",
+      "controls": 6,
+      "modules": [
+        "console",
+        "me",
+        "reports",
+        "web-config"
+      ]
+    },
+    {
+      "id": "FIN-07",
+      "page": "/admin/departments",
+      "user": "admin",
+      "controls": 23,
+      "modules": [
+        "console",
+        "departments",
+        "me",
+        "reports",
+        "web-config"
+      ]
+    },
+    {
+      "id": "VER-01",
+      "page": "/admin/runtime",
+      "user": "admin",
+      "controls": 53,
+      "modules": [
+        "channels",
+        "console",
+        "integrations",
+        "me",
+        "operations",
+        "status",
+        "web-config"
+      ]
+    },
+    {
+      "id": "VER-02",
+      "page": "/admin/runtime",
+      "user": "admin",
+      "controls": 53,
+      "modules": [
+        "channels",
+        "console",
+        "integrations",
+        "me",
+        "operations",
+        "status",
+        "web-config"
+      ]
+    },
+    {
+      "id": "VER-03",
+      "page": "/admin/runtime",
+      "user": "admin",
+      "controls": 53,
+      "modules": [
+        "channels",
+        "console",
+        "integrations",
+        "me",
+        "operations",
+        "status",
+        "web-config"
+      ]
+    },
+    {
+      "id": "VER-04",
+      "page": "/admin/channels",
+      "user": "admin",
+      "controls": 77,
+      "modules": [
+        "channels",
+        "console",
+        "me",
+        "model-releases",
+        "personal-plans",
+        "supplier-endpoints",
+        "web-config"
+      ]
+    },
+    {
+      "id": "VER-05",
+      "page": "/admin/channels",
+      "user": "admin",
+      "controls": 77,
+      "modules": [
+        "channels",
+        "console",
+        "me",
+        "model-releases",
+        "personal-plans",
+        "supplier-endpoints",
+        "web-config"
+      ]
+    },
+    {
+      "id": "VER-06",
+      "page": "/admin/catalog",
+      "user": "admin",
+      "controls": 31,
+      "modules": [
+        "catalog",
+        "console",
+        "me",
+        "model-listings",
+        "personal-plans",
+        "web-config"
+      ]
+    },
+    {
+      "id": "VER-07",
+      "page": "/admin/channels",
+      "user": "admin",
+      "controls": 77,
+      "modules": [
+        "channels",
+        "console",
+        "me",
+        "model-releases",
+        "personal-plans",
+        "supplier-endpoints",
+        "web-config"
+      ]
+    },
+    {
+      "id": "OPE-01",
+      "page": "/admin/customer-management",
+      "user": "admin",
+      "controls": 13,
+      "modules": [
+        "console",
+        "customer-management",
+        "me",
+        "web-config"
+      ]
+    },
+    {
+      "id": "OPE-02",
+      "page": "/admin/payments",
+      "user": "admin",
+      "controls": 14,
+      "modules": [
+        "billing-settings",
+        "commerce",
+        "console",
+        "me",
+        "payment-orders",
+        "point-offers",
+        "price-books",
+        "web-config"
+      ]
+    },
+    {
+      "id": "OPE-03",
+      "page": "/admin/payments",
+      "user": "admin",
+      "controls": 14,
+      "modules": [
+        "billing-settings",
+        "commerce",
+        "console",
+        "me",
+        "payment-orders",
+        "point-offers",
+        "price-books",
+        "web-config"
+      ]
+    },
+    {
+      "id": "OPE-04",
+      "page": "/admin/payments",
+      "user": "admin",
+      "controls": 14,
+      "modules": [
+        "billing-settings",
+        "commerce",
+        "console",
+        "me",
+        "payment-orders",
+        "point-offers",
+        "price-books",
+        "web-config"
+      ]
+    },
+    {
+      "id": "OPE-05",
+      "page": "/admin/payments",
+      "user": "admin",
+      "controls": 14,
+      "modules": [
+        "billing-settings",
+        "commerce",
+        "console",
+        "me",
+        "payment-orders",
+        "point-offers",
+        "price-books",
+        "web-config"
+      ]
+    },
+    {
+      "id": "OPE-06",
+      "page": "/admin/payments",
+      "user": "admin",
+      "controls": 14,
+      "modules": [
+        "billing-settings",
+        "commerce",
+        "console",
+        "me",
+        "payment-orders",
+        "point-offers",
+        "price-books",
+        "web-config"
+      ]
+    },
+    {
+      "id": "OPE-07",
+      "page": "/admin/plans",
+      "user": "admin",
+      "controls": 9,
+      "modules": [
+        "console",
+        "me",
+        "plans",
+        "point-offers",
+        "price-books",
+        "web-config"
+      ]
+    },
+    {
+      "id": "PRX-01",
+      "page": "/admin/runtime",
+      "user": "admin",
+      "controls": 53,
+      "modules": [
+        "channels",
+        "console",
+        "integrations",
+        "me",
+        "operations",
+        "status",
+        "web-config"
+      ]
+    },
+    {
+      "id": "PRX-02",
+      "page": "/admin/runtime",
+      "user": "admin",
+      "controls": 53,
+      "modules": [
+        "channels",
+        "console",
+        "integrations",
+        "me",
+        "operations",
+        "status",
+        "web-config"
+      ]
+    },
+    {
+      "id": "PRX-03",
+      "page": "/admin/runtime",
+      "user": "admin",
+      "controls": 53,
+      "modules": [
+        "channels",
+        "console",
+        "integrations",
+        "me",
+        "operations",
+        "status",
+        "web-config"
+      ]
+    },
+    {
+      "id": "PRX-04",
+      "page": "/admin/runtime",
+      "user": "admin",
+      "controls": 53,
+      "modules": [
+        "channels",
+        "console",
+        "integrations",
+        "me",
+        "operations",
+        "status",
+        "web-config"
+      ]
+    },
+    {
+      "id": "PRX-05",
+      "page": "/admin/runtime",
+      "user": "admin",
+      "controls": 53,
+      "modules": [
+        "channels",
+        "console",
+        "integrations",
+        "me",
+        "operations",
+        "status",
+        "web-config"
+      ]
+    },
+    {
+      "id": "SUB-01",
+      "page": "/admin/runtime",
+      "user": "admin",
+      "controls": 53,
+      "modules": [
+        "channels",
+        "console",
+        "integrations",
+        "me",
+        "operations",
+        "status",
+        "web-config"
+      ]
+    },
+    {
+      "id": "SUB-02",
+      "page": "/admin/runtime",
+      "user": "admin",
+      "controls": 53,
+      "modules": [
+        "channels",
+        "console",
+        "integrations",
+        "me",
+        "operations",
+        "status",
+        "web-config"
+      ]
+    },
+    {
+      "id": "SUB-03",
+      "page": "/admin/runtime",
+      "user": "admin",
+      "controls": 53,
+      "modules": [
+        "channels",
+        "console",
+        "integrations",
+        "me",
+        "operations",
+        "status",
+        "web-config"
+      ]
+    },
+    {
+      "id": "SUB-04",
+      "page": "/admin/runtime",
+      "user": "admin",
+      "controls": 53,
+      "modules": [
+        "channels",
+        "console",
+        "integrations",
+        "me",
+        "operations",
+        "status",
+        "web-config"
+      ]
+    },
+    {
+      "id": "SUB-05",
+      "page": "/admin/runtime",
+      "user": "admin",
+      "controls": 53,
+      "modules": [
+        "channels",
+        "console",
+        "integrations",
+        "me",
+        "operations",
+        "status",
+        "web-config"
+      ]
+    }
+  ],
+  "errors": []
+}
