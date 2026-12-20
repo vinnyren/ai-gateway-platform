@@ -34,6 +34,7 @@ from portal_api.api import (
     ledger_routes,
     lens_insight_routes,
     lens_routes,
+    local_lab_routes,
     moderation_routes,
     notification_routes,
     offline_lab_routes,
@@ -260,6 +261,7 @@ def create_app(
     app.include_router(sms_routes.router)
     app.include_router(notification_routes.router)
     app.include_router(offline_lab_routes.router)
+    app.include_router(local_lab_routes.router)
     app.include_router(staff_routes.router)
     app.include_router(org_routes.router)
     if settings.personal_opencode and settings.internal_control_enabled:

@@ -65,7 +65,7 @@ async function save(){
     <p v-if="error" role="alert">{{errorText(error)}}</p>
     <p v-if="data?.enabled">低于 {{data.threshold/100}} 点时补 {{data.amount/100}} 点，每日不超过 {{data.daily/100}} 点。价目 v{{data.version}}。</p>
     <p v-if="data?.outcome">{{data.outcome}} · {{formatTime(data.checked_at)}}</p>
-    <p class="text-muted-foreground">保存时与后台对账时各检查一次。价目改变或对账差异会暂停补充。扣款后可在逐笔分账查看资金流水。</p>
+    <p class="text-muted-foreground">保存时与后台对账时各检查一次。价目改变或对账差异会暂停补充。未执行时按原因每天提醒一次。扣款后可在逐笔分账查看资金流水。</p>
   </section>
 </template>
 <style scoped>

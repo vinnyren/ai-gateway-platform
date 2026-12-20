@@ -2011,6 +2011,44 @@
         "title": "BlacklistIn",
         "type": "object"
       },
+      "Board": {
+        "properties": {
+          "can_review": {
+            "title": "Can Review",
+            "type": "boolean"
+          },
+          "export": {
+            "$ref": "#/components/schemas/ExportState"
+          },
+          "probe": {
+            "$ref": "#/components/schemas/Observation"
+          },
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/JournalItem"
+            },
+            "title": "Records",
+            "type": "array"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "state": {
+            "$ref": "#/components/schemas/Exercise"
+          }
+        },
+        "required": [
+          "export",
+          "revision",
+          "state",
+          "probe",
+          "can_review",
+          "records"
+        ],
+        "title": "Board",
+        "type": "object"
+      },
       "BucketOut": {
         "properties": {
           "id": {
@@ -4278,6 +4316,11 @@
             "title": "Invoices",
             "type": "array"
           },
+          "local_receipts": {
+            "default": false,
+            "title": "Local Receipts",
+            "type": "boolean"
+          },
           "operators": {
             "items": {
               "$ref": "#/components/schemas/Operator"
@@ -4676,6 +4719,32 @@
           "reason"
         ],
         "title": "ControlChange",
+        "type": "object"
+      },
+      "ControllerEvent": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "message": {
+            "maxLength": 300,
+            "title": "Message",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 100,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "reason",
+          "message"
+        ],
+        "title": "ControllerEvent",
         "type": "object"
       },
       "Controls": {
@@ -7743,64 +7812,6 @@
         "title": "DirectoryRecord",
         "type": "object"
       },
-      "Drill": {
-        "additionalProperties": false,
-        "properties": {
-          "after": {
-            "title": "After",
-            "type": "integer"
-          },
-          "at": {
-            "format": "date-time",
-            "title": "At",
-            "type": "string"
-          },
-          "backup_verified": {
-            "title": "Backup Verified",
-            "type": "boolean"
-          },
-          "before": {
-            "title": "Before",
-            "type": "integer"
-          },
-          "difference": {
-            "title": "Difference",
-            "type": "integer"
-          },
-          "engine": {
-            "const": "PostgreSQL 17",
-            "title": "Engine",
-            "type": "string"
-          },
-          "entries": {
-            "title": "Entries",
-            "type": "integer"
-          },
-          "seconds": {
-            "minimum": 0.0,
-            "title": "Seconds",
-            "type": "integer"
-          },
-          "target": {
-            "const": "ledger_checkpoint",
-            "title": "Target",
-            "type": "string"
-          }
-        },
-        "required": [
-          "at",
-          "engine",
-          "seconds",
-          "backup_verified",
-          "before",
-          "after",
-          "entries",
-          "difference",
-          "target"
-        ],
-        "title": "Drill",
-        "type": "object"
-      },
       "Driver": {
         "properties": {
           "amount": {
@@ -8943,6 +8954,133 @@
         "title": "Evidence",
         "type": "object"
       },
+      "Exercise": {
+        "properties": {
+          "allowance": {
+            "default": 5,
+            "title": "Allowance",
+            "type": "integer"
+          },
+          "checks": {
+            "items": {
+              "type": "boolean"
+            },
+            "title": "Checks",
+            "type": "array"
+          },
+          "cooldown": {
+            "default": 30,
+            "title": "Cooldown",
+            "type": "integer"
+          },
+          "expires": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires"
+          },
+          "first": {
+            "default": 0,
+            "title": "First",
+            "type": "integer"
+          },
+          "marker": {
+            "default": "",
+            "title": "Marker",
+            "type": "string"
+          },
+          "model": {
+            "default": "",
+            "title": "Model",
+            "type": "string"
+          },
+          "node": {
+            "default": "a",
+            "enum": [
+              "a",
+              "b"
+            ],
+            "title": "Node",
+            "type": "string"
+          },
+          "note": {
+            "default": "",
+            "title": "Note",
+            "type": "string"
+          },
+          "passed": {
+            "default": false,
+            "title": "Passed",
+            "type": "boolean"
+          },
+          "phase": {
+            "default": "empty",
+            "enum": [
+              "empty",
+              "pending",
+              "review",
+              "active",
+              "cooling",
+              "blocked",
+              "retired"
+            ],
+            "title": "Phase",
+            "type": "string"
+          },
+          "resume_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resume At"
+          },
+          "second": {
+            "default": 0,
+            "title": "Second",
+            "type": "integer"
+          },
+          "spent": {
+            "default": 0,
+            "title": "Spent",
+            "type": "integer"
+          },
+          "tokens": {
+            "default": 0,
+            "title": "Tokens",
+            "type": "integer"
+          },
+          "total": {
+            "default": 0,
+            "title": "Total",
+            "type": "integer"
+          },
+          "verified_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verified Until"
+          }
+        },
+        "title": "Exercise",
+        "type": "object"
+      },
       "Expense": {
         "properties": {
           "actor": {
@@ -9056,6 +9194,38 @@
         "title": "ExperimentAccessIn",
         "type": "object"
       },
+      "ExportChange": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "request",
+              "approve",
+              "reject",
+              "download"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "snapshot": {
+            "exclusiveMinimum": 0.0,
+            "title": "Snapshot",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "action",
+          "snapshot",
+          "revision"
+        ],
+        "title": "ExportChange",
+        "type": "object"
+      },
       "ExportOrder": {
         "properties": {
           "request_id": {
@@ -9074,6 +9244,61 @@
           "request_id"
         ],
         "title": "ExportOrder",
+        "type": "object"
+      },
+      "ExportResult": {
+        "properties": {
+          "marker": {
+            "title": "Marker",
+            "type": "string"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/JournalItem"
+            },
+            "title": "Rows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "rows",
+          "marker"
+        ],
+        "title": "ExportResult",
+        "type": "object"
+      },
+      "ExportState": {
+        "properties": {
+          "deadline": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deadline"
+          },
+          "revision": {
+            "default": 0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "step": {
+            "default": "request",
+            "enum": [
+              "request",
+              "review",
+              "waiting",
+              "download"
+            ],
+            "title": "Step",
+            "type": "string"
+          }
+        },
+        "title": "ExportState",
         "type": "object"
       },
       "FailureWindow": {
@@ -12091,6 +12316,40 @@
           "key"
         ],
         "title": "IssuedTokenOut",
+        "type": "object"
+      },
+      "JournalItem": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "marker": {
+            "title": "Marker",
+            "type": "string"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "passed": {
+            "title": "Passed",
+            "type": "boolean"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "at",
+          "marker",
+          "note",
+          "passed",
+          "revision"
+        ],
+        "title": "JournalItem",
         "type": "object"
       },
       "KeyChoice": {
@@ -17013,6 +17272,53 @@
         "title": "NotificationsOut",
         "type": "object"
       },
+      "Observation": {
+        "properties": {
+          "available": {
+            "default": false,
+            "title": "Available",
+            "type": "boolean"
+          },
+          "live": {
+            "items": {
+              "enum": [
+                "a",
+                "b"
+              ],
+              "type": "string"
+            },
+            "title": "Live",
+            "type": "array"
+          },
+          "model": {
+            "default": "",
+            "title": "Model",
+            "type": "string"
+          },
+          "ms": {
+            "default": 0,
+            "title": "Ms",
+            "type": "integer"
+          },
+          "ok": {
+            "default": false,
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "tokens": {
+            "default": 0,
+            "title": "Tokens",
+            "type": "integer"
+          },
+          "valid": {
+            "default": false,
+            "title": "Valid",
+            "type": "boolean"
+          }
+        },
+        "title": "Observation",
+        "type": "object"
+      },
       "ObservedOut": {
         "properties": {
           "mismatch": {
@@ -17365,6 +17671,70 @@
           "enabled"
         ],
         "title": "OnboardingOut",
+        "type": "object"
+      },
+      "Operation": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "new",
+              "verify",
+              "approve",
+              "run",
+              "stop",
+              "start",
+              "invalidate",
+              "retire",
+              "renew",
+              "switch"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "allowance": {
+            "default": 5,
+            "maximum": 50.0,
+            "minimum": 1.0,
+            "title": "Allowance",
+            "type": "integer"
+          },
+          "cooldown": {
+            "default": 30,
+            "maximum": 3600.0,
+            "minimum": 5.0,
+            "title": "Cooldown",
+            "type": "integer"
+          },
+          "node": {
+            "default": "a",
+            "enum": [
+              "a",
+              "b"
+            ],
+            "title": "Node",
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "session": {
+            "default": 1,
+            "enum": [
+              1,
+              2
+            ],
+            "title": "Session",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "action"
+        ],
+        "title": "Operation",
         "type": "object"
       },
       "Operator": {
@@ -20006,7 +20376,7 @@
           },
           "samples": {
             "items": {
-              "$ref": "#/components/schemas/Sample"
+              "$ref": "#/components/schemas/Sample-Input"
             },
             "maxItems": 530,
             "minItems": 1,
@@ -21192,7 +21562,7 @@
           "evidence": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/Drill"
+                "$ref": "#/components/schemas/portal_api__restore_report__Drill"
               },
               {
                 "type": "null"
@@ -24927,7 +25297,7 @@
         "title": "SLATariff",
         "type": "object"
       },
-      "Sample": {
+      "Sample-Input": {
         "additionalProperties": false,
         "properties": {
           "cost_micros": {
@@ -25023,6 +25393,49 @@
         "title": "Sample",
         "type": "object"
       },
+      "Sample-Output": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "cpu": {
+            "minimum": 0.0,
+            "title": "Cpu",
+            "type": "integer"
+          },
+          "current": {
+            "minimum": 0.0,
+            "title": "Current",
+            "type": "integer"
+          },
+          "desired": {
+            "minimum": 0.0,
+            "title": "Desired",
+            "type": "integer"
+          },
+          "phase": {
+            "title": "Phase",
+            "type": "string"
+          },
+          "ready": {
+            "minimum": 0.0,
+            "title": "Ready",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "at",
+          "cpu",
+          "phase",
+          "desired",
+          "current",
+          "ready"
+        ],
+        "title": "Sample",
+        "type": "object"
+      },
       "SampleRequest": {
         "additionalProperties": false,
         "properties": {
@@ -25098,15 +25511,56 @@
             "title": "Differences",
             "type": "array"
           },
+          "independent": {
+            "title": "Independent",
+            "type": "boolean"
+          },
+          "invoices": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invoices"
+          },
+          "payments": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payments"
+          },
           "receipts": {
             "items": {
               "$ref": "#/components/schemas/SandboxRow"
             },
             "title": "Receipts",
             "type": "array"
+          },
+          "refunds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refunds"
           }
         },
         "required": [
+          "independent",
+          "payments",
+          "refunds",
+          "invoices",
           "day",
           "checked",
           "differences",
@@ -25213,6 +25667,16 @@
               }
             ],
             "title": "Desired"
+          },
+          "drill": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/portal_api__scaling__Drill"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "last_scale": {
             "anyOf": [
@@ -29039,6 +29503,180 @@
           "note"
         ],
         "title": "PolicyChange",
+        "type": "object"
+      },
+      "portal_api__restore_report__Drill": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "title": "After",
+            "type": "integer"
+          },
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "backup_verified": {
+            "title": "Backup Verified",
+            "type": "boolean"
+          },
+          "before": {
+            "title": "Before",
+            "type": "integer"
+          },
+          "difference": {
+            "title": "Difference",
+            "type": "integer"
+          },
+          "engine": {
+            "const": "PostgreSQL 17",
+            "title": "Engine",
+            "type": "string"
+          },
+          "entries": {
+            "title": "Entries",
+            "type": "integer"
+          },
+          "seconds": {
+            "minimum": 0.0,
+            "title": "Seconds",
+            "type": "integer"
+          },
+          "target": {
+            "const": "ledger_checkpoint",
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "engine",
+          "seconds",
+          "backup_verified",
+          "before",
+          "after",
+          "entries",
+          "difference",
+          "target"
+        ],
+        "title": "Drill",
+        "type": "object"
+      },
+      "portal_api__scaling__Drill": {
+        "properties": {
+          "after": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "After",
+            "type": "object"
+          },
+          "before": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Before",
+            "type": "object"
+          },
+          "completed_at": {
+            "format": "date-time",
+            "title": "Completed At",
+            "type": "string"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/ControllerEvent"
+            },
+            "maxItems": 100,
+            "title": "Events",
+            "type": "array"
+          },
+          "removed": {
+            "title": "Removed",
+            "type": "string"
+          },
+          "requests": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "title": "Requests",
+            "type": "array"
+          },
+          "responders": {
+            "maxItems": 3,
+            "minItems": 3,
+            "prefixItems": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            ],
+            "title": "Responders",
+            "type": "array"
+          },
+          "restore_ms": {
+            "exclusiveMinimum": 0.0,
+            "title": "Restore Ms",
+            "type": "integer"
+          },
+          "samples": {
+            "items": {
+              "$ref": "#/components/schemas/Sample-Output"
+            },
+            "maxItems": 250,
+            "minItems": 1,
+            "title": "Samples",
+            "type": "array"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "workload": {
+            "title": "Workload",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workload",
+          "started_at",
+          "completed_at",
+          "before",
+          "removed",
+          "after",
+          "restore_ms",
+          "requests",
+          "responders",
+          "samples",
+          "events"
+        ],
+        "title": "Drill",
         "type": "object"
       }
     }
@@ -41932,6 +42570,98 @@
           }
         },
         "summary": "Ledger Drill"
+      }
+    },
+    "/api/v1/operations/local-lab": {
+      "get": {
+        "operationId": "board_api_v1_operations_local_lab_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Board"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Board"
+      },
+      "post": {
+        "operationId": "perform_api_v1_operations_local_lab_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Operation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Board"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Perform"
+      }
+    },
+    "/api/v1/operations/local-lab/export": {
+      "post": {
+        "operationId": "export_exercise_api_v1_operations_local_lab_export_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExportChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Exercise"
       }
     },
     "/api/v1/operations/offline-lab": {

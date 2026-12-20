@@ -10,11 +10,14 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from gw_domain.payments import Channel
 from portal_api import approvals, audit, ledger
 from portal_api.api.deps import ActorDep, PrincipalDep, SessionDep, require, require_org
 from portal_api.api.point_routes import _enabled
 from portal_api.authz import allowed, roles_in
 from portal_api.models import CustomerNotification
+from portal_api.payments.base import PaymentChannelError
+from portal_api.payments.local import LocalGateway
 from portal_api.ticket_impact import SLAAssessment, SLATariff, TicketImpact, assess, measure
 
 router = APIRouter()
@@ -109,6 +112,7 @@ class CommerceBoard(BaseModel):
     operators: list[Operator]
     can_handle: bool
     trial_enabled: bool
+    local_receipts: bool = False
 
 
 async def _handle(request: Request, session: AsyncSession, principal: PrincipalDep) -> bool:
@@ -186,12 +190,16 @@ async def commerce(
         await require_org(request, session, principal, org_id, "ledger", "read")
     else:
         await require(request, session, principal, None, "payment", "read")
-    return await _board(
+    board = await _board(
         session,
         org_id,
         manage=org_id is None and await _handle(request, session, principal),
         trial=_enabled(request),
     )
+    board.local_receipts = isinstance(
+        request.app.state.payment_gateways.get(Channel.SANDBOX), LocalGateway
+    )
+    return board
 
 
 async def _statement(session: AsyncSession, org: uuid.UUID, id_: uuid.UUID) -> int:
@@ -298,11 +306,27 @@ async def invoice_action(
     if row.status != before:
         raise HTTPException(409, "申请状态已变更，请刷新")
     if body.action in ("issue", "reverse"):
-        if not body.reference:
-            raise HTTPException(422, "请填写唯一的开票回执号")
         if row.micros != await _statement(session, org_id, row.statement_id):
             raise HTTPException(409, "开票金额与账单不符")
         red = body.action == "reverse"
+        service = request.app.state.payment_gateways.get(Channel.SANDBOX)
+        if isinstance(service, LocalGateway) and not body.reference:
+            try:
+                body.reference = await service.invoice(str(invoice_id), row.micros, red)
+            except PaymentChannelError as exc:
+                raise HTTPException(502, "本地票据服务未确认，请核对原票后重试") from exc
+        elif not body.reference or body.reference.startswith(("LOCAL-R-", "LOCAL-I-")):
+            raise HTTPException(422, "请填写有效的外部票据回执号")
+        elif red and str(
+            await session.scalar(
+                text(
+                    "SELECT reference FROM customer_invoice_receipt "
+                    "WHERE invoice_id=:id AND NOT red"
+                ),
+                args,
+            )
+        ).startswith("LOCAL-I-"):
+            raise HTTPException(409, "本地原票须由原服务冲销")
         try:
             await session.execute(
                 text("""

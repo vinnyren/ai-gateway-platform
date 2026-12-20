@@ -5,11 +5,13 @@
 
 import base64
 import binascii
+import contextlib
 import csv
 import io
+import json
 import logging
 import uuid
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
@@ -48,6 +50,7 @@ from portal_api.models import Approval, PaymentOrder, RedeemBatch, RefundOrder
 from portal_api.payments import limits, redeem, service
 from portal_api.payments.approvals import PAYMENT_CREDIT, REFUND_APPROVE
 from portal_api.payments.base import NoticeError, PaymentChannelError, PaymentGateway
+from portal_api.payments.local import LocalGateway
 from portal_api.payments.redeem import REDEEM_BATCH_CREATE
 from portal_api.payments.sandbox import SandboxGateway
 from portal_api.payments.vouchers import submit_transfer
@@ -171,6 +174,15 @@ async def sandbox_pay(
     if order is None or order.channel != Channel.SANDBOX.value:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "sandbox order not found")
     await require_org(request, session, principal, order.customer_org_id, "payment", "create_own")
+    if isinstance(gateway, LocalGateway):
+        amount = body.amount_micros or order.amount_micros
+        await session.commit()
+        try:
+            await gateway.collect(out_trade_no, amount)
+        except PaymentChannelError as exc:
+            raise HTTPException(502, "独立收款未确认，请先查单再重试") from exc
+        await session.refresh(order)
+        return order
     headers, raw = gateway.signed_notice(out_trade_no, body.amount_micros or order.amount_micros)
     notice = gateway.parse_notice(headers, raw)
     actor = audit.Actor(subject="system:sandbox-notify", realm="system")
@@ -558,6 +570,10 @@ class SandboxDifference(BaseModel):
 
 
 class SandboxJournal(BaseModel):
+    independent: bool
+    payments: int | None
+    refunds: int | None
+    invoices: int | None
     day: date
     checked: int
     differences: list[SandboxDifference]
@@ -588,8 +604,14 @@ async def delay_payment(
     await require_org(request, session, principal, order.customer_org_id, "payment", "create_own")
     if order.status != OrderStatus.CREATED.value:
         raise HTTPException(409, "请选择待支付的沙箱订单")
-    headers, raw = gateway.signed_notice(out_trade_no, order.amount_micros)
-    await gateway.capture(session, gateway.parse_notice(headers, raw), delayed=True)
+    if isinstance(gateway, LocalGateway):
+        try:
+            await gateway.collect(out_trade_no, order.amount_micros, True)
+        except PaymentChannelError as exc:
+            raise HTTPException(502, "未取得独立收款回执") from exc
+    else:
+        headers, raw = gateway.signed_notice(out_trade_no, order.amount_micros)
+        await gateway.capture(session, gateway.parse_notice(headers, raw), delayed=True)
     await audit.append(
         session,
         actor,
@@ -619,20 +641,46 @@ async def sandbox_journal(
     result = await service.reconcile(
         request.app.state.sessionmaker, {Channel.SANDBOX: provider}, day
     )
+    end = start + timedelta(days=1)
+    journal = None
+    totals = {}
+    if isinstance(provider, LocalGateway):
+        # Use the merchant's journal even when a callback never reached this database.
+        journal = "[]"
+        with contextlib.suppress(PaymentChannelError):
+            rows = await provider.rpc(
+                "/journal",
+                start=start.astimezone(UTC).isoformat(),
+                end=end.astimezone(UTC).isoformat(),
+            )
+            journal = json.dumps(rows)
+            totals = await provider.rpc("/health")
     records = (
         await session.execute(
             text("""
+        WITH entries AS (
+            SELECT trade,refund,amount_micros,delayed,captured_at
+            FROM sandbox_receipt WHERE CAST(:journal AS text) IS NULL
+            UNION ALL
+            SELECT trade,ref,amount,delayed=1,captured
+            FROM jsonb_to_recordset(CAST(CAST(:journal AS text) AS jsonb))
+            AS x(trade text,ref text,amount bigint,delayed int,captured timestamptz)
+        )
         SELECT r.*, CASE WHEN r.refund='' THEN o.status
             ELSE coalesce(f.status,'missing') END AS state
-        FROM sandbox_receipt r JOIN payment_order o ON o.out_trade_no=r.trade
+        FROM entries r JOIN payment_order o ON o.out_trade_no=r.trade
         LEFT JOIN refund_order f ON f.payment_order_id=o.id AND replace(f.id::text,'-','')=r.refund
         WHERE o.channel='sandbox' AND r.captured_at>=:start AND r.captured_at<:end
         ORDER BY r.captured_at DESC LIMIT 200
     """),
-            {"start": start, "end": start + timedelta(days=1)},
+            {"start": start, "end": end, "journal": journal},
         )
     ).mappings()
     return SandboxJournal(
+        independent=isinstance(provider, LocalGateway),
+        payments=totals.get("payments"),
+        refunds=totals.get("refunds"),
+        invoices=totals.get("invoices"),
         day=day,
         checked=result.checked,
         differences=[
@@ -654,7 +702,16 @@ async def recover_payment(
 ) -> service.PollResult:
     await require(request, session, principal, None, "payment", "configure")
     provider = _sandbox(gateways)
-    if not await session.scalar(
+    if isinstance(provider, LocalGateway):
+        order = await service.lock_order(session, out_trade_no=out_trade_no)
+        if not order or order.channel != Channel.SANDBOX.value:
+            raise HTTPException(404, "沙箱订单不存在")
+        try:
+            if not await provider.rpc("/journal", trade=out_trade_no):
+                raise HTTPException(404, "独立收付服务未确认付款")
+        except PaymentChannelError as exc:
+            raise HTTPException(502, "无法核对独立账簿") from exc
+    elif not await session.scalar(
         text("""
         SELECT 1 FROM sandbox_receipt WHERE trade=:trade AND refund='' AND delayed
     """),

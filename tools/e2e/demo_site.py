@@ -96,7 +96,7 @@ def guide() -> HTMLResponse:
         f"""
     <p>进入<a href="/admin">统一后台</a>。卡片右上角为建议账号。
     demo 使用客户登录，其余使用员工登录。</p>
-    <p>配置与历史记录会保留。个人编程调用消耗本人套餐额度。商户支付使用沙箱，隔离实验仅使用合成样本。</p>
+    <p>配置与历史记录会保留。个人编程调用消耗本人套餐额度。独立收付服务只处理测试账。运行中心可验证本机隔离节点和模型，不转发个人套餐。</p>
     <label>查找功能<input id="search" type="search"
     placeholder="输入功能、编号、优先级或账号"></label>
     <h2 aria-live="polite"><span id="count">{len(cards)}</span> 项功能</h2>

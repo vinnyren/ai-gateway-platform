@@ -37,6 +37,8 @@ async def due(engine: AsyncEngine, settings: Settings, task: str, interval: time
             code = await maintenance.retry_checks(settings)
         elif task == "reconcile-ledger":
             code = await maintenance.reconcile_ledger(settings)
+        elif task == "issue-statements":
+            code = await maintenance.issue_statements_task(settings, None)
         elif task == "reconcile-payments":
             code = await maintenance.reconcile_payments(settings, None)
         else:
@@ -59,6 +61,7 @@ async def work(app: FastAPI, engine: AsyncEngine, stop: asyncio.Event) -> None:
             ("retry-checks", timedelta(seconds=8)),
             ("reconcile-ledger", timedelta(minutes=15)),
             ("reconcile-payments", timedelta(hours=24)),
+            ("issue-statements", timedelta(hours=6)),
         ):
             try:
                 await due(engine, settings, task, interval)

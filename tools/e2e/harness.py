@@ -729,7 +729,13 @@ async def main() -> int:
     valkey = redis.from_url(valkey_url)
     if not root:
         await valkey.flushdb()  # 专用库：上一次运行留下的价目快照与余额会干扰本次
-    async with database(admin_url, store) as database_url:
+    from local_services import DiskVouchers, supervise
+
+    merchant_secret = local_secret(root, "sandbox.key").hex()
+    async with (
+        database(admin_url, store) as database_url,
+        supervise(root, database_url, args.port, merchant_secret) as local,
+    ):
         env = worker_env(database_url, valkey_url, clickhouse_url, ch_db)
         if proxy:
             env.update(WORKER_LITELLM_BASE_URL=proxy[0], WORKER_LITELLM_MASTER_KEY=proxy[1])
@@ -815,28 +821,37 @@ async def main() -> int:
                 smtp_host="",
                 audit_anchor_bucket="",
                 content_kek=SecretStr(""),
-                payment_sandbox_secret=SecretStr(local_secret(root, "sandbox.key").hex()),
+                payment_sandbox_secret=SecretStr(merchant_secret),
+                local_clearing_socket=str(local / "clearing") if local else "",
+                local_lab_socket=str(local / "controller") if local else "",
+                scaling_file=str(root / "scaling.json")
+                if root
+                else os.getenv("E2E_SCALING_FILE", ""),
                 job_metrics_interval_s=3600,
             )
             app = create_app(
                 settings,
                 token_verifier=idp.verifier(),
                 litellm=fake.admin() if fake else None,
-                vouchers=MemoryObjects(),
+                vouchers=DiskVouchers(root / "vouchers") if root else MemoryObjects(),
             )
             if fake is not None and not empty:
                 from portal_api.scaling import ScalingView
 
-                app.state.demo_scaling = ScalingView(
-                    status="模拟扩容中",
-                    name="本地演示",
-                    minimum=3,
-                    maximum=30,
-                    current=3,
-                    desired=5,
-                    current_cpu=90,
-                    target_cpu=60,
-                    conditions=["模拟数据，不连接实际集群"],
+                app.state.demo_scaling = (
+                    None
+                    if settings.scaling_file
+                    else ScalingView(
+                        status="模拟扩容中",
+                        name="本地演示",
+                        minimum=3,
+                        maximum=30,
+                        current=3,
+                        desired=5,
+                        current_cpu=90,
+                        target_cpu=60,
+                        conditions=["模拟数据，不连接实际集群"],
+                    )
                 )
 
                 @app.post("/e2e/downstream/sample")

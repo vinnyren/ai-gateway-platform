@@ -105,7 +105,8 @@ async function handle(t:Ticket,action:TicketAction,note:string) {
           </div>
         </ActionDialog>
       </header>
-      <p>开票金额取月结账单应付额。财务线下办理后登记回执，红冲时关联原票全额冲销。平台不直接开具税务发票。</p>
+      <p v-if="data?.local_receipts">本机演练可由独立服务自动生成票据回执，红冲会核对原票。测试票据无税务效力。</p>
+      <p v-else>开票金额取月结账单应付额。财务线下办理后登记回执，红冲时关联原票全额冲销。平台不直接开具税务发票。</p>
       <p v-if="!invoices.length">暂无匹配的发票申请。</p>
       <article v-for="i in invoices" :key="i.id" :aria-label="i.title">
         <header>
@@ -119,9 +120,9 @@ async function handle(t:Ticket,action:TicketAction,note:string) {
           <ActionDialog v-if="orgId && i.status==='issued'" label="申请红冲" :action="(n:string)=>invoiceAction(i,'reverse_request',n)" />
           <template v-if="finance && ['requested','reversing'].includes(i.status)">
             <ActionDialog :label="i.status==='requested'?'登记开票':'登记红冲'" field="办理说明（客户可见）"
-              :description="i.title+' · '+i.period+' · '+formatMicros(i.status==='requested'?i.micros:-i.micros)+'。请核实票据后填写唯一回执号。'"
-              :ready="Boolean(invoiceNo.trim())" @open="invoiceNo=''" :action="(n:string)=>invoiceAction(i,i.status==='requested'?'issue':'reverse',n)">
-              <label class="grid gap-1 text-sm">票据回执号<SInput v-model="invoiceNo" :maxlength="100" /></label>
+              :description="i.title+' · '+i.period+' · '+formatMicros(i.status==='requested'?i.micros:-i.micros)+'。请核实原票与办理金额。'"
+              :ready="Boolean(data?.local_receipts || invoiceNo.trim())" @open="invoiceNo=''" :action="(n:string)=>invoiceAction(i,i.status==='requested'?'issue':'reverse',n)">
+              <label class="grid gap-1 text-sm">票据回执号{{data?.local_receipts ? "（留空由本机生成）" : ""}}<SInput v-model="invoiceNo" :maxlength="100" /></label>
             </ActionDialog>
             <ActionDialog label="驳回申请" color="destructive" field="驳回理由（客户可见）"
               :action="(n:string)=>invoiceAction(i,i.status==='requested'?'reject':'decline_reverse',n)" />

@@ -60,12 +60,13 @@ async function refund(note:string){
     <template v-if="data">
       <p>北京时间 {{data.day}} · 已核对 {{data.checked}} 笔回执 · 差异 {{data.differences.length}} 项。下方显示最近 200 笔回执。</p>
       <p class="warning" v-for="(d,i) in data.differences" :key="i">{{d.ref}} · {{problems[d.kind]??'待财务核对'}}</p>
+      <p v-if="data.independent" role="status">本机独立收付服务 · {{ data.payments == null ? '服务不可用，请稍后重试' : '累计收款 '+data.payments+' 笔 · 退款 '+data.refunds+' 笔 · 测试票据 '+data.invoices+' 张' }}。仅测试账，不连接银行或税务系统。</p>
       <div v-if="data.receipts.length" class="records">
         <article v-for="r in data.receipts" :key="r.trade+r.refund" :aria-label="r.trade">
           <div>{{r.refund?'原路退款':r.delayed?'模拟回调丢失':'模拟收款'}} · {{formatTime(r.captured_at)}}<small>{{r.trade}}</small></div>
           <b>{{formatMicros(r.amount_micros)}}</b>
           <span>{{r.state==='refunded'?'已退款':statusLabel(r.state)}}</span>
-          <ActionDialog v-if="r.delayed && !r.refund && r.state==='created' && can('payment:configure')"
+          <ActionDialog v-if="(data.independent || r.delayed) && !r.refund && r.state==='created' && can('payment:configure')"
             label="查单并补账" :description="'仅处理这笔模拟收款 '+r.trade+'，按原始回执核对金额并入账。'"
             :action="(note:string)=>recover(r.trade,note)"/>
         </article>

@@ -67,7 +67,7 @@ async function subscribe(o:Offer, action:Order['action']) {
     params:{path:{org_id:props.orgId!}},body:{use_balance:o.funded,request_id:key,version:shelf.data.value!.version!,offer:o.id,previous,action}
   }))
   sessionStorage.removeItem(slot)
-  message.value = '已更新「'+o.name+'」的订阅，'+(o.funded?'请在点点账户查看余额流水':'仅记录模拟收付')
+  message.value = (action==='cancel'?'已退订「'+o.name+'」当前周期，':'已更新「'+o.name+'」的订阅，')+(o.funded?'请在点点账户查看余额流水':'仅记录模拟收付')
   await shelf.refetch()
   emit('changed')
 }
@@ -152,11 +152,12 @@ async function subscribe(o:Offer, action:Order['action']) {
         <p>{{ o.addon_first?'加量包 → 套餐':'套餐 → 加量包' }} → {{fallbacks[o.fallback]}}。同时遵守组织限制。</p>
         <p v-if="o.trial_days">试用 {{ o.trial_days }} 天 · {{ display(o.unit,o.trial_quantity) }}</p>
         <template v-if="orgId && shelf.data.value?.version">
-          <div v-if="!active && !o.retired" class="buttons">
+          <div v-if="!active && !o.retired && next?.offer!==o.id" class="buttons">
             <ActionDialog v-if="o.trial_days && !shelf.data.value.tried.includes(o.id)" label="开始试用" :field="null"
               :description="'立即开通 '+o.trial_days+' 天试用，到期不自动续费。'" :action="()=>subscribe(o,'trial')" />
             <ActionDialog :label="o.funded?'余额订阅':'模拟订阅'" :field="null" :description="(o.funded?'立即从组织实付余额扣除 ':'即日起在试运行账本登记 ')+formatMicros(o.price_micros)" :action="()=>subscribe(o,'purchase')" />
           </div>
+          <p v-if="!active && next?.offer===o.id">下期已排期 · {{formatTime(next.starts)}} 生效。当前周期已结束，下期安排保留。</p>
           <template v-if="active?.offer===o.id">
             <p v-if="active.ledger_txn_id">资金流水 {{ active.ledger_txn_id }}</p>
             <progress :value="active.remaining" :max="active.quantity" aria-label="剩余额度"></progress>

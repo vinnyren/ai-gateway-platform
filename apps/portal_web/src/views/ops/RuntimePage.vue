@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { Icon } from '@iconify/vue'
+import LocalLab from './LocalLab.vue'
 import OfflineLab from './OfflineLab.vue'
 import { useQuery } from '@tanstack/vue-query'
 
@@ -208,6 +209,18 @@ const retryLabel = (j: Job) => {
         <SButton variant="outline" size="sm" :loading="drill.isFetching.value" @click="drill.refetch()">重读演练报告</SButton>
       </div>
     </details>
+    <details class="ds-panel p-4 text-sm" v-if="scale?.drill" style="overflow-wrap:anywhere">
+      <summary class="font-semibold cursor-pointer">多活与弹性伸缩 · 本机历史演练</summary>
+      <p class="mt-3">{{scale.drill.workload}} · {{formatTime(scale.drill.completed_at)}} · 单机 Kubernetes，仅验证门户副本。演练已结束，不代表当前集群状态或跨地域容灾。</p>
+      <p>故障前、切换期与恢复后请求分别通过 {{scale.drill.requests.join(' / ')}} 次，恢复就绪耗时 {{scale.drill.restore_ms}} ms。</p>
+      <p>移除 {{scale.drill.removed}} 后，由 {{scale.drill.responders[1]?.join('、')}} 响应。</p>
+      <p v-for="(host,name) in scale.drill.after" :key="name">恢复节点 {{host}} · {{name}}</p>
+      <details class="mt-3">
+        <summary class="cursor-pointer">控制器事件与负载明细</summary>
+        <p v-for="(event,index) in scale.drill.events" :key="index" class="border-t py-2">{{formatTime(event.at)}} · {{event.reason==='SuccessfulRescale'?'伸缩成功':'控制器事件'}} · {{event.message}}</p>
+        <p v-for="point in scale.drill.samples" :key="point.at" class="border-t py-2">{{formatTime(point.at)}} · {{point.phase==='load'?'加载中':point.phase==='baseline'?'基线':'卸载后'}} · CPU {{point.cpu}}% · 当前 {{point.current}} → 期望 {{point.desired}} · 就绪 {{point.ready}}</p>
+      </details>
+    </details>
     <details class="ds-panel p-4">
       <summary class="font-semibold cursor-pointer">弹性伸缩 · {{ scale?.status ?? '未取得状态' }}</summary>
       <div class="text-sm mt-3">
@@ -220,6 +233,7 @@ const retryLabel = (j: Job) => {
         <p v-else>请由运维核对 HPA 快照采集和只读挂载状态。</p>
       </div>
     </details>
+    <LocalLab v-if="can('channel:manage_experiment')" />
     <OfflineLab v-if="can('channel:manage_experiment')" />
     <ProbeResults v-if="can('channel:manage_experiment')" />
     <SDrawer

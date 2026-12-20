@@ -4127,6 +4127,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/operations/local-lab": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Board */
+        get: operations["board_api_v1_operations_local_lab_get"];
+        put?: never;
+        /** Perform */
+        post: operations["perform_api_v1_operations_local_lab_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/operations/local-lab/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Export Exercise */
+        post: operations["export_exercise_api_v1_operations_local_lab_export_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/operations/offline-lab": {
         parameters: {
             query?: never;
@@ -6349,6 +6384,18 @@ export interface components {
             /** Phones */
             phones: string[];
         };
+        /** Board */
+        Board: {
+            /** Can Review */
+            can_review: boolean;
+            export: components["schemas"]["ExportState"];
+            probe: components["schemas"]["Observation"];
+            /** Records */
+            records: components["schemas"]["JournalItem"][];
+            /** Revision */
+            revision: number;
+            state: components["schemas"]["Exercise"];
+        };
         /** BucketOut */
         BucketOut: {
             /**
@@ -7064,6 +7111,11 @@ export interface components {
             can_handle: boolean;
             /** Invoices */
             invoices: components["schemas"]["CustomerInvoice"][];
+            /**
+             * Local Receipts
+             * @default false
+             */
+            local_receipts: boolean;
             /** Operators */
             operators: components["schemas"]["Operator"][];
             /** Tickets */
@@ -7205,6 +7257,18 @@ export interface components {
             reason: string;
             /** Revision */
             revision: number;
+        };
+        /** ControllerEvent */
+        ControllerEvent: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Message */
+            message: string;
+            /** Reason */
+            reason: string;
         };
         /** Controls */
         Controls: {
@@ -8234,36 +8298,6 @@ export interface components {
             /** Version */
             version?: number | null;
         };
-        /** Drill */
-        Drill: {
-            /** After */
-            after: number;
-            /**
-             * At
-             * Format: date-time
-             */
-            at: string;
-            /** Backup Verified */
-            backup_verified: boolean;
-            /** Before */
-            before: number;
-            /** Difference */
-            difference: number;
-            /**
-             * Engine
-             * @constant
-             */
-            engine: "PostgreSQL 17";
-            /** Entries */
-            entries: number;
-            /** Seconds */
-            seconds: number;
-            /**
-             * Target
-             * @constant
-             */
-            target: "ledger_checkpoint";
-        };
         /** Driver */
         Driver: {
             /** Amount */
@@ -8687,6 +8721,84 @@ export interface components {
              */
             occurred_at: string;
         };
+        /** Exercise */
+        Exercise: {
+            /**
+             * Allowance
+             * @default 5
+             */
+            allowance: number;
+            /** Checks */
+            checks?: boolean[];
+            /**
+             * Cooldown
+             * @default 30
+             */
+            cooldown: number;
+            /** Expires */
+            expires?: string | null;
+            /**
+             * First
+             * @default 0
+             */
+            first: number;
+            /**
+             * Marker
+             * @default
+             */
+            marker: string;
+            /**
+             * Model
+             * @default
+             */
+            model: string;
+            /**
+             * Node
+             * @default a
+             * @enum {string}
+             */
+            node: "a" | "b";
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /**
+             * Passed
+             * @default false
+             */
+            passed: boolean;
+            /**
+             * Phase
+             * @default empty
+             * @enum {string}
+             */
+            phase: "empty" | "pending" | "review" | "active" | "cooling" | "blocked" | "retired";
+            /** Resume At */
+            resume_at?: string | null;
+            /**
+             * Second
+             * @default 0
+             */
+            second: number;
+            /**
+             * Spent
+             * @default 0
+             */
+            spent: number;
+            /**
+             * Tokens
+             * @default 0
+             */
+            tokens: number;
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+            /** Verified Until */
+            verified_until?: string | null;
+        };
         /** Expense */
         Expense: {
             /** Actor */
@@ -8733,6 +8845,18 @@ export interface components {
             /** Note */
             note: string;
         };
+        /** ExportChange */
+        ExportChange: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "request" | "approve" | "reject" | "download";
+            /** Revision */
+            revision: number;
+            /** Snapshot */
+            snapshot: number;
+        };
         /** ExportOrder */
         ExportOrder: {
             /**
@@ -8745,6 +8869,29 @@ export interface components {
              * Format: uuid
              */
             statement_id: string;
+        };
+        /** ExportResult */
+        ExportResult: {
+            /** Marker */
+            marker: string;
+            /** Rows */
+            rows: components["schemas"]["JournalItem"][];
+        };
+        /** ExportState */
+        ExportState: {
+            /** Deadline */
+            deadline?: string | null;
+            /**
+             * Revision
+             * @default 0
+             */
+            revision: number;
+            /**
+             * Step
+             * @default request
+             * @enum {string}
+             */
+            step: "request" | "review" | "waiting" | "download";
         };
         /** FailureWindow */
         FailureWindow: {
@@ -9942,6 +10089,22 @@ export interface components {
             status: string;
             /** Temporary */
             temporary?: boolean | null;
+        };
+        /** JournalItem */
+        JournalItem: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Marker */
+            marker: string;
+            /** Note */
+            note: string;
+            /** Passed */
+            passed: boolean;
+            /** Revision */
+            revision: number;
         };
         /** KeyChoice */
         KeyChoice: {
@@ -11680,6 +11843,41 @@ export interface components {
             /** Unread */
             unread: number;
         };
+        /** Observation */
+        Observation: {
+            /**
+             * Available
+             * @default false
+             */
+            available: boolean;
+            /** Live */
+            live?: ("a" | "b")[];
+            /**
+             * Model
+             * @default
+             */
+            model: string;
+            /**
+             * Ms
+             * @default 0
+             */
+            ms: number;
+            /**
+             * Ok
+             * @default false
+             */
+            ok: boolean;
+            /**
+             * Tokens
+             * @default 0
+             */
+            tokens: number;
+            /**
+             * Valid
+             * @default false
+             */
+            valid: boolean;
+        };
         /** ObservedOut */
         ObservedOut: {
             /** Mismatch */
@@ -11835,6 +12033,38 @@ export interface components {
         OnboardingOut: {
             /** Enabled */
             enabled: boolean;
+        };
+        /** Operation */
+        Operation: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "new" | "verify" | "approve" | "run" | "stop" | "start" | "invalidate" | "retire" | "renew" | "switch";
+            /**
+             * Allowance
+             * @default 5
+             */
+            allowance: number;
+            /**
+             * Cooldown
+             * @default 30
+             */
+            cooldown: number;
+            /**
+             * Node
+             * @default a
+             * @enum {string}
+             */
+            node: "a" | "b";
+            /** Revision */
+            revision: number;
+            /**
+             * Session
+             * @default 1
+             * @enum {integer}
+             */
+            session: 1 | 2;
         };
         /** Operator */
         Operator: {
@@ -12841,7 +13071,7 @@ export interface components {
             /** Model */
             model: string;
             /** Samples */
-            samples: components["schemas"]["Sample"][];
+            samples: components["schemas"]["Sample-Input"][];
             /**
              * Trace Id
              * Format: uuid
@@ -13261,7 +13491,7 @@ export interface components {
         Readiness: {
             /** Due */
             due?: string | null;
-            evidence?: components["schemas"]["Drill"] | null;
+            evidence?: components["schemas"]["portal_api__restore_report__Drill"] | null;
             /** Status */
             status: string;
         };
@@ -14612,7 +14842,7 @@ export interface components {
             per_minute: number;
         };
         /** Sample */
-        Sample: {
+        "Sample-Input": {
             /** Cost Micros */
             cost_micros: number;
             /** Elapsed Ms */
@@ -14629,6 +14859,24 @@ export interface components {
             tokens: number;
             /** Upstream */
             upstream: string | null;
+        };
+        /** Sample */
+        "Sample-Output": {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Cpu */
+            cpu: number;
+            /** Current */
+            current: number;
+            /** Desired */
+            desired: number;
+            /** Phase */
+            phase: string;
+            /** Ready */
+            ready: number;
         };
         /** SampleRequest */
         SampleRequest: {
@@ -14659,8 +14907,16 @@ export interface components {
             day: string;
             /** Differences */
             differences: components["schemas"]["SandboxDifference"][];
+            /** Independent */
+            independent: boolean;
+            /** Invoices */
+            invoices: number | null;
+            /** Payments */
+            payments: number | null;
             /** Receipts */
             receipts: components["schemas"]["SandboxRow"][];
+            /** Refunds */
+            refunds: number | null;
         };
         /** SandboxPayIn */
         SandboxPayIn: {
@@ -14695,6 +14951,7 @@ export interface components {
             current_cpu?: number | null;
             /** Desired */
             desired?: number | null;
+            drill?: components["schemas"]["portal_api__scaling__Drill"] | null;
             /** Last Scale */
             last_scale?: string | null;
             /** Maximum */
@@ -16037,6 +16294,79 @@ export interface components {
             note: string;
             policy: components["schemas"]["HealthPolicy"];
             previous: components["schemas"]["HealthPolicy"];
+        };
+        /** Drill */
+        portal_api__restore_report__Drill: {
+            /** After */
+            after: number;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Backup Verified */
+            backup_verified: boolean;
+            /** Before */
+            before: number;
+            /** Difference */
+            difference: number;
+            /**
+             * Engine
+             * @constant
+             */
+            engine: "PostgreSQL 17";
+            /** Entries */
+            entries: number;
+            /** Seconds */
+            seconds: number;
+            /**
+             * Target
+             * @constant
+             */
+            target: "ledger_checkpoint";
+        };
+        /** Drill */
+        portal_api__scaling__Drill: {
+            /** After */
+            after: {
+                [key: string]: string;
+            };
+            /** Before */
+            before: {
+                [key: string]: string;
+            };
+            /**
+             * Completed At
+             * Format: date-time
+             */
+            completed_at: string;
+            /** Events */
+            events: components["schemas"]["ControllerEvent"][];
+            /** Removed */
+            removed: string;
+            /** Requests */
+            requests: [
+                number,
+                number,
+                number
+            ];
+            /** Responders */
+            responders: [
+                string[],
+                string[],
+                string[]
+            ];
+            /** Restore Ms */
+            restore_ms: number;
+            /** Samples */
+            samples: components["schemas"]["Sample-Output"][];
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Workload */
+            workload: string;
         };
     };
     responses: never;
@@ -24754,6 +25084,92 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Readiness"];
+                };
+            };
+        };
+    };
+    board_api_v1_operations_local_lab_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Board"];
+                };
+            };
+        };
+    };
+    perform_api_v1_operations_local_lab_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Operation"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Board"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_exercise_api_v1_operations_local_lab_export_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

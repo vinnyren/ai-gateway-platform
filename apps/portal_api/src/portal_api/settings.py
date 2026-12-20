@@ -134,6 +134,8 @@ class Settings(BaseSettings):
     wechat_apiv3_key: SecretStr = SecretStr("")
     wechat_base_url: str = "https://api.mch.weixin.qq.com"
     # 模拟渠道：仅 env 不是 prod 时可用，密钥为空表示不启用
+    local_clearing_socket: str = ""
+    local_lab_socket: str = ""
     payment_sandbox_secret: SecretStr = SecretStr("")
     # 对公转账凭证：同一对象存储里单独一个桶
     voucher_bucket: str = "payment-vouchers"

@@ -40,6 +40,7 @@ async def evaluate(db: Db, org: uuid.UUID, now: datetime, *, trial: bool = False
             params,
         )
     ).one()
+    completed = False
     if row.version != version:
         reason = "价目已变化，请重新确认"
     elif not await db.scalar(
@@ -72,6 +73,7 @@ async def evaluate(db: Db, org: uuid.UUID, now: datetime, *, trial: bool = False
         except HTTPException as exc:
             reason = str(exc.detail)
         else:
+            completed = True
             label = "实付余额补充" if row.funded else "模拟补充"
             reason = f"{label} {row.amount // 100}.{row.amount % 100:02d} 点"
             await db.execute(
@@ -85,6 +87,17 @@ async def evaluate(db: Db, org: uuid.UUID, now: datetime, *, trial: bool = False
                     "reason": reason if row.funded else reason + "，未发生真实扣款。",
                 },
             )
+    if not completed and reason != "余额充足":
+        # Dedupe repeated worker passes without suppressing new causes or the next day.
+        event = uuid.uuid5(uuid.NAMESPACE_URL, f"point-refill-alert:{org}:{start.date()}:{reason}")
+        await db.execute(
+            text("""
+            INSERT INTO customer_notification(id,customer_org_id,kind,title,body)
+            VALUES (:id,:org,'refill_failed','自动补点未执行',:reason)
+            ON CONFLICT (id) DO NOTHING
+        """),
+            {"id": event, "org": org, "reason": reason + "，请在充值与账单核对策略和余额。"},
+        )
     await db.execute(
         text("UPDATE point_refill SET checked_at=:now,outcome=:reason WHERE org=:org"),
         {**params, "reason": reason},
