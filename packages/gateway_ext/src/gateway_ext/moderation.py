@@ -218,7 +218,7 @@ class ModerationGate:
         try:
             original = request_text(data)
             result = await self._moderate(original, Stage.INPUT)
-            if not result.blocked:
+            if not result.blocked and original.strip():
                 policy = await self._screen_policy()
                 extra = await screening.screen(policy, original, Stage.INPUT)
                 if extra:
