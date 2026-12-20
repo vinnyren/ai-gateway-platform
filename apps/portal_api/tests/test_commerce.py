@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
+import pytest
 from portal_fakes import FakeIdP
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -14,6 +15,7 @@ from test_plans_api import _active_org
 from test_price_book_api import _content, _publish
 
 from gw_contracts import point_store
+from gw_domain.point_wallet import WalletError
 from gw_domain.statements import Period
 from portal_api import credit, ledger
 
@@ -137,7 +139,7 @@ async def test_trial_upgrade_refund_and_replay(
         "price_micros": 30000000,
         "months": 1,
         "trial_days": 7,
-        "trial_quantity": 5,
+        "trial_quantity": 1,
     }
     assert (await client.post(shelf, headers=own, json=data)).status_code == 403
     sku = (await client.post(shelf, headers=ops, json=data)).json()
@@ -150,6 +152,20 @@ async def test_trial_upgrade_refund_and_replay(
     url = f"/api/v1/customer-orgs/{org}/point-subscriptions"
     trial = (await client.post(url, headers=own, json=command)).json()
     assert (await client.post(url, headers=own, json=command)).json() == trial
+    # 试用用满仍可转正，不能用已终止的批次再次升级。
+    consumed = await client.post(
+        f"/api/v1/customer-orgs/{org}/point-wallet/orders",
+        headers=idp.headers("fin", ["finance"]),
+        json={
+            "version": 1,
+            "request_id": str(uuid.uuid4()),
+            "kind": "trial",
+            "model": "chat",
+            "usage": {"input_tokens": 1000},
+        },
+    )
+    assert consumed.status_code == 200, consumed.text
+    assert consumed.json()["batches"][0]["remaining"] == 0
     from sqlalchemy.ext.asyncio import AsyncEngine
 
     from portal_api import point_maintenance
@@ -185,6 +201,17 @@ async def test_trial_upgrade_refund_and_replay(
         "request_id": str(uuid.uuid4()),
     }
     assert (await client.post(url, headers=own, json=cancel)).status_code == 200
+    # 退订和转正都已经终止原批次。
+    async with sessionmaker() as db:
+        for key in (trial, result.json()):
+            with pytest.raises(WalletError, match="原订阅已结束"):
+                await point_store.order(
+                    db,
+                    org,
+                    str(uuid.uuid4()),
+                    point_store.Order("upgrade", 1, 100, "requests", 50_000_000, batch=key),
+                    datetime.now(UTC),
+                )
     [summary_row] = (await client.get(shelf, headers=ops)).json()["metrics"]
     assert summary_row["due"] == summary_row["active"] == summary_row["net_micros"] == 0
     assert summary_row["upgrades"] == summary_row["cancellations"] == 1

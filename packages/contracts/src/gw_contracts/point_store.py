@@ -226,10 +226,11 @@ def _order(
                 raise WalletError("续订必须沿用原额度、单位、价格和模型")
         if source == "upgrade":
             assert target
-            if price <= target.price_micros or not target.remaining:
-                raise WalletError("升级须选择更高价格的套餐，原套餐须有剩余额度")
+            if price <= target.price_micros:
+                raise WalletError("升级须选择更高价格的套餐")
             funds -= target.upgrade_credit(at)
-            entries.append(Entry(target.id, -target.remaining))
+            if target.remaining:
+                entries.append(Entry(target.id, -target.remaining))
         expires = (
             starts + timedelta(days=order.trial_days)
             if order.trial_days
@@ -263,6 +264,14 @@ async def order(
     body = asdict(request)
     if not await _start(db, org, key, request.kind, body):
         return False
+    if request.kind in ("upgrade", "renew", "downgrade", "cancel") and await db.scalar(
+        text("""
+        SELECT 1 FROM point_txn WHERE org=:org AND kind IN ('cancel','upgrade')
+        AND body->>'batch'=:old
+        """),
+        {"org": org, "old": request.batch},
+    ):
+        raise WalletError("原订阅已结束")
     if request.kind in ("upgrade", "refund", "cancel"):
         await require_drained(db, org)
     latest = await effective_version(db, org)

@@ -238,6 +238,7 @@ async function reconcile() {
           <label v-if="form.kind === 'gift'">赠送有效期（天）<input v-model.number="form.days" type="number" min="1" max="3650" required /></label>
           <SButton type="submit" size="sm" :disabled="!ready">{{ confirm ? '确认记账' : '核对操作' }}</SButton>
         </fieldset>
+        <p v-if="form.kind === 'trial'">手工按量扣减仅支持独立模型。组合模型需要实际阶段记录，请在模型上架页试算分摊。</p>
         <p v-if="selected && form.kind === 'upgrade'">剩余周期与未用额度取较低值抵扣，预计补差 {{ formatMicros(Math.round(price*1e6)-credit) }}，以记账时间为准。</p>
         <p v-if="selected && ['refund','cancel'].includes(form.kind)">预计退还 {{ formatMicros(credit) }}，确认后立即扣除相应额度。</p>
         <p v-if="confirm" class="notice">请确认{{ options[form.kind] }}，按价目 v{{ state.current_version }} 记入本地试运行账本。</p>

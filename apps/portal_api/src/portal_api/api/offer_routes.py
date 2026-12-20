@@ -371,15 +371,6 @@ async def subscribe(
         )
         if origin is None or (body.action in ("cancel", "renew") and origin != body.offer):
             raise HTTPException(409, "原订阅与套餐不匹配")
-        if await session.scalar(
-            text("""
-            SELECT 1 FROM point_offer_order o JOIN point_txn t USING(org,key)
-            WHERE o.org=:org AND o.action IN ('cancel','upgrade')
-            AND t.body->>'batch'=:old
-        """),
-            {**args, "old": body.previous},
-        ):
-            raise HTTPException(409, "原订阅已结束")
     elif body.previous:
         raise HTTPException(422, "新订阅请勿提供原批次")
     order = point_store.Order(

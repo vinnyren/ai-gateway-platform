@@ -169,8 +169,8 @@ async function subscribe(o:Offer, action:Order['action']) {
             </div>
           </template>
           <template v-else-if="active && !next && !o.retired">
-            <p v-if="o.price_micros>active.price_micros && active.remaining">升级可抵 {{formatMicros(active.credit_micros)}}，预估补差 {{formatMicros(o.price_micros-active.credit_micros)}}。</p>
-            <ActionDialog v-if="o.price_micros > active.price_micros && active.remaining" label="立即升级" :field="null"
+            <p v-if="o.price_micros>active.price_micros">升级可抵 {{formatMicros(active.credit_micros)}}，预估补差 {{formatMicros(o.price_micros-active.credit_micros)}}。</p>
+            <ActionDialog v-if="o.price_micros > active.price_micros" label="立即升级" :field="null"
               :description="'剩余周期与未用额度取较低值抵扣，预计补差 '+formatMicros(o.price_micros-active.credit_micros)+'，以确认时刻为准。'"
               :action="()=>subscribe(o,'upgrade')" />
             <ActionDialog v-if="o.price_micros < active.price_micros" label="下周期降级" :field="null"

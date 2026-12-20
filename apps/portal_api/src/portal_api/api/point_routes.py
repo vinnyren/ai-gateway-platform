@@ -227,6 +227,15 @@ async def point_order(
         if body.kind == "trial":
             if body.usage is None or sum(body.usage.model_dump().values()) > 10**9:
                 raise WalletError("请提供有效计量数据")
+            if await session.scalar(
+                text("""
+                SELECT 1 FROM bundle_manifest WHERE model=:model AND NOT EXISTS (
+                    SELECT 1 FROM point_txn WHERE org=:org AND key=:key
+                )
+                """),
+                {"model": body.model, "org": org_id, "key": key},
+            ):
+                raise WalletError("组合模型需要实际阶段记录，请在模型上架页试算分摊")
             rule = book.sell_rule(body.model, org.price_tier, str(org_id))
             if rule is None or (
                 body.channel

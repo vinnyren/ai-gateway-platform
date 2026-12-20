@@ -1,6 +1,7 @@
 """价目表发布：运营起草 → 财务复核 → 新的不可变版本；按版本试算。"""
 
 import json
+import uuid
 from datetime import UTC, datetime
 from typing import Any
 
@@ -308,6 +309,18 @@ async def test_point_replay_prices_produced_members_and_ignores_final_alias_toke
         """),
             {"stages": json.dumps([{"produced": ok} for ok in (True, False, True)])},
         )
+    manual = await client.post(
+        f"/api/v1/customer-orgs/{org}/point-wallet/orders",
+        headers=fin,
+        json={
+            "version": 1,
+            "request_id": str(uuid.uuid4()),
+            "kind": "trial",
+            "model": "chat",
+            "usage": {"input_tokens": 1000},
+        },
+    )
+    assert manual.status_code == 409 and "组合模型" in manual.text
     for ok, expected in ((True, 10_000), (False, 0)):
         quote = await client.post(
             "/api/v1/price-books/1/quote",
