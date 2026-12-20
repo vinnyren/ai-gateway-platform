@@ -15,7 +15,7 @@
 import asyncio
 import logging
 from collections.abc import Callable, Mapping
-from contextvars import ContextVar
+from contextvars import ContextVar, copy_context
 from datetime import UTC, datetime
 from functools import partial
 from types import SimpleNamespace
@@ -280,6 +280,21 @@ class GatewayHooks(CustomLogger):
             cache_flights.stamp_input(data, stash)
         if trace and isinstance(stash, dict) and stash.get("hold_id"):
             trace.identity["hold_id"] = str(stash["hold_id"])
+        if context and call_type in ("rerank", "arerank"):
+            # LiteLLM 的重排端点可能只回调部署层。由 HTTP 终态收尾，
+            # 沿用预检任务的租约上下文，已发出的请求终态不再发布。
+            owner = copy_context()
+
+            async def finish_rank(success: bool) -> None:
+                if trace and trace.finished:
+                    return
+                if trace:
+                    trace.finish(
+                        "complete" if success else "upstream", "" if success else "rank_failed"
+                    )
+                await asyncio.shield(asyncio.create_task(routing_capacity.release(), context=owner))
+
+            context.rank_finalize = finish_rank
         if call_type in GOOGLE_TEXT:
             finish_google(data)
         if passthrough:

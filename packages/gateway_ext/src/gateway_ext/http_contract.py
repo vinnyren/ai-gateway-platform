@@ -62,6 +62,7 @@ class RequestContext:
     pass_name: str = ""
     peer: str = ""
     forwarded: str = ""
+    rank_finalize: Callable[[bool], Awaitable[None]] | None = None
     pass_finalize: Callable[[bool], Awaitable[None]] | None = None
     media_unit: str = ""
     media_quantity: int | None = None
@@ -382,9 +383,8 @@ class InferenceContract:
                 ctx.cache_flight.finish(ctx.cached)
             current.reset(token)
             try:
-                if ctx.pass_finalize:
-                    finish = ctx.pass_finalize
-                    ctx.pass_finalize = None
+                if finish := ctx.pass_finalize or ctx.rank_finalize:
+                    ctx.pass_finalize = ctx.rank_finalize = None
                     await finish(final_status.startswith("2"))
             finally:
                 if ctx.replay:

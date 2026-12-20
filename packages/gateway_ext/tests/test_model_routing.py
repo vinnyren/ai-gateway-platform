@@ -216,3 +216,44 @@ async def test_pinned_router_forwards_and_meters(
         expected,
         0,
     )
+
+
+@pytest.mark.parametrize(("status", "callback"), [(200, False), (503, False), (200, True)])
+async def test_rerank_http_terminal_when_router_only_reports_attempts(
+    status: int, callback: bool
+) -> None:
+    from gateway_ext.http_contract import InferenceContract
+    from gw_contracts.request_trace import RequestTrace
+
+    events: list[RequestTrace] = []
+    app = FastAPI()
+    app.add_middleware(InferenceContract)
+    hooks = GatewayHooks(
+        reserver=AsyncMock(),
+        trace_publisher=events.append,
+        moderation=ModerationGate(enabled=False),
+    )
+
+    @app.post("/v1/rerank", status_code=status)
+    async def rerank(request: Request) -> dict[str, Any]:
+        data = await request.json()
+        await hooks.async_pre_call_hook(AUTH, None, data, "rerank")
+        trace = hooks.trace.get()
+        assert trace
+        trace.deploy({"model_info": {"id": "rank-channel"}, "model": "sample"})
+        trace.end_attempt("" if status == 200 else "error")
+        result = {"results": [{"index": 1, "relevance_score": 0.85}]}
+        if callback:
+            await hooks.async_post_call_success_hook(data, AUTH, result)
+        return result
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://local"
+    ) as client:
+        response = await client.post("/v1/rerank", json={**RANK, "litellm_call_id": "rank-one"})
+    assert response.status_code == status
+    assert [e.kind for e in events] == ["attempt", "request"]
+    assert all(
+        e.call_id == "rank-one" and e.request_id == response.headers["x-request-id"] for e in events
+    )
+    assert events[-1].succeeded is (status == 200)
