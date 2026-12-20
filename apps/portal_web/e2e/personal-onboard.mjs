@@ -334,6 +334,14 @@ async function publish() {
     const entry = row('exp/' + key)
     await click('配置上架', entry)
     const listed = input('内部上架')
+    if (synthetic) {
+      await expect(listed).not.toBeChecked()
+      await expect(listed).toBeDisabled()
+      await page.keyboard.press('Escape')
+      await expect(dialog()).toHaveCount(0)
+      console.log('PASS unverified model blocked', model)
+      continue
+    }
     if (await listed.isChecked()) {
       await page.keyboard.press('Escape')
       continue
@@ -345,6 +353,7 @@ async function publish() {
     console.log('PASS release', model)
   }
   await snap('11-catalog')
+  if (synthetic) return
   await visit('routing')
   for (const [key, model] of cases) {
     stage = 'route ' + model

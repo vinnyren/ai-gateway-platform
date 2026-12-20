@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from gw_contracts.bundles import BUNDLE_KEY
 from gw_contracts.price_snapshot import PriceSnapshot, current_version, publish
+from gw_contracts.publication import CATALOG, PUBLICATION_KEY, Publication
 from gw_domain.price_book import PriceBook
 
 logger = logging.getLogger("portal_worker.price_sync")
@@ -39,6 +40,30 @@ async def sync_once(engine: AsyncEngine, valkey: "redis.Redis") -> int | None:
                 for r in await conn.execute(text("SELECT model,config FROM bundle_manifest"))
             }
             await valkey.set(BUNDLE_KEY, json.dumps(bundles))
+        # Publication, retirement and traffic changes need not change the price version.
+        # Read only the approved revision. Legacy/sample records are not release evidence.
+        if await conn.scalar(text("SELECT to_regclass('catalog_release') IS NOT NULL")):
+            visible = {
+                r.model: Publication(audience=r.audience, rollout=r.rollout)
+                for r in await conn.execute(
+                    text("""
+                    SELECT model, live->>'audience' AS audience,
+                           (live->>'rollout')::int AS rollout
+                    FROM catalog_release r
+                    WHERE r.live IS NOT NULL AND NOT r.legacy AND r.model NOT LIKE 'exp/%'
+                      AND (r.live#>>'{listing,hidden}')::boolean IS NOT TRUE
+                      AND EXISTS (
+                        SELECT 1 FROM channel c WHERE c.model=r.model AND c.status='active'
+                          AND c.personal_connection_id IS NULL
+                          AND c.compliance_level <> 'internal_experiment'
+                          AND c.projected_at IS NOT NULL AND c.projection_error IS NULL
+                          AND (c.secret_expires_at IS NULL OR c.secret_expires_at>now())
+                      )
+                """)
+                )
+            }
+            # Four default worker cycles. Never keep authorizing from stale state indefinitely.
+            await valkey.set(PUBLICATION_KEY, CATALOG.dump_json(visible), ex=60)
         if await current_version(valkey) == row["version"]:
             from gw_contracts.price_snapshot import load
 

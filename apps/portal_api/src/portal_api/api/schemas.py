@@ -907,6 +907,7 @@ class ChannelPatch(ChannelLimits):
 
     model_config = ConfigDict(extra="forbid")
 
+    binding_revision: int | None = Field(default=None, ge=1)
     upstream_model: str | None = Field(default=None, min_length=1, max_length=200)
     base_url: str | None = Field(default=None, max_length=500)
     clear_base_url: bool = False

@@ -420,3 +420,45 @@ async def test_environment_and_group_caps_derive_from_persisted_policy(
     await reserver.reserve(auth, data)
     hold = await BillingState(valkey).hold(data["metadata"][BILLING_FIELD]["hold_id"])
     assert hold and hold.billing_tags == ("app.two", "env.prod")
+
+
+async def test_customer_publication_required_before_any_hold(valkey: "redis.Redis") -> None:
+    from gw_contracts.publication import CATALOG, PUBLICATION_KEY, Publication
+
+    previous = await valkey.get(PUBLICATION_KEY)
+    org = await _funded(valkey, 10000)
+    customer = _auth(org, "standard")
+    reserver = Reserver(valkey, require_publication=True)
+    try:
+        await valkey.delete(PUBLICATION_KEY)
+        assert (await _rejected(reserver, customer, _data())).code == "503"
+        for snapshot in ({}, {"chat": Publication(audience="preview", rollout=100)}):
+            await valkey.set(PUBLICATION_KEY, CATALOG.dump_json(snapshot))
+            data = _data()
+            error = await _rejected(reserver, customer, data)
+            assert error.code == "404" and BILLING_FIELD not in data["metadata"]
+        active = Publication(audience="customers", rollout=100)
+        await valkey.set(PUBLICATION_KEY, CATALOG.dump_json({"chat": active}))
+        data = _data()
+        await reserver.reserve(customer, data)
+        assert data["metadata"][BILLING_FIELD]["hold_id"]
+        await valkey.set(PUBLICATION_KEY, "{}")
+        assert (await _rejected(reserver, customer, _data())).code == "404"
+    finally:
+        if previous is None:
+            await valkey.delete(PUBLICATION_KEY)
+        else:
+            await valkey.set(PUBLICATION_KEY, previous)
+
+
+def test_publication_respects_audience_and_consistent_rollout() -> None:
+    from gw_contracts.publication import Publication
+
+    assert Publication(audience="public", rollout=100).allows("chat", None)
+    assert not Publication(audience="customers", rollout=100).allows("chat", None)
+    policy = Publication(audience="public", rollout=50)
+    assert not policy.allows("chat", None)
+    population = [str(i) for i in range(40)]
+    chosen = [org for org in population if policy.allows("chat", org)]
+    assert 0 < len(chosen) < len(population)
+    assert all(policy.allows("chat", org) for org in chosen)

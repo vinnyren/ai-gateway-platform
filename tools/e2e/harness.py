@@ -7,7 +7,8 @@ ClickHouse，以及子进程里的 ``python -m portal_worker run``（价目快�
 - 对象存储：回单与加密内容只保留在进程内，支付与短信仅使用沙箱和内存渠道。
 - OIDC：/idp/realms/{staff,customer} 下的授权码＋PKCE 提供方，登录页只要求输入用户名。
   员工用户名决定平台角色（见 STAFF_ROLES）；客户 realm 不带角色，与 Keycloak 部署一致。
-- LiteLLM：门户测试共用的内存替身 FakeLiteLLM（team 与 key 记录）。网关一侧的调用由
+- 持久模式：使用实际 LiteLLM 管理、调用与计费，不挂载测试夹具，缺少代理配置时拒绝启动。
+- 仅临时回归使用门户测试共用的内存替身 FakeLiteLLM（team 与 key 记录）。网关一侧的调用由
   ``POST /e2e/call`` 代替：用真实的 gateway_ext 预扣（Reserver）与结算事件构建
   （build_usage_event），把事件写进真实的用量流，由 worker 结算。
 
@@ -710,7 +711,13 @@ async def main() -> int:
     empty = os.getenv("E2E_EMPTY") == "1"
     store = ""
     kek = secrets.token_bytes(32)
+    proxy: tuple[str, str] | None = None
     if root:
+        import demo_gateway
+
+        proxy = demo_gateway.credentials(
+            os.getenv("E2E_LITELLM_URL", ""), Path(os.getenv("E2E_LITELLM_FILE", ""))
+        )
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
         if root.is_symlink() or root.stat().st_uid != os.getuid() or root.stat().st_mode & 0o077:
             raise PermissionError("演示数据库目录须为当前用户私有")
@@ -720,10 +727,12 @@ async def main() -> int:
     base_url = f"http://localhost:{args.port}"
 
     valkey = redis.from_url(valkey_url)
-    if not root or not (root / "initialized").exists():
+    if not root:
         await valkey.flushdb()  # 专用库：上一次运行留下的价目快照与余额会干扰本次
     async with database(admin_url, store) as database_url:
         env = worker_env(database_url, valkey_url, clickhouse_url, ch_db)
+        if proxy:
+            env.update(WORKER_LITELLM_BASE_URL=proxy[0], WORKER_LITELLM_MASTER_KEY=proxy[1])
         worker_cmd = [sys.executable, "-m", "portal_worker"]
         migrate = await asyncio.create_subprocess_exec(*worker_cmd, "migrate-clickhouse", env=env)
         if await migrate.wait() != 0:
@@ -731,13 +740,15 @@ async def main() -> int:
         worker = await asyncio.create_subprocess_exec(*worker_cmd, "run", env=env)
         try:
             idp = IdP(base_url, demo=bool(root))
-            if os.getenv("E2E_REVIEW_PORT"):
-                from review_lab import ReviewLab
+            fake: FakeLiteLLM | None = None
+            if not root:
+                if os.getenv("E2E_REVIEW_PORT"):
+                    from review_lab import ReviewLab
 
-                fake: FakeLiteLLM = ReviewLab()
-            else:
-                fake = FakeLiteLLM()
-            if not root and not empty:
+                    fake = ReviewLab()
+                else:
+                    fake = FakeLiteLLM()
+            if fake is not None and not empty:
                 fake.profiles = {
                     "s3": {"store": "example-objects"},
                     "gcs": {"store": "example-gcs"},
@@ -757,6 +768,9 @@ async def main() -> int:
                     else str(ROOT / "docs/verification/model-1214-live.jsonl")
                 ),
                 env="e2e",
+                local_artifact=demo_gateway.artifact() if root else None,
+                litellm_base_url=proxy[0] if proxy else "http://localhost:4000",
+                litellm_master_key=SecretStr(proxy[1] if proxy else ""),
                 subscription_bases=[] if root or empty else ["https://subscription.invalid/v1"],
                 gateway_targets={}
                 if root or empty
@@ -807,10 +821,10 @@ async def main() -> int:
             app = create_app(
                 settings,
                 token_verifier=idp.verifier(),
-                litellm=fake.admin(),
+                litellm=fake.admin() if fake else None,
                 vouchers=MemoryObjects(),
             )
-            if not root and not empty:
+            if fake is not None and not empty:
                 from portal_api.scaling import ScalingView
 
                 app.state.demo_scaling = ScalingView(
@@ -850,7 +864,10 @@ async def main() -> int:
                 mount_catalog_fixture(app, idp.headers)
                 mount_customer_fixtures(app, idp.headers)
             idp.mount(app)
-            mount_gateway(app, fake, valkey, fixtures=not root and not empty)
+            if fake is not None:
+                mount_gateway(app, fake, valkey, fixtures=not empty)
+            else:
+                demo_gateway.mount(app)
             wrapped = app.router.lifespan_context
 
             @contextlib.asynccontextmanager
@@ -858,20 +875,12 @@ async def main() -> int:
                 # 原 lifespan 建好数据库连接与支付渠道后，种子数据再走真实接口；完成前不接受请求
                 async with wrapped(app) as state:
                     if root:
-                        from demo_persistence import resume, save
                         from demo_tasks import background
 
-                        if (root / "initialized").exists():
-                            await resume(app, fake, root, kek)
-                            logger.info("Restored local demo on %s", base_url)
-                        else:
-                            save(app, fake, root, kek)
-                            logger.info("Empty installation on %s", base_url)
-                        try:
-                            async with background(app):
-                                yield state
-                        finally:
-                            save(app, fake, root, kek)
+                        async with demo_gateway.connected(app), background(app):
+                            (root / "initialized").touch(mode=0o600, exist_ok=True)
+                            logger.info("Connected persistent portal to LiteLLM on %s", base_url)
+                            yield state
                         return
                     if empty:
                         logger.info("Empty installation on %s", base_url)

@@ -102,6 +102,8 @@ class GatewayStatus(BaseModel):
     metrics: dict[str, float]
     tools: list[str]
     sample: bool
+    proxies: list[str] | None = None
+    missing: list[str] | None = None
 
 
 def references(settings: Settings) -> dict[str, str]:

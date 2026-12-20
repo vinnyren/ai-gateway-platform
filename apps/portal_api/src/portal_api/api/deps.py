@@ -14,6 +14,9 @@ from portal_api.authz import allowed, roles_in, roles_in_org
 
 async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
     async with request.app.state.sessionmaker() as session:
+        if getattr(request.app.state, "inference_client", None) is not None:
+            session.info["real_gateway"] = True
+            session.info["local_artifact"] = request.app.state.settings.local_artifact
         yield session
 
 

@@ -182,6 +182,8 @@ async def create_channel(
     try:
         check_channel(body.name, body.model, body.compliance_level)
         channels.check_base_url(body.base_url, body.compliance_level, prod=prod)
+        if session.info.get("real_gateway"):
+            channels.check_deployable_url(body.base_url)
     except (ChannelRuleError, channels.ChannelError) as exc:
         raise _http(exc) from exc
     await supplier.check_track(
@@ -270,14 +272,35 @@ async def update_channel(
         scope.check_owner(channel.model[4:], principal.subject)
         await internal_models.authorize_write(request, session, principal)
         await scope.update_channel(session, channel, body, request)
-    edits = body.model_fields_set - {"status", "note", "clear_base_url"}
-    if (edits or body.clear_base_url) and await session.get(ReleaseBinding, channel_id) is not None:
-        raise HTTPException(409, "渠道已由模型发布管理，请在发布面板操作")
+    edits = body.model_fields_set - {"status", "note", "clear_base_url", "binding_revision"}
+    binding = await session.get(ReleaseBinding, channel_id, with_for_update=True)
+    if body.binding_revision is not None and (
+        not binding or binding.revision != body.binding_revision
+    ):
+        raise HTTPException(409, "部署版本已变更，请刷新后重新设置路由")
+    if binding and (edits or body.clear_base_url):
+        if edits - {"weight", "priority"} or body.clear_base_url or body.status is not None:
+            raise HTTPException(409, "渠道已由模型发布管理，请在发布面板操作")
+        if body.binding_revision is None or not (body.note or "").strip():
+            raise HTTPException(409, "请刷新部署版本并填写路由调整原因")
+        if binding.stage in ("group", "canary"):
+            raise HTTPException(409, "请完成测试组和灰度发布或回退后再调整路由")
     if body.base_url is not None and body.clear_base_url:
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "base_url and clear_base_url are exclusive"
         )
     before = channels.state(channel)
+    if (
+        session.info.get("real_gateway")
+        and not body.clear_base_url
+        and (body.base_url is not None or body.status == "active")
+    ):
+        try:
+            channels.check_deployable_url(
+                body.base_url if body.base_url is not None else channel.base_url
+            )
+        except channels.ChannelError as exc:
+            raise _http(exc) from exc
     if body.base_url is not None:
         try:
             channels.check_base_url(
@@ -322,6 +345,9 @@ async def update_channel(
     after = channels.state(channel)
     if after == before:
         return _out(channel)
+    if binding and edits:
+        binding.revision += 1
+        binding.observed = binding.read_at = None
     channel.updated_at = datetime.now(UTC)
     await audit.append(
         session,

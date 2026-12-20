@@ -57,6 +57,7 @@ class Reserver:
         default_max_output_tokens: int | None = None,
         max_lag: int | None = None,
         refresh_s: float = 5.0,
+        require_publication: bool = False,
         stream: str = USAGE_STREAM,
         group: str | None = None,
     ) -> None:
@@ -69,6 +70,7 @@ class Reserver:
         )
         # 计费熔断：结算消费组未读事件超过此数即拒绝新的客户组织请求
         self.max_lag = max_lag or _env_int("GATEWAY_BILLING_MAX_LAG", 100_000)
+        self.require_publication = require_publication
         self.refresh_s = refresh_s
         self.stream = stream
         self.group = group or os.environ.get("GATEWAY_BILLING_GROUP", "portal_worker")
@@ -162,6 +164,12 @@ class Reserver:
         model = str(data.get("model") or "")
 
         try:
+            if self.require_publication:
+                from gateway_ext.publication import published
+
+                rule_access = (await published(self._valkey())).get(model)
+                if not rule_access or not rule_access.allows(model, org_id):
+                    raise _reject(404, "model_not_found", "该模型尚未对当前组织上架")
             if not await self._backlog_ok():
                 raise _reject(503, "billing_unavailable", "计费系统繁忙，请稍后重试")
             snapshot = await self._price_snapshot()

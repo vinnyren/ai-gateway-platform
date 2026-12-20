@@ -262,3 +262,38 @@ async def test_authenticated_early_rejection_excludes_anonymous_probes() -> None
         "rate_limit_exceeded",
     )
     assert not event.channel_id and event.duration_ms is None
+
+
+@pytest.mark.parametrize(("child", "attempt_count"), [("same", 1), ("different", 2)])
+async def test_messages_conversion_counts_only_physical_attempts(
+    child: str, attempt_count: int
+) -> None:
+    events: list[RequestTrace] = []
+    hooks = GatewayHooks(trace_publisher=events.append)
+    data = {"model": "chat", "litellm_call_id": "client-call"}
+    await hooks.async_pre_call_hook(AUTH, None, data, "anthropic_messages")
+    await hooks.async_pre_call_deployment_hook(
+        {"model_info": {"id": "same"}}, SimpleNamespace(value="anthropic_messages")
+    )
+    await hooks.async_pre_call_deployment_hook({"model_info": {"id": child}}, "acompletion")
+    await hooks.async_post_call_success_deployment_hook({}, None, "acompletion")
+    await hooks.async_post_call_success_deployment_hook({}, None, "anthropic_messages")
+    await hooks.async_post_call_success_hook(data, AUTH, None)
+    assert sum(e.kind == "request" for e in events) == 1
+    assert sum(e.kind == "attempt" for e in events) == attempt_count
+    if child == "same":
+        assert all(e.succeeded for e in events)
+
+
+async def test_same_channel_after_failed_messages_deployment_still_counts_retry() -> None:
+    events: list[RequestTrace] = []
+    hooks = GatewayHooks(trace_publisher=events.append)
+    data = {"model": "chat"}
+    info = {"model_info": {"id": "one"}}
+    await hooks.async_pre_call_hook(AUTH, None, data, "anthropic_messages")
+    await hooks.async_pre_call_deployment_hook(info, "anthropic_messages")
+    await hooks.async_post_call_failure_deployment_hook({}, TimeoutError(), "anthropic_messages")
+    await hooks.async_pre_call_deployment_hook(info, "acompletion")
+    await hooks.async_post_call_success_deployment_hook({}, None, "acompletion")
+    await hooks.async_post_call_success_hook(data, AUTH, None)
+    assert [e.succeeded for e in events if e.kind == "attempt"] == [False, True]

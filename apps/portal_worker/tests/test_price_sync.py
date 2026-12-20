@@ -69,3 +69,55 @@ async def test_sync_follows_latest_version(pg: AsyncEngine, clean_valkey: "redis
     await clean_valkey.delete(CURRENT_KEY, version_key(2))
     assert await sync_once(pg, clean_valkey) == 2
     assert (await load_current(clean_valkey)) == snapshot
+
+
+async def test_publications_refresh_without_repricing(
+    pg: AsyncEngine, clean_valkey: "redis.Redis"
+) -> None:
+    from gw_contracts.publication import CATALOG, PUBLICATION_KEY
+
+    async with pg.begin() as conn:
+        await conn.execute(text(_DDL))
+        await conn.execute(
+            text("CREATE TABLE catalog_release (model text, live jsonb, legacy boolean)")
+        )
+        await conn.execute(
+            text("""
+            CREATE TABLE channel (model text, status text, personal_connection_id uuid,
+                compliance_level text, projected_at timestamptz, projection_error text,
+                secret_expires_at timestamptz)
+        """)
+        )
+        await conn.execute(
+            text("""
+            INSERT INTO channel VALUES ('chat','active',NULL,'official',now(),NULL,NULL)
+        """)
+        )
+    await _publish(pg, 1, _content(123))
+    try:
+        assert await sync_once(pg, clean_valkey) == 1
+        assert await clean_valkey.get(PUBLICATION_KEY) == b"{}"
+        async with pg.begin() as conn:
+            await conn.execute(
+                text("""
+                INSERT INTO catalog_release VALUES ('chat', CAST(:cfg AS jsonb),false)
+            """),
+                {"cfg": json.dumps({"audience": "customers", "rollout": 50})},
+            )
+        assert await sync_once(pg, clean_valkey) is None
+        raw = await clean_valkey.get(PUBLICATION_KEY)
+        assert raw is not None
+        snapshot = CATALOG.validate_json(raw)
+        assert snapshot["chat"].rollout == 50
+        assert 0 < await clean_valkey.ttl(PUBLICATION_KEY) <= 60
+        async with pg.begin() as conn:
+            await conn.execute(text("UPDATE channel SET secret_expires_at=now()-interval '1 day'"))
+        await sync_once(pg, clean_valkey)
+        assert await clean_valkey.get(PUBLICATION_KEY) == b"{}"
+        async with pg.begin() as conn:
+            await conn.execute(text("UPDATE channel SET secret_expires_at=NULL"))
+            await conn.execute(text("UPDATE catalog_release SET live=NULL"))
+        await sync_once(pg, clean_valkey)
+        assert await clean_valkey.get(PUBLICATION_KEY) == b"{}"
+    finally:
+        await clean_valkey.delete(PUBLICATION_KEY)

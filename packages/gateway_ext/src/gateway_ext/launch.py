@@ -74,7 +74,9 @@ def main() -> None:
 
     from gateway_ext.downstream import CustomerGate
     from gateway_ext.http_contract import InferenceContract
+    from gateway_ext.publication import install
 
+    install(app)
     install_budget_errors(app)
     app.add_middleware(CustomerGate)
     app.add_middleware(InferenceContract)

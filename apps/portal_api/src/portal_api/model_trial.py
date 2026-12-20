@@ -18,9 +18,11 @@ from gw_contracts.events import normalize_usage
 from gw_domain.pricing import PriceRule, Usage, compute_amount
 from portal_api import service_endpoints
 from portal_api.models import Channel
+from portal_api.settings import HostedArtifact
 
 
 class TrialResult(BaseModel):
+    artifact_digest: str | None = None
     ok: bool
     simulated: bool = False
     summary: str
@@ -175,6 +177,7 @@ async def run_trial(
     transport: httpx.AsyncBaseTransport | None = None,
     *,
     approved: str | None = None,
+    local_artifact: HostedArtifact | None = None,
 ) -> TrialResult:
     start = time.monotonic()
     amount = None
@@ -184,12 +187,20 @@ async def run_trial(
         for s in os.getenv("PORTAL_MODEL_TRIAL_BASES", "").split(",")
         if s.strip()
     }
+    local = local_artifact if local_artifact and base == local_artifact.base_url else None
+    if local and (
+        channel.personal_connection_id
+        or local.model != model
+        or channel.provider.value not in ("openai_compatible", "openai")
+    ):
+        local = None
     registered = approved is not None and approved == base
     if registered or not (urlsplit(base).hostname or "").endswith(".invalid"):
         transport = None
     if not base or (
         transport is None
         and not registered
+        and not local
         and (base not in allowed or not base.startswith("https://"))
     ):
         summary = "试跑地址未获服务端授权，请在 Gateway 管理申请试跑地址并复核"
@@ -204,8 +215,14 @@ async def run_trial(
                 audio.writeframes(bytes(16000))
             payload = {"data": body, "files": {"file": ("sample.wav", buf.getvalue(), "audio/wav")}}
         try:
+            origin = base
+            if local:
+                address = urlsplit(base)
+                if address.hostname != "host.docker.internal" or not address.port:
+                    raise ValueError
+                origin = f"http://127.0.0.1:{address.port}/v1"
             target, headers, extensions = await service_endpoints.request_url(
-                base, pin=registered, suffix="/" + path
+                origin, pin=registered, suffix="/" + path
             )
             async with (
                 asyncio.timeout(min(10, channel.timeout_seconds or 10)),
@@ -249,6 +266,9 @@ async def run_trial(
             summary = "响应与模型契约不一致，请核对流式工具、维度、索引和模型版本"
     return TrialResult(
         ok=amount is not None,
+        artifact_digest=local.digest
+        if local and amount is not None and transport is None
+        else None,
         simulated=transport is not None,
         summary=("隔离演练 · " if transport is not None else "") + summary,
         estimated_micros=amount,

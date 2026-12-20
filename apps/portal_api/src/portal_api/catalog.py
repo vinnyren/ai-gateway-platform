@@ -17,7 +17,11 @@ from portal_api.price_book import latest
 
 
 async def marketplace(
-    session: AsyncSession, tier: str, org_id: uuid.UUID | None = None
+    session: AsyncSession,
+    tier: str,
+    org_id: uuid.UUID | None = None,
+    *,
+    deployed: set[tuple[str, str]] | None = None,
 ) -> MarketplaceOut:
     """tier 等级（及该客户组织的专属价）下可调用的模型与售价；hidden 的模型不列出。"""
     row = await latest(session, org_id)
@@ -41,6 +45,14 @@ async def marketplace(
         )
         .group_by(Channel.model, Channel.model_kind)
     )
+    if deployed is not None:
+        from sqlalchemy import tuple_
+
+        query = query.where(
+            tuple_(Channel.name, Channel.model).in_(deployed),
+            Channel.projected_at.is_not(None),
+            Channel.projection_error.is_(None),
+        )
     groups = {r.model: r for r in await session.execute(query)}
     org = str(org_id) if org_id is not None else None
     exclusive = book.exclusive.get(org, {}) if org is not None else {}
@@ -57,6 +69,10 @@ async def marketplace(
     }
     for model in book.models:
         entry = published.get(model)
+        if session.info.get("real_gateway") and (
+            model not in groups or not entry or not entry.live
+        ):
+            continue
         if not entry or model.startswith("exp/"):
             continue
         spec_product = ProductSpec.model_validate(entry.live) if entry.live else None

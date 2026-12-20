@@ -133,6 +133,17 @@ async def test_shared_rotation_release_drift_retry_and_rollback(
         code=409,
     )
 
+    route_path = f"/api/v1/channels/{ids[1]}"
+    options = {"weight": 9, "priority": 3, "binding_revision": 2, "note": "调节分流"}
+    await call("PATCH", route_path, options | {"note": ""}, code=409)
+    await call("PATCH", route_path, options | {"base_url": "https://old.invalid"}, code=409)
+    await call("PATCH", route_path, options)
+    actual = litellm.deployments[names[1]]
+    assert actual["litellm_params"]["weight"] == 9
+    assert actual["litellm_params"]["order"] == 4
+    assert actual["model_info"]["gw_release"]["revision"] == 3
+    await call("PATCH", route_path, options, code=409)
+
     async def state() -> Any:
         return next(r for r in (await call("GET", ROOT))["bindings"] if r["channel_id"] == ids[0])
 
@@ -164,6 +175,7 @@ async def test_shared_rotation_release_drift_retry_and_rollback(
     assert not (await advance("retry", 3))["failures"]
     deployment = litellm.deployments["primary"]
     assert deployment["model_info"]["gw_release"]["test_group"] == "department:" + dept["id"]
+    await call("PATCH", f"/api/v1/channels/{ids[0]}", options | {"binding_revision": 3}, code=409)
     deployment["litellm_params"]["model"] = "deepseek/drift"
     assert "回读不一致" in (await advance("verify", 3))["failures"]["primary"]
     await advance("canary", 3, 409)

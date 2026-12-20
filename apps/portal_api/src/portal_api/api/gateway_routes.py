@@ -122,8 +122,28 @@ async def resources(
         checks={},
         metrics={},
         tools=[],
-        sample=settings.env == "e2e",
+        sample=settings.simulated_gateway,
     )
+
+    if not out.sample:
+        from gw_contracts.litellm_admin import LiteLLMAdminError
+        from gw_domain.catalog import ComplianceLevel
+
+        expected = set(
+            await session.scalars(
+                select(Channel.name).where(
+                    Channel.status == ChannelStatus.ACTIVE,
+                    Channel.personal_connection_id.is_(None),
+                    Channel.compliance_level != ComplianceLevel.INTERNAL_EXPERIMENT,
+                )
+            )
+        )
+        try:
+            observed = {str(row["model_info"]["id"]) for row in await admin.list_deployments()}
+            out.proxies = sorted(expected & observed)
+            out.missing = sorted(expected - observed)
+        except (LiteLLMAdminError, TypeError, KeyError, ValueError):
+            pass
 
     observations: dict[str, dict[str, float]] = {}
     server_status: dict[str, str] = {}

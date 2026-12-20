@@ -6856,6 +6856,8 @@ export interface components {
         ChannelPatch: {
             /** Base Url */
             base_url?: string | null;
+            /** Binding Revision */
+            binding_revision?: number | null;
             /**
              * Clear Base Url
              * @default false
@@ -8891,8 +8893,12 @@ export interface components {
             metrics: {
                 [key: string]: number;
             };
+            /** Missing */
+            missing?: string[] | null;
             /** Objects */
             objects: components["schemas"]["ResourceOut"][];
+            /** Proxies */
+            proxies?: string[] | null;
             /** Sample */
             sample: boolean;
             /** Targets */
@@ -9209,6 +9215,18 @@ export interface components {
              * Format: date
              */
             until: string;
+        };
+        /**
+         * HostedArtifact
+         * @description 部署层声明的本机权重。业务表单只能选择，不能自行提供校验结果。
+         */
+        HostedArtifact: {
+            /** Base Url */
+            base_url: string;
+            /** Digest */
+            digest: string;
+            /** Model */
+            model: string;
         };
         /** Inbox */
         Inbox: {
@@ -13555,6 +13573,7 @@ export interface components {
             connections: components["schemas"]["ConnectionOut"][];
             /** Contracts */
             contracts: components["schemas"]["ContractOut"][];
+            local_artifact?: components["schemas"]["HostedArtifact"] | null;
             /** Pools */
             pools: components["schemas"]["PoolOut"][];
         };
@@ -15772,6 +15791,8 @@ export interface components {
         };
         /** TrialResult */
         TrialResult: {
+            /** Artifact Digest */
+            artifact_digest?: string | null;
             /**
              * Checked At
              * Format: date-time

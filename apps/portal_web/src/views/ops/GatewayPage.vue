@@ -237,7 +237,7 @@ async function verify() {
         <h1>Gateway 管理</h1>
         <p>
           LiteLLM {{ inventory.data.value?.version || '—' }} ·
-          {{ board?.sample ? (personalPlans ? '演示资源 · 个人套餐调用实连' : '隔离演示，使用模拟资源') : '当前代理' }}
+          {{ board?.sample ? (personalPlans ? '演示资源 · 个人套餐调用实连' : '隔离演示，使用模拟资源') : (board ? '实际代理' : '等待网关回读') }}
         </p>
       </div>
       <SButton
@@ -248,6 +248,17 @@ async function verify() {
       >
     </div>
     <ServiceEndpoints v-if="can('integration:read')" />
+    <section v-if="board && !board.sample" class="work-panel p-4 grid gap-2 min-w-0" aria-label="部署核对">
+      <b>LiteLLM 部署核对</b>
+      <template v-if="board.proxies && board.missing">
+        <p>普通渠道已匹配 {{board.proxies.length}} 个 · 未匹配 {{board.missing.length}} 个。个人套餐不下发到客户网关。</p>
+        <p v-if="board.proxies.length" class="break-all">已回读　{{board.proxies.join('、')}}</p>
+        <p v-if="board.missing.length" role="status" class="break-all">待检查　{{board.missing.join('、')}}。请核对渠道状态与发布记录。</p>
+        <p>真实调用使用当前网关签发的令牌。旧演示令牌无法复用，请在令牌管理中重新签发。</p>
+        <RouterLink class="text-primary" to="/admin/channels">渠道管理 ↗</RouterLink>
+      </template>
+      <p v-else role="alert">无法读取部署。请检查代理连接与管理权限。</p>
+    </section>
     <section v-if="personalPlans && canRun" class="work-panel p-4 grid gap-3 min-w-0" aria-label="Playground">
       <div class="spread"><h2 class="text-lg font-semibold">Playground</h2>
         <RouterLink class="text-primary" to="/admin/routing">路由设置 ↗</RouterLink>

@@ -17,6 +17,9 @@ from portal_api.models import ApiToken
 
 async def verify() -> None:
     url = os.environ["LITELLM_CONTRACT_URL"]
+    model_name = os.environ.get("LITELLM_CONTRACT_MODEL", "mock-chat")
+    if model_name.startswith(("exp/", "probe/")):
+        raise SystemExit("合约测试禁止使用个人套餐")
     if urlsplit(url).hostname not in {"127.0.0.1", "localhost", "::1"}:
         raise SystemExit("仅支持本机测试代理")
     admin = LiteLLMAdmin.create(url, os.environ["LITELLM_CONTRACT_KEY"])
@@ -52,7 +55,7 @@ async def verify() -> None:
                     terms=["EMAIL_ADDRESS"],
                     action="MASK",
                     description="Review the consistency of the answer",
-                    judge="mock-chat",
+                    judge=model_name,
                     target="guard.check",
                     anonymizer="guard.mask",
                 )
@@ -105,7 +108,7 @@ async def verify() -> None:
         k = await admin.generate_key(
             str(uid),
             str(uid),
-            models=["mock-chat"],
+            models=[model_name],
             metadata={"service_account_id": str(uid)},
             expires_in_s=300,
         )
@@ -114,7 +117,7 @@ async def verify() -> None:
             async with httpx.AsyncClient(
                 base_url=url, headers={"Authorization": "Bearer " + k.plaintext}
             ) as consumer:
-                body = {"model": "mock-chat", "messages": [{"role": "user", "content": "ping"}]}
+                body = {"model": model_name, "messages": [{"role": "user", "content": "ping"}]}
                 meta = {
                     "token_id": str(uid),
                     "service_account_id": str(uid),
@@ -156,7 +159,7 @@ async def verify() -> None:
                     rpm_limit=12,
                     budget_duration="1d",
                     max_budget=2,
-                    aliases={"test": "mock-chat"},
+                    aliases={"test": model_name},
                 ),
             )
             changed_key = await _read(admin, token)
@@ -166,7 +169,7 @@ async def verify() -> None:
                 and changed_key.values.blocked
                 and changed_key.values.daily == 2
                 and changed_key.values.tags == ["contract"]
-                and changed_key.values.aliases == {"test": "mock-chat"}
+                and changed_key.values.aliases == {"test": model_name}
             )
         finally:
             await admin.delete_keys([k.key_hash])

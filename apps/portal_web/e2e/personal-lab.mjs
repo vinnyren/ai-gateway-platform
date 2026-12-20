@@ -145,6 +145,8 @@ const main = async () => {
   await snap('roles')
   await p.keyboard.press('Escape')
   console.log('PASS role isolation')
+  // Portal login sessions are not virtual keys. The proxy rejects them before selecting a model.
+  // real-proxy.mjs separately asserts the model ACL with an authenticated customer key.
   for (const name of ['exp/ark-1214', 'probe/ernie-light', 'glm-5.3']) {
     expect(
       (
@@ -153,7 +155,7 @@ const main = async () => {
           messages: [{ role: 'user', content: 'demo' }]
         })
       ).status()
-    ).toBe(403)
+    ).toBe(401)
   }
   await visit('gateway')
   await p.getByRole('link', { name: /使用范围/ }).click()
@@ -345,7 +347,11 @@ const main = async () => {
   expect(scoped.total.calls).toBe(calls.length)
   console.log('PASS metered calls in platform and scoped reports', calls.length)
   const total = calls.reduce((sum, r) => sum + r.amount, 0)
-  await expect(p.getByText('¥' + (total / 1e6).toFixed(6), { exact: true }).first()).toBeVisible()
+  expect(scoped.total.cost_micros).toBe(total)
+  const amount = new Intl.NumberFormat('zh-CN', {
+    style: 'currency', currency: 'CNY', minimumFractionDigits: 2, maximumFractionDigits: 6
+  }).format(total / 1e6)
+  await expect(p.locator('dt').filter({ hasText: '已知渠道成本' }).locator('..').locator('dd')).toHaveText(amount)
   const traffic = p.getByRole('region', { name: '请求与尝试' })
   await expect(btn('查看请求链', traffic)).toBeEnabled()
   await snap('insights')

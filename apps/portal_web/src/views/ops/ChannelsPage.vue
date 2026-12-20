@@ -52,7 +52,7 @@ async function showGuard(id: string) {
 const releaseId = ref('')
 const selected = computed(() => channels.data.value?.find(c => c.id === releaseId.value))
 const managed = (c: Channel) => releases.data.value?.bindings.find(b => b.channel_id === c.id)
-const refresh = () => Promise.all(['channels', 'marketplace'].map(key =>
+const refresh = () => Promise.all(['channels', 'marketplace', 'model-releases'].map(key =>
   queryClient.invalidateQueries({ queryKey: [key] })
 ))
 const filter = ref('')
@@ -122,6 +122,12 @@ const create = reactive({
   weight: 1 as number | null,
   priority: 0 as number | null
 })
+const artifact = computed(() => releases.data.value?.local_artifact)
+function useHosted() {
+  if(!artifact.value) return
+  Object.assign(create, {model_kind:'small_chat', provider:'openai_compatible',
+    compliance_level:'official', upstream_model:artifact.value.model,base_url:artifact.value.base_url,secret:''})
+}
 const trackError=computed(()=>{
   const url=create.base_url.trim().replace(/\/+$/,'')
   const plan=planBases.data.value?.includes(url)
@@ -160,16 +166,16 @@ async function createChannel() {
   await refresh()
 }
 
-const edit = reactive({ limits: limits(), upstream_model: '', base_url: '', weight: 1 as number | null, priority: 0 as number | null })
+const edit = reactive({ revision: undefined as number | undefined, limits: limits(), upstream_model: '', base_url: '', weight: 1 as number | null, priority: 0 as number | null })
 function prepare(c: Channel) {
-  Object.assign(edit, { limits: limits(c), upstream_model: c.upstream_model, base_url: c.base_url ?? '', weight: c.weight, priority: c.priority })
+  Object.assign(edit, { revision: managed(c)?.revision, limits: limits(c), upstream_model: c.upstream_model, base_url: c.base_url ?? '', weight: c.weight, priority: c.priority })
 }
 async function patch(c: Channel, body: Partial<Schemas['ChannelPatch']>) {
   await unwrap(api.PATCH('/api/v1/channels/{channel_id}', { params: { path: { channel_id: c.id } }, body: { clear_base_url: false, ...body } }))
   await refresh()
 }
 const saveEdit = (c: Channel, note: string) =>
-  patch(c, {
+  patch(c, edit.revision ? { binding_revision: edit.revision, weight: edit.weight, priority: edit.priority, note } : {
     upstream_model: edit.upstream_model.trim(),
     ...edit.limits,
     weight: edit.weight,
@@ -215,6 +221,12 @@ const columns = [
         :action="createChannel"
       >
         <div class="grid grid-cols-2 gap-3">
+          <section v-if="artifact" class="col-span-2 border p-3 rounded grid gap-2 min-w-0">
+            <strong>本机自托管服务</strong>
+            <span class="break-all">{{artifact.model}} · 权重 SHA-256 {{artifact.digest}}</span>
+            <span>选择后填写渠道名和对外别名。在模型发布中登记共享凭证、试跑并复核。仅供已登录的本地体验组织使用。</span>
+            <SButton type="button" variant="outline" @click="useHosted">使用自托管地址</SButton>
+          </section>
           <label class="flex flex-col gap-1 text-sm">名称<SInput v-model="create.name" :maxlength="63" /></label>
           <label class="flex flex-col gap-1 text-sm">对外模型名<SInput v-model="create.model" :maxlength="128" /></label>
           <label class="flex flex-col gap-1 text-sm">模型类型<SSelect v-model="create.model_kind" :items="kinds" /></label>
@@ -317,7 +329,7 @@ const columns = [
       </template>
       <template #projected_at="{ row }">
         <p v-if="row.alias" class="text-xs">{{row.checked ? "已验证 "+when(row.checked) : "待试调"}}</p>
-        <p v-else-if="managed(row)" class="text-xs">配置 v{{ managed(row)?.revision }} · 回读 {{ managed(row)?.observed?.revision ?? '未确认' }}</p>
+        <p v-else-if="managed(row)" class="text-xs">{{ ['group','canary'].includes(managed(row)?.stage ?? '') ? '灰度中，完成或回退后可调整路由。' : '' }}配置 v{{ managed(row)?.revision }} · 回读 {{ managed(row)?.observed?.revision ?? '未确认' }}</p>
         <span v-if="row.alias" class="block text-xs text-muted-foreground">连接密钥 v{{ config?.channels[row.alias]?.credentialVersion }}</span>
         <span v-if="row.projection_error" class="text-xs text-destructive">{{ row.projection_error }}</span>
         <span v-else-if="!row.alias" class="text-xs">{{ formatTime(row.projected_at) }}</span>
@@ -337,21 +349,21 @@ const columns = [
           <template v-if="manageable(row) && row.status !== 'archived'">
             <SButton v-if="row.status === 'active' && releases.data.value" size="sm" variant="ghost" @click="releaseId = row.id">模型发布</SButton>
             <ActionDialog
-              v-if="!managed(row)"
-              label="编辑"
+              v-if="!['group', 'canary'].includes(managed(row)?.stage ?? '')"
+              :label="managed(row) ? '路由设置' : '编辑'"
               variant="ghost"
               field="备注"
-              optional
-              :ready="edit.upstream_model.trim() !== '' && (!customBase(row.provider) || !!edit.base_url.trim())"
+              :optional="!managed(row)"
+              :ready="edit.weight != null && edit.priority != null && edit.upstream_model.trim() !== '' && (!customBase(row.provider) || !!edit.base_url.trim())"
               :action="(n: string) => saveEdit(row, n)"
               @open="prepare(row)"
             >
-              <p class="text-sm">{{ row.model }} · {{ kindLabels[row.model_kind as Kind] }} · {{ row.provider }}</p>
-              <label class="flex flex-col gap-1 text-sm">上游模型名<SInput v-model="edit.upstream_model" :maxlength="200" /></label>
-              <label class="flex flex-col gap-1 text-sm">Base URL（{{ customBase(row.provider) ? '必填' : '留空则清除' }}）<SInput v-model="edit.base_url" :maxlength="500" /></label>
+              <p class="text-sm">{{ row.model }} · {{ kindLabels[row.model_kind as Kind] }} · {{ row.provider }}。优先级数字越小越先使用，同级权重越大分配越多。提交后请在模型发布中核对回读结果。</p>
+              <label v-if="!managed(row)" class="flex flex-col gap-1 text-sm">上游模型名<SInput v-model="edit.upstream_model" :maxlength="200" /></label>
+              <label v-if="!managed(row)" class="flex flex-col gap-1 text-sm">Base URL（{{ customBase(row.provider) ? '必填' : '留空则清除' }}）<SInput v-model="edit.base_url" :maxlength="500" /></label>
               <label class="flex flex-col gap-1 text-sm">权重<SInputNumber v-model="edit.weight" :min="1" :max="1000" /></label>
               <label class="flex flex-col gap-1 text-sm">优先级<SInputNumber v-model="edit.priority" :min="0" :max="100" /></label>
-              <ChannelLimits v-model="edit.limits" :kind="row.model_kind" :provider="row.provider" />
+              <ChannelLimits v-if="!managed(row)" v-model="edit.limits" :kind="row.model_kind" :provider="row.provider" />
             </ActionDialog>
             <ActionDialog
               v-if="!managed(row)"

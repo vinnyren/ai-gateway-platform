@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException, Query, Request, status
 from pydantic import AwareDatetime
 from sqlalchemy import select
 
+from gw_contracts.litellm_admin import LiteLLMAdminError
 from gw_domain.price_book import DEFAULT_TIER
 from portal_api import audit, bundle_report, catalog, catalog_release, customer, internal_models
 from portal_api.api.deps import ActorDep, PrincipalDep, SessionDep, require, require_org
@@ -36,17 +37,29 @@ async def web_config(request: Request) -> WebConfigOut:
         staff_issuer=settings.oidc_issuer,
         recovery_issuer=settings.recovery_issuer or None,
         customer_issuer=settings.oidc_customer_issuer or None,
-        gateway_simulated=settings.env == "e2e",
+        gateway_simulated=settings.simulated_gateway,
         gateway_base_url=settings.public_gateway_url or None,
         internal_control_enabled=settings.internal_control_enabled,
         payment_channels=sorted(str(c) for c in getattr(request.app.state, "payment_gateways", {})),
     )
 
 
+async def _deployments(request: Request, session: SessionDep) -> set[tuple[str, str]] | None:
+    if not session.info.get("real_gateway"):
+        return None
+    try:
+        rows = await request.app.state.litellm.list_deployments()
+        return {(str(row["model_info"]["id"]), str(row["model_name"])) for row in rows}
+    except (LiteLLMAdminError, TypeError, KeyError, ValueError) as exc:
+        raise HTTPException(503, "当前无法核验网关部署，请稍后重试") from exc
+
+
 @router.get("/marketplace", response_model=MarketplaceOut)
-async def public_marketplace(session: SessionDep) -> MarketplaceOut:
+async def public_marketplace(request: Request, session: SessionDep) -> MarketplaceOut:
     """公开：标准价格等级下的模型与售价。"""
-    return await catalog.marketplace(session, DEFAULT_TIER)
+    return await catalog.marketplace(
+        session, DEFAULT_TIER, deployed=await _deployments(request, session)
+    )
 
 
 @router.get("/customer-orgs/{org_id}/marketplace", response_model=MarketplaceOut)
@@ -56,7 +69,9 @@ async def org_marketplace(
     """该组织实际适用的售价：本组织的价格等级，有专属价的模型用专属价。"""
     org = await customer.load_org(session, org_id)
     await require_org(request, session, principal, org_id, "customer_org", "read")
-    return await catalog.marketplace(session, org.price_tier, org_id)
+    return await catalog.marketplace(
+        session, org.price_tier, org_id, deployed=await _deployments(request, session)
+    )
 
 
 @router.get("/catalog/bundle-report")

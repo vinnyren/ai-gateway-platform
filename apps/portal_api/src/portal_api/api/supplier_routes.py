@@ -72,12 +72,13 @@ async def supplier_board(
     )
     if c.created_by == principal.subject:
         requirement = "渠道创建人与准入复核人须分离"
-    adapter = bool(await service_endpoints.bound(session, c.id, "supplier")) or (
-        c.name in settings.supplier_sources and settings.env == "prod"
-    )
+    adapter = bool(
+        supplier.hosted_port(settings, c)
+        or await service_endpoints.bound(session, c.id, "supplier")
+    ) or (c.name in settings.supplier_sources and settings.env == "prod")
     return SupplierBoard(
         control=data,
-        local=settings.env != "prod" and not adapter,
+        local=settings.env != "prod" and not adapter and not session.info.get("real_gateway"),
         key_source="disabled"
         if request.app.state.channel_box is None
         else "transit"
@@ -145,7 +146,8 @@ async def change_supplier(
                 raise HTTPException(422, "请填写完整调速策略")
             data.policy = body.policy
         if body.sample and (
-            settings.env == "prod"
+            session.info.get("real_gateway")
+            or settings.env == "prod"
             or body.action != "sync"
             or await service_endpoints.bound(session, c.id, "supplier")
         ):

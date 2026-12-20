@@ -30,7 +30,7 @@ const tpm = ref(props.channel.tpm ?? 100000)
 const contract = ref(binding.value?.contract ?? props.channel.model_kind)
 const media = props.channel.model_kind === 'image_generation' ? 'image' : props.channel.model_kind === 'transcription' ? 'second' : null
 const unit = ref<'tokens' | 'request' | 'image' | 'second'>(media ?? (props.channel.model_kind === 'rerank' ? 'request' : 'tokens'))
-const candidate = ref(binding.value?.candidate ?? '')
+const candidate = ref(binding.value?.candidate || props.channel.upstream_model)
 const group = ref('')
 const percent = ref(5)
 const busy = ref(false)

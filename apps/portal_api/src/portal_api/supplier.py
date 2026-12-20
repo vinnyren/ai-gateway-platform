@@ -397,6 +397,8 @@ def capacity(data: str, model: str) -> SupplierSample:
     names = {
         "vllm:num_requests_running": "concurrent",
         "vllm:num_requests_waiting": "queued",
+        "llamacpp:requests_processing": "concurrent",
+        "llamacpp:requests_deferred": "queued",
         "sglang:num_running_reqs": "concurrent",
         "sglang:num_queue_reqs": "queued",
     }
@@ -428,6 +430,43 @@ def capacity(data: str, model: str) -> SupplierSample:
     if len(source) != 1:
         raise ValueError("未找到唯一模型的容量数据")
     return SupplierSample.model_validate(values)
+
+
+def hosted_port(settings: Settings, channel: Channel) -> int | None:
+    """Only an attested local deployment has a trusted loopback metrics endpoint."""
+    local = settings.local_artifact
+    if (
+        settings.env != "e2e"
+        or not local
+        or channel.personal_connection_id
+        or local.model != channel.upstream_model
+        or local.base_url != (channel.base_url or "").rstrip("/")
+    ):
+        return None
+    target = urlsplit(local.base_url)
+    if target.hostname != "host.docker.internal" or target.path != "/v1":
+        return None
+    return target.port
+
+
+async def local_capacity(port: int, model: str, secret: str | None) -> SupplierSample:
+    if not secret:
+        raise ValueError("请先登记自托管渠道的连接")
+    async with (
+        httpx.AsyncClient(timeout=4, trust_env=False) as client,
+        client.stream(
+            "GET",
+            f"http://127.0.0.1:{port}/metrics",
+            headers={"Authorization": "Bearer " + secret},
+        ) as response,
+    ):
+        response.raise_for_status()
+        raw = bytearray()
+        async for chunk in response.aiter_bytes():
+            raw.extend(chunk)
+            if len(raw) > 2 * 1024 * 1024:
+                raise ValueError("指标响应过大")
+    return capacity(raw.decode(), model)
 
 
 async def sync(
@@ -472,6 +511,15 @@ async def sync(
             )
         except (ValueError, OSError, httpx.HTTPError):
             data.error = "采集失败，保留上次快照。请检查受控适配器。"
+    elif port := hosted_port(settings, c):
+        from portal_api.channels import ChannelError, SecretBox
+
+        sample = None
+        try:
+            box = SecretBox.from_settings(settings)
+            sample = await local_capacity(port, c.upstream_model, box.open(c) if box else None)
+        except (ValueError, OSError, httpx.HTTPError, ChannelError):
+            data.error = "本机采集失败，保留上次快照。请检查已绑定的凭据和推理服务指标。"
     if sample:
         data.sample = sample
         data.error = None

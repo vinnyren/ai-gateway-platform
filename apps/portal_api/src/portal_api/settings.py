@@ -1,5 +1,13 @@
-from pydantic import Field, SecretStr
+from pydantic import BaseModel, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class HostedArtifact(BaseModel, frozen=True):
+    """部署层声明的本机权重。业务表单只能选择，不能自行提供校验结果。"""
+
+    base_url: str
+    model: str
+    digest: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
 class Settings(BaseSettings):
@@ -8,6 +16,12 @@ class Settings(BaseSettings):
     env: str = "dev"
     personal_opencode: str = ""
     personal_origin: str = ""
+    local_artifact: HostedArtifact | None = None
+
+    @property
+    def simulated_gateway(self) -> bool:
+        return self.env == "e2e" and not self.litellm_master_key.get_secret_value()
+
     # 内控模块（部门、员工、项目、部门预算、内容留存与调阅、成本分摊）。白牌实例关闭（ADR-0003）：
     # 这些接口返回 404，前端不显示内控后台；staff realm 只留给品牌运营人员
     internal_control_enabled: bool = True

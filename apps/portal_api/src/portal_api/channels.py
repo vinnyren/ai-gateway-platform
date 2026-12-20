@@ -93,6 +93,12 @@ class SecretBox:
             raise ChannelError(503, f"channel secret cannot be decrypted: {exc!r}") from exc
 
 
+def check_deployable_url(url: str | None) -> None:
+    host = (urlsplit(url or "").hostname or "").rstrip(".").lower()
+    if host == "invalid" or host.endswith(".invalid"):
+        raise ChannelError(422, "演示占位地址不能下发到真实网关，请配置可用上游")
+
+
 def check_base_url(url: str | None, level: ComplianceLevel, *, prod: bool) -> None:
     """生产环境的外部渠道只能走 https；内部实验渠道指向集群内服务（CLIProxyAPI），允许 http。"""
     if url is None:

@@ -1,0 +1,46 @@
+# Supply credentials and infrastructure addresses outside the working tree.
+services:
+  database:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    volumes:
+      - database:/var/lib/postgresql/data
+    environment:
+      POSTGRES_USER: gateway
+      POSTGRES_DB: litellm
+      POSTGRES_PASSWORD: ${PROXY_DB_PASSWORD:?missing proxy database credential}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gateway -d litellm"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  proxy:
+    image: ghcr.io/berriai/litellm@sha256:64fa7b0363586fbf7bb4498d602cc41fe1b9419d2dda0851a3ff269ff11a3dbb
+    restart: unless-stopped
+    depends_on:
+      database:
+        condition: service_healthy
+    entrypoint: ["python", "-m", "gateway_ext.launch"]
+    command: ["--config", "/gateway/config.yaml", "--port", "4000", "--host", "0.0.0.0"]
+    environment:
+      PYTHONPATH: /gateway/domain:/gateway/contracts:/gateway/ext
+      PYTHONDONTWRITEBYTECODE: "1"
+      DATABASE_URL: postgresql://gateway:${PROXY_DB_PASSWORD}@database:5432/litellm
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:?missing proxy master key}
+      GATEWAY_VALKEY_URL: ${GATEWAY_VALKEY_URL:?share the worker Valkey database}
+      LITELLM_LOCAL_MODEL_COST_MAP: "True"
+      LITELLM_TELEMETRY: "False"
+    volumes:
+      - ./config.local.yaml:/gateway/config.yaml:ro
+      - ../../packages/domain/src:/gateway/domain:ro
+      - ../../packages/contracts/src:/gateway/contracts:ro
+      - ../../packages/gateway_ext/src:/gateway/ext:ro
+    ports:
+      - "127.0.0.1:${PROXY_PORT:?missing loopback port}:4000"
+    networks: [default, services]
+networks:
+  services:
+    external: true
+    name: ${SERVICES_NETWORK:?missing local service network}
+volumes:
+  database:

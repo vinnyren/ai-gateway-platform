@@ -24,6 +24,9 @@ from portal_api.downstream import (
 
 async def verify() -> None:
     url = os.environ["LITELLM_CONTRACT_URL"]
+    model_name = os.environ.get("LITELLM_CONTRACT_MODEL", "mock-chat")
+    if model_name.startswith(("exp/", "probe/")):
+        raise SystemExit("合约测试禁止使用个人套餐")
     store = os.environ["LITELLM_CUSTOMER_CONTRACT_VALKEY_URL"]
     if not all(
         urlsplit(endpoint).hostname in {"127.0.0.1", "localhost", "::1"}
@@ -47,7 +50,7 @@ async def verify() -> None:
         issued = await admin.generate_key(
             str(tx),
             str(tx),
-            models=["mock-chat"],
+            models=[model_name],
             metadata={
                 "token_id": str(tx),
                 "kind": "internal",
@@ -59,7 +62,7 @@ async def verify() -> None:
         async def infer(alias: str) -> int:
             response = await api.post(
                 "/v1/chat/completions",
-                json={"model": "mock-chat", "messages": [{"role": "user", "content": "ping"}]},
+                json={"model": model_name, "messages": [{"role": "user", "content": "ping"}]},
                 headers={
                     "Authorization": "Bearer " + issued.plaintext,
                     "x-litellm-customer-org-alias": alias,

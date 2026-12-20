@@ -35,6 +35,7 @@ from portal_api.models import (
     DepartmentStatus,
 )
 from portal_api.release_models import ProviderConnection, QuotaPool, ReleaseBinding, ReleaseContract
+from portal_api.settings import HostedArtifact
 
 
 class ReleaseRoute(APIRoute):
@@ -149,6 +150,7 @@ class BindingOut(BaseModel, from_attributes=True):
 
 
 class ReleaseCatalog(BaseModel):
+    local_artifact: HostedArtifact | None = None
     connections: list[ConnectionOut]
     pools: list[PoolOut]
     contracts: list[ContractOut]
@@ -256,6 +258,7 @@ async def _project(
 async def catalog(request: Request, session: SessionDep, principal: PrincipalDep) -> ReleaseCatalog:
     await _access(request, session, principal, read=True)
     return ReleaseCatalog(
+        local_artifact=session.info.get("local_artifact"),
         connections=[
             ConnectionOut.model_validate(row)
             for row in await session.scalars(
@@ -569,6 +572,7 @@ async def trial(
         rule,
         getattr(request.app.state, "model_trial_transport", None),
         approved=await service_endpoints.bound(session, c.id, "trial"),
+        local_artifact=session.info.get("local_artifact"),
     )
     b.trial = result.model_dump(mode="json")
     b.candidate = body.candidate
@@ -643,7 +647,9 @@ async def stage(
             raise HTTPException(409, "价目已更新，请重新试跑")
         if not b.trial or not b.trial["ok"] or b.candidate != body.candidate or not b.candidate:
             raise HTTPException(409, "请先通过该版本的试跑")
-        if request.app.state.settings.env == "prod" and b.trial.get("simulated") is not False:
+        if (
+            request.app.state.settings.env == "prod" or session.info.get("real_gateway")
+        ) and b.trial.get("simulated") is not False:
             raise HTTPException(409, "请在当前环境完成真实试跑")
         if datetime.now(UTC) - datetime.fromisoformat(b.trial["checked_at"]) > timedelta(
             minutes=30

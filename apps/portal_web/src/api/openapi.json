@@ -3546,6 +3546,18 @@
             ],
             "title": "Base Url"
           },
+          "binding_revision": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Binding Revision"
+          },
           "clear_base_url": {
             "default": false,
             "title": "Clear Base Url",
@@ -9444,12 +9456,40 @@
             "title": "Metrics",
             "type": "object"
           },
+          "missing": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Missing"
+          },
           "objects": {
             "items": {
               "$ref": "#/components/schemas/ResourceOut"
             },
             "title": "Objects",
             "type": "array"
+          },
+          "proxies": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proxies"
           },
           "sample": {
             "title": "Sample",
@@ -10254,6 +10294,31 @@
           "until"
         ],
         "title": "HoldIn",
+        "type": "object"
+      },
+      "HostedArtifact": {
+        "description": "部署层声明的本机权重。业务表单只能选择，不能自行提供校验结果。",
+        "properties": {
+          "base_url": {
+            "title": "Base Url",
+            "type": "string"
+          },
+          "digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Digest",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          }
+        },
+        "required": [
+          "base_url",
+          "model",
+          "digest"
+        ],
+        "title": "HostedArtifact",
         "type": "object"
       },
       "Inbox": {
@@ -21961,6 +22026,16 @@
             "title": "Contracts",
             "type": "array"
           },
+          "local_artifact": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HostedArtifact"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "pools": {
             "items": {
               "$ref": "#/components/schemas/PoolOut"
@@ -28407,6 +28482,17 @@
       },
       "TrialResult": {
         "properties": {
+          "artifact_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Artifact Digest"
+          },
           "checked_at": {
             "format": "date-time",
             "title": "Checked At",

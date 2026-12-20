@@ -12,6 +12,7 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from gw_contracts.bundles import BundleConfig
+from gw_contracts.publication import Publication
 from gw_domain.catalog import ComplianceLevel
 from gw_domain.price_book import DEFAULT_TIER, PriceBook, rule_to_spec
 from portal_api import audit, price_book
@@ -115,6 +116,7 @@ async def feed(
     now = datetime.now(UTC)
     mode = c.model_kind.mode
     evidence = ""
+    verified_artifact = False
     if c.status != ChannelStatus.ACTIVE:
         reason = "渠道已停用"
     elif c.secret_expires_at and c.secret_expires_at <= now:
@@ -125,6 +127,8 @@ async def feed(
         reason = "尚未绑定共享连接或未完成回读"
     elif not b.trial or not b.trial.get("ok") or b.candidate != c.upstream_model:
         reason = "当前上游版本缺少通过的试跑"
+    elif session.info.get("real_gateway") and b.trial.get("simulated") is not False:
+        reason = "正式部署须重新执行真实试跑"
     elif b.price_version != price_version:
         reason = "试跑使用了旧价目，请在当前价格下重新试跑"
     elif not b.trial.get("checked_at") or datetime.fromisoformat(
@@ -140,7 +144,21 @@ async def feed(
         evidence = str(b.revision)
         if mode == "chat":
             board = await service.board(session, c, now)
-            if board.admission != "eligible":
+            local = session.info.get("local_artifact")
+            verified_artifact = bool(
+                local
+                and not board.profile
+                and not board.pending
+                and not board.reviewed
+                and not board.awaiting
+                and b.trial.get("simulated") is False
+                and c.base_url == local.base_url
+                and c.upstream_model == local.model
+                and b.trial.get("artifact_digest") == local.digest
+            )
+            if verified_artifact and local is not None:
+                evidence += ":local:" + local.digest
+            elif board.admission != "eligible":
                 reason = {
                     "expired": "缺少有效的正式验真基线",
                     "sandbox": "沙箱不能作为正式验真",
@@ -156,7 +174,12 @@ async def feed(
         mode=mode,
         limits=c.context_tokens,
         status="blocked" if reason else "ready",
-        reason=reason or "试跑与回读通过",
+        reason=reason
+        or (
+            "本机部署 · 权重核对及真实试跑通过，未作厂商验真"
+            if verified_artifact
+            else "试跑与回读通过"
+        ),
         evidence=evidence,
     )
 
@@ -254,6 +277,8 @@ def checks(desk: ProductDesk, model: str, spec: ProductSpec) -> list[str]:
         for item in target.feeds:
             if spec.kind == "bundle" and item.mode != "chat":
                 issues.append(f"{name} 仅支持对话渠道参与组合")
+            if ":local:" in item.evidence and spec.audience == "public":
+                issues.append("本机权重仅可向已登录的本地体验组织开放，请调整发布范围")
             if item.status != "ready":
                 issues.append(f"{item.channel} · {item.reason}")
             if name == model:
@@ -350,12 +375,9 @@ async def desk(session: AsyncSession) -> ProductDesk:
 
 
 def exposure(model: str, spec: ProductSpec, org_id: uuid.UUID | None) -> bool:
-    if not org_id:
-        return spec.audience == "public" and spec.rollout == 100
-    if spec.audience == "preview":
-        return False
-    bucket = int.from_bytes(hashlib.sha256(f"{model}:{org_id}".encode()).digest()[:8], "big") % 100
-    return bucket < spec.rollout
+    return Publication(audience=spec.audience, rollout=spec.rollout).allows(
+        model, str(org_id) if org_id else None
+    )
 
 
 def fingerprint(line: ProductLine, spec: ProductSpec, board: ProductDesk) -> str:

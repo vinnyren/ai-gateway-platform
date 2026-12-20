@@ -165,7 +165,7 @@ async function direct(action:'check'|'save') {
           </template>
           <template v-else-if="active===1">
             <h3>供给与验真</h3>
-            <p>核查当前别名及成员的所有启用渠道。内部实验不会进入候选。试跑须使用当前价目且在 7 天内完成，对话渠道还需正式验真基线和通过的全量报告。</p>
+            <p>核查当前别名及成员的所有启用渠道。内部实验不会进入候选。试跑须使用当前价目且在 7 天内完成，对话渠道还需正式验真基线和通过的全量报告。本机自托管权重可凭匹配的本地实测记录在已登录体验组织内发布，不可公开。</p>
             <div v-for="feed in allFeeds" :key="feed.channel" class="feed">
               <strong>{{feed.channel}}</strong> · {{modeLabels[feed.mode]??feed.mode}} · {{feed.version}}
               <p>上游上下文 {{feed.limits??'未申报'}} · {{feed.kind==='large_chat'?'大模型':feed.kind==='small_chat'?'小模型':modeLabels[feed.mode]}}</p>

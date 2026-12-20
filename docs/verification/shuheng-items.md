@@ -20,7 +20,7 @@
 
 | 编号 | 功能 | 优先级 | 边界 | 本机入口 | 操作及验证范围 | 同域场景 |
 | --- | --- | --- | --- | --- | --- | --- |
-| GW-01 | OpenAI 兼容接口 | P0 | 联测 | [/admin/gateway](http://localhost:8890/admin/gateway?topic=GW-01) · `admin` | 在网关选择公开模型，预检对话、向量及模型列表。运行中心按模型核对真实套餐回执。公开渠道须独立验收。 | [protocol](../../apps/portal_web/e2e/protocol.e2e.ts) |
+| GW-01 | OpenAI 兼容接口 | P0 | 联测 | [/admin/gateway](http://localhost:8890/admin/gateway?topic=GW-01) · `admin` | 在 Gateway 管理核对实际部署，使用客户新签令牌在 Playground 请求已上架模型。按请求号核对用量、账单和追踪。个人套餐仅员工可用。 | [protocol](../../apps/portal_web/e2e/protocol.e2e.ts) |
 | GW-02 | Anthropic 兼容接口 | P0 | 联测 | [/admin/gateway](http://localhost:8890/admin/gateway?topic=GW-02) · `admin` | 预检消息、系统提示和停止序列，确认路由启用消息到对话转换。核对返回用量和工具块。已用 Anthropic SDK 与本地上游联测。 | [protocol](../../apps/portal_web/e2e/protocol.e2e.ts) |
 | GW-03 | 协议转换引擎 | P0 | 本地 | [/admin/gateway](http://localhost:8890/admin/gateway?topic=GW-03) · `admin` | 分别预检消息和对话入口，核对工具、图像、停止序列与增量映射。新增适配器由部署者登记。 | [protocol](../../apps/portal_web/e2e/protocol.e2e.ts) |
 | GW-04 | 流式转发 | P0 | 本地 | [/admin/gateway](http://localhost:8890/admin/gateway?topic=GW-04) · `admin` | 勾选流式转发，核对首包附加耗时、中断次数和已产出用量。启用出站审核时会缓冲输出。 | [protocol](../../apps/portal_web/e2e/protocol.e2e.ts) |
@@ -31,12 +31,12 @@
 | GW-09 | 请求规范化 | P0 | 本地 | [/admin/gateway](http://localhost:8890/admin/gateway?topic=GW-09) · `admin` | 选模型并填写参数，预检上下文和输出上限。只验协议字段时不会检查实际模型窗口。 | [protocol](../../apps/portal_web/e2e/protocol.e2e.ts) |
 | GW-10 | 统一错误码与响应头规范 | P0 | 本地 | [/admin/gateway](http://localhost:8890/admin/gateway?topic=GW-10) · `admin` | 按最近错误及请求号下钻，查看上游状态和处理建议。限流遵循 Retry-After，敏感错误正文不回传。 | [protocol](../../apps/portal_web/e2e/protocol.e2e.ts) |
 | GW-11 | 请求幂等 | P1 | 本地 | [/admin/routing](http://localhost:8890/admin/routing?topic=GW-11) · `admin` | 设置 60 至 86400 秒幂等窗口。相同令牌、路径和请求使用相同幂等键，重复请求返回 409 和原状态，避免重复计费。 | [routing](../../apps/portal_web/e2e/routing.e2e.ts) |
-| GW-12 | 结构化输出与工具调用一致性 | P1 | 联测 | [/admin/gateway](http://localhost:8890/admin/gateway?topic=GW-12) · `admin` | 选择指定工具或结构化输出并预检。核对工具名称、入参与输出类型。SDK 联测使用本地上游，目标模型须单独试跑。 | [protocol](../../apps/portal_web/e2e/protocol.e2e.ts) |
+| GW-12 | 结构化输出与工具调用一致性 | P1 | 联测 | [/admin/gateway](http://localhost:8890/admin/gateway?topic=GW-12) · `admin` | 选择指定工具或结构化输出并预检。核对工具名称、入参与输出类型。自托管渠道上架前请在模型发布中逐版本试跑，确认实际工具参数和用量。 | [protocol](../../apps/portal_web/e2e/protocol.e2e.ts) |
 | GW-13 | 批量与异步任务 | P2 | 本地 | [/admin/my/overview](http://localhost:8890/admin/my/overview?topic=GW-13) · `demo` | 上传批次，核对逐行状态与用量，用原令牌取回加密保存的结果。取消只影响未执行项，批次文件限 50 行。 | [batch](../../apps/portal_web/e2e/batch.e2e.ts) |
 | GW-14 | 三路径接入 | P1 | 本地 | [/admin/gateway](http://localhost:8890/admin/gateway?topic=GW-14) · `admin` | 在协议目录预检转换和原生请求。Google 原生限单候选非流式文本。透传须绑定已登记资源、授权标签与按次售价，按请求号核对用量。 | [zz-gateway](../../apps/portal_web/e2e/zz-gateway.e2e.ts) |
 | GW-15 | MCP/Agent 网关接入 | P2 | 本地 | [/admin/gateway](http://localhost:8890/admin/gateway?topic=GW-15) · `admin` | 查看 MCP、A2A 及智能体的调用数、失败和用量。仅开放受控文本工具，最近记录按进程统计，模型用量不重复加计。 | [protocol](../../apps/portal_web/e2e/protocol.e2e.ts) |
 | GW-16 | 网关运行配置后台 | P1 | 本地 | [/admin/gateway](http://localhost:8890/admin/gateway?topic=GW-16) · `admin` | 在受信服务地址中登记试跑、采集或网关地址，交另一人复核。引用地址后发布并回读。停用登记不会撤销已下发的网关配置，需先下线引用资源。 | [zz-gateway](../../apps/portal_web/e2e/zz-gateway.e2e.ts) |
-| CH-01 | 渠道 CRUD 与启停 | P0 | 本地 | [/admin/channels](http://localhost:8890/admin/channels?topic=CH-01) · `admin` | 按模型创建渠道，填写端点、密钥和权重。启停后检查投影结果再归档。 | [staff-products](../../apps/portal_web/e2e/staff-products.e2e.ts) |
+| CH-01 | 渠道 CRUD 与启停 | P0 | 本地 | [/admin/channels](http://localhost:8890/admin/channels?topic=CH-01) · `admin` | 新建渠道时可选已核验的自托管地址。绑定后用路由设置修改优先级与权重，灰度期间需先完成或回退。模型发布中回读确认。 | [staff-products](../../apps/portal_web/e2e/staff-products.e2e.ts) |
 | CH-02 | 渠道健康探测 | P0 | 本地 | [/admin/channels](http://localhost:8890/admin/channels?topic=CH-02) · `admin` | 在渠道预案设置失败摘除、恢复观察次数和提醒。巡检后查看投影与工单，恢复后反复失败交人工核查。 | [alert-dispatch](../../apps/portal_web/e2e/alert-dispatch.e2e.ts) |
 | CH-03 | 模型目录 | P0 | 本地 | [/admin/catalog](http://localhost:8890/admin/catalog?topic=CH-03) · `admin` | 从渠道与价目中选择候选模型。核对能力、上下文、输出上限与接入文档。向量模型用文本输入和向量输出，重排模型需增加文档列表并输出评分。 | [zzzz-product](../../apps/portal_web/e2e/zzzz-product.e2e.ts) |
 | CH-04 | 双轨凭据建档 | P1 | 本地 | [/admin/channels](http://localhost:8890/admin/channels?topic=CH-04) · `admin` | 按量渠道单独登记。企业订阅地址由 Gateway 管理登记，交另一人复核后可选。个人套餐在渠道页独立授权，禁止用于企业订阅或公开调用。 | [supply-control](../../apps/portal_web/e2e/supply-control.e2e.ts) |
@@ -44,7 +44,7 @@
 | CH-06 | 渠道测试台 | P0 | 联测 | [/admin/channels](http://localhost:8890/admin/channels?topic=CH-06) · `admin` | 选择绑定版本试跑固定样本，核对协议和实际用量。运行中心可按任务查看套餐回执与试算，个人套餐不得用于公开上架。 | [plan-receipts](../../apps/portal_web/e2e/plan-receipts.e2e.ts) |
 | CH-07 | 验真准入卡点 | P1 | 本地 | [/admin/channels](http://localhost:8890/admin/channels?topic=CH-07) · `admin` | 在供应商准入启用门禁，完成当前版本试跑、验真和独立复核再放行。正式新渠道默认启用，存量渠道需逐一开启。 | [supply-control](../../apps/portal_web/e2e/supply-control.e2e.ts) |
 | CH-08 | 模型上下架流程 | P1 | 本地 | [/admin/catalog](http://localhost:8890/admin/catalog?topic=CH-08) · `admin` | 填写版本、授权单编号、变更和公告。通过检查后提交，另一位运营人员在待复核中发布。目录灰度只影响展示，流量比例请在渠道页设置。下架前填写迁移方案。 | [zzzz-product](../../apps/portal_web/e2e/zzzz-product.e2e.ts) |
-| CH-09 | 自托管渠道纳管 | P1 | 联测 | [/admin/channels](http://localhost:8890/admin/channels?topic=CH-09) · `admin` | 登记自托管端点，在供应商快照刷新并发与排队。采集器按模型匹配指标。缺失值不能当零，采集失败请检查服务和证书。 | [supply-control](../../apps/portal_web/e2e/supply-control.e2e.ts) |
+| CH-09 | 自托管渠道纳管 | P1 | 联测 | [/admin/channels](http://localhost:8890/admin/channels?topic=CH-09) · `admin` | 打开渠道预案，在供应商余量中立即同步。已核验的本机推理服务会自动读取并发和排队，其他服务需登记采集地址。缺失值不能当零，采集失败请检查服务和证书。 | [supply-control](../../apps/portal_web/e2e/supply-control.e2e.ts) |
 | CH-10 | 上游余额/配额同步 | P1 | 联测 | [/admin/channels](http://localhost:8890/admin/channels?topic=CH-10) · `admin` | 设余额与配额阈值并同步，在供应商快照核对权重和摘除原因。在 Gateway 管理为该渠道登记供应商采集地址并交他人复核。个人套餐回执不含余额。 | [supply-control](../../apps/portal_web/e2e/supply-control.e2e.ts) |
 | CH-11 | 上游价格同步 | P1 | 联测 | [/admin/channels](http://localhost:8890/admin/channels?topic=CH-11) · `admin` | 同步报价并核对人民币平价差异，再提交调价。报价变化后须撤回过期提案。未接采集器时的手工快照只供演练，外币与阶梯价须人工核查。 | [supply-control](../../apps/portal_web/e2e/supply-control.e2e.ts) |
 | CH-12 | 上架 SKU 管理 | P1 | 本地 | [/admin/catalog](http://localhost:8890/admin/catalog?topic=CH-12) · `admin` | 选单模型、组合或套餐，设置顺序、价目、毛利门槛和范围，检查试跑与验真，再提交复核、灰度。下架套餐时逐项处理迁移名单。 | [zzzz-product](../../apps/portal_web/e2e/zzzz-product.e2e.ts) |
@@ -146,7 +146,7 @@
 | OPS-08 | 公共状态页 | P1 | 本地 | [/admin/runtime](http://localhost:8890/admin/runtime?topic=OPS-08) · `admin` | 发布事件、维护与恢复通报，公开页面展示近期调用和验真，可用 Atom 订阅。 | [incident](../../apps/portal_web/e2e/incident.e2e.ts) |
 | POR-01 | Portal 首页 | P0 | 本地 | [/admin/my/overview](http://localhost:8890/admin/my/overview?topic=POR-01) · `demo` | 统一登录后按角色进入工作台，客户从开户、签发到调用逐步检查。 | [layout](../../apps/portal_web/e2e/layout.e2e.ts) |
 | POR-02 | 概览仪表盘 | P0 | 本地 | [/admin/overview](http://localhost:8890/admin/overview?topic=POR-02) · `admin` | 查看运营汇总、费用与异常趋势，点击日期下钻到明细。 | [layout](../../apps/portal_web/e2e/layout.e2e.ts) |
-| POR-03 | Playground | P1 | 沙箱 | [/admin/my/overview](http://localhost:8890/admin/my/overview?topic=POR-03) · `demo` | 在试用区选模型和参数，对比返回内容、用量和费用。客户演示使用模拟响应。授权员工可在 Gateway 管理的 Playground 发起个人套餐真实编程请求。 | [playground](../../apps/portal_web/e2e/playground.e2e.ts) |
+| POR-03 | Playground | P1 | 沙箱 | [/admin/my/overview](http://localhost:8890/admin/my/overview?topic=POR-03) · `demo` | 在试用区选模型和参数，对比返回内容、用量和费用。持久演示连接真实网关，需新签客户令牌并确认计费。临时测试环境会标注模拟。授权员工可在 Gateway 管理的 Playground 发起个人套餐真实编程请求。 | [playground](../../apps/portal_web/e2e/playground.e2e.ts) |
 | POR-04 | 文档中心 | P1 | 本地 | [/admin/my/overview](http://localhost:8890/admin/my/overview?topic=POR-04) · `demo` | 按模型查看命令行、Python 与 Node 示例，令牌只用占位符。 | [playground](../../apps/portal_web/e2e/playground.e2e.ts) |
 | POR-05 | 审批流引擎 | P1 | 本地 | [/admin/approvals](http://localhost:8890/admin/approvals?topic=POR-05) · `admin` | 按业务设置一人或两人复核及处理时限。提交后按当时规则执行，申请人不能自批，双人复核要求不同账号。 | [staff-control](../../apps/portal_web/e2e/staff-control.e2e.ts) |
 | POR-06 | 消息中心 | P1 | 联测 | [/admin/my/notifications](http://localhost:8890/admin/my/notifications?topic=POR-06) · `demo` | 配置分级提醒，勾选接收渠道并检查回执。测试接收仅写本地，实际风险任务按设置投递。分别核对站内已读与外发应答。 | [alert-dispatch](../../apps/portal_web/e2e/alert-dispatch.e2e.ts) |

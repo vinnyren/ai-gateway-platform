@@ -79,6 +79,9 @@ class GatewayHooks(CustomLogger):
         self.moderation = moderation or ModerationGate()
 
         self.trace_publisher = trace_publisher
+        self.messages_adapter: ContextVar[str | None] = ContextVar(
+            "gateway_messages_adapter", default=None
+        )
         self.trace: ContextVar[Trace | None] = ContextVar("gateway_trace", default=None)
         self.attempts: ContextVar[AttemptWindow | None] = ContextVar(
             "gateway_attempts", default=None
@@ -160,6 +163,7 @@ class GatewayHooks(CustomLogger):
             else None
         )
         self.trace.set(trace)
+        self.messages_adapter.set(None)
         self.attempts.set(None)
         self.cost.set(None)
         self.project.set(None)
@@ -315,6 +319,15 @@ class GatewayHooks(CustomLogger):
         return [d for d in managed if d["model_info"]["id"] == decision.chosen]
 
     async def async_pre_call_deployment_hook(self, kwargs: dict[str, Any], call_type: Any) -> None:
+        # The Messages adapter invokes acompletion on the same deployment. Its nested
+        # callback is not a second upstream attempt. Consume this marker exactly once.
+        prior = self.messages_adapter.get()
+        kind = getattr(call_type, "value", call_type)
+        info = kwargs.get("model_info")
+        channel = info.get("id") if isinstance(info, dict) else None
+        self.messages_adapter.set(None)
+        if prior and prior == channel and kind == "acompletion":
+            return
         if attempts := self.attempts.get():
             attempts.before(kwargs)
             if attempts.circuit and attempts.active:
@@ -336,6 +349,8 @@ class GatewayHooks(CustomLogger):
             cost.start(kwargs)
         if trace := self.trace.get():
             trace.deploy(kwargs)
+        if channel and kind in ("anthropic_messages", "aanthropic_messages"):
+            self.messages_adapter.set(channel)
 
     async def async_post_call_failure_deployment_hook(
         self,
@@ -344,6 +359,7 @@ class GatewayHooks(CustomLogger):
         call_type: Any,
         fallback_depth: int | None = None,
     ) -> None:
+        self.messages_adapter.set(None)
         if attempts := self.attempts.get():
             attempts.failed(exception)
             if attempts.circuit:
@@ -356,6 +372,7 @@ class GatewayHooks(CustomLogger):
     async def async_post_call_success_deployment_hook(
         self, request_data: dict[str, Any], response: Any, call_type: Any
     ) -> None:
+        self.messages_adapter.set(None)
         if (attempts := self.attempts.get()) and attempts.circuit:
             await attempts.circuit.finish(False)
         if cost := self.cost.get():
@@ -637,4 +654,6 @@ def _filtered(response: Any) -> bool:
     )
 
 
-proxy_handler_instance = GatewayHooks(trace_publisher=TracePublisher())
+proxy_handler_instance = GatewayHooks(
+    trace_publisher=TracePublisher(), reserver=Reserver(require_publication=True)
+)
