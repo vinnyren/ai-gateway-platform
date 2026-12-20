@@ -2342,6 +2342,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/gateway/resources/history/{family}/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Resource History
+         * @description 仅返回经过回读验证的门户表单，禁止回送代理原始参数和密钥。
+         */
+        get: operations["resource_history_api_v1_gateway_resources_history__family___name__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/governance/months/{month}": {
         parameters: {
             query?: never;
@@ -3854,6 +3874,23 @@ export interface paths {
         put?: never;
         /** Create Invite */
         post: operations["create_invite_api_v1_partners_invites_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/partners/operating-expense": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Register Expense */
+        post: operations["register_expense_api_v1_partners_operating_expense_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5812,6 +5849,11 @@ export interface components {
             active: number;
             /** Channels */
             channels: components["schemas"]["ChannelProfit"][];
+            /** Expenses */
+            expenses: components["schemas"]["Expense"][];
+            lifetime: components["schemas"]["Lifetime"];
+            /** Period */
+            period: string;
             /** Previous */
             previous: number;
             /** Retained */
@@ -5821,11 +5863,15 @@ export interface components {
              * Format: date-time
              */
             since: string;
+            /** Unallocated Micros */
+            unallocated_micros: number;
             /**
              * Until
              * Format: date-time
              */
             until: string;
+            /** Unused Plan Micros */
+            unused_plan_micros: number;
         };
         /** Calibration */
         Calibration: {
@@ -6144,12 +6190,21 @@ export interface components {
         };
         /** ChannelProfit */
         ChannelProfit: {
+            /**
+             * Allocated Micros
+             * @default 0
+             */
+            allocated_micros: number;
+            /** Amortized Micros */
+            amortized_micros: number;
             /** Billed */
             billed: number;
             /** Calls */
             calls: number;
             /** Channel */
             channel: string;
+            /** Contribution Micros */
+            contribution_micros?: number | null;
             /** Known Cost */
             known_cost: number;
             /** Margin */
@@ -6160,6 +6215,12 @@ export interface components {
             mode: string;
             /** Model */
             model: string;
+            /** Nominal Points Micros */
+            nominal_points_micros: number;
+            /** Revenue Micros */
+            revenue_micros: number;
+            /** Share Micros */
+            share_micros: number;
             /** Unpriced */
             unpriced: number;
         };
@@ -7703,6 +7764,45 @@ export interface components {
              * Format: date-time
              */
             occurred_at: string;
+        };
+        /** Expense */
+        Expense: {
+            /** Actor */
+            actor: string;
+            /** Amount Micros */
+            amount_micros: number;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * Basis
+             * @enum {string}
+             */
+            basis: "calls" | "revenue";
+            /** Note */
+            note: string;
+            /** Period */
+            period: string;
+            /** Revision */
+            revision: number;
+        };
+        /** ExpenseInput */
+        ExpenseInput: {
+            /** Amount Micros */
+            amount_micros: number;
+            /**
+             * Basis
+             * @enum {string}
+             */
+            basis: "calls" | "revenue";
+            /** Note */
+            note: string;
+            /** Period */
+            period: string;
+            /** Revision */
+            revision: number;
         };
         /** ExperimentAccessIn */
         ExperimentAccessIn: {
@@ -9585,6 +9685,17 @@ export interface components {
             steps: number;
             /** Trace Id */
             trace_id: string;
+        };
+        /** Lifetime */
+        Lifetime: {
+            /** Average Micros */
+            average_micros: number | null;
+            /** Customers */
+            customers: number;
+            /** First At */
+            first_at: string | null;
+            /** Total Micros */
+            total_micros: number;
         };
         /** LimitsSnapshot */
         LimitsSnapshot: {
@@ -12086,6 +12197,19 @@ export interface components {
             state: "published" | "retired" | "uncertain";
             /** Text */
             text: string;
+        };
+        /** ResourceRevision */
+        ResourceRevision: {
+            /** Digest */
+            digest: string;
+            /**
+             * Published
+             * Format: date-time
+             */
+            published: string;
+            /** Serial */
+            serial: number;
+            spec: components["schemas"]["ResourceSpec"];
         };
         /** ResourceSpec */
         ResourceSpec: {
@@ -19159,6 +19283,38 @@ export interface operations {
             };
         };
     };
+    resource_history_api_v1_gateway_resources_history__family___name__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                family: "guard" | "policy" | "mcp" | "agent" | "toolset" | "pass";
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResourceRevision"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     governance_month_api_v1_governance_months__month__get: {
         parameters: {
             query?: never;
@@ -21994,6 +22150,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Referral"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    register_expense_api_v1_partners_operating_expense_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExpenseInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Expense"];
                 };
             };
             /** @description Validation Error */

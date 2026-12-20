@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/vue-query'
 import { Icon } from '@iconify/vue'
 import { api, errorText, unwrap } from '../../api/client'
 import { formatMicros, formatTokens, formatTime } from '../../format'
+import BusinessBoard from "./BusinessBoard.vue"
 import { useMenus } from '../../staff/perms'
 import { approvalType } from '../../staff/labels'
 import { groupMenus } from '../../workspace'
@@ -102,6 +103,7 @@ function refresh() {
         <p v-else class="blank">{{ approvals.isPending.value ? '正在读取审批单' : '暂无待审批单' }}</p>
       </article>
     </div>
+    <BusinessBoard class="work-panel p-5" />
     <article v-if="tools.length" class="work-panel">
       <h2>常用操作</h2>
       <div class="shortcuts">

@@ -127,6 +127,15 @@ test('合作应用限额复核、结束分成和跨组织试用赠点',async({pa
   const finance=await colleague('finance','/admin/payments')
   await finance.getByText('应用合作与分成',{exact:true}).click()
   await expect(finance.getByText(/渠道经营明细/)).toBeVisible()
+  const report=finance.getByRole('region',{name:'经营与渠道损益'})
+  await expect(report).toContainText('客户终身价值')
+  const cost=await open(finance,'登记运营成本',/登记运营成本 · /)
+  await cost.getByLabel('本期运营费用（元）').fill('12.25')
+  await cost.getByLabel('分摊依据').selectOption('revenue')
+  await submit(cost,'测试登记'+sponsor.tag)
+  await report.getByText('查看分摊依据与成本版本').click()
+  await expect(report).toContainText('测试登记'+sponsor.tag)
+  await report.getByLabel('只看亏损或计费缺口').check()
   const name='应用'+sponsor.tag
   for(const decision of ['退回合作','核准合作']){
     const form=await open(page,'申请接入应用')
@@ -208,4 +217,17 @@ test('试运行套餐直接购买、按剩余价值升级、预订降级与同�
     await submit(await open(standard,'续订一期'))
     await expect(button(standard,'续订一期')).toHaveCount(0)
   }finally{await next.close()}
+})
+
+test('经营总览按账期查看渠道损益，审核角色不能修改费用',async({colleague})=>{
+  const auditor=await colleague('auditor','/admin/overview')
+  const report=auditor.getByRole('region',{name:'经营与渠道损益'})
+  await expect(report).toContainText('实际覆盖时长')
+  await report.getByLabel('经营账期').selectOption({label:'上月'})
+  await expect(report).toContainText('渠道经营明细 · 上月')
+  await expect(button(report,'登记运营成本')).toHaveCount(0)
+  await report.getByText(/渠道损益 · /).click()
+  await report.getByLabel('筛选经营明细').fill('不存在的模型')
+  await auditor.setViewportSize({width:390,height:844})
+  await expect.poll(()=>auditor.evaluate(()=>document.documentElement.scrollWidth)).toBe(390)
 })

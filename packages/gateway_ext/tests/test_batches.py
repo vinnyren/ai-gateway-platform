@@ -87,3 +87,79 @@ async def test_gateway_batch_isolation_and_auth_per_item() -> None:
             assert (await client.post(url + "/cancel", headers=other)).status_code == 404
     finally:
         await cache.aclose()
+
+
+async def test_background_upload_run_once_and_retrieve_after_disconnect() -> None:
+    import asyncio
+    from hashlib import sha256
+
+    url = os.environ.get("WORKER_TEST_VALKEY_URL")
+    if not url:
+        pytest.skip("需要独立 Valkey")
+    cache = redis.from_url(url)
+    app = FastAPI()
+    app.include_router(endpoints(cache))
+    seen = []
+    first = asyncio.Event()
+    release = asyncio.Event()
+
+    @app.get("/v1/models")
+    async def models() -> dict[str, str]:
+        return {}
+
+    @app.post("/v1/chat/completions")
+    async def chat(req: Request) -> JSONResponse:
+        seen.append((await req.json())["messages"][0]["content"])
+        first.set()
+        await release.wait()
+        return JSONResponse(
+            {"choices": [{"message": {"content": "private-result"}}], "usage": {"total_tokens": 7}}
+        )
+
+    base = "/v1/shuheng/batches"
+    headers = {"authorization": "Bearer sk-one", "content-type": "text/plain"}
+    other = {"authorization": "Bearer sk-other"}
+    try:
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://local"
+        ) as client:
+            file = (
+                await client.post(
+                    base + "/files", content="private-one\nprivate-two", headers=headers
+                )
+            ).json()
+            uid = file["id"]
+            url = base + "/" + uid
+            key = "gw:batch:" + sha256((uid.replace("-", "") + "sk-one").encode()).hexdigest()
+            sealed = await cache.get(key + ":input")
+            assert isinstance(sealed, bytes) and b"private" not in sealed
+            submit = base + "/files/" + uid + "/submit?model=chat&max_tokens=20"
+            assert (await client.post(submit, headers=other)).status_code == 404
+            responses = await asyncio.gather(
+                *(client.post(submit, headers=headers) for _ in range(2))
+            )
+            assert all(r.json()["id"] == uid for r in responses)
+            await asyncio.wait_for(first.wait(), 3)
+            assert not await cache.exists(key + ":input")
+            assert (await client.get(url, headers=headers)).json()["state"] == "running"
+            assert (await client.post(url + "/cancel", headers=headers)).is_success
+        release.set()
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://local"
+        ) as client:
+            for _ in range(100):
+                status = await client.get(url, headers=headers)
+                if status.json()["state"] != "running":
+                    break
+                await asyncio.sleep(0.02)
+            assert status.json()["state"] == "cancelled" and "private" not in status.text
+            assert seen == ["private-one"]
+            assert (await client.get(url + "/results", headers=other)).status_code == 404
+            packet = await client.get(url + "/results", headers=headers)
+            assert packet.json()["output"] == {"1": "private-result"}
+            assert packet.json()["batch"]["items"][0]["tokens"] == 7
+            sealed = await cache.get(key + ":result:1")
+            assert isinstance(sealed, bytes) and b"private" not in sealed
+    finally:
+        release.set()
+        await cache.aclose()

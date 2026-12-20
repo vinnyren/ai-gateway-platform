@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, RouterLink } from 'vue-router'
 import { useQuery } from '@tanstack/vue-query'
 import { api, unwrap, errorText, type Schemas } from '../../api/client'
+import { formatTime } from '../../format'
 import { useStaff } from '../../staff/perms'
 import ManagementApi from './ManagementApi.vue'
 import ProtocolPanel from './ProtocolPanel.vue'
@@ -52,6 +53,30 @@ const pending = ref(false)
 const notice = ref('')
 const error = ref('')
 const version = ref('')
+const historyOf = ref<Entry>()
+const revisions = ref<Schemas['ResourceRevision'][]>([])
+async function history(row: Entry) {
+  if (!row.spec) return
+  const target = row.spec
+  revisions.value = []
+  historyOf.value = row
+  editing.value = undefined
+  error.value = ''
+  try {
+    const entries = await unwrap(api.GET('/api/v1/gateway/resources/history/{family}/{name}', {
+      params: { path: { family: target.family, name: target.name } }
+    }))
+    if (historyOf.value?.identifier === row.identifier) revisions.value = entries
+  } catch (e) {
+    error.value = errorText(e)
+  }
+}
+function restore(item: Schemas['ResourceRevision']) {
+  const row = historyOf.value
+  if (!row || !canWrite.value) return
+  edit({ ...row, spec: item.spec })
+  notice.value = '已载入第 ' + item.serial + ' 版。请核对旧参数，填写变更原因并发布后才会生效。'
+}
 const editing = ref<Spec>()
 const test = ref<Entry>()
 const input = ref('')
@@ -89,12 +114,14 @@ const rows = computed(() => board.value?.objects.filter((o) => o.family === kind
 const metrics = computed(() => board.value?.metrics ?? {})
 function choose(k: Kind) {
   kind.value = k
+  historyOf.value = undefined
   editing.value = undefined
   test.value = undefined
   error.value = ''
   notice.value = ''
 }
 function edit(row?: Entry) {
+  historyOf.value = undefined
   version.value = row?.revision || ''
   editing.value = row?.spec
     ? structuredClone(JSON.parse(JSON.stringify(row.spec)))
@@ -327,6 +354,7 @@ async function verify() {
           <p v-if="r.counters?.requestsEvaluated !== undefined">近 7 日检查 {{r.counters.requestsEvaluated}} 次 · 平均耗时 {{r.counters.avgLatency ?? '—'}} ms · 成本 {{r.counters.cost ?? '—'}}</p>
           <p v-if="r.spec?.signal">来源信号 #{{ r.spec.signal }}</p>
         </div>
+        <SButton v-if="r.managed" size="sm" variant="ghost" @click="history(r)">版本记录</SButton>
         <div v-if="canWrite && r.managed" class="flex flex-wrap gap-2">
           <SButton
             v-if="kind === 'guard'"
@@ -348,6 +376,17 @@ async function verify() {
           />
         </div>
       </article>
+      <div v-if="historyOf" class="edit" role="region" aria-label="资源版本记录">
+        <div class="spread"><strong>{{ historyOf.name }} · 最近 20 个已核验版本</strong>
+          <SButton size="sm" variant="ghost" @click="historyOf = undefined">关闭版本记录</SButton></div>
+        <p>载入旧版会填回表单。重新发布前会检查引用、资源权限和当前版本。护栏策略组发布后只能新建替代组。</p>
+        <p v-if="!revisions.length">尚无已核验记录</p>
+        <div v-for="item in revisions" :key="item.serial" class="line spread">
+          <span>第 {{ item.serial }} 版 · {{ formatTime(item.published) }} · {{ item.digest.slice(0,8) }}</span>
+          <span>{{ item.spec.description || groups[item.spec.family] }} · {{ item.digest === historyOf.revision ? '当前配置' : '历史配置' }}</span>
+          <SButton v-if="canWrite && kind !== 'policy' && item.digest !== historyOf.revision" size="sm" variant="outline" @click="restore(item)">载入此版</SButton>
+        </div>
+      </div>
       <div v-if="test" class="edit">
         <strong>{{ test.name }} · 试检</strong>
         <p>只填合成样本。外部服务或评审模型可能计费。结果不返回样本正文。</p>

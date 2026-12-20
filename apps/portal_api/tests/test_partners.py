@@ -83,3 +83,82 @@ async def test_partner_scope_cap_and_settlement(
     for who, oid in ((a, org), (b, other)):
         wallet = (await client.get(f"/api/v1/customer-orgs/{oid}/point-wallet", headers=who)).json()
         assert [lot["remaining"] for lot in wallet["batches"]] == [800]
+
+
+async def test_operating_expense_revision_and_amortization(
+    client: httpx.AsyncClient, idp: FakeIdP, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    from datetime import timedelta
+
+    from sqlalchemy import text
+    from test_plans_api import PLAN
+    from test_plans_api import _publish as publish_plan
+
+    from portal_api import business
+
+    assert (await publish_plan(client, idp, PLAN)).status_code == 200
+    org = await _active_org(client, idp, sessionmaker, "business", gifted=50000000)
+    creator = idp.customer_headers("business")
+    result = await client.post(
+        f"/api/v1/customer-orgs/{org}/plan-subscriptions",
+        headers=creator,
+        json={"plan_code": "pro-month"},
+    )
+    assert result.status_code == 201
+    base = "/api/v1/partners"
+    fin = idp.headers("fin", ["finance"])
+    auditor = idp.headers("auditor", ["auditor"])
+    original = (await client.get(base + "/business", headers=fin)).json()
+    assert original["lifetime"]["customers"] == 1
+    assert original["lifetime"]["average_micros"] == 30000000
+    edit = {
+        "period": original["period"],
+        "revision": 0,
+        "basis": "calls",
+        "amount_micros": 1001,
+        "note": "当月估算",
+    }
+    url = base + "/operating-expense"
+    for headers in [creator, auditor]:
+        assert (await client.post(url, headers=headers, json=edit)).status_code == 403
+    assert (await client.post(url, headers=fin, json=edit)).status_code == 200
+    assert (await client.post(url, headers=fin, json=edit)).status_code == 409
+    after = (await client.get(base + "/business", headers=auditor)).json()
+    assert after["unallocated_micros"] == 1001
+    async with sessionmaker.begin() as db:
+        sub = (
+            await db.execute(
+                text("""
+            SELECT b.id,s.starts_at,s.expires_at FROM plan_subscription s
+            JOIN entitlement_bucket b ON b.subscription_id=s.id WHERE b.unit='requests'
+        """)
+            )
+        ).one()
+        since = sub.starts_at
+        until = since + (sub.expires_at - since) / 2
+        for i in range(3):
+            db.add(
+                UsageRecord(
+                    settle_key=f"expense{i}",
+                    call_id=f"expense{i}",
+                    customer_org_id=org,
+                    token_id="key",
+                    model="chat",
+                    channel_id=f"supply{i}",
+                    usage={},
+                    usage_source="reported",
+                    succeeded=True,
+                    bill_micros=0,
+                    cost_micros=300,
+                    price_tier="standard",
+                    plan_bucket_id=sub.id,
+                    plan_units=1,
+                    occurred_at=since + timedelta(seconds=10),
+                )
+            )
+        await db.flush()
+        board = await business.summary(db, since, until, since - timedelta(days=31))
+        assert board.unallocated_micros == 0 and board.unused_plan_micros == 0
+        assert sum(r.amortized_micros for r in board.channels) == 15000000
+        assert [r.allocated_micros for r in board.channels] == [333, 334, 334]
+        assert sum(r.contribution_micros or 0 for r in board.channels) == 15000000 - 900 - 1001

@@ -13,6 +13,7 @@ interface Batch {
   id: string
   items: Result[]
   state: keyof typeof states
+  background?: boolean
   total: number
 }
 const gateway = computed(() => {
@@ -33,6 +34,7 @@ const latest = ref<Batch>()
 const uid = ref('')
 const output = ref<Record<number,string>>({})
 const pending = ref(false)
+const background = ref(false)
 const error = ref('')
 const cancelling = ref(false)
 const totalTokens = computed(() => latest.value?.items.reduce((sum,item) => sum + (item.tokens ?? 0),0) ?? 0)
@@ -77,12 +79,20 @@ async function query(cancel = false) {
       return
     }
     if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(uid.value)) throw new Error('请填写完整的批次号。')
+    const headers = takeCredential()
     const response = await request('/' + uid.value + (cancel ? '/cancel' : ''), {
-      method: cancel ? 'POST' : 'GET', headers: takeCredential()
+      method: cancel ? 'POST' : 'GET', headers
     })
     const next: Batch = await response.json()
     if (next.id !== latest.value?.id) output.value = {}
     latest.value = next
+    if (cancel) cancelling.value = next.state === 'running'
+    else if (next.background) {
+      const result = await request('/' + next.id + '/results', { headers })
+      const packet = await result.json()
+      latest.value = packet.batch
+      output.value = packet.output
+    }
   } catch (e) { report(e) }
 }
 
@@ -100,6 +110,20 @@ async function start() {
   try {
     const headers = takeCredential()
     const params = new URLSearchParams({model:model.value, max_tokens:String(maxTokens.value)})
+    if (background.value) {
+      const fileResponse = await request('/files', {
+        method:'POST', headers:{...headers, 'content-type':'text/plain; charset=utf-8'}, body:file, signal:active.signal
+      })
+      const acceptance = await fileResponse.json()
+      uid.value = acceptance.id
+      latest.value = undefined
+      output.value = {}
+      const started = await request('/files/' + encodeURIComponent(uid.value) + '/submit?' + params, {
+        method:'POST', headers, signal:active.signal
+      })
+      latest.value = await started.json()
+      return
+    }
     const response = await request('?' + params, {
       method:'POST', headers:{...headers, 'content-type':'text/plain; charset=utf-8'}, body:file, signal:active.signal
     })
@@ -151,12 +175,12 @@ function saveResults() {
 </script>
 
 <template>
-  <SCard title="批量对话" description="每行独立调用，按实际用量计费。保持此页打开，离开会中断当前连接。">
+  <SCard title="批量对话" description="每行独立调用，按实际用量计费。可选择本页接收回复，或由网关后台继续执行。">
     <details class="batch text-sm">
       <summary class="cursor-pointer text-primary">提交文本文件或查询批次</summary>
       <p v-if="!gateway">此环境没有可用的 HTTPS 网关地址。</p>
       <template v-else>
-        <p>输入仅发送至 {{ gateway }}。批次进度保留 24 小时，回复仅本次连接可下载。每行遵循正常的内容审核和留存策略。</p>
+        <p>输入仅发送至 {{ gateway }}。批次进度保留 24 小时。默认离开页面会中断连接，回复仅在本页下载。每行遵循正常的内容审核和留存策略。</p>
         <form @submit.prevent="start">
           <fieldset :disabled="pending">
             <label>网关令牌<input ref="secret" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="输入 sk- 开头的令牌，提交后清空" /></label>
@@ -166,6 +190,8 @@ function saveResults() {
             <label>每条输出上限（Token）<input v-model.number="maxTokens" type="number" min="1" max="8192" required /></label>
             <label>文本文件<input ref="upload" type="file" accept=".txt,text/plain" /></label>
           </fieldset>
+          <label class="flex gap-2"><input type="checkbox" v-model="background" :disabled="pending" class="w-auto" />后台执行，离开页面后继续</label>
+          <p v-if="background">后台任务最长 1 小时。上传文件临时加密保存 10 分钟，任务启动即移除文件。回复加密保留 24 小时，单条超过 128 KiB 不保存。请记下批次号，重新输入原令牌查询进度或取消。网关重启会中断未完成的任务。</p>
           <p>UTF-8 编码，每个非空行一个问题，最多 50 行、每行 8192 个字符，文件不超过 256 KiB。</p>
           <SButton size="sm" type="submit" :loading="pending" :disabled="!model || pending">开始批量调用</SButton>
         </form>
@@ -176,6 +202,7 @@ function saveResults() {
         </div>
         <p v-if="error" role="alert" class="text-destructive">{{ error }}</p>
         <template v-if="latest">
+          <p v-if="latest.background">后台批次已提交。请记下批次号，输入原令牌后点“查询批次”获取最新结果。</p>
           <p role="status">{{ states[latest.state] }} · {{ latest.items.length }} / {{ latest.total }} 条 · 已报告 {{ totalTokens }} Token</p>
           <progress :max="latest.total" :value="latest.items.length" class="w-full" aria-label="批量进度" />
           <SButton v-if="latest.items.length" size="sm" variant="outline" @click="saveResults">下载本页结果</SButton>
@@ -193,6 +220,7 @@ function saveResults() {
 
 <style scoped>
 .batch { overflow-wrap: anywhere }
+.batch input[type=checkbox] {width:auto}
 .batch p, .batch form, .batch > div { margin: .75rem 0 }
 fieldset { display:grid; gap:.75rem; grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr)); min-width:0 }
 label { min-width:0; display:grid; gap:.3rem }

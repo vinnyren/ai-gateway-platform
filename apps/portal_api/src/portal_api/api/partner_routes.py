@@ -13,6 +13,7 @@ from gw_contracts import point_store
 from gw_domain.plans import BILLING_TZ, TokenLimits
 from gw_domain.point_wallet import WalletError
 from portal_api import audit, customer, plans
+from portal_api import business as reports
 from portal_api.api.deps import ActorDep, PrincipalDep, SessionDep, require, require_org
 from portal_api.api.point_routes import _enabled
 from portal_api.models import ApiToken, CustomerOrgStatus, TokenStatus
@@ -376,77 +377,26 @@ async def redeem(
     return {"units": row.units}
 
 
-class ChannelProfit(BaseModel):
-    channel: str
-    model: str
-    mode: str
-    calls: int
-    unpriced: int
-    billed: int
-    missing: int
-    known_cost: int
-    margin: int | None
-
-
-class BusinessSummary(BaseModel):
-    since: datetime
-    until: datetime
-    active: int
-    previous: int
-    retained: int
-    channels: list[ChannelProfit]
-
-
 @router.get("/business")
 async def business(
     request: Request, session: SessionDep, principal: PrincipalDep, previous: bool = False
-) -> BusinessSummary:
+) -> reports.BusinessSummary:
     await require(request, session, principal, None, "payment", "read")
     await require(request, session, principal, None, "ledger", "read")
     since, end = window(int(previous))
     prior, _ = window(int(previous) + 1)
-    until = min(datetime.now(UTC), end)
-    params = {"since": since, "until": until, "prior": prior}
-    active, cohort, retained = (
-        await session.execute(
-            text("""
-       WITH customers AS (
-         SELECT customer_org_id, bool_or(occurred_at>=:since) active,
-                bool_or(occurred_at<:since) past
-         FROM usage_record WHERE occurred_at>=:prior AND occurred_at<:until
-         GROUP BY customer_org_id
-       )
-       SELECT count(*) FILTER(WHERE active), count(*) FILTER(WHERE past),
-              count(*) FILTER(WHERE active AND past) FROM customers
-    """),
-            params,
-        )
-    ).one()
-    rows = (
-        await session.execute(
-            text("""
-       WITH usage AS (
-         SELECT channel_id channel,model,
-         CASE WHEN plan_bucket_id IS NOT NULL THEN '套餐'
-              WHEN point_quote->>'wallet'='true' THEN '试点点数' ELSE '按量' END AS mode,
-         bill_micros,cost_micros,unpriced FROM usage_record
-         WHERE occurred_at>=:since AND occurred_at<:until
-       )
-       SELECT channel,model,mode,count(*) calls,count(*) FILTER(WHERE unpriced) unpriced,
-          sum(bill_micros) billed,count(*) FILTER(WHERE cost_micros IS NULL) missing,
-          coalesce(sum(cost_micros),0) known_cost,
-          CASE WHEN mode='按量' AND count(cost_micros)=count(*) AND NOT bool_or(unpriced)
-               THEN sum(bill_micros)-sum(cost_micros) END AS margin
-       FROM usage GROUP BY channel,model,mode ORDER BY billed DESC,channel,model,mode
-    """),
-            params,
-        )
-    ).mappings()
-    return BusinessSummary(
-        since=since,
-        until=until,
-        active=active,
-        previous=cohort,
-        retained=retained,
-        channels=[ChannelProfit.model_validate(r) for r in rows],
-    )
+    return await reports.summary(session, since, min(datetime.now(UTC), end), prior)
+
+
+@router.post("/operating-expense")
+async def register_expense(
+    body: reports.ExpenseInput,
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    actor: ActorDep,
+) -> reports.Expense:
+    await require(request, session, principal, None, "payment", "configure")
+    if body.period not in {window(i)[0].strftime("%Y-%m") for i in (0, 1)}:
+        raise HTTPException(409, "仅支持维护本月与上月成本，请刷新账期")
+    return await reports.register(session, actor, body)

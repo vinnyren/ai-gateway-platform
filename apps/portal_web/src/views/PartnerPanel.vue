@@ -3,6 +3,7 @@ import {computed,ref} from 'vue'
 import {useQuery} from '@tanstack/vue-query'
 import {api,unwrap,errorText,type Schemas} from '../api/client'
 import {formatTime,formatMicros} from '../format'
+import BusinessBoard from "./ops/BusinessBoard.vue"
 import ActionDialog from '../staff/ActionDialog.vue'
 
 const props=defineProps<{orgId?:string;review?:boolean;reward?:boolean}>()
@@ -13,8 +14,6 @@ const {data,refetch,error,isFetching}=useQuery({
   queryKey:['partners',props.orgId,previous],enabled:expanded,retry:false,
   queryFn:()=>unwrap(api.GET('/api/v1/partners',{params:{query:{org_id:props.orgId,previous:previous.value}}}))
 })
-const business=useQuery({queryKey:['partner-business',previous],enabled:computed(()=>!!props.review&&expanded.value&&!props.orgId),
-  queryFn:()=>unwrap(api.GET('/api/v1/partners/business',{params:{query:{previous:previous.value}}}))})
 const orgs=useQuery({queryKey:['customer-orgs'],enabled:computed(()=>expanded.value&&!!props.reward&&!!data.value?.trial),
   queryFn:()=>unwrap(api.GET('/api/v1/customer-orgs'))})
 const token=ref(''),name=ref(''),purpose=ref(''),cap=ref(50),bps=ref(1000)
@@ -51,7 +50,7 @@ async function redeem(){
       <p>共享已有令牌的权限和月额度。合作生效后按该令牌的实际计费汇总，分成按自然月向下取整至微元，不触发资金划转。请为合作应用单独签发令牌。</p>
       <div class="ds-actions">
         <label>分成账期 <select v-model="previous"><option :value="false">本月</option><option :value="true">上月</option></select></label>
-        <SButton variant="outline" :loading="isFetching" @click="refetch(); if(review) business.refetch()">刷新合作报表</SButton>
+        <SButton variant="outline" :loading="isFetching" @click="refetch()">刷新合作报表</SButton>
         <ActionDialog v-if="orgId&&data" label="申请接入应用" :field="null" :action="apply" :ready="valid"
           description="财务核准后即限制令牌月消费。审批期间请勿移交令牌，已有限额不能调高。">
           <div class="partner-fields">
@@ -65,19 +64,7 @@ async function redeem(){
           </div>
         </ActionDialog>
       </div>
-      <p v-if="business.error.value" role="alert">{{errorText(business.error.value)}}</p>
-      <div v-if="business.data.value" class="promo">
-        <strong>渠道经营明细 · {{previous?'上月':'本月'}}</strong>
-        <p>活跃客户 {{business.data.value.active}} 家 · 前月 {{business.data.value.previous}} 家 · 连续使用 {{business.data.value.retained}} 家</p>
-        <p>按客户调用发生日汇总。估算毛利为按量计费减已知上游成本。缺价或缺成本不推算毛利，套餐和试点点数不折算为按量收入。未含运营费、退款或税额。</p>
-        <div class="ds-scroll" v-if="business.data.value.channels.length">
-          <table><thead><tr><th>渠道 / 模型</th><th>口径</th><th>次数</th><th>按量计费</th><th>已知成本</th><th>缺价 / 缺成本</th><th>估算毛利</th></tr></thead>
-          <tbody><tr v-for="(r,i) in business.data.value.channels" :key="i"><td>{{r.channel}} / {{r.model}}</td>
-          <td>{{r.mode}}</td><td>{{r.calls}}</td><td>{{r.mode==='按量'?formatMicros(r.billed):'—'}}</td>
-          <td>{{formatMicros(r.known_cost)}}</td><td>{{r.unpriced}} / {{r.missing}}</td>
-          <td>{{r.margin==null?'—':formatMicros(r.margin)}}</td></tr></tbody></table>
-        </div><p v-else>账期内没有客户调用。</p>
-      </div>
+      <BusinessBoard v-if="!orgId" class="promo" :period="previous?'previous':'current'" />
       <p v-if="error" role="alert">{{errorText(error)}}</p>
       <p v-else-if="!data?.apps.length">暂无合作记录</p>
       <article v-for="a in data?.apps" :key="a.id" :aria-label="a.name">

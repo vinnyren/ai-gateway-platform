@@ -228,6 +228,52 @@ async def resources(
     return out
 
 
+class ResourceRevision(BaseModel):
+    serial: int
+    published: datetime
+    digest: str
+    spec: gw.ResourceSpec
+
+
+@router.get("/resources/history/{family}/{name}")
+async def resource_history(
+    family: gw.Family, name: str, request: Request, session: SessionDep, principal: PrincipalDep
+) -> list[ResourceRevision]:
+    """仅返回经过回读验证的门户表单，禁止回送代理原始参数和密钥。"""
+    await access(request, session, principal)
+    import re
+
+    if not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_]{1,49}", name):
+        raise HTTPException(422, "请核对资源名称")
+    actual = ("/portal-proxy/" if family == "pass" else "gw_") + name
+    records = await session.scalars(
+        select(AuditLog)
+        .where(
+            AuditLog.resource_type == "gateway_config",
+            AuditLog.resource_id == family + ":" + actual,
+            AuditLog.action == "gateway.publish",
+        )
+        .order_by(AuditLog.id.desc())
+        .limit(20)
+    )
+    result = []
+    for record in records:
+        after = record.after or {}
+        if not after.get("revision") or not after.get("spec"):
+            continue
+        spec = gw.ResourceSpec.model_validate(after["spec"])
+        if spec.family == family and spec.name == name:
+            result.append(
+                ResourceRevision(
+                    serial=record.id,
+                    published=record.occurred_at,
+                    digest=str(after["revision"]),
+                    spec=spec,
+                )
+            )
+    return result
+
+
 class ResourceResult(BaseModel):
     state: Literal["published", "retired", "uncertain"]
     text: str

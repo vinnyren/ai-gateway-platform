@@ -67,6 +67,10 @@ async def test_guard_permissions_drift_and_no_leaks(
 
     await write(data)
     await write(data, 409)
+    history = path + "/history/guard/budget"
+    assert (await client.get(history, headers=idp.customer_headers("admin"))).status_code == 403
+    versions = (await client.get(history, headers=admin)).json()
+    assert len(versions) == 1 and versions[0]["spec"]["terms"] == ["blocked"]
     docs = litellm.resources.docs["/guardrails"]
     docs[-1]["litellm_params"]["api_key"] = "do-not-output"
     res = await client.get(path, headers=admin)
