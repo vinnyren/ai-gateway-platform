@@ -1,5 +1,7 @@
 # 枢衡 v1.9 余下 41 项核对与实机验收
 
+> 本页保留当次结果。余下 7 项沙箱、10 项隔离实验与 2 项基础设施的后续结果见[19 项本机验收](shuheng-19.md)。
+
 2026-12-20 · 本地分支 `codex/shuheng-v19` · 基线 `1c5910b` · 实现 `a5e7518`
 
 [统一管理后台](http://localhost:8890/admin) · [账号与操作说明](http://localhost:8890/demo) · [按钮清单](shuheng-41-buttons.md) · [API 清单](shuheng-41-api.md) · [计量与追踪](shuheng-41/metering.json) · [测试记录](shuheng-41/verification.json)

@@ -114,7 +114,7 @@ BROWSER = {
 DOC = (
     "链接旁列出可查看说明的演示账号。demo 从客户入口登录，其余从员工入口登录。"
     "用例列定位同域浏览器场景，不能证明该行所有分支均已通过。"
-    "原清单保留流程、验收用例和代码锚点。"
+    "分类沿用最初的验证边界。原列沙箱的 Playground 已在 41 项复查时实测，其余 7 项见后续报告。"
 )
 KEYS = {
     "本地": "已落地的本地业务路径，限说明所列范围",
@@ -149,6 +149,7 @@ def main() -> None:
         DOC,
         "",
         "[可筛选清单](shuheng-items.html) · [21 项联调与实测](integration21.md) · "
+        "[41 项复查](shuheng-41.md) · [19 项本机验收](shuheng-19.md) · "
         "[前轮验证](shuheng-completion.md) · "
         "[原清单](../proposals/shuheng-v1.9/matrix.md)",
         "",
@@ -185,9 +186,18 @@ def main() -> None:
             if page.startswith("my/")
             else {"cost-report": "lead1", "content-access": "compliance"}.get(page, "admin")
         )
+        extra = ""
+        if key.startswith(("PRX-", "SUB-")) or key in {"OPS-04", "OPS-05", "WAL-05"}:
+            extra = "services.local.ts"
+        elif key in {"WAL-02", "WAL-06", "WAL-08", "WAL-10", "OPE-02", "OPE-07"}:
+            extra = "receipts.ledger.ts"
+        path = WEB / "e2e" / extra
+        assert not extra or path.is_file()
+        md_extra = f" · [本机专项](../../{path.relative_to(ROOT)})" if extra else ""
+        html_extra = f'<br><a href="../../{path.relative_to(ROOT)}">本机专项</a>' if extra else ""
         md.append(
             f"| {key} | {name} | {priority} | {state} | [{entry}]({url}) · `{user}` | {note} | "
-            f"[{case}](../../{file.relative_to(ROOT)}) |"
+            f"[{case}](../../{file.relative_to(ROOT)}){md_extra} |"
         )
         trs.append(
             f'<tr data-p="{priority}" data-s="{state}" data-user="{user}">'
@@ -195,7 +205,7 @@ def main() -> None:
             f"<td>{priority}</td><td>{state}</td>"
             f'<td>{escape(note)}</td><td><a target="_blank" '
             f'rel="noreferrer" href="{url}">{entry}</a><br><code>{user}</code></td>'
-            f'<td><a href="../../{file.relative_to(ROOT)}">{case}</a></td></tr>'
+            f'<td><a href="../../{file.relative_to(ROOT)}">{case}</a>{html_extra}</td></tr>'
         )
     (OUT / "shuheng-items.md").write_text("\n".join(md) + "\n")
     options = "".join(f"<option>{key}</option>" for key in KEYS)
