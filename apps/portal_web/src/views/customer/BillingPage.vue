@@ -73,9 +73,21 @@ const checkout = useMutation({
   }
 })
 
+const sandboxNotice=ref('')
+const sandboxDelay=useMutation({
+  mutationFn:(order:Order)=>unwrap(api.POST('/api/v1/payments/sandbox/orders/{out_trade_no}/delay',{
+    params:{path:{out_trade_no:order.out_trade_no}}
+  })),
+  onSuccess:order=>{
+    sandboxNotice.value='已在沙箱收款，故意跳过回调。订单 '+order.out_trade_no+' 等待后台查单，财务也可以在收款页立即补单。'
+  }
+})
 const sandboxPay = useMutation({
   mutationFn: (order: Order) =>
     unwrap(api.POST('/api/v1/payments/sandbox/orders/{out_trade_no}/pay', { params: { path: { out_trade_no: order.out_trade_no } }, body: {} })),
+  onSuccess:(_,order)=>{
+    sandboxNotice.value=order.status==='credited'?'已重新投递，重复通知不会增加余额。':'沙箱回调已处理，请核对订单状态。'
+  },
   onSettled: refresh
 })
 
@@ -203,7 +215,7 @@ const statementColumns = [
   { accessorKey: 'id', header: '操作' }
 ]
 const firstError = computed(() =>
-  [checkout, redeem, transfer, purchase, sandboxPay].map(m => m.error.value).find(e => e) ?? null
+  [checkout, redeem, transfer, purchase, sandboxPay, sandboxDelay].map(m => m.error.value).find(e => e) ?? null
 )
 </script>
 
@@ -268,13 +280,23 @@ const firstError = computed(() =>
     </SCard>
 
     <SCard title="充值记录">
+      <template v-if="channels.some(c=>c.value==='sandbox')">
+        <p class="text-sm text-muted-foreground">沙箱仅供本地验证。选择模拟回调丢失后，保持订单待支付，等待后台查单。已入账的沙箱订单可重发回调，验证是否重复入账。</p>
+        <p v-if="sandboxNotice" role="status" class="text-sm break-all my-2">{{sandboxNotice}}</p>
+      </template>
       <STable :columns="orderColumns" :data="orders.data.value ?? []" :row-key="(row: Order) => row.id" :multiple="false">
         <template #created_at="{ value }">{{ formatTime(String(value)) }}</template>
         <template #channel="{ value }">{{ CHANNELS[String(value)] ?? (value === 'bank_transfer' ? '对公转账' : value) }}</template>
         <template #amount_micros="{ value }"><span class="tabular-nums">{{ formatMicros(Number(value)) }}</span></template>
         <template #status="{ value }">{{ statusLabel(String(value)) }}</template>
         <template #out_trade_no="{ row }">
-          <SButton v-if="row.channel === 'sandbox' && row.status === 'created'" size="sm" variant="ghost" @click="sandboxPay.mutate(row)">模拟支付</SButton>
+          <div v-if="row.channel==='sandbox' && channels.some(c=>c.value==='sandbox')" class="flex flex-wrap gap-1">
+            <template v-if="row.status==='created'">
+              <SButton size="sm" variant="ghost" :disabled="sandboxDelay.isPending.value" @click="sandboxPay.mutate(row)">模拟支付</SButton>
+              <SButton size="sm" variant="ghost" :disabled="sandboxPay.isPending.value" @click="sandboxDelay.mutate(row)">模拟回调丢失</SButton>
+            </template>
+            <SButton v-else-if="row.status==='credited'" size="sm" variant="ghost" :loading="sandboxPay.isPending.value" @click="sandboxPay.mutate(row)">重发沙箱回调</SButton>
+          </div>
           <span v-else aria-hidden="true">—</span>
         </template>
         <template #empty><SEmpty title="暂无充值记录" /></template>

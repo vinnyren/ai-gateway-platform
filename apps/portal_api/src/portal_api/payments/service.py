@@ -52,6 +52,7 @@ from portal_api.payments.base import (
     PaymentGateway,
     TradeState,
 )
+from portal_api.payments.sandbox import SandboxGateway
 
 logger = logging.getLogger("portal_api.payments")
 
@@ -205,6 +206,8 @@ async def apply_notice(
     if order is None or order.channel != channel.value:
         logger.error("payment notice for unknown order %s via %s", notice.out_trade_no, channel)
         return "unknown"
+    if channel == Channel.SANDBOX:
+        await SandboxGateway.capture(session, notice)
     current = OrderStatus(order.status)
     if current is OrderStatus.CREDITED:
         if order.provider_trade_no != notice.provider_trade_no:
@@ -311,6 +314,7 @@ async def poll_pending(
     query_after_s: int = 300,
     close_after_s: int = 86_400,
     limit: int = 200,
+    only_trade: str | None = None,
 ) -> PollResult:
     """回调 5 分钟未到的单主动查一次；超过 close_after_s 仍未付的本地关单。"""
     now = now or datetime.now(UTC)
@@ -323,6 +327,7 @@ async def poll_pending(
                 .where(
                     PaymentOrder.status == OrderStatus.CREATED.value,
                     PaymentOrder.channel.in_([c.value for c in gateways]),
+                    *([PaymentOrder.out_trade_no == only_trade] if only_trade else []),
                     PaymentOrder.created_at <= now - timedelta(seconds=query_after_s),
                 )
                 # 最久没查过的先查：积压超过 limit 时轮流覆盖，查单持续失败的单不会饿死后面的单
@@ -333,7 +338,10 @@ async def poll_pending(
     for order in orders:
         channel = Channel(order.channel)
         try:
-            trade = await gateways[channel].query(order.out_trade_no)
+            provider = gateways[channel]
+            if isinstance(provider, SandboxGateway):
+                provider = provider.bound(sessionmaker)
+            trade = await provider.query(order.out_trade_no)
         except PaymentChannelError as exc:
             logger.warning("query %s failed: %s", order.out_trade_no, exc)
             result.failed += 1
@@ -594,6 +602,7 @@ async def execute_refunds(
     *,
     limit: int = 100,
     now: datetime | None = None,
+    sandbox_only: bool = False,
 ) -> RefundRun:
     """按首次批准或重试到期时间轮转，渠道以退款单 id 为幂等号。"""
     now = now or datetime.now(UTC)
@@ -607,6 +616,7 @@ async def execute_refunds(
                 .join(PaymentOrder, PaymentOrder.id == RefundOrder.payment_order_id)
                 .where(
                     RefundOrder.status == RefundStatus.APPROVED.value,
+                    *([PaymentOrder.channel == Channel.SANDBOX.value] if sandbox_only else []),
                     RefundOrder.route == RefundRoute.ORIGINAL.value,
                     or_(RefundOrder.next_attempt_at.is_(None), RefundOrder.next_attempt_at <= now),
                 )
@@ -630,6 +640,8 @@ async def execute_refunds(
             run.failed += 1
             continue
         try:
+            if isinstance(gateway, SandboxGateway):
+                gateway = gateway.bound(sessionmaker)
             outcome = await gateway.refund(
                 order.out_trade_no,
                 refund.id.hex,
@@ -711,12 +723,16 @@ async def reconcile(
     退款同理。只报告，不修正。"""
     report = Reconciliation(day)
     start, end = _window(day)
-    for channel in (Channel.ALIPAY, Channel.WECHAT):
+    for channel in (Channel.ALIPAY, Channel.WECHAT, Channel.SANDBOX):
+        if channel == Channel.SANDBOX and not isinstance(gateways.get(channel), SandboxGateway):
+            continue
         gateway = gateways.get(channel)
         if gateway is None:
             report.skipped_channels.append(channel.value)
             continue
         try:
+            if isinstance(gateway, SandboxGateway):
+                gateway = gateway.bound(sessionmaker)
             rows = await gateway.bill(day)
         except PaymentChannelError as exc:
             report.differences.append(

@@ -4103,6 +4103,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/payments/sandbox/execute-refunds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sandbox Refunds */
+        post: operations["sandbox_refunds_api_v1_payments_sandbox_execute_refunds_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payments/sandbox/orders/{out_trade_no}/delay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Delay Payment
+         * @description 仅登记模拟收款，跳过回调；等待常规查单任务处理。
+         */
+        post: operations["delay_payment_api_v1_payments_sandbox_orders__out_trade_no__delay_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/payments/sandbox/orders/{out_trade_no}/pay": {
         parameters: {
             query?: never;
@@ -4117,6 +4154,40 @@ export interface paths {
          * @description 模拟渠道付款：构造签名回调并走真实的回调处理（仅非生产环境、启用了模拟渠道时）。
          */
         post: operations["sandbox_pay_api_v1_payments_sandbox_orders__out_trade_no__pay_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payments/sandbox/orders/{out_trade_no}/recover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Recover Payment */
+        post: operations["recover_payment_api_v1_payments_sandbox_orders__out_trade_no__recover_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/payments/sandbox/reconciliation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Sandbox Journal */
+        get: operations["sandbox_journal_api_v1_payments_sandbox_reconciliation_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -11426,6 +11497,34 @@ export interface components {
             /** Tpm */
             tpm?: number | null;
         };
+        /** PollResult */
+        PollResult: {
+            /**
+             * Closed
+             * @default 0
+             */
+            closed: number;
+            /**
+             * Credited
+             * @default 0
+             */
+            credited: number;
+            /**
+             * Failed
+             * @default 0
+             */
+            failed: number;
+            /**
+             * Pending
+             * @default 0
+             */
+            pending: number;
+            /**
+             * Suspended
+             * @default 0
+             */
+            suspended: number;
+        };
         /** PoolIn */
         PoolIn: {
             /**
@@ -12264,6 +12363,24 @@ export interface components {
              * @enum {string}
              */
             route: "original" | "bank_transfer";
+        };
+        /** RefundRun */
+        RefundRun: {
+            /**
+             * Failed
+             * @default 0
+             */
+            failed: number;
+            /**
+             * Pending
+             * @default 0
+             */
+            pending: number;
+            /**
+             * Refunded
+             * @default 0
+             */
+            refunded: number;
         };
         /** RegionNetwork */
         RegionNetwork: {
@@ -13281,10 +13398,49 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /** SandboxDifference */
+        SandboxDifference: {
+            /** Kind */
+            kind: string;
+            /** Ref */
+            ref: string;
+        };
+        /** SandboxJournal */
+        SandboxJournal: {
+            /** Checked */
+            checked: number;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Differences */
+            differences: components["schemas"]["SandboxDifference"][];
+            /** Receipts */
+            receipts: components["schemas"]["SandboxRow"][];
+        };
         /** SandboxPayIn */
         SandboxPayIn: {
             /** Amount Micros */
             amount_micros?: number | null;
+        };
+        /** SandboxRow */
+        SandboxRow: {
+            /** Amount Micros */
+            amount_micros: number;
+            /**
+             * Captured At
+             * Format: date-time
+             */
+            captured_at: string;
+            /** Delayed */
+            delayed: boolean;
+            /** Refund */
+            refund: string;
+            /** State */
+            state: string;
+            /** Trade */
+            trade: string;
         };
         /** ScalingView */
         ScalingView: {
@@ -23035,6 +23191,70 @@ export interface operations {
             };
         };
     };
+    sandbox_refunds_api_v1_payments_sandbox_execute_refunds_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefundRun"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delay_payment_api_v1_payments_sandbox_orders__out_trade_no__delay_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                out_trade_no: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentOrderOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     sandbox_pay_api_v1_payments_sandbox_orders__out_trade_no__pay_post: {
         parameters: {
             query?: never;
@@ -23057,6 +23277,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PaymentOrderOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    recover_payment_api_v1_payments_sandbox_orders__out_trade_no__recover_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                out_trade_no: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoteIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PollResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sandbox_journal_api_v1_payments_sandbox_reconciliation_get: {
+        parameters: {
+            query?: {
+                day?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SandboxJournal"];
                 };
             };
             /** @description Validation Error */

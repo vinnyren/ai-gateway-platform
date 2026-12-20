@@ -9,6 +9,7 @@ import { formatMicros, formatTime } from '../../format'
 import ActionDialog from '../../staff/ActionDialog.vue'
 import { staffStatus, statusColor } from '../../staff/labels'
 import { parseAmount, toYuanInput } from '../../staff/money'
+import SandboxReceipts from "./SandboxReceipts.vue"
 import PartnerPanel from '../PartnerPanel.vue'
 import CommercePanel from '../CommercePanel.vue'
 import PointOffers from '../PointOffers.vue'
@@ -185,6 +186,7 @@ const columns = [
         </div>
       </template>
     </STable>
+    <SandboxReceipts />
     <PartnerPanel :review="can('payment:credit_request')" :reward="can('ledger:adjust_request')" />
     <CommercePanel :finance="can('payment:credit_request')" :compensate="can('ledger:adjust_request')" />
     <PointOffers :publish="can('plan:request') && can('price_book:read')" :retire="can('plan:retire')" />

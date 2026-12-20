@@ -459,6 +459,8 @@ async def test_refunds(
     assert (await _approve(pay, request, fin2)).status_code == 200
     run = await service.execute_refunds(sessionmaker, channels)
     assert run.refunded == 1
+    report = await pay.get("/api/v1/payments/sandbox/reconciliation", headers=fin1)
+    assert report.json()["checked"] == 2 and not report.json()["differences"]
     refunds = (await pay.get(f"/api/v1/customer-orgs/{org}/refund-orders", headers=eve)).json()
     assert [(x["status"], x["amount_micros"]) for x in refunds] == [("refunded", 60_000_000)]
     balance = await _balance(pay, idp, org)
@@ -486,3 +488,52 @@ async def test_refunds(
     assert r.status_code == 200 and r.json()["status"] == "rejected"
     balance = await _balance(pay, idp, org)
     assert (balance["paid_micros"], balance["refunding_micros"]) == (40_000_000, 0)
+
+
+async def test_sandbox_dropped_callback_recovery_and_reconciliation(
+    pay: httpx.AsyncClient,
+    idp: FakeIdP,
+    sessionmaker: async_sessionmaker[AsyncSession],
+    channels: dict[Channel, Any],
+) -> None:
+    import asyncio
+
+    org = await _org(pay, idp, sessionmaker, "lost")
+    own = idp.customer_headers("lost")
+    finance = idp.headers("operator", ["finance"])
+    other = idp.customer_headers("other")
+    for manual in [True, False]:
+        order = (
+            await pay.post(
+                f"/api/v1/customer-orgs/{org}/payment-orders",
+                headers=own,
+                json={"channel": "sandbox", "amount_micros": 1000000},
+            )
+        ).json()["order"]
+        trade = order["out_trade_no"]
+        base = f"/api/v1/payments/sandbox/orders/{trade}"
+        report = "/api/v1/payments/sandbox/reconciliation"
+        assert (await pay.post(base + "/delay", headers=other)).status_code == 403
+        assert (await pay.post(base + "/delay", headers=own)).json()["status"] == "created"
+        assert (await pay.get(report, headers=own)).status_code == 403
+        d = (await pay.get(report, headers=finance)).json()
+        assert d["differences"] == [{"kind": "not_credited", "ref": trade}]
+        if manual:
+            req = {"note": "补单演练"}
+            assert (await pay.post(base + "/recover", headers=own, json=req)).status_code == 403
+            runs = await asyncio.gather(
+                *(pay.post(base + "/recover", headers=finance, json=req) for _ in range(2))
+            )
+            assert sum(r.json()["credited"] for r in runs) == 1
+        else:
+            execution = await service.poll_pending(
+                sessionmaker, channels, now=datetime.now(UTC) + timedelta(minutes=6)
+            )
+            assert execution.credited == 1
+        for _ in range(2):
+            assert (await pay.post(base + "/pay", headers=own, json={})).json()[
+                "status"
+            ] == "credited"
+        d = (await pay.get(report, headers=finance)).json()
+        assert not d["differences"] and d["receipts"][0]["delayed"]
+        assert (await _balance(pay, idp, org))["paid_micros"] == (1000000 if manual else 2000000)

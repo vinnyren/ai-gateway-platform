@@ -9,13 +9,16 @@ import csv
 import io
 import logging
 import uuid
+from datetime import date, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from sqlalchemy import select
+from pydantic import BaseModel
+from sqlalchemy import select, text
 
 from gw_contracts.content_archive import ObjectStore
 from gw_domain.payments import Channel, OrderStatus, RefundRoute
+from gw_domain.plans import BILLING_TZ
 from portal_api import approvals, audit
 from portal_api.api.deps import ActorDep, PrincipalDep, SessionDep, require, require_org
 from portal_api.api.schemas import (
@@ -535,4 +538,154 @@ async def get_org_payment_limits(
         refund_daily_micros=await limits.refund_limit(session),
         topup_used_micros=await limits.topped_up_today(session, org_id),
         refund_used_micros=await limits.refunded_today(session, org_id),
+    )
+
+
+class SandboxRow(BaseModel):
+    trade: str
+    amount_micros: int
+    refund: str
+    delayed: bool
+    captured_at: datetime
+    state: str
+
+
+class SandboxDifference(BaseModel):
+    ref: str
+    kind: str
+
+
+class SandboxJournal(BaseModel):
+    day: date
+    checked: int
+    differences: list[SandboxDifference]
+    receipts: list[SandboxRow]
+
+
+def _sandbox(gateways: GatewaysDep) -> SandboxGateway:
+    provider = gateways.get(Channel.SANDBOX)
+    if not isinstance(provider, SandboxGateway):
+        raise HTTPException(404, "沙箱支付渠道未启用")
+    return provider
+
+
+@router.post("/payments/sandbox/orders/{out_trade_no}/delay", response_model=PaymentOrderOut)
+async def delay_payment(
+    out_trade_no: str,
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    gateways: GatewaysDep,
+    actor: ActorDep,
+) -> PaymentOrder:
+    """仅登记模拟收款，跳过回调；等待常规查单任务处理。"""
+    gateway = _sandbox(gateways)
+    order = await service.lock_order(session, out_trade_no=out_trade_no)
+    if order is None or order.channel != Channel.SANDBOX.value:
+        raise HTTPException(404, "沙箱订单不存在")
+    await require_org(request, session, principal, order.customer_org_id, "payment", "create_own")
+    if order.status != OrderStatus.CREATED.value:
+        raise HTTPException(409, "请选择待支付的沙箱订单")
+    headers, raw = gateway.signed_notice(out_trade_no, order.amount_micros)
+    await gateway.capture(session, gateway.parse_notice(headers, raw), delayed=True)
+    await audit.append(
+        session,
+        actor,
+        "sandbox.delay",
+        "payment_order",
+        str(order.id),
+        after={"trade": order.out_trade_no},
+    )
+    await session.commit()
+    return order
+
+
+@router.get("/payments/sandbox/reconciliation")
+async def sandbox_journal(
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    gateways: GatewaysDep,
+    day: date | None = None,
+) -> SandboxJournal:
+    await require(request, session, principal, None, "payment", "read")
+    provider = _sandbox(gateways)
+    day = day or datetime.now(BILLING_TZ).date()
+    if day.year < 2000 or day > datetime.now(BILLING_TZ).date():
+        raise HTTPException(422, "请选择已发生的日期")
+    start = datetime(day.year, day.month, day.day, tzinfo=BILLING_TZ)
+    result = await service.reconcile(
+        request.app.state.sessionmaker, {Channel.SANDBOX: provider}, day
+    )
+    records = (
+        await session.execute(
+            text("""
+        SELECT r.*, CASE WHEN r.refund='' THEN o.status
+            ELSE coalesce(f.status,'missing') END AS state
+        FROM sandbox_receipt r JOIN payment_order o ON o.out_trade_no=r.trade
+        LEFT JOIN refund_order f ON f.payment_order_id=o.id AND replace(f.id::text,'-','')=r.refund
+        WHERE o.channel='sandbox' AND r.captured_at>=:start AND r.captured_at<:end
+        ORDER BY r.captured_at DESC LIMIT 200
+    """),
+            {"start": start, "end": start + timedelta(days=1)},
+        )
+    ).mappings()
+    return SandboxJournal(
+        day=day,
+        checked=result.checked,
+        differences=[
+            SandboxDifference(ref=str(x.get("ref", "")), kind=x["kind"]) for x in result.differences
+        ],
+        receipts=[SandboxRow.model_validate(x) for x in records],
+    )
+
+
+@router.post("/payments/sandbox/orders/{out_trade_no}/recover")
+async def recover_payment(
+    out_trade_no: str,
+    body: NoteIn,
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    gateways: GatewaysDep,
+    actor: ActorDep,
+) -> service.PollResult:
+    await require(request, session, principal, None, "payment", "configure")
+    provider = _sandbox(gateways)
+    if not await session.scalar(
+        text("""
+        SELECT 1 FROM sandbox_receipt WHERE trade=:trade AND refund='' AND delayed
+    """),
+        {"trade": out_trade_no},
+    ):
+        raise HTTPException(404, "未找到待查单的模拟付款凭据")
+    await audit.append(
+        session, actor, "sandbox.recover", "sandbox_receipt", out_trade_no, note=body.note
+    )
+    await session.commit()
+    return await service.poll_pending(
+        request.app.state.sessionmaker,
+        {Channel.SANDBOX: provider},
+        query_after_s=0,
+        only_trade=out_trade_no,
+    )
+
+
+@router.post("/payments/sandbox/execute-refunds")
+async def sandbox_refunds(
+    body: NoteIn,
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    gateways: GatewaysDep,
+    actor: ActorDep,
+) -> service.RefundRun:
+    await require(request, session, principal, None, "refund", "complete")
+    provider = _sandbox(gateways)
+    await audit.append(
+        session, actor, "sandbox.payout", "sandbox_receipt", "refunds", note=body.note
+    )
+    await session.commit()
+    return await service.execute_refunds(
+        request.app.state.sessionmaker, {Channel.SANDBOX: provider}, sandbox_only=True
     )

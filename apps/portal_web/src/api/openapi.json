@@ -17353,6 +17353,37 @@
         "title": "PolicyValues",
         "type": "object"
       },
+      "PollResult": {
+        "properties": {
+          "closed": {
+            "default": 0,
+            "title": "Closed",
+            "type": "integer"
+          },
+          "credited": {
+            "default": 0,
+            "title": "Credited",
+            "type": "integer"
+          },
+          "failed": {
+            "default": 0,
+            "title": "Failed",
+            "type": "integer"
+          },
+          "pending": {
+            "default": 0,
+            "title": "Pending",
+            "type": "integer"
+          },
+          "suspended": {
+            "default": 0,
+            "title": "Suspended",
+            "type": "integer"
+          }
+        },
+        "title": "PollResult",
+        "type": "object"
+      },
       "PoolIn": {
         "additionalProperties": false,
         "properties": {
@@ -19754,6 +19785,27 @@
           "reason"
         ],
         "title": "RefundRequestIn",
+        "type": "object"
+      },
+      "RefundRun": {
+        "properties": {
+          "failed": {
+            "default": 0,
+            "title": "Failed",
+            "type": "integer"
+          },
+          "pending": {
+            "default": 0,
+            "title": "Pending",
+            "type": "integer"
+          },
+          "refunded": {
+            "default": 0,
+            "title": "Refunded",
+            "type": "integer"
+          }
+        },
+        "title": "RefundRun",
         "type": "object"
       },
       "RegionNetwork": {
@@ -22602,6 +22654,59 @@
         "title": "SampleRequest",
         "type": "object"
       },
+      "SandboxDifference": {
+        "properties": {
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "kind"
+        ],
+        "title": "SandboxDifference",
+        "type": "object"
+      },
+      "SandboxJournal": {
+        "properties": {
+          "checked": {
+            "title": "Checked",
+            "type": "integer"
+          },
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "differences": {
+            "items": {
+              "$ref": "#/components/schemas/SandboxDifference"
+            },
+            "title": "Differences",
+            "type": "array"
+          },
+          "receipts": {
+            "items": {
+              "$ref": "#/components/schemas/SandboxRow"
+            },
+            "title": "Receipts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "day",
+          "checked",
+          "differences",
+          "receipts"
+        ],
+        "title": "SandboxJournal",
+        "type": "object"
+      },
       "SandboxPayIn": {
         "properties": {
           "amount_micros": {
@@ -22618,6 +22723,45 @@
           }
         },
         "title": "SandboxPayIn",
+        "type": "object"
+      },
+      "SandboxRow": {
+        "properties": {
+          "amount_micros": {
+            "title": "Amount Micros",
+            "type": "integer"
+          },
+          "captured_at": {
+            "format": "date-time",
+            "title": "Captured At",
+            "type": "string"
+          },
+          "delayed": {
+            "title": "Delayed",
+            "type": "boolean"
+          },
+          "refund": {
+            "title": "Refund",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "trade": {
+            "title": "Trade",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trade",
+          "amount_micros",
+          "refund",
+          "delayed",
+          "captured_at",
+          "state"
+        ],
+        "title": "SandboxRow",
         "type": "object"
       },
       "ScalingView": {
@@ -38830,6 +38974,84 @@
         "summary": "Get Voucher"
       }
     },
+    "/api/v1/payments/sandbox/execute-refunds": {
+      "post": {
+        "operationId": "sandbox_refunds_api_v1_payments_sandbox_execute_refunds_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoteIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefundRun"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sandbox Refunds"
+      }
+    },
+    "/api/v1/payments/sandbox/orders/{out_trade_no}/delay": {
+      "post": {
+        "description": "仅登记模拟收款，跳过回调；等待常规查单任务处理。",
+        "operationId": "delay_payment_api_v1_payments_sandbox_orders__out_trade_no__delay_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "out_trade_no",
+            "required": true,
+            "schema": {
+              "title": "Out Trade No",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentOrderOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delay Payment"
+      }
+    },
     "/api/v1/payments/sandbox/orders/{out_trade_no}/pay": {
       "post": {
         "description": "模拟渠道付款：构造签名回调并走真实的回调处理（仅非生产环境、启用了模拟渠道时）。",
@@ -38878,6 +39100,102 @@
           }
         },
         "summary": "Sandbox Pay"
+      }
+    },
+    "/api/v1/payments/sandbox/orders/{out_trade_no}/recover": {
+      "post": {
+        "operationId": "recover_payment_api_v1_payments_sandbox_orders__out_trade_no__recover_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "out_trade_no",
+            "required": true,
+            "schema": {
+              "title": "Out Trade No",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoteIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PollResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Recover Payment"
+      }
+    },
+    "/api/v1/payments/sandbox/reconciliation": {
+      "get": {
+        "operationId": "sandbox_journal_api_v1_payments_sandbox_reconciliation_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "day",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Day"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxJournal"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sandbox Journal"
       }
     },
     "/api/v1/plans": {
