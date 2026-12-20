@@ -1,0 +1,35 @@
+{
+  "full": [
+    "19 passed in 4.23s",
+    "1065 passed, 23 warnings in 500.33s (0:08:20)"
+  ],
+  "gateway-final": [
+    "236 passed, 23 warnings in 19.28s"
+  ],
+  "openapiverified": [
+    "1 passed in 1.09s"
+  ],
+  "vitest": [
+    "Test Files  17 passed (17)",
+    "Tests  45 passed (45)"
+  ],
+  "typeend": [
+    "Success: no issues found in 568 source files"
+  ],
+  "ruff": [
+    "All checks passed!"
+  ],
+  "imports": [
+    "Contracts: 4 kept, 0 broken."
+  ],
+  "ship-final": [
+    "✓ built in 1.09s"
+  ],
+  "final-live": [
+    "说明直达 164 / 164",
+    "已展示 164 / 164"
+  ],
+  "kload.log": [
+    "load total 16066 errors 0"
+  ]
+}

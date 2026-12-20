@@ -1,0 +1,26 @@
+[
+    {
+        "call_id": "1c683e07-95a0-4e0b-95d0-e3260ae28341",
+        "model": "local-ranker",
+        "channel_id": "cpu-ranker",
+        "input_tokens": "0",
+        "bill_micros": 10000,
+        "cost_micros": 5000,
+        "succeeded": true,
+        "token": "REVOKED",
+        "price_version": 6,
+        "entries": 2
+    },
+    {
+        "call_id": "5812a66f-52d9-4992-a4e3-409243843891",
+        "model": "local-asr",
+        "channel_id": "cpu-asr",
+        "input_tokens": "6",
+        "bill_micros": 12,
+        "cost_micros": 6,
+        "succeeded": true,
+        "token": "REVOKED",
+        "price_version": 6,
+        "entries": 2
+    }
+]
