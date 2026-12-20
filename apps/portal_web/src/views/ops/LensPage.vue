@@ -5,6 +5,7 @@ import { api, unwrap, type Schemas } from '../../api/client'
 import { accessToken } from '../../auth'
 import { formatTime, formatTokens } from '../../format'
 import { useStaff } from '../../staff/perms'
+import LensReplay from './LensReplay.vue'
 import LensLabPanel from './LensLabPanel.vue'
 import LensReviewPanel from './LensReviewPanel.vue'
 import { categories, cost, stage, timeline, useLensAction } from './lens'
@@ -120,6 +121,7 @@ function upload(){
           <summary>接入智能体追踪</summary>
           <p>使用员工管理权限的 Bearer 令牌，向以下地址推送 OTLP/HTTP。支持 JSON、Protobuf 和 gzip。</p>
           <code>{{endpoint}}</code>
+          <p>需要关联上游步骤时，由采集端在同一追踪中附上网关追踪页的租户摘要（gateway.tenant_ref）与请求摘要（gateway.trace_ref）。系统会核验两者归属。</p>
           <form class="line" @submit.prevent="upload">
             <label class="grow">本地 OTLP JSON<input ref="file" type="file" accept=".json,application/json" required /></label>
             <SButton type="submit" variant="outline" :disabled="busy">导入追踪</SButton>
@@ -127,6 +129,7 @@ function upload(){
         </details>
         <p class="hint">近 14 天的网关请求及 OTel 步骤。仅保留消息角色与运行指标，正文和工具参数不入库。</p>
       </div>
+      <LensReplay :steps="steps" :manage="can('audit:read')" />
       <p v-if="error" role="alert" class="text-destructive">{{error}}</p>
       <p v-if="notice" role="status" class="text-success">{{notice}}</p>
       <section v-if="steps.length" class="work-panel box" aria-label="步骤时间线">

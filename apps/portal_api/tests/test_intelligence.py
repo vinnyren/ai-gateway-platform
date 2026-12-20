@@ -1,5 +1,6 @@
 """实际 PostgreSQL、ClickHouse 与隔离 Valkey 上的检测、审批、回读、回滚。"""
 
+import asyncio
 import os
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -230,6 +231,35 @@ async def test_approval_and_rollback(
             assert v1.version == 1 and v1.rules.output_tokens == 2048
             history = (await c.get(ROOT, headers=ops)).json()["history"]
             assert history[0]["deployed"] is True
+            await asyncio.sleep(0.01)
+            await ch.insert(
+                "request_trace",
+                [
+                    {
+                        "occurred_at": datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
+                        "model": model,
+                        "principal_kind": "customer_org",
+                        "principal_id": "private-person",
+                        "token_id": "private-token",
+                        "call_id": uuid.uuid4().hex,
+                        "request_id": uuid.uuid4().hex,
+                        "kind": "request",
+                        "error_code": "lens_guard_output",
+                        "succeeded": False,
+                    }
+                ],
+            )
+            await asyncio.sleep(0.01)
+            effects = ROOT + "/effects/" + first.json()["approval_id"]
+            snapshot = (await c.get(effects, headers=ops)).json()["current"]
+            assert not snapshot["missing"] and snapshot["after"]["rejected"] == 1, snapshot
+            assert snapshot["after"]["failed"] == 0
+            feedback = {"reason": "已核查拦截"}
+            assert (await c.post(effects, headers=ops, json=feedback)).status_code == 403
+            assert (await c.post(effects, headers=maker, json=feedback)).status_code == 201
+            evidence = (await c.get(effects, headers=ops)).json()["history"]
+            assert evidence[0]["report"]["after"]["rejected"] == 1
+
             undo = {"model": model, "version": 1, "restore_version": 0, "reason": "成本已修复"}
             for action in ("reject", "approve"):
                 back = await c.post(ROOT + "/rollbacks", headers=maker, json=undo)
@@ -327,3 +357,140 @@ async def test_eval_quality_and_small_samples(
     assert p["rules"]["paused"]
     [row] = [r for r in response.json()["analysis"]["metrics"] if r["kind"] == "cost"]
     assert row["state"] == "insufficient" and row["missing"] == 1 and row["value"] is None
+
+
+async def test_price_measurement_and_review(
+    ch: ClickHouse,
+    report_client: httpx.AsyncClient,
+    idp: FakeIdP,
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    from test_channels import _book, _publish
+    from test_plans_api import _active_org
+
+    from portal_api.models import UsageRecord
+
+    c = report_client
+    model = "deepseek-chat"
+    admin = idp.headers("admin", ["platform_admin"])
+    fin = idp.headers("fin", ["finance"])
+    ops = idp.headers("ops", ["operations"])
+    await _publish(c, {"ops": ops, "fin": fin}, _book(None))
+    org = await _active_org(c, idp, sessionmaker, "lens")
+    await observations(ch, model)
+    result = (await c.get(ROOT, headers=admin)).json()
+    p = next(p for p in result["proposals"] if p["signal"]["kind"] == "cost")
+    endpoint = ROOT + "/pricing"
+    basis = {
+        "model": model,
+        "hours": 24,
+        "version": 0,
+        "until": p["until"],
+        "fingerprint": p["fingerprint"],
+    }
+    empty = await c.post(endpoint + "/preview", headers=admin, json=basis)
+    assert empty.status_code == 200 and not empty.json()["suggested"], empty.text
+    async with sessionmaker() as session, session.begin():
+        for i in range(3):
+            session.add(
+                UsageRecord(
+                    settle_key=str(i),
+                    call_id=str(i),
+                    customer_org_id=org,
+                    token_id="x",
+                    model=model,
+                    channel_id="demo",
+                    usage={},
+                    usage_source="real",
+                    succeeded=True,
+                    price_version=1,
+                    price_tier="standard",
+                    bill_micros=100,
+                    cost_micros=200,
+                    occurred_at=datetime.now(UTC) - timedelta(hours=1),
+                )
+            )
+    amount = (await c.post(endpoint + "/preview", headers=admin, json=basis)).json()
+    assert amount["suggested"] == 3_000_000
+    body = {"basis": basis, "preview": amount, "reason": "成本抽样核对"}
+    altered = body | {"preview": amount | {"suggested": 4_000_000}}
+    assert (await c.post(endpoint, headers=admin, json=altered)).status_code == 409
+    approval = await c.post(endpoint, headers=admin, json=body)
+    assert approval.status_code == 201, approval.text
+    url = BASE + "/" + approval.json() + "/approve"
+    assert (await c.post(url, headers=admin, json={})).status_code == 403
+    assert (await c.post(url, headers=fin, json={})).json()["status"] == "applied"
+    assert (await c.get(endpoint, headers=admin)).json()[0]["evidence"] == body
+
+
+async def test_manual_labels_and_rating_simulation(
+    report_client: httpx.AsyncClient, idp: FakeIdP
+) -> None:
+    from test_probes import MODEL, _create
+
+    c = report_client
+    admin = idp.headers("admin", ["platform_admin"])
+    read = idp.headers("ops", ["operations"])
+    channel = await _create(c, admin, "lens-channel")
+    base = "/api/v1/lens"
+    ids = []
+    for version in ("base", MODEL):
+        prompt = {"name": "rating", "model": version, "temperature": 0, "template": "a {{input}}"}
+        ids.append((await c.post(base + "/prompts", headers=admin, json=prompt)).json()["id"])
+    sample = {"dataset": "math", "sample": "二加二", "expected": "4"}
+    case = (await c.post(base + "/cases", headers=admin, json=sample)).json()["id"]
+    answer = {"answer": "4", "duration_ms": 10, "cost_micros": 15}
+    pair = {
+        "case_id": case,
+        "baseline": answer,
+        "candidate": answer | {"answer": "secret-candidate"},
+    }
+    evaluation = {
+        "dataset": "math",
+        "baseline_id": ids[0],
+        "candidate_id": ids[1],
+        "mode": "offline",
+        "pairs": [pair],
+        "min_quality": 80,
+        "max_p95_ms": 100,
+        "max_cost_micros": 20,
+    }
+    report = await c.post(base + "/evaluations", headers=admin, json=evaluation)
+    assert report.status_code == 200, report.text
+    url = ROOT + "/quality"
+    board = await c.get(url, headers=read)
+    assert "secret-candidate" not in board.text and board.json()["cases"][0]["automated"] == 0
+    label = {
+        "evaluation": report.json()["id"],
+        "item": case,
+        "score": 60,
+        "channel_id": channel,
+        "reason": "核对合成样例",
+    }
+    assert (await c.post(url, headers=read, json=label)).status_code == 403
+    assert (await c.post(url, headers=admin, json=label | {"item": case + 1})).status_code == 422
+    first = await c.post(url, headers=admin, json=label)
+    assert first.status_code == 201, first.text
+    assert (await c.post(url, headers=admin, json=label)).status_code == 409
+    rating = (await c.get(url, headers=admin)).json()["channels"][0]
+    assert rating["quality"] == 30
+    next_url = ROOT + "/ratings"
+    change = {"channel_id": channel, "revision": first.json(), "quality": 30, "reason": "推演"}
+    assert (await c.post(next_url, headers=admin, json=change | {"quality": 55})).status_code == 409
+    created = await c.post(next_url, headers=admin, json=change)
+    assert created.status_code == 201, created.text
+    submit = f"{next_url}/{created.json()}/submit"
+    assert (await c.post(submit, headers=read)).status_code == 403
+    done = await c.post(submit, headers=admin)
+    assert done.status_code == 200, done.text
+    status = (await c.get(url, headers=admin)).json()["changes"][0]
+    assert status["status"] == "routing.submit"
+
+    checker = idp.headers("checker", ["platform_admin"])
+    decision = {"simulation_id": created.json(), "note": "独立核对渠道"}
+    assert (await c.put("/api/v1/routing", headers=admin, json=decision)).status_code == 403
+    approved = await c.put("/api/v1/routing", headers=checker, json=decision)
+    assert approved.status_code == 200, approved.text
+    assert approved.json()["policy"]["cost_plan"]["channels"][0]["quality"] == 30
+    assert (await c.get(url, headers=read)).json()["changes"][0]["status"] == "routing.approve"
+    assert (await c.get("/api/v1/audit/verify", headers=checker)).json()["ok"]

@@ -570,6 +570,49 @@
         "title": "AnchorReportOut",
         "type": "object"
       },
+      "Annotation": {
+        "additionalProperties": false,
+        "properties": {
+          "channel_id": {
+            "format": "uuid",
+            "title": "Channel Id",
+            "type": "string"
+          },
+          "evaluation": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 9007199254740991.0,
+            "title": "Evaluation",
+            "type": "integer"
+          },
+          "item": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 9007199254740991.0,
+            "title": "Item",
+            "type": "integer"
+          },
+          "reason": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          },
+          "score": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Score",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "evaluation",
+          "item",
+          "channel_id",
+          "score",
+          "reason"
+        ],
+        "title": "Annotation",
+        "type": "object"
+      },
       "ApprovalFlow": {
         "properties": {
           "kind": {
@@ -7822,6 +7865,137 @@
         "title": "DutySlot",
         "type": "object"
       },
+      "EffectBoard": {
+        "properties": {
+          "current": {
+            "$ref": "#/components/schemas/EffectSnapshot"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/EffectReview"
+            },
+            "title": "History",
+            "type": "array"
+          }
+        },
+        "required": [
+          "current",
+          "history"
+        ],
+        "title": "EffectBoard",
+        "type": "object"
+      },
+      "EffectNote": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "EffectNote",
+        "type": "object"
+      },
+      "EffectReview": {
+        "properties": {
+          "actor": {
+            "title": "Actor",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "report": {
+            "$ref": "#/components/schemas/EffectSnapshot"
+          }
+        },
+        "required": [
+          "id",
+          "actor",
+          "reason",
+          "created_at",
+          "report"
+        ],
+        "title": "EffectReview",
+        "type": "object"
+      },
+      "EffectSnapshot": {
+        "properties": {
+          "after": {
+            "$ref": "#/components/schemas/LensWindow"
+          },
+          "applied_at": {
+            "format": "date-time",
+            "title": "Applied At",
+            "type": "string"
+          },
+          "before": {
+            "$ref": "#/components/schemas/LensWindow"
+          },
+          "direction": {
+            "title": "Direction",
+            "type": "string"
+          },
+          "end": {
+            "format": "date-time",
+            "title": "End",
+            "type": "string"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "start": {
+            "format": "date-time",
+            "title": "Start",
+            "type": "string"
+          },
+          "superseded": {
+            "title": "Superseded",
+            "type": "boolean"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "model",
+          "version",
+          "start",
+          "applied_at",
+          "end",
+          "superseded",
+          "before",
+          "after",
+          "missing",
+          "direction"
+        ],
+        "title": "EffectSnapshot",
+        "type": "object"
+      },
       "EmailMessageOut": {
         "properties": {
           "attempts": {
@@ -12747,6 +12921,74 @@
         "title": "LensLab",
         "type": "object"
       },
+      "LensManifest": {
+        "properties": {
+          "algorithm": {
+            "const": "AES-256-GCM",
+            "default": "AES-256-GCM",
+            "title": "Algorithm",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "failures": {
+            "title": "Failures",
+            "type": "integer"
+          },
+          "gateway_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gateway Ref"
+          },
+          "schema_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "session_ref": {
+            "title": "Session Ref",
+            "type": "string"
+          },
+          "steps": {
+            "title": "Steps",
+            "type": "integer"
+          },
+          "tenant_ref": {
+            "title": "Tenant Ref",
+            "type": "string"
+          },
+          "trace_id": {
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trace_id",
+          "tenant_ref",
+          "gateway_ref",
+          "session_ref",
+          "created_at",
+          "steps",
+          "failures",
+          "digest"
+        ],
+        "title": "LensManifest",
+        "type": "object"
+      },
       "LensMetric": {
         "properties": {
           "baseline": {
@@ -12862,6 +13104,166 @@
           "candidate"
         ],
         "title": "LensPair",
+        "type": "object"
+      },
+      "LensPriceApply": {
+        "additionalProperties": false,
+        "properties": {
+          "basis": {
+            "$ref": "#/components/schemas/LensPriceBasis"
+          },
+          "preview": {
+            "$ref": "#/components/schemas/LensPricePreview"
+          },
+          "reason": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "basis",
+          "preview",
+          "reason"
+        ],
+        "title": "LensPriceApply",
+        "type": "object"
+      },
+      "LensPriceBasis": {
+        "additionalProperties": false,
+        "properties": {
+          "fingerprint": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Fingerprint",
+            "type": "string"
+          },
+          "hours": {
+            "maximum": 168.0,
+            "minimum": 1.0,
+            "title": "Hours",
+            "type": "integer"
+          },
+          "model": {
+            "pattern": "^[\\w.:/+-]{1,96}$",
+            "title": "Model",
+            "type": "string"
+          },
+          "until": {
+            "format": "date-time",
+            "title": "Until",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "model",
+          "version",
+          "hours",
+          "until",
+          "fingerprint"
+        ],
+        "title": "LensPriceBasis",
+        "type": "object"
+      },
+      "LensPricePreview": {
+        "properties": {
+          "bill": {
+            "title": "Bill",
+            "type": "integer"
+          },
+          "cost": {
+            "title": "Cost",
+            "type": "integer"
+          },
+          "current": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "missing": {
+            "title": "Missing",
+            "type": "integer"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "samples": {
+            "title": "Samples",
+            "type": "integer"
+          },
+          "suggested": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggested"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "model",
+          "version",
+          "current",
+          "suggested",
+          "samples",
+          "bill",
+          "cost",
+          "missing",
+          "detail"
+        ],
+        "title": "LensPricePreview",
+        "type": "object"
+      },
+      "LensPriceRecord": {
+        "properties": {
+          "approval_id": {
+            "format": "uuid",
+            "title": "Approval Id",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/LensPriceApply"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "approval_id",
+          "status",
+          "created_at",
+          "evidence"
+        ],
+        "title": "LensPriceRecord",
         "type": "object"
       },
       "LensPrompt": {
@@ -13709,6 +14111,91 @@
           "steps"
         ],
         "title": "LensTrace",
+        "type": "object"
+      },
+      "LensWindow": {
+        "properties": {
+          "calls": {
+            "default": 0,
+            "title": "Calls",
+            "type": "integer"
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost"
+          },
+          "evaluations": {
+            "default": 0,
+            "title": "Evaluations",
+            "type": "integer"
+          },
+          "failed": {
+            "default": 0,
+            "title": "Failed",
+            "type": "integer"
+          },
+          "labels": {
+            "default": 0,
+            "title": "Labels",
+            "type": "integer"
+          },
+          "metered": {
+            "default": 0,
+            "title": "Metered",
+            "type": "integer"
+          },
+          "p95": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P95"
+          },
+          "priced": {
+            "default": 0,
+            "title": "Priced",
+            "type": "integer"
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quality"
+          },
+          "rejected": {
+            "default": 0,
+            "title": "Rejected",
+            "type": "integer"
+          },
+          "reviewed": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reviewed"
+          }
+        },
+        "title": "LensWindow",
         "type": "object"
       },
       "Lifetime": {
@@ -19578,6 +20065,43 @@
         "title": "PublishedContent",
         "type": "object"
       },
+      "QualityPanel": {
+        "properties": {
+          "cases": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewCase"
+            },
+            "title": "Cases",
+            "type": "array"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/RatingChange"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "channels": {
+            "items": {
+              "$ref": "#/components/schemas/Rating"
+            },
+            "title": "Channels",
+            "type": "array"
+          },
+          "more": {
+            "title": "More",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "cases",
+          "channels",
+          "changes",
+          "more"
+        ],
+        "title": "QualityPanel",
+        "type": "object"
+      },
       "QuoteIn": {
         "description": "按某个价目表版本试算一次调用：给 model 算售价，给 channel 算成本价，可同时给。",
         "properties": {
@@ -19691,6 +20215,177 @@
           "cost_micros"
         ],
         "title": "QuoteOut",
+        "type": "object"
+      },
+      "Rating": {
+        "properties": {
+          "automated": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Automated"
+          },
+          "channel": {
+            "title": "Channel",
+            "type": "string"
+          },
+          "channel_id": {
+            "format": "uuid",
+            "title": "Channel Id",
+            "type": "string"
+          },
+          "human": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Human"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "quality": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quality"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "samples": {
+            "title": "Samples",
+            "type": "integer"
+          },
+          "verification": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verification"
+          }
+        },
+        "required": [
+          "channel_id",
+          "channel",
+          "model",
+          "ready",
+          "samples",
+          "automated",
+          "human",
+          "verification",
+          "quality",
+          "revision"
+        ],
+        "title": "Rating",
+        "type": "object"
+      },
+      "RatingChange": {
+        "properties": {
+          "actor": {
+            "title": "Actor",
+            "type": "string"
+          },
+          "affected": {
+            "title": "Affected",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "evidence": {
+            "$ref": "#/components/schemas/Rating"
+          },
+          "previous": {
+            "title": "Previous",
+            "type": "integer"
+          },
+          "simulation_id": {
+            "title": "Simulation Id",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "strategy": {
+            "title": "Strategy",
+            "type": "string"
+          }
+        },
+        "required": [
+          "simulation_id",
+          "evidence",
+          "created_at",
+          "actor",
+          "previous",
+          "status",
+          "strategy",
+          "affected"
+        ],
+        "title": "RatingChange",
+        "type": "object"
+      },
+      "RatingRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "channel_id": {
+            "format": "uuid",
+            "title": "Channel Id",
+            "type": "string"
+          },
+          "quality": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Quality",
+            "type": "integer"
+          },
+          "reason": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          },
+          "revision": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 9007199254740991.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "channel_id",
+          "revision",
+          "quality",
+          "reason"
+        ],
+        "title": "RatingRequest",
         "type": "object"
       },
       "Readiness": {
@@ -20635,6 +21330,67 @@
         "title": "Replay",
         "type": "object"
       },
+      "ReplayPurpose": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "ReplayPurpose",
+        "type": "object"
+      },
+      "ReplayTicket": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "expires": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "manifest": {
+            "$ref": "#/components/schemas/LensManifest"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "reason",
+          "expires",
+          "created_at",
+          "manifest"
+        ],
+        "title": "ReplayTicket",
+        "type": "object"
+      },
       "Report": {
         "properties": {
           "as_of": {
@@ -21477,6 +22233,114 @@
           "note"
         ],
         "title": "Review",
+        "type": "object"
+      },
+      "ReviewCase": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor"
+          },
+          "automated": {
+            "title": "Automated",
+            "type": "integer"
+          },
+          "channel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel"
+          },
+          "dataset": {
+            "title": "Dataset",
+            "type": "string"
+          },
+          "evaluation": {
+            "title": "Evaluation",
+            "type": "integer"
+          },
+          "expected": {
+            "title": "Expected",
+            "type": "string"
+          },
+          "item": {
+            "title": "Item",
+            "type": "integer"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "sample": {
+            "title": "Sample",
+            "type": "string"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          },
+          "trace_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trace Id"
+          }
+        },
+        "required": [
+          "evaluation",
+          "model",
+          "mode",
+          "dataset",
+          "item",
+          "trace_id",
+          "sample",
+          "expected",
+          "automated",
+          "channel",
+          "score",
+          "actor",
+          "reason"
+        ],
+        "title": "ReviewCase",
         "type": "object"
       },
       "ReviewIn": {
@@ -23679,6 +24543,24 @@
           "sample"
         ],
         "title": "ScreeningTest",
+        "type": "object"
+      },
+      "SealedProof": {
+        "properties": {
+          "file": {
+            "title": "File",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "key"
+        ],
+        "title": "SealedProof",
         "type": "object"
       },
       "SellPriceOut": {
@@ -37267,6 +38149,356 @@
         ]
       }
     },
+    "/api/v1/lens/intelligence/effects/{approval_id}": {
+      "get": {
+        "operationId": "effect_board_api_v1_lens_intelligence_effects__approval_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "approval_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Approval Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EffectBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Effect Board",
+        "tags": [
+          "Lens"
+        ]
+      },
+      "post": {
+        "operationId": "confirm_api_v1_lens_intelligence_effects__approval_id__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "approval_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Approval Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EffectNote"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Confirm Api V1 Lens Intelligence Effects  Approval Id  Post",
+                  "type": "integer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Confirm",
+        "tags": [
+          "Lens"
+        ]
+      }
+    },
+    "/api/v1/lens/intelligence/pricing": {
+      "get": {
+        "operationId": "records_api_v1_lens_intelligence_pricing_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/LensPriceRecord"
+                  },
+                  "title": "Response Records Api V1 Lens Intelligence Pricing Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Records",
+        "tags": [
+          "Lens"
+        ]
+      },
+      "post": {
+        "operationId": "submit_api_v1_lens_intelligence_pricing_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LensPriceApply"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "format": "uuid",
+                  "title": "Response Submit Api V1 Lens Intelligence Pricing Post",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Submit",
+        "tags": [
+          "Lens"
+        ]
+      }
+    },
+    "/api/v1/lens/intelligence/pricing/preview": {
+      "post": {
+        "operationId": "compute_api_v1_lens_intelligence_pricing_preview_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LensPriceBasis"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LensPricePreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Compute",
+        "tags": [
+          "Lens"
+        ]
+      }
+    },
+    "/api/v1/lens/intelligence/quality": {
+      "get": {
+        "operationId": "quality_api_v1_lens_intelligence_quality_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QualityPanel"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Quality",
+        "tags": [
+          "Lens"
+        ]
+      },
+      "post": {
+        "operationId": "annotate_api_v1_lens_intelligence_quality_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Annotation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Annotate Api V1 Lens Intelligence Quality Post",
+                  "type": "integer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Annotate",
+        "tags": [
+          "Lens"
+        ]
+      }
+    },
+    "/api/v1/lens/intelligence/ratings": {
+      "post": {
+        "operationId": "simulate_rating_api_v1_lens_intelligence_ratings_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RatingRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Simulate Rating Api V1 Lens Intelligence Ratings Post",
+                  "type": "integer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Simulate Rating",
+        "tags": [
+          "Lens"
+        ]
+      }
+    },
+    "/api/v1/lens/intelligence/ratings/{simulation_id}/submit": {
+      "post": {
+        "operationId": "submit_rating_api_v1_lens_intelligence_ratings__simulation_id__submit_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "simulation_id",
+            "required": true,
+            "schema": {
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "title": "Simulation Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Submit Rating Api V1 Lens Intelligence Ratings  Simulation Id  Submit Post",
+                  "type": "integer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Submit Rating",
+        "tags": [
+          "Lens"
+        ]
+      }
+    },
     "/api/v1/lens/intelligence/rollbacks": {
       "post": {
         "operationId": "rollback_api_v1_lens_intelligence_rollbacks_post",
@@ -37949,6 +39181,159 @@
           }
         },
         "summary": "Trace Steps",
+        "tags": [
+          "Lens"
+        ]
+      }
+    },
+    "/api/v1/lens/traces/{trace_id}/replay": {
+      "get": {
+        "operationId": "list_replays_api_v1_lens_traces__trace_id__replay_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "trace_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-f0-9]{32}$",
+              "title": "Trace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ReplayTicket"
+                  },
+                  "title": "Response List Replays Api V1 Lens Traces  Trace Id  Replay Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Replays",
+        "tags": [
+          "Lens"
+        ]
+      },
+      "post": {
+        "operationId": "apply_replay_api_v1_lens_traces__trace_id__replay_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "trace_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-f0-9]{32}$",
+              "title": "Trace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplayPurpose"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "format": "uuid",
+                  "title": "Response Apply Replay Api V1 Lens Traces  Trace Id  Replay Post",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Apply Replay",
+        "tags": [
+          "Lens"
+        ]
+      }
+    },
+    "/api/v1/lens/traces/{trace_id}/replay/{approval_id}": {
+      "post": {
+        "operationId": "export_replay_api_v1_lens_traces__trace_id__replay__approval_id__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "trace_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[a-f0-9]{32}$",
+              "title": "Trace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "approval_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Approval Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SealedProof"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Replay",
         "tags": [
           "Lens"
         ]

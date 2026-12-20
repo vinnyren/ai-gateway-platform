@@ -217,6 +217,30 @@ async def analyze(
     )
     sources = [prometheus, langfuse, evals]
     data = LensAnalysis(until=end, hours=hours, sources=sources, metrics=runs[:100], sessions=[])
+    labels = await session.execute(
+        text("""
+       SELECT c.model,l.created_at>=:mid present,count(*) total,
+              avg((l.score+l.automated)/2.0) quality
+       FROM lens_label l JOIN channel c ON c.id=l.channel_id
+       WHERE l.created_at>=:start AND l.created_at<:end GROUP BY c.model,present
+       ORDER BY c.model LIMIT 500
+    """),
+        {"start": start, "mid": mid, "end": end},
+    )
+    grouped: dict[str, dict[bool, dict[str, Any]]] = {}
+    for entry in labels.mappings():
+        grouped.setdefault(entry["model"], {})[entry["present"]] = dict(entry)
+    for name, samples in grouped.items():
+        data.metrics.append(
+            _metric(
+                "quality",
+                "labels",
+                name,
+                samples.get(True, {}),
+                samples.get(False, {}),
+                "人工评分与候选命中率的均值",
+            )
+        )
     if ch is None:
         data.sources.append(
             LensSource(

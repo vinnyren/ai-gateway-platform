@@ -84,6 +84,8 @@ def _project(span: dict[str, Any], now: int) -> dict[str, Any]:
         if role in ("user", "assistant", "system", "choice", "tool"):
             roles.append("assistant" if role == "choice" else role)
     return {
+        "_tenant": attrs.get("gateway.tenant_ref"),
+        "_linked": attrs.get("gateway.trace_ref"),
         "trace_id": trace_id,
         "span_id": span_id,
         "parent_id": parent,

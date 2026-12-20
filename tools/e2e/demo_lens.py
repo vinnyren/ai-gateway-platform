@@ -10,7 +10,8 @@ import httpx
 from fastapi import FastAPI
 from sqlalchemy import text
 
-from portal_api.models import ApiToken, TokenStatus
+from portal_api import lens_replay, price_book
+from portal_api.models import ApiToken, CustomerOrg, TokenStatus, UsageRecord
 
 
 async def populate_lens(app: FastAPI, model: str) -> int:
@@ -24,6 +25,8 @@ async def populate_lens(app: FastAPI, model: str) -> int:
         for j, tool in enumerate(["", "search_docs", "check_source", "format_report"]):
             spans.append(
                 dict(
+                    _tenant=None,
+                    _linked=None,
                     trace_id=trace,
                     span_id=secrets.token_hex(8) if j else root,
                     parent_id=root if j else "",
@@ -42,8 +45,9 @@ async def populate_lens(app: FastAPI, model: str) -> int:
                     output_tokens=0 if j else 110,
                 )
             )
-    await app.state.clickhouse.insert("lens_span", spans)
     async with app.state.sessionmaker() as s, s.begin():
+        await lens_replay.register(s, app.state.clickhouse, spans)
+        await app.state.clickhouse.insert("lens_span", spans)
         return int(
             await s.scalar(
                 text("""INSERT INTO lens_signal(trace_id,span_id,category,model)
@@ -54,6 +58,58 @@ async def populate_lens(app: FastAPI, model: str) -> int:
 
 
 def mount_gateway_fixtures(app: FastAPI, headers: Callable[[str, str], dict[str, str]]) -> None:
+    @app.post("/e2e/staff/lens-cost", include_in_schema=False)
+    async def lens_cost() -> None:
+        """在独立测试库中构造成本上升和当期已结算调用，不改价格版本。"""
+        if app.state.settings.env != "e2e":
+            raise RuntimeError("只支持测试环境")
+        rows = []
+        async with app.state.sessionmaker() as session, session.begin():
+            book = await price_book.latest(session)
+            assert book is not None
+            org = CustomerOrg(name="评测用例-" + uuid.uuid4().hex[:10])
+            session.add(org)
+            await session.flush()
+            for index in range(8):
+                current = index >= 4
+                key = uuid.uuid4().hex
+                stamp = datetime.now(UTC) - timedelta(hours=1 if current else 25)
+                cost = 1000000 if current else 10
+                rows.append(
+                    dict(
+                        call_id=key,
+                        principal_kind="customer_org",
+                        principal_id=str(org.id),
+                        model="e2e-chat",
+                        channel_id="lens-trial",
+                        token_id="lens-cost",
+                        succeeded=True,
+                        cost_micros=cost,
+                        cost_reported=True,
+                        occurred_at=stamp.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3],
+                    )
+                )
+                if current:
+                    session.add(
+                        UsageRecord(
+                            settle_key="lens:" + key,
+                            call_id=key,
+                            customer_org_id=org.id,
+                            model="e2e-chat",
+                            channel_id="lens-trial",
+                            token_id="lens-cost",
+                            usage={},
+                            usage_source="real",
+                            succeeded=True,
+                            price_version=book.version,
+                            price_tier="standard",
+                            bill_micros=500000,
+                            cost_micros=cost,
+                            occurred_at=stamp,
+                        )
+                    )
+        await app.state.clickhouse.insert("usage_event", rows)
+
     @app.post("/e2e/staff/gateway-fixture", include_in_schema=False)
     async def fixture() -> dict[str, Any]:
         tag = uuid.uuid4().hex[:8]

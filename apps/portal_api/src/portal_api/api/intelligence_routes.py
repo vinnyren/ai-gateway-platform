@@ -8,7 +8,15 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import AfterValidator, AwareDatetime, BaseModel, Field
 from sqlalchemy import text
 
-from portal_api import approvals, audit, lens_intelligence, lens_policy
+from portal_api import (
+    approvals,
+    audit,
+    lens_effect,
+    lens_intelligence,
+    lens_policy,
+    lens_pricing,
+    lens_quality,
+)
 from portal_api.api.deps import ActorDep, SessionDep
 from portal_api.api.lens_routes import _access, _log
 from portal_api.lens_eval import Label, LensInput
@@ -19,6 +27,9 @@ from portal_api.lens_traces import validate_text
 router = APIRouter(
     prefix="/api/v1/lens/intelligence", dependencies=[Depends(_access)], tags=["Lens"]
 )
+router.include_router(lens_quality.router)
+router.include_router(lens_pricing.router)
+router.include_router(lens_effect.router)
 Note = Annotated[str, Field(min_length=1, max_length=2000), AfterValidator(validate_text)]
 
 

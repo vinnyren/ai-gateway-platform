@@ -1,5 +1,6 @@
 """Lens 开发者工作台。读写仅限全局员工权限。审计不记录正文、凭证和模型输出。"""
 
+import uuid
 from collections.abc import AsyncIterator
 from typing import Annotated, Any
 
@@ -9,7 +10,7 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel
 
 from gw_contracts.clickhouse import ClickHouse, ClickHouseError
-from portal_api import audit, lens_eval, lens_review, lens_traces
+from portal_api import audit, lens_eval, lens_replay, lens_review, lens_traces
 from portal_api.api.deps import ActorDep, PrincipalDep, SessionDep, require
 from portal_api.auth import STAFF_REALM
 from portal_api.lens_eval import (
@@ -32,7 +33,7 @@ from portal_api.lens_review import (
     LensSignal,
     SignalDraft,
 )
-from portal_api.lens_traces import LensSpan, LensTrace, TraceId
+from portal_api.lens_traces import LensSpan, LensTrace, TraceId, validate_text
 
 
 async def _log(
@@ -53,7 +54,9 @@ async def _access(
         if principal.realm != STAFF_REALM:
             raise HTTPException(403, "仅限员工访问")
         await require(request, session, principal, None, "observability", "read")
-        if request.method != "GET":
+        if request.scope["route"].name in {"apply_replay", "list_replays", "export_replay"}:
+            await require(request, session, principal, None, "audit", "read")
+        elif request.method != "GET":
             await require(request, session, principal, None, "integration", "manage")
         yield
     except (HTTPException, RequestValidationError) as exc:
@@ -88,6 +91,7 @@ class LensSaved(BaseModel):
 async def ingest(request: Request, session: SessionDep, actor: ActorDep) -> Response:
     media = request.headers.get("content-type", "").split(";")[0].strip().lower()
     rows = await lens_traces.decode(request, media)
+    await lens_replay.register(session, _ch(request), rows)
     try:
         count = await _ch(request).insert("lens_span", rows)
     except (ClickHouseError, httpx.HTTPError) as exc:
@@ -243,3 +247,43 @@ async def gate(
         session, actor, "pr_gate", result.evaluation_id or "missing", passed=result.passed, sha=sha
     )
     return result
+
+
+class ReplayPurpose(BaseModel, extra="forbid"):
+    reason: str
+
+
+@router.get("/traces/{trace_id}/replay")
+async def list_replays(
+    trace_id: TraceId, session: SessionDep, actor: ActorDep
+) -> list[lens_replay.ReplayTicket]:
+    data = await lens_replay.tickets(session, trace_id, actor)
+    await _log(session, actor, "list_replays", trace_id, count=len(data))
+    return data
+
+
+@router.post("/traces/{trace_id}/replay", status_code=201)
+async def apply_replay(
+    trace_id: TraceId, body: ReplayPurpose, request: Request, session: SessionDep, actor: ActorDep
+) -> uuid.UUID:
+    try:
+        reason = validate_text(body.reason)
+        if not reason or len(reason) > 200:
+            raise ValueError
+    except ValueError as exc:
+        raise HTTPException(422, "请填写不含敏感信息且不超过 200 字的用途") from exc
+    return await lens_replay.request_export(session, _ch(request), trace_id, actor, reason)
+
+
+@router.post("/traces/{trace_id}/replay/{approval_id}")
+async def export_replay(
+    trace_id: TraceId,
+    approval_id: uuid.UUID,
+    request: Request,
+    session: SessionDep,
+    actor: ActorDep,
+    response: Response,
+) -> lens_replay.SealedProof:
+    data = await lens_replay.download(session, _ch(request), trace_id, actor, approval_id)
+    response.headers["Cache-Control"] = "no-store"
+    return data

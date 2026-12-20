@@ -4,6 +4,7 @@ import gzip
 import json
 import time
 from datetime import UTC, datetime
+from typing import Any
 
 import httpx
 import pytest
@@ -181,6 +182,57 @@ async def test_lens_otlp_proto_and_gateway(
     assert detail.status_code == 200 and "private" not in detail.text
     assert detail.json()[0]["cost_micros"] == 131
     assert detail.json()[1]["parent_id"] == detail.json()[0]["span_id"]
+    from portal_api.api.traffic_routes import _TENANT
+
+    tenant = (await ch.query(f"SELECT {_TENANT} AS t FROM request_trace FINAL LIMIT 1"))[0]["t"]
+    linked: Any = sample()
+    spans = linked["resourceSpans"][0]["scopeSpans"][0]["spans"]
+    for item in spans:
+        item["traceId"] = "7" * 32
+    attrs = spans[0]["attributes"]
+    attrs.append({"key": "gateway.trace_ref", "value": {"stringValue": data["trace_id"]}})
+    attrs.append({"key": "gateway.tenant_ref", "value": {"stringValue": "0" * 16}})
+    assert (await c.post(OTLP, headers=h, json=linked)).status_code == 409
+    attrs[-1]["value"]["stringValue"] = tenant
+    sent = await c.post(OTLP, headers=h, json=linked)
+    assert sent.status_code == 200, sent.text
+    attrs.pop()
+    attrs.pop()
+    assert (await c.post(OTLP, headers=h, json=linked)).status_code == 409
+    replay = ROOT + "/traces/" + "7" * 32 + "/replay"
+    params = {"reason": "回放授权追踪"}
+    assert (
+        await c.post(replay, headers=idp.headers("ops", ["operations"]), json=params)
+    ).status_code == 403
+    import base64
+    import hashlib
+
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    agent = idp.headers("audit", ["auditor"])
+    ticket = await c.post(replay, headers=agent, json=params)
+    assert ticket.status_code == 201, ticket.text
+    key = ticket.json()
+    path = replay + "/" + key
+    assert (await c.post(path, headers=agent)).status_code == 403
+    assert (
+        await c.post("/api/v1/approvals/" + key + "/approve", headers=h, json={})
+    ).status_code == 200
+    assert (await c.post(path, headers=h)).status_code == 404
+    packet = await c.post(path, headers=agent)
+    assert packet.status_code == 200 and "private" not in packet.text, packet.text
+    assert packet.headers["cache-control"] == "no-store"
+    sealed = base64.b64decode(packet.json()["file"])
+    opened = AESGCM(bytes.fromhex(packet.json()["key"])).decrypt(
+        sealed[5:17], sealed[17:], sealed[:5]
+    )
+    manifest, steps = opened.split(b"\n", 1)
+    assert b"private" not in opened and len(steps.splitlines()) == 6
+    assert json.loads(manifest)["tenant_ref"] == tenant
+    assert json.loads(manifest)["gateway_ref"] == data["trace_id"]
+    assert json.loads(manifest)["digest"] == hashlib.sha256(steps).hexdigest()
+    assert (await c.post(path, headers=agent)).status_code == 409
+    assert (await c.get(replay, headers=agent)).json()[0]["status"] == "used"
 
 
 async def test_lens_version_rollback_and_pr_gate(

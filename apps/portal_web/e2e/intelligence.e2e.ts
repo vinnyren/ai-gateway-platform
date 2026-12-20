@@ -59,6 +59,11 @@ test('智能观测从追踪生成建议，双人审批并回滚，运营只读',
   await button(page, '刷新观测').click()
   const live = page.locator('article.history').filter({ hasText: model }).filter({ hasText: '回读一致' })
   await expect(live).toContainText('V1')
+  await live.getByText('核查生效结果').click()
+  await expect(live.getByRole('table',{name:'护栏效果对照'})).toBeVisible()
+  await submit(await open(live,'登记效果复核'),'已复核窗口')
+  await expect(live).toContainText('已复核窗口')
+  await fits()
   await page.setViewportSize({ width: 1440, height: 900 })
   const undo = '回滚护栏-' + tag
   await submit(await open(live, '申请回滚'), undo)
@@ -68,4 +73,32 @@ test('智能观测从追踪生成建议，双人审批并回滚，运营只读',
   await expect(live).toContainText('V2')
   await expect(live).toContainText('恢复 V0')
   await fits()
+})
+
+test('按量计费异常可校验结算覆盖，在不改变价目的情况下撤回调价建议',async({page,request})=>{
+  await expect(await request.post('/e2e/staff/lens-cost')).toBeOK()
+  await login(page,'admin','/admin/intelligence')
+  await page.getByLabel('筛选模型 ID').fill('e2e-chat')
+  const item=page.locator('article.advice').filter({hasText:'计量明细'}).filter({hasText:'成本异常'})
+  const [response]=await Promise.all([
+    page.waitForResponse(r=>r.url().endsWith('/intelligence/pricing/preview')),
+    button(item,'测算保本倍率').click()
+  ])
+  const preview=await response.json()
+  await expect(item).toContainText('排除套餐、点数和专属价')
+  if(!preview.suggested){
+    // 同一测试进程可能有先前用例缺报成本或限时发布，须展示原因并禁止送审。
+    await expect(item).toContainText(preview.detail)
+    await expect(button(item,'调价送审')).toHaveCount(0)
+    return
+  }
+  const note='调价核对-'+runId()
+  await submit(await open(item,'调价送审'),note)
+  await page.getByText('调价建议与审批记录',{exact:true}).click()
+  await expect(page.locator('article').filter({hasText:note})).toContainText('待处理')
+  await page.goto('/admin/approvals')
+  await submit(await open(page.getByRole('row').filter({hasText:note}),'撤回'),undefined,'撤回')
+  await page.goto('/admin/intelligence')
+  await page.getByText('调价建议与审批记录',{exact:true}).click()
+  await expect(page.locator('article').filter({hasText:note})).toContainText('已撤回')
 })

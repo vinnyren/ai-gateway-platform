@@ -7,6 +7,9 @@ import { formatMicros, formatTime } from '../../format'
 import ActionDialog from '../../staff/ActionDialog.vue'
 import { staffStatus, statusColor } from '../../staff/labels'
 import { useStaff } from '../../staff/perms'
+import LensEffect from './LensEffect.vue'
+import LensQuality from './LensQuality.vue'
+import LensPricing from './LensPricing.vue'
 import { impact, metricValue, ruleText, signalNames } from './lensGuard'
 
 const { can } = useStaff()
@@ -21,10 +24,16 @@ const query = useQuery({
   retry: false,
   refetchOnWindowFocus: false
 })
+const pricingOpen=ref(false)
+const pricing=useQuery({
+  queryKey:['lens-pricing'],enabled:computed(()=>pricingOpen.value && can('price_book:read')),
+  queryFn:()=>unwrap(api.GET('/api/v1/lens/intelligence/pricing'))
+})
+const prices=computed(()=>pricing.data.value?.filter(r=>r.evidence.preview.model.includes(model.value.trim())))
 const report = computed(() => query.data.value)
 const analysis = computed(() => report.value?.analysis)
 const sourceNames: Record<string, string> = {
-  usage: '计量明细', gateway: '网关入口', otel: 'OTel 模型调用',
+  labels:'人工复核', usage: '计量明细', gateway: '网关入口', otel: 'OTel 模型调用',
   'eval-offline': '离线评测', 'eval-gateway': '在线评测'
 }
 const statusNames: Record<string, string> = {
@@ -106,7 +115,7 @@ async function rollback(item: Schemas['LensHistory'], reason: string) {
         <p>截至 {{ formatTime(analysis.until) }}<span class="comparison"> · 对照前 {{ analysis.hours }} 小时，配对评测使用同批基线</span></p>
         <SButton v-if="kind || model" size="sm" variant="ghost" @click="kind = ''; model = ''">清除筛选</SButton>
       </div>
-      <SCard title="调整建议" description="仅护栏可送审，另一位管理员批准后生效。定价与路由单独核验。">
+      <SCard title="调整建议" description="护栏、成本调价与质量评分各自走审批流程。未经批准维持原策略。">
         <p v-if="report.more" class="alert">只列出前 50 条异常建议，请缩短观测窗口。</p>
         <p v-if="!proposals.length">当前范围无建议。请查看数据覆盖或在 Lens 开发者中接入追踪与评测。</p>
         <article v-for="p in proposals" :key="p.fingerprint" class="line advice">
@@ -129,8 +138,30 @@ async function rollback(item: Schemas['LensHistory'], reason: string) {
             <RouterLink v-if="p.signal.kind === 'cost' && can('price_book:read')" to="/admin/price-books">查看价目表</RouterLink>
             <RouterLink v-if="['failure','latency'].includes(p.signal.kind) && can('integration:read')" to="/admin/routing">查看路由</RouterLink>
           </div>
+          <LensPricing v-if="p.signal.kind==='cost'&&p.signal.source==='usage'&&can('integration:manage')&&can('price_book:read')&&can('price_book:request')"
+            :key="p.until+p.fingerprint" :proposal="p" />
         </article>
       </SCard>
+      <LensQuality :model="model" @updated="refresh" />
+      <details v-if="can('price_book:read')" class="alert-controls rounded-lg border bg-card" @toggle="pricingOpen=($event.target as HTMLDetailsElement).open">
+        <summary>调价建议与审批记录</summary>
+        <div v-if="pricingOpen" class="content">
+          <div class="bar">
+            <p>近 30 条申请，按模型筛选。测算使用出现成本异常的同一时间段。</p>
+            <SButton size="sm" variant="outline" @click="pricing.refetch()">更新记录</SButton>
+          </div>
+          <SAlert v-if="pricing.error.value" color="destructive" :description="errorText(pricing.error.value)" />
+          <SSpinner v-else-if="pricing.isPending.value" />
+          <p v-else-if="!prices?.length">暂无调价申请</p>
+          <article v-for="r in prices" :key="r.approval_id">
+            <div>
+              <strong>{{r.evidence.preview.model}} · 价目 V{{r.evidence.preview.version}} · 倍率 {{(r.evidence.preview.current??0)/1e6}} → {{(r.evidence.preview.suggested??0)/1e6}} · {{state(r.status)}}</strong>
+              <p>{{formatTime(r.created_at)}} · {{r.evidence.preview.samples}} 条 · {{r.evidence.reason}}</p>
+              <small>审批编号 {{r.approval_id}}</small>
+            </div>
+          </article>
+        </div>
+      </details>
       <SCard title="护栏版本与审批" description="展示当前版本、在途变更及最近 100 张审批单。回读状态来自网关使用的 Valkey，回滚会生成新版本。">
         <p v-if="!history.length">没有匹配的审批记录。</p>
         <article v-for="item in history" :key="item.approval_id" class="line history">
@@ -147,6 +178,7 @@ async function rollback(item: Schemas['LensHistory'], reason: string) {
           <ActionDialog v-if="item.latest && item.status === 'applied' && !pending(item.model) && can('integration:manage')"
             label="申请回滚" color="destructive" :description="impact(item.model, item.change.rules, item.before.rules)"
             :action="(t: string) => rollback(item, t)" />
+          <LensEffect v-if="item.status==='applied'" :id="item.approval_id" :manage="can('integration:manage')" />
         </article>
       </SCard>
       <SCard title="数据覆盖">

@@ -1,11 +1,11 @@
 import { expect, type Page } from '@playwright/test'
-import { button, cancel, login, open, row, runId, submit, test } from './staff-helpers'
+import { button, cancel, decide, download, login, open, row, runId, submit, test } from './staff-helpers'
 
 async function fits(page: Page) {
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
 }
 
-test('Lens 追踪导入、时间线、调查证据、发布回滚与评测门禁',async ({page})=>{
+test('Lens 追踪导入、时间线、调查证据、发布回滚与评测门禁',async ({page,colleague})=>{
   page.setDefaultTimeout(8000)
   const tag=runId()
   const model='lens-'+tag
@@ -45,6 +45,33 @@ test('Lens 追踪导入、时间线、调查证据、发布回滚与评测门禁
   await click('查看步骤')
   await expect(page.getByText('用户 → 助手',{exact:false})).toBeVisible()
   await expect(page.locator('body')).not.toContainText('sensitive-')
+  const expand=page.getByText('脱敏回放与加密证据',{exact:true})
+  await expand.click()
+  await click('下一步')
+  await expect(page.getByText(/第 2 \/ 2 步/)).toBeVisible()
+  const purpose='取证-'+tag
+  await submit(await open(page,'申请导出证据'),purpose)
+  await expect(button(page,'加密导出')).toHaveCount(0)
+  const checker=await colleague('admin2','/admin/approvals')
+  await decide(checker,purpose)
+  await click('核对导出审批')
+  const dlg=await open(page,'加密导出')
+  const encrypted=await download(page,async()=>{await submit(dlg)},/lens-.*\.lens/)
+  expect(encrypted.includes(id)).toBeFalsy()
+  const secret=await field('解密密钥').inputValue()
+  await click('隐去密钥')
+  await field('本地证据包').setInputFiles({name:'test.lens',mimeType:'application/octet-stream',buffer:encrypted})
+  await field('输入解密密钥').fill('0'.repeat(64))
+  await click('本地解密')
+  await expect(page.getByText(/未能打开证据/)).toBeVisible()
+  await field('输入解密密钥').fill(secret)
+  await click('本地解密')
+  await expect(page.getByText(/清单校验通过/)).toBeVisible()
+  await expect(page.locator('body')).not.toContainText('sensitive-')
+  await fits(page)
+  await click('清除本地回放')
+  await expect(page.getByText(/已下载.*取证/)).toBeVisible()
+  await expand.click()
   await fits(page)
   await page.getByRole('button',{name:/工具调用 · search/}).click()
   await page.getByRole('button',{name:/模型调用 · lens-/}).click()
@@ -132,4 +159,28 @@ test('Lens 追踪导入、时间线、调查证据、发布回滚与评测门禁
   expect(actions).toHaveLength(0)
   await page.setViewportSize({width:1440,height:900})
   await fits(page)
+  await page.goto('/admin/channels')
+  const channel='lens-'+tag
+  const create=await open(page,'新建渠道')
+  await create.getByLabel('名称',{exact:true}).fill(channel)
+  await create.getByLabel('对外模型名').fill('beta')
+  await create.getByLabel('上游模型名').fill('beta')
+  await submit(create,undefined,'创建')
+  await page.goto('/admin/intelligence')
+  await page.getByLabel('筛选模型 ID').fill('beta')
+  await page.getByText('质量抽检与渠道评分',{exact:true}).click()
+  const sample=page.locator('article').filter({hasText:tag+' / 样例'})
+  const label=await open(sample,'标注质量')
+  await label.getByLabel('实际渠道').selectOption({label:channel})
+  await label.getByLabel('人工评分（0 至 100）').fill('60')
+  await submit(label,'核对样例')
+  await expect(page.getByText(/综合 80 分/)).toBeVisible()
+  await submit(await open(page,'仿真质量分'),'评估评分影响')
+  await expect(page.getByText(/已生成路由仿真/)).toBeVisible()
+  await submit(await open(page,'评分送审'))
+  await expect(page.getByText(/等待独立复核/)).toBeVisible()
+  await page.setViewportSize({width:390,height:844})
+  await fits(page)
+  await page.goto('/admin/routing')
+  await submit(await open(page,'撤回变更'),'清理仿真申请')
 })
