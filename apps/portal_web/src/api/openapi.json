@@ -11666,6 +11666,10 @@
             ],
             "title": "Attribution Alias"
           },
+          "content_sample_percent": {
+            "title": "Content Sample Percent",
+            "type": "integer"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -11698,12 +11702,26 @@
             "title": "Require Attribution",
             "type": "boolean"
           },
+          "sample_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sample Until"
+          },
           "status": {
             "title": "Status",
             "type": "string"
           }
         },
         "required": [
+          "content_sample_percent",
+          "sample_until",
           "local_traces_only",
           "id",
           "name",
@@ -20010,6 +20028,45 @@
         "title": "Sample",
         "type": "object"
       },
+      "SampleRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "authorization": {
+            "maxLength": 120,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Authorization",
+            "type": "string"
+          },
+          "days": {
+            "maximum": 90.0,
+            "minimum": 1.0,
+            "title": "Days",
+            "type": "integer"
+          },
+          "percent": {
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Percent",
+            "type": "integer"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "percent",
+          "days",
+          "authorization",
+          "reason"
+        ],
+        "title": "SampleRequest",
+        "type": "object"
+      },
       "SandboxPayIn": {
         "properties": {
           "amount_micros": {
@@ -26879,6 +26936,56 @@
           }
         },
         "summary": "Request Refund"
+      }
+    },
+    "/api/v1/customer-orgs/{org_id}/sampling": {
+      "post": {
+        "operationId": "sample_request_api_v1_customer_orgs__org_id__sampling_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SampleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApprovalOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sample Request"
       }
     },
     "/api/v1/customer-orgs/{org_id}/sms-messages": {

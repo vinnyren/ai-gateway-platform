@@ -16,6 +16,21 @@ const manage = computed(() => can('customer_org:open'))
 const admin = computed(() => manage.value && can('member:manage'))
 const finance = computed(() => can('credit:approve'))
 const selected = ref('')
+const sample = ref(100)
+const days = ref(7)
+const evidence = ref('')
+function prepareSample(){
+  sample.value=org.value?.content_sample_percent??100
+  days.value=7
+  evidence.value=''
+}
+async function requestSample(reason:string){
+  await unwrap(api.POST('/api/v1/customer-orgs/{org_id}/sampling',{
+    params:{path:path.value},
+    body:{percent:sample.value,days:days.value,authorization:evidence.value.trim(),reason}
+  }))
+  message.value='采样申请已提交，请另一位合规人员到审批中心核对授权。'
+}
 const search = ref('')
 const page = ref(1)
 const events = ref(false)
@@ -129,6 +144,8 @@ async function disable(member_id: string, note: string) {
       <div class="ds-panel">
         <div class="ds-toolbar">
           <div><h2>{{ org.name }} <span class="ds-tag">{{ statusLabel(org.status) }}</span></h2>
+            <p v-if="org.sample_until && Date.parse(org.sample_until)>Date.now()">正文采样 {{ org.content_sample_percent }}% · 截至 {{ formatTime(org.sample_until) }}</p>
+            <p v-else>正文全量留存</p>
             <small>{{ org.attribution_alias || '未配置别名' }} · {{ org.require_attribution ? '强制归因' : '按令牌归因' }} · {{ org.local_traces_only ? '仅站内观测' : '允许脱敏追踪' }}</small>
           </div>
           <div class="ds-filters">
@@ -136,6 +153,16 @@ async function disable(member_id: string, note: string) {
             <ActionDialog v-if="manage && org.status === 'pending' && org.kyc_status === 'verified'" label="开户"
               :description="org.name + ' 开户后，成员即可签发令牌。请确认合规开关已打开。'"
               :field="null" confirm-text="开户" :action="openOrg" @done="changed()"/>
+            <ActionDialog v-if="active && can('content_retention:request')" label="申请正文采样" @open="prepareSample" :action="requestSample"
+              :ready="!!evidence.trim() && Number.isInteger(sample) && sample>=1 && sample<=100 && Number.isInteger(days) && days>=1 && days<=90"
+              description="仅影响批准后新调用的请求与响应正文。审计和计量始终全量。合规人员批准并同步后启用，到期自动恢复全量。">
+              <div class="ds-fields">
+                <label>正文留存比例（%）<input type="number" min="1" max="100" required v-model.number="sample"></label>
+                <label v-if="sample<100">授权天数<input type="number" min="1" max="90" required v-model.number="days"></label>
+                <label class="ds-span">授权依据编号<input maxlength="120" placeholder="合同或留存审批编号" required v-model="evidence"></label>
+              </div>
+              <p>当前组织 {{org.name}}。如需提前恢复全量，请提交 100% 并完成复核。正文减采不能补回，须核对合同和留存要求。</p>
+            </ActionDialog>
             <CustomerEditor v-if="active && manage" kind="组织" :detail="data" @saved="changed"/>
             <ActionDialog v-if="active && admin" label="关闭组织" variant="ghost" color="destructive"
               :description="org.name + ' 将永久关闭，全部令牌会被吊销，历史账单和审计记录保留。'"

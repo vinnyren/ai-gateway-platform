@@ -133,3 +133,34 @@ async def read_content(
     ) as exc:
         raise HTTPException(503, "内容对象读取或完整性核验失败") from exc
     return record.model_dump(mode="json")
+
+
+class SampleRequest(content.OrgSample):
+    reason: str = Field(min_length=1, max_length=500, pattern=r"\S")
+
+
+@router.post("/customer-orgs/{org_id}/sampling", response_model=ApprovalOut, status_code=201)
+async def sample_request(
+    org_id: uuid.UUID,
+    body: SampleRequest,
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    actor: ActorDep,
+) -> Approval:
+    kind = content.ORG_SAMPLE
+    await require(request, session, principal, None, *kind.submit_permission)
+    await require(request, session, principal, None, "customer_org", "read")
+    try:
+        decision = await approvals.submit(
+            session,
+            actor,
+            kind,
+            str(org_id),
+            content.OrgSample.model_validate(body.model_dump(exclude={"reason"})),
+            body.reason,
+        )
+    except approvals.ApprovalError as exc:
+        raise _http(exc) from exc
+    await session.commit()
+    return decision

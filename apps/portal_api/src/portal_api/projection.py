@@ -84,6 +84,14 @@ async def project_customer_org(admin: LiteLLMAdmin, org: CustomerOrg) -> None:
             "kind": "customer",
             "price_tier": org.price_tier,
             "gw_local_traces_only": org.local_traces_only,
+            **(
+                {
+                    "gw_sample_percent": org.content_sample_percent,
+                    "gw_sample_until": org.sample_until.isoformat(),
+                }
+                if org.sample_until and org.content_sample_percent < 100
+                else {}
+            ),
         },
     )
 

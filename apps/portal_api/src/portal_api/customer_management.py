@@ -68,6 +68,8 @@ class BudgetEdit(ManagementNote):
 
 
 class ManagedOrganization(BaseModel):
+    content_sample_percent: int
+    sample_until: datetime | None
     local_traces_only: bool
     id: UUID
     name: str

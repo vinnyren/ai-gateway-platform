@@ -1,4 +1,5 @@
 const labels = new Map(Object.entries({
+  authorization:'授权依据编号', percent:'正文比例（%）', days:'授权天数', sample_until:'到期恢复全量',
   org_id:'组织', organization:'组织', team_id:'团队', project_id:'项目', customer_id:'客户', username:'用户名', subject:'用户标识',
   department_id:'部门', account_id:'账户', user_id:'用户', group:'分组', role:'角色', roles:'角色', permissions:'权限',
   amount_micros:'金额（微元）', delta_micros:'变动（微元）', budget_micros:'预算（微元）', limit_micros:'额度（微元）',

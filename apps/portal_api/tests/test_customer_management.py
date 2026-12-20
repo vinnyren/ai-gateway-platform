@@ -59,6 +59,19 @@ async def test_hierarchy_has_no_five_entity_limit(
             )
         assert (await client.post(url, headers=ops)).is_success
         assert litellm.teams[f"org-{org_id}"]["metadata"]["gw_customer_org_id"] == org_id
+    sampling = f"/api/v1/customer-orgs/{ids[0]}/sampling"
+    policy = {"percent": 25, "days": 7, "authorization": "TEST-1", "reason": "隔离验证"}
+    assert (await client.post(sampling, headers=ops, json=policy)).status_code == 403
+    assert (
+        await client.post(sampling, headers=admin, json=policy | {"percent": 0})
+    ).status_code == 422
+    proposal = await client.post(sampling, headers=admin, json=policy)
+    assert proposal.status_code == 201, proposal.text
+    approve = "/api/v1/approvals/" + proposal.json()["id"] + "/approve"
+    assert (await client.post(approve, headers=admin, json=NOTE)).status_code == 403
+    decision = await client.post(approve, headers=compliance, json=NOTE)
+    assert decision.is_success, decision.text
+    assert litellm.teams[f"org-{ids[0]}"]["metadata"]["gw_sample_percent"] == 25
     assert len((await client.get(ROOT, headers=finance)).json()) == 6
     url = f"{ROOT}/{ids[-1]}"
     for i in range(6):

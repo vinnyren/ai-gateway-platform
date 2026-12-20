@@ -1,6 +1,7 @@
 /** 后台用到的枚举中文名。没有对应名称的原样显示。 */
 const APPROVAL_TYPES: Record<string, string> = {
   department_budget: '部门预算调整',
+  org_content_sample: '客户正文限期采样',
   department_content_retention: '内容留存开关',
   content_access: '内容调阅',
   price_book_publish: '价目表发布',

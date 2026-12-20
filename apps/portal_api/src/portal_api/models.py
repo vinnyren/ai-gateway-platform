@@ -179,6 +179,8 @@ class CustomerOrg(Timestamped, Base):
         default=BillingMode.PREPAID,
     )
     attribution_alias: Mapped[str | None] = mapped_column(String(100), unique=True)
+    content_sample_percent: Mapped[int] = mapped_column(Integer, server_default="100", default=100)
+    sample_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     local_traces_only: Mapped[bool] = mapped_column(Boolean, server_default=false(), default=False)
     require_attribution: Mapped[bool] = mapped_column(Boolean, server_default=false())
     # 价格等级名，须存在于当前价目表的 tiers 中；投影为 team metadata.price_tier

@@ -86,3 +86,29 @@ def test_authenticated_sampling_ignores_client_override(monkeypatch: Any) -> Non
             assert opted_out({"litellm_params": data}) is (
                 not (percent in [25, 100] and index < percent)
             )
+
+
+def test_org_sampling_is_bound_and_expires(monkeypatch: Any) -> None:
+    from types import SimpleNamespace
+
+    from gateway_ext.content import OPT_OUT_FIELD, mark_retention
+
+    monkeypatch.setattr("gateway_ext.content.secrets.randbelow", lambda _: 85)
+    key = {"kind": "customer", "token_id": "t", "gw_customer_org_id": "org-A"}
+    team = key | {"gw_sample_percent": 20, "gw_sample_until": "2090-01-01T00:00:00+00:00"}
+    data: dict[str, Any] = {"metadata": {OPT_OUT_FIELD: "forged"}}
+    auth = SimpleNamespace(metadata=key, team_metadata=team)
+    mark_retention(auth, data)
+    payload = _kwargs(key) | {"litellm_params": data}
+    assert build_content_record(payload) is None
+    assert build_content_record(
+        _kwargs(key | {"gw_customer_org_id": "org-B"}) | {"litellm_params": data}
+    )
+    for patch in (
+        {"gw_sample_until": "2020-01-01T00:00:00+00:00"},
+        {"gw_sample_percent": 0},
+        {"gw_customer_org_id": "org-B"},
+    ):
+        auth.team_metadata = team | patch
+        mark_retention(auth, data)
+        assert build_content_record(payload)

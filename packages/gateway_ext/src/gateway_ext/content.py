@@ -1,7 +1,7 @@
 """调用内容留存（方案 5.13、ADR-0004、ADR-0016）：回调把正文入队，worker 加密写入对象存储。
 
 留存范围：
-- 客户组织令牌：一律留存，不接受豁免
+- 客户组织令牌：默认全量，双人批准后按组织限期采样
 - 部门令牌：默认留存；部门经审批关闭后，其 LiteLLM team metadata 带 ``retain_content: false``
 
 日志回调拿不到 team metadata，所以由 pre-call 钩子读取并把「不留存」标记写进请求 metadata，
@@ -16,7 +16,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from gateway_ext.usage import token_principal
-from gw_contracts.events import ContentRecord, PrincipalKind
+from gw_contracts.events import CUSTOMER_ORG_FIELD, ContentRecord, PrincipalKind
 
 OPT_OUT_FIELD = "gw_content_opt_out"
 _OPT_OUT_TOKEN = secrets.token_hex(16)
@@ -34,6 +34,27 @@ def mark_retention(user_api_key_dict: Any, data: dict[str, Any]) -> None:
             metadata.pop(OPT_OUT_FIELD, None)
     key_meta = getattr(user_api_key_dict, "metadata", None) or {}
     team_meta = getattr(user_api_key_dict, "team_metadata", None) or {}
+    if key_meta.get("kind") == "customer":
+        org = key_meta.get(CUSTOMER_ORG_FIELD)
+        if (
+            not org
+            or org != team_meta.get(CUSTOMER_ORG_FIELD)
+            or team_meta.get("kind") != "customer"
+        ):
+            return
+        try:
+            until = datetime.fromisoformat(team_meta["gw_sample_until"])
+            if until <= datetime.now(UTC):
+                return
+        except (KeyError, TypeError, ValueError, OverflowError):
+            return
+        value = team_meta.get("gw_sample_percent")
+        if type(value) is not int or not 1 <= value < 100 or secrets.randbelow(100) < value:
+            return
+        for name in _METADATA_FIELDS:
+            if name == "metadata" or isinstance(data.get(name), dict):
+                data.setdefault(name, {})[OPT_OUT_FIELD] = _customer_marker(str(org))
+        return
     if key_meta.get("kind") != "internal":
         return
     # 仅信任鉴权得到的 Team 配置。一次调用只在进入时抽样，客户端元数据不可覆盖。
@@ -48,6 +69,10 @@ def mark_retention(user_api_key_dict: Any, data: dict[str, Any]) -> None:
     data.setdefault("metadata", {})[OPT_OUT_FIELD] = _OPT_OUT_TOKEN
     if isinstance(data.get("litellm_metadata"), dict):
         data["litellm_metadata"][OPT_OUT_FIELD] = _OPT_OUT_TOKEN
+
+
+def _customer_marker(org: str) -> str:
+    return hmac.digest(_OPT_OUT_TOKEN.encode(), org.encode(), "sha256").hex()
 
 
 def opted_out(kwargs: dict[str, Any]) -> bool:
@@ -71,6 +96,12 @@ def build_content_record(
     if kind == PrincipalKind.DEPARTMENT and opted_out(kwargs):
         return None
 
+    if kind == PrincipalKind.CUSTOMER_ORG:
+        marker = ((kwargs.get("litellm_params") or {}).get("metadata") or {}).get(OPT_OUT_FIELD)
+        if isinstance(marker, str) and hmac.compare_digest(
+            marker.encode(), _customer_marker(principal_id).encode()
+        ):
+            return None
     end_time = payload.get("endTime")
     request = payload.get("messages")
     if payload.get("call_type") in ("rerank", "arerank") and "documents" in kwargs:

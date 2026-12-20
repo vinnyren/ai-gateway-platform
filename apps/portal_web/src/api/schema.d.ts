@@ -1313,6 +1313,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/customer-orgs/{org_id}/sampling": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sample Request */
+        post: operations["sample_request_api_v1_customer_orgs__org_id__sampling_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/customer-orgs/{org_id}/sms-messages": {
         parameters: {
             query?: never;
@@ -8671,6 +8688,8 @@ export interface components {
         ManagedOrganization: {
             /** Attribution Alias */
             attribution_alias: string | null;
+            /** Content Sample Percent */
+            content_sample_percent: number;
             /**
              * Id
              * Format: uuid
@@ -8686,6 +8705,8 @@ export interface components {
             name: string;
             /** Require Attribution */
             require_attribution: boolean;
+            /** Sample Until */
+            sample_until: string | null;
             /** Status */
             status: string;
         };
@@ -11664,6 +11685,17 @@ export interface components {
             tokens: number;
             /** Upstream */
             upstream: string | null;
+        };
+        /** SampleRequest */
+        SampleRequest: {
+            /** Authorization */
+            authorization: string;
+            /** Days */
+            days: number;
+            /** Percent */
+            percent: number;
+            /** Reason */
+            reason: string;
         };
         /** SandboxPayIn */
         SandboxPayIn: {
@@ -15427,6 +15459,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RefundOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sample_request_api_v1_customer_orgs__org_id__sampling_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SampleRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApprovalOut"];
                 };
             };
             /** @description Validation Error */

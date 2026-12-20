@@ -32,8 +32,8 @@ from gw_contracts.litellm_admin import LiteLLMAdmin
 from gw_contracts.retention_hold import protected
 from portal_api import audit
 from portal_api.approvals import ApprovalError, ApprovalKind, register
-from portal_api.models import Approval, ApprovalStatus, Department
-from portal_api.projection import project_department
+from portal_api.models import Approval, ApprovalStatus, CustomerOrg, CustomerOrgStatus, Department
+from portal_api.projection import project_customer_org, project_department
 
 logger = logging.getLogger("portal_api.content")
 
@@ -422,3 +422,69 @@ async def shred_expired(
         purged_objects += count
         purged_days += 1
     return ShredReport(destroyed, purged_objects, purged_days, failures, held)
+
+
+class OrgSample(BaseModel, extra="forbid"):
+    percent: int = Field(ge=1, le=100, strict=True)
+    days: int = Field(ge=1, le=90, strict=True)
+    authorization: str = Field(min_length=1, max_length=120, pattern=r"\S")
+
+
+async def _customer(session: AsyncSession, target: str, lock: bool = False) -> CustomerOrg:
+    org = await session.get(
+        CustomerOrg, uuid.UUID(target), with_for_update=lock, populate_existing=lock
+    )
+    if org is None:
+        raise ApprovalError(404, "客户组织不存在")
+    return org
+
+
+def _sampling_state(org: CustomerOrg) -> dict[str, Any]:
+    return {
+        "name": org.name,
+        "percent": org.content_sample_percent,
+        "sample_until": org.sample_until.isoformat() if org.sample_until else None,
+    }
+
+
+async def _org_snapshot(session: AsyncSession, target: str) -> dict[str, Any]:
+    org = await _customer(session, target)
+    if org.status != CustomerOrgStatus.ACTIVE:
+        raise ApprovalError(409, "组织尚未开户或已经停用")
+    return _sampling_state(org)
+
+
+async def _sample_apply(
+    session: AsyncSession, approval: Approval, payload: BaseModel
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    assert isinstance(payload, OrgSample)
+    org = await _customer(session, approval.target_id, True)
+    before = _sampling_state(org)
+    if org.status != CustomerOrgStatus.ACTIVE or before != approval.current:
+        raise ApprovalError(409, "组织状态或策略已变化，请重新申请")
+    org.content_sample_percent = payload.percent
+    org.sample_until = (
+        datetime.now(UTC) + timedelta(days=payload.days) if payload.percent < 100 else None
+    )
+    return before, _sampling_state(org)
+
+
+async def _sample_project(session: AsyncSession, litellm: LiteLLMAdmin, target: str) -> None:
+    org = await _customer(session, target, True)
+    if org.status != CustomerOrgStatus.CLOSED:
+        await project_customer_org(litellm, org)
+
+
+ORG_SAMPLE = register(
+    ApprovalKind(
+        type="org_content_sample",
+        target_type="customer_org",
+        payload_model=OrgSample,
+        submit_permission=("content_retention", "request"),
+        decide_permission=("content", "approve_access"),
+        snapshot=_org_snapshot,
+        apply=_sample_apply,
+        project=_sample_project,
+        department_of=lambda _: None,
+    )
+)
