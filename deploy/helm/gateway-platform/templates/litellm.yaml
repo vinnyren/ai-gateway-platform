@@ -21,6 +21,8 @@ data:
     router_settings:
       enable_pre_call_checks: true
     litellm_settings:
+      # OpenAI 兼容渠道仅保证 Chat Completions，Messages 转换不能假定支持 Responses。
+      use_chat_completions_url_for_anthropic_messages: true
       # 部门硬预算超限返回 429（LiteLLM 新版默认 422；方案 5.4「超限 429」）
       budget_exceeded_status_code: 429
       callbacks:

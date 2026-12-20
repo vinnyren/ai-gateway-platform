@@ -3,6 +3,7 @@
 import json
 import secrets
 import threading
+import time
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -71,6 +72,8 @@ class Relay:
                     data = line.removeprefix("data:").strip()
                     if data == "[DONE]":
                         obs.done = True
+                        # 客户端一读到结束帧便可关闭连接，不能等到 socket 释放才记录上游终态。
+                        obs.ended_ns = time.time_ns()
                     elif data:
                         obs.observe(json.loads(data), private)
                 handler.wfile.write((line + "\n").encode())
@@ -99,7 +102,11 @@ def serve(relay: Relay) -> Iterator[int]:
                 if obs is None:
                     self.send_error(403)
                     return
-                relay.forward(obs, self)
+                obs.started_ns = time.time_ns()
+                try:
+                    relay.forward(obs, self)
+                finally:
+                    obs.ended_ns = obs.ended_ns or time.time_ns()
             except (httpx.HTTPError, OSError, ValueError, AttributeError, TypeError):
                 self.close_connection = True
 

@@ -69,6 +69,9 @@ secrets:
   channelKek:
     name: gateway-channel-kek
     key: kek
+    # 启用后 kek 保存 Transit 密文，tokenKey 指向同一 Secret 的解封令牌。
+    transitDecryptUrl: ""
+    tokenKey: transit-token
   # 离职断权同步用的 Keycloak 服务账号客户端口令（staff realm 的 portal-sync 客户端）。
   # 内置 Keycloak 导入 realm 时以此作为客户端口令；外部 IdP 时填该 IdP 上同名客户端的口令
   idpSync:

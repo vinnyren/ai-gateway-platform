@@ -5,10 +5,12 @@ import json
 import os
 import sys
 from collections.abc import Iterator, Sequence
+from pathlib import Path
 from typing import Any, Never
 
 import httpx
 
+from . import opencode
 from .bridge import ENDPOINTS, Relay, serve
 from .cases import CASES, DEFAULT_MODELS, MODELS, Case, Model, Observation, measure, result
 from .gateway import ROOT, gateway
@@ -43,7 +45,12 @@ def _live(models: Sequence[Model], cases: Sequence[Case]) -> Iterator[dict[str, 
                         continue
                     relay.current = obs
                     try:
-                        row = measure(client, obs)
+                        binary = os.environ.get("PROBE_OPENCODE")
+                        row = (
+                            opencode.run(Path(binary), client, obs)
+                            if binary
+                            else measure(client, obs)
+                        )
                     finally:
                         relay.current = None
                     if row["reason"] == "rate_limited":

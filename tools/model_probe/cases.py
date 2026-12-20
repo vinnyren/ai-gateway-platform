@@ -17,6 +17,7 @@ class Model:
     alias: str
     requested: str
     provider: Literal["ARK", "QF"]
+    embedding: bool = False
 
     @property
     def route(self) -> str:
@@ -83,9 +84,18 @@ class Observation:
     inconsistent: bool = False
     claimed: bool = False
     done: bool = False
+    upstream_usage: dict[str, int] | None = None
+    started_ns: int | None = None
+    ended_ns: int | None = None
+    reply: str = ""
 
     def observe(self, item: dict[str, Any], private: tuple[str, ...]) -> None:
         # 网关会重写 model。版本只能来自直接上游，同一请求多个不同版本也不能通过。
+        usage = item.get("usage")
+        if isinstance(usage, dict):
+            keys = ("prompt_tokens", "completion_tokens", "total_tokens")
+            if all(type(usage.get(k)) is int and 0 <= usage[k] <= 10**9 for k in keys):
+                self.upstream_usage = {k: usage[k] for k in keys}
         name = item.get("model")
         if name is None:
             return
@@ -145,7 +155,9 @@ def _unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return values
 
 
-def _read(response: httpx.Response, row: dict[str, Any], case: Case, start: float) -> str:
+def _read(
+    response: httpx.Response, row: dict[str, Any], case: Case, start: float, obs: Observation
+) -> str:
     chunks = []
     for frame in _frames(response, row):
         if not isinstance(frame, dict) or "error" in frame:
@@ -182,18 +194,20 @@ def _read(response: httpx.Response, row: dict[str, Any], case: Case, start: floa
     # 序列化再比较，避免 Python 把布尔值、浮点数误判为整数。
     if json.dumps(parsed, sort_keys=True) != json.dumps(case.expected, sort_keys=True):
         return "answer_mismatch"
+    obs.reply = json.dumps(parsed, ensure_ascii=False)
     return "ok"
 
 
 def measure(client: httpx.Client, obs: Observation) -> dict[str, Any]:
     row = result(obs, live=True)
+    before = time.time_ns()
     start = time.perf_counter()
     try:
         body = obs.case.request(obs.model.route)
         with client.stream("POST", "/v1/chat/completions", json=body) as response:
             row["http"] = response.status_code
             reason = (
-                _read(response, row, obs.case, start)
+                _read(response, row, obs.case, start, obs)
                 if response.status_code == 200
                 else "gateway_http_error"
             )
@@ -217,6 +231,14 @@ def measure(client: httpx.Client, obs: Observation) -> dict[str, Any]:
         reason = "version_mismatch"
     elif reason == "ok" and (not row["upstream"] or obs.status is None):
         reason = "upstream_unknown"
+    if obs.started_ns and not obs.ended_ns and reason == "ok":
+        reason = "incomplete_stream"
+    if obs.started_ns and obs.ended_ns:
+        row["gateway_ns"] = [before, time.time_ns()]
+        row["upstream_ns"] = [obs.started_ns, obs.ended_ns]
+        row["upstream_usage"] = obs.upstream_usage
+        if reason == "ok" and (not obs.upstream_usage or obs.upstream_usage != row["usage"]):
+            reason = "invalid_usage"
     row["reason"] = reason
     row["pass"] = reason == "ok"
     return row

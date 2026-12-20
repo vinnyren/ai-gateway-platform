@@ -392,6 +392,13 @@ app.kubernetes.io/component: {{ index . 1 }}
 - name: PORTAL_CHANNEL_KEK
   valueFrom:
     secretKeyRef: { name: {{ .Values.secrets.channelKek.name }}, key: {{ .Values.secrets.channelKek.key }} }
+{{- with .Values.secrets.channelKek.transitDecryptUrl }}
+- name: PORTAL_CHANNEL_TRANSIT_DECRYPT_URL
+  value: {{ . | quote }}
+- name: PORTAL_CHANNEL_TRANSIT_TOKEN
+  valueFrom:
+    secretKeyRef: { name: {{ $.Values.secrets.channelKek.name }}, key: {{ $.Values.secrets.channelKek.tokenKey }} }
+{{- end }}
 - name: PORTAL_CONTENT_RETENTION_MONTHS
   value: {{ .Values.portal.contentRetentionMonths | quote }}
 - name: PORTAL_USAGE_ARCHIVE_BUCKET

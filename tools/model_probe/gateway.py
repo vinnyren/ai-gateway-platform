@@ -37,7 +37,11 @@ def configuration(models: Sequence[Model], port: int) -> dict[str, Any]:
         channel = Channel(
             name=spec.alias,
             model=spec.route,
-            model_kind=ModelKind.LARGE_CHAT,
+            model_kind=ModelKind.EMBEDDING
+            if spec.embedding
+            else ModelKind.SMALL_CHAT
+            if spec.alias == "ernie-light"
+            else ModelKind.LARGE_CHAT,
             upstream_model=spec.requested,
             provider=Provider.OPENAI_COMPATIBLE,
             compliance_level=ComplianceLevel.INTERNAL_EXPERIMENT,
@@ -51,6 +55,7 @@ def configuration(models: Sequence[Model], port: int) -> dict[str, Any]:
     return {
         "model_list": routes,
         "litellm_settings": {
+            "use_chat_completions_url_for_anthropic_messages": True,
             "callbacks": ["gateway_ext.hooks.proxy_handler_instance"],
             "num_retries": 0,
             "turn_off_message_logging": True,
@@ -136,7 +141,7 @@ def gateway(
             trust_env=False,
             headers={"Authorization": "Bearer " + master},
         ) as client:
-            for _ in range(55):
+            for _ in range(120):
                 if process.poll() is not None:
                     raise RuntimeError("container stopped")
                 try:
@@ -151,11 +156,11 @@ def gateway(
     finally:
         if process.poll() is None:
             subprocess.run(
-                [*cli, "stop", "--time", "3", name],
+                [*cli, "stop", "--timeout", "3", name],
                 env=env,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
-                timeout=12,
+                timeout=55,
                 check=True,
             )
         process.wait(timeout=10)
