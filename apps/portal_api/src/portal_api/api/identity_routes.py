@@ -25,7 +25,7 @@ from portal_api.api.deps import (
 from portal_api.api.schemas import AllowedCidrs, IssuedTokenOut, TokenOut
 from portal_api.authz import allowed, employee_of, member_of, roles_in, roles_in_org
 from portal_api.identity import GrantReview, grants
-from portal_api.issue_policy import IssuePolicy
+from portal_api.issue_policy import IssuePolicy, evaluate_chain
 from portal_api.models import (
     AccessReview,
     ApiToken,
@@ -311,9 +311,7 @@ async def simulate_policy(
     actor: ActorDep,
 ) -> list[str]:
     await policy_department(uid, session, request, principal)
-    return body.policy.denied(
-        actor, body.models, body.sources, datetime.now(ZoneInfo("Asia/Shanghai")).hour
-    )
+    return await evaluate_chain(session, uid, actor, body.models, body.sources, body.policy)
 
 
 @router.put("/departments/{uid}/issue-policy", dependencies=INTERNAL_CONTROL)

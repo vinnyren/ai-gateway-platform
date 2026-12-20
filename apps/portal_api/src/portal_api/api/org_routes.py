@@ -5,12 +5,12 @@
 """
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Literal
 
 import casbin
 from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, Field
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -48,7 +48,7 @@ from portal_api.models import (
     RoleBinding,
     TokenStatus,
 )
-from portal_api.offboarding import revoke_all_tokens
+from portal_api.offboarding import offboard_employee, revoke_all_tokens
 from portal_api.projection import project_department
 
 router = APIRouter(prefix="/api/v1", tags=["organization"], dependencies=INTERNAL_CONTROL)
@@ -66,6 +66,8 @@ class EmployeePatch(BaseModel):
 
 
 class EmployeeRowOut(EmployeeOut):
+    directory_source: str | None
+    directory_version: int
     department_name: str
     active_tokens: int
 
@@ -268,6 +270,8 @@ async def search_employees(
             EmployeeRowOut(
                 **EmployeeOut.model_validate(e).model_dump(),
                 department_name=name,
+                directory_version=e.directory_version,
+                directory_source=e.directory_source,
                 active_tokens=tokens.get(e.id, 0),
             )
             for e, name in rows
@@ -408,3 +412,144 @@ async def enable_employee(
     )
     await session.commit()
     return employee
+
+
+class DirectoryChange(BaseModel):
+    source: Literal["SCIM", "LDAP"]
+    externalId: str = Field(min_length=1, max_length=255, pattern=r"^\S+$")
+    displayName: str = Field(min_length=1, max_length=100, pattern=r"\S")
+    active: bool
+    department_id: uuid.UUID
+    version: int = Field(gt=0, le=9007199254740991)
+    expected: str | None = None
+
+
+class DirectoryImpact(BaseModel):
+    action: str
+    revoked: int
+    removed_roles: int
+    stamp: str
+
+
+@router.post("/employees/directory/sync")
+async def apply_directory_change(
+    body: DirectoryChange,
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    actor: ActorDep,
+    litellm: LiteLLMDep,
+) -> DirectoryImpact:
+    """按目录变更序号逐人同步。调动与离职断开原部门授权。预览过期时须重新核对。"""
+    import hashlib
+
+    await require(request, session, principal, None, "staff_account", "manage")
+    if body.externalId == principal.subject:
+        raise HTTPException(409, "无法变更本人账号")
+    await _department(session, body.department_id)
+    await require(request, session, principal, body.department_id, "employee", "manage")
+    e = await session.scalar(
+        select(Employee)
+        .where(Employee.idp_subject == body.externalId)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    before = _state(e) if e else None
+    if e:
+        await require(request, session, principal, e.department_id, "employee", "manage")
+        if e.directory_source and e.directory_source != body.source:
+            raise HTTPException(409, "目录来源与首次登记不符")
+        if body.version <= e.directory_version:
+            raise HTTPException(409, "目录序号已处理或已过期")
+        if body.active and e.status != EmployeeStatus.ACTIVE:
+            raise HTTPException(409, "请先单独复核员工和账号启用申请")
+        if not body.active and e.department_id != body.department_id:
+            raise HTTPException(409, "离职记录必须匹配原部门")
+    elif not body.active:
+        raise HTTPException(409, "未找到离职员工")
+    moved = bool(e and e.department_id != body.department_id)
+    action = "离职停用" if not body.active else "新建" if not e else "调岗" if moved else "更新"
+    ids: list[uuid.UUID] = []
+    roles: list[uuid.UUID] = []
+    if e and (moved or not body.active):
+        ids = list(
+            await session.scalars(
+                select(ApiToken.id)
+                .where(
+                    ApiToken.employee_id == e.id,
+                    ApiToken.status.in_([TokenStatus.ACTIVE, TokenStatus.PENDING]),
+                )
+                .order_by(ApiToken.id)
+                .with_for_update()
+            )
+        )
+        bindings = (
+            await session.scalars(
+                select(RoleBinding)
+                .where(RoleBinding.employee_id == e.id)
+                .order_by(RoleBinding.id)
+                .with_for_update()
+            )
+        ).all()
+        for binding in bindings:
+            await require(request, session, principal, binding.department_id, "employee", "manage")
+            roles.append(binding.id)
+    stamp = hashlib.sha256(
+        str(
+            (
+                body.model_dump(exclude={"expected"}),
+                before,
+                (e.id, e.directory_version) if e else None,
+                ids,
+                roles,
+            )
+        ).encode()
+    ).hexdigest()
+    impact = DirectoryImpact(action=action, revoked=len(ids), removed_roles=len(roles), stamp=stamp)
+    if body.expected is None:
+        return impact
+    if stamp != body.expected:
+        raise HTTPException(409, "影响范围已变化，请重新预览")
+    if e is None:
+        e = Employee(
+            department_id=body.department_id,
+            idp_subject=body.externalId,
+            display_name=body.displayName.strip(),
+        )
+        session.add(e)
+        try:
+            await session.flush()
+        except IntegrityError as exc:
+            raise HTTPException(409, "员工已登记，请重新预览") from exc
+    try:
+        if not body.active:
+            await offboard_employee(session, litellm, e.id, "directory")
+        elif moved:
+            await revoke_all_tokens(
+                session, litellm, actor, ApiToken.employee_id == e.id, note="目录调岗"
+            )
+    except LiteLLMAdminError as exc:
+        raise HTTPException(502, "网关暂未完成吊销，请重新预览后重试") from exc
+    if roles:
+        await session.execute(delete(RoleBinding).where(RoleBinding.id.in_(roles)))
+    e.display_name = body.displayName.strip()
+    e.department_id = body.department_id
+    e.directory_source = body.source
+    e.directory_version = body.version
+    await audit.append(
+        session,
+        actor,
+        "employee.directory_sync",
+        "employee",
+        str(e.id),
+        before=before,
+        after={
+            **_state(e),
+            "source": body.source,
+            "version": body.version,
+            "removed_roles": roles,
+            "revoked": ids,
+        },
+    )
+    await session.commit()
+    return impact

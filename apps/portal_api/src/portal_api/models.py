@@ -119,6 +119,9 @@ class Employee(Timestamped, Base):
         Enum(EmployeeStatus, name="employee_status"), default=EmployeeStatus.ACTIVE
     )
 
+    directory_source: Mapped[str | None] = mapped_column(String(16))
+    directory_version: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
+
 
 class Project(Timestamped, Base):
     """部门之下的成本归集标签，不持有预算。"""

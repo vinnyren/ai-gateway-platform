@@ -1,0 +1,64 @@
+import httpx
+from portal_fakes import FakeIdP
+from test_api import _setup_dept
+
+
+async def test_directory_delta(client: httpx.AsyncClient, idp: FakeIdP) -> None:
+    dep, _, _ = await _setup_dept(client, idp)
+    url = "/api/v1/employees/directory/sync"
+    admin = idp.headers("admin", ["platform_admin"])
+    event = {
+        "source": "SCIM",
+        "externalId": "bob",
+        "displayName": "Bob",
+        "active": False,
+        "version": 1,
+        "department_id": dep,
+    }
+    assert (await client.post(url, headers=idp.headers("alice"), json=event)).status_code == 403
+    assert (
+        await client.post(url, headers=admin, json={**event, "externalId": "admin"})
+    ).status_code == 409
+    plan = await client.post(url, headers=admin, json=event)
+    assert plan.json()["removed_roles"] == 1
+    apply = {**event, "expected": plan.json()["stamp"]}
+    assert (
+        await client.post(url, headers=admin, json={**apply, "active": True})
+    ).status_code == 409
+    assert (await client.post(url, headers=admin, json=apply)).status_code == 200
+    assert (await client.post(url, headers=admin, json=apply)).status_code == 409
+    assert (
+        await client.post(url, headers=admin, json={**event, "version": 2, "active": True})
+    ).status_code == 409
+    assert (
+        await client.post(url, headers=admin, json={**event, "version": 2, "source": "LDAP"})
+    ).status_code == 409
+    result = await client.get("/api/v1/employees?q=bob&status=disabled", headers=admin)
+    assert result.json()["items"][0]["directory_version"] == 1
+
+
+async def test_ancestor_abac_cannot_be_relaxed_by_descendant(
+    client: httpx.AsyncClient, idp: FakeIdP
+) -> None:
+    dep, _, _ = await _setup_dept(client, idp)
+    root = "/api/v1/departments"
+    admin = idp.headers("admin", ["platform_admin"])
+    parent = (await client.post(root, headers=admin, json={"name": "集团"})).json()["id"]
+    assert (
+        await client.patch(f"{root}/{dep}", headers=admin, json={"parent_id": parent})
+    ).status_code == 200
+    policy = {"previous": {}, "reason": "仅开放内网", "policy": {"sources": ["192.0.2.0/24"]}}
+    assert (
+        await client.put(f"{root}/{parent}/issue-policy", headers=admin, json=policy)
+    ).status_code == 200
+    sim = await client.post(
+        f"{root}/{dep}/issue-policy/simulate", headers=admin, json={"policy": {}}
+    )
+    assert "上级部门" in sim.json()[0]
+    issue = f"{root}/{dep}/tokens"
+    h = idp.headers("alice")
+    assert (await client.post(issue, headers=h, json={"alias": "test"})).status_code == 403
+    key = await client.post(
+        issue, headers=h, json={"alias": "valid", "allowed_cidrs": ["192.0.2.16"]}
+    )
+    assert key.status_code == 201

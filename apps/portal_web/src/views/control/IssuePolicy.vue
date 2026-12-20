@@ -49,7 +49,7 @@ async function save(reason: string) {
 
 <template>
   <ActionDialog label="签发策略" :action="save" :ready="!!previous && !!result" confirm-text="保存策略" @open="load"
-    description="仅收紧本部门新令牌签发和来源修改。各项须同时满足，列表留空表示不限。">
+    description="签发和修改来源时，须同时满足本部门与全部上级策略。列表留空继承上级限制，模拟结果会标明限制层级。">
     <SAlert v-if="fault" color="destructive" :description="fault" />
     <div v-if="previous" class="grid max-h-[52vh] gap-2 overflow-auto text-sm sm:grid-cols-2">
       <label class="flex flex-col">起始小时（北京）

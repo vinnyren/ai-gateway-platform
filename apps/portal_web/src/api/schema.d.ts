@@ -2036,6 +2036,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/employees/directory/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply Directory Change
+         * @description 按目录变更序号逐人同步。调动与离职断开原部门授权。预览过期时须重新核对。
+         */
+        post: operations["apply_directory_change_api_v1_employees_directory_sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/employees/{employee_id}": {
         parameters: {
             query?: never;
@@ -6926,6 +6946,40 @@ export interface components {
          * @enum {string}
          */
         Dimension: "department" | "project" | "token" | "employee" | "model" | "channel" | "day";
+        /** DirectoryChange */
+        DirectoryChange: {
+            /** Active */
+            active: boolean;
+            /**
+             * Department Id
+             * Format: uuid
+             */
+            department_id: string;
+            /** Displayname */
+            displayName: string;
+            /** Expected */
+            expected?: string | null;
+            /** Externalid */
+            externalId: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "SCIM" | "LDAP";
+            /** Version */
+            version: number;
+        };
+        /** DirectoryImpact */
+        DirectoryImpact: {
+            /** Action */
+            action: string;
+            /** Removed Roles */
+            removed_roles: number;
+            /** Revoked */
+            revoked: number;
+            /** Stamp */
+            stamp: string;
+        };
         /** DutyAction */
         DutyAction: {
             /** Note */
@@ -7087,6 +7141,10 @@ export interface components {
             department_id: string;
             /** Department Name */
             department_name: string;
+            /** Directory Source */
+            directory_source: string | null;
+            /** Directory Version */
+            directory_version: number;
             /** Display Name */
             display_name: string;
             /**
@@ -17699,6 +17757,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Page_EmployeeRowOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    apply_directory_change_api_v1_employees_directory_sync_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DirectoryChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DirectoryImpact"];
                 };
             };
             /** @description Validation Error */

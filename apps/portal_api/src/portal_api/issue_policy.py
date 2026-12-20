@@ -3,6 +3,7 @@
 import ipaddress
 from datetime import datetime
 from typing import Annotated
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
@@ -64,14 +65,43 @@ class IssuePolicy(BaseModel):
 async def check_issue_policy(session: AsyncSession, token: ApiToken, actor: audit.Actor) -> None:
     if not token.department_id:
         return
-    dept = await session.get(
-        Department, token.department_id, with_for_update={"read": True}, populate_existing=True
-    )
-    if dept is None or dept.status.value != "active":
-        raise HTTPException(409, "部门不可用")
-    policy = IssuePolicy.model_validate(dept.issue_policy)
-    reasons = policy.denied(
-        actor, token.models, token.allowed_cidrs, datetime.now(ZoneInfo("Asia/Shanghai")).hour
+    reasons = await evaluate_chain(
+        session, token.department_id, actor, token.models, token.allowed_cidrs
     )
     if reasons:
         raise HTTPException(403, "、".join(reasons))
+
+
+async def evaluate_chain(
+    session: AsyncSession,
+    department_id: UUID,
+    actor: audit.Actor,
+    models: list[str],
+    sources: list[str],
+    draft: IssuePolicy | None = None,
+) -> list[str]:
+    """签发、缩放来源和仿真共用。下级只能叠加，不能覆盖上级的限制。"""
+    hour = datetime.now(ZoneInfo("Asia/Shanghai")).hour
+    current: UUID | None = department_id
+    seen: set[UUID] = set()
+    reasons = []
+    while current is not None:
+        if current in seen or len(seen) >= 64:
+            raise HTTPException(409, "请先修复部门层级")
+        seen.add(current)
+        dept = await session.get(
+            Department, current, with_for_update={"read": True}, populate_existing=True
+        )
+        if dept is None or dept.status.value != "active":
+            raise HTTPException(409, "部门或上级部门不可用")
+        policy = (
+            draft
+            if draft is not None and current == department_id
+            else IssuePolicy.model_validate(dept.issue_policy)
+        )
+        for problem in policy.denied(actor, models, sources, hour):
+            reasons.append(
+                problem if current == department_id else f"上级部门第{len(seen) - 1}层 · {problem}"
+            )
+        current = dept.parent_id
+    return reasons

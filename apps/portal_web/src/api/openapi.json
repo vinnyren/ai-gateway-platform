@@ -6393,6 +6393,96 @@
         "title": "Dimension",
         "type": "string"
       },
+      "DirectoryChange": {
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "department_id": {
+            "format": "uuid",
+            "title": "Department Id",
+            "type": "string"
+          },
+          "displayName": {
+            "maxLength": 100,
+            "minLength": 1,
+            "pattern": "\\S",
+            "title": "Displayname",
+            "type": "string"
+          },
+          "expected": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected"
+          },
+          "externalId": {
+            "maxLength": 255,
+            "minLength": 1,
+            "pattern": "^\\S+$",
+            "title": "Externalid",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "SCIM",
+              "LDAP"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "version": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 9007199254740991.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "source",
+          "externalId",
+          "displayName",
+          "active",
+          "department_id",
+          "version"
+        ],
+        "title": "DirectoryChange",
+        "type": "object"
+      },
+      "DirectoryImpact": {
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "removed_roles": {
+            "title": "Removed Roles",
+            "type": "integer"
+          },
+          "revoked": {
+            "title": "Revoked",
+            "type": "integer"
+          },
+          "stamp": {
+            "title": "Stamp",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "revoked",
+          "removed_roles",
+          "stamp"
+        ],
+        "title": "DirectoryImpact",
+        "type": "object"
+      },
       "DutyAction": {
         "additionalProperties": false,
         "properties": {
@@ -6808,6 +6898,21 @@
             "title": "Department Name",
             "type": "string"
           },
+          "directory_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Directory Source"
+          },
+          "directory_version": {
+            "title": "Directory Version",
+            "type": "integer"
+          },
           "display_name": {
             "title": "Display Name",
             "type": "string"
@@ -6832,6 +6937,8 @@
           "idp_subject",
           "display_name",
           "status",
+          "directory_source",
+          "directory_version",
           "department_name",
           "active_tokens"
         ],
@@ -30345,6 +30452,48 @@
           }
         },
         "summary": "Search Employees",
+        "tags": [
+          "organization"
+        ]
+      }
+    },
+    "/api/v1/employees/directory/sync": {
+      "post": {
+        "description": "按目录变更序号逐人同步。调动与离职断开原部门授权。预览过期时须重新核对。",
+        "operationId": "apply_directory_change_api_v1_employees_directory_sync_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DirectoryChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DirectoryImpact"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Apply Directory Change",
         "tags": [
           "organization"
         ]

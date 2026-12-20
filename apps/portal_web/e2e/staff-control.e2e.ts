@@ -212,3 +212,31 @@ test('内容调阅由第二名合规人员审批，申请人读取加密测试�
   await close(detail)
   await expect(page.getByText(`回答-${tag}`, { exact: false })).toHaveCount(0)
 })
+
+test('目录增量预览、建档、调岗及离职', async ({page}) => {
+  const tag = runId()
+  const name = `目录-${tag}`
+  const target = `承接-${tag}`
+  await login(page,'admin','/admin/departments')
+  await createDepartment(page, name)
+  await createDepartment(page, target)
+  await nav(page,'/admin/employees')
+  await page.getByText('目录增量同步',{exact:true}).click()
+  const form = page.locator('details').filter({hasText:'目录增量同步'})
+  await form.getByLabel('目录来源').selectOption('LDAP')
+  await form.getByLabel('账号 ID').fill(tag)
+  await form.getByLabel('员工姓名').fill(name)
+  await form.getByLabel('归属部门').selectOption({label:name})
+  for (const [i,action] of ['新建','调岗','离职停用'].entries()) {
+    if (i===1) await form.getByLabel('归属部门').selectOption({label:target})
+    if (i===2) await form.getByLabel('用工关系').selectOption({label:'离职'})
+    await form.getByLabel('变更序号').fill(String(i+1))
+    await button(form,'预览变更').click()
+    await expect(form).toContainText(action+' · 将吊销')
+    await button(form,'确认同步').click()
+    await expect(form).toContainText('已'+action)
+  }
+  await page.getByLabel('搜索',{exact:true}).fill(tag)
+  await choose(page,'状态','已停用')
+  await expect(row(page,tag)).toContainText(target)
+})
