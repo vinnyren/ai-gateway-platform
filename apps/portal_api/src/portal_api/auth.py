@@ -104,6 +104,21 @@ def http_jwks_fetcher(url: str) -> JwksFetcher:
     return fetch
 
 
+LOGOUT_EVENT = "http://schemas.openid.net/event/backchannel-logout"
+
+
+def _handle(issuer: str, subject: str, stable: bool, key: str) -> str:
+    handle = json.dumps([issuer, subject, stable, key])
+    return hashlib.sha256(handle.encode()).hexdigest()
+
+
+@dataclass(frozen=True, slots=True)
+class Logout:
+    session_id: str
+    realm: str
+    subject: str
+
+
 class TokenVerifier:
     """校验一个 issuer 签发的令牌。trust_roles=False 时忽略令牌中的角色（customer realm）。"""
 
@@ -130,6 +145,37 @@ class TokenVerifier:
     def issuer(self) -> str:
         return self._issuer
 
+    async def verify_logout(self, token: str, client_id: str) -> Logout:
+        """仅接受含 sub 和 sid 的会话级通知。签名、受众、事件和签发时间均须匹配。"""
+        try:
+            header = jwt.get_unverified_header(token)
+            key = await self._jwks.key_for(str(header.get("kid", "")))
+            claims = jwt.decode(
+                token,
+                key,
+                algorithms=["RS256"],
+                audience=client_id,
+                issuer=self._issuer,
+                leeway=30,
+                options={"require": ["iat", "jti", "sub", "sid", "iss", "aud"]},
+            )
+            if (
+                claims.get("events") != {LOGOUT_EVENT: {}}
+                or "nonce" in claims
+                or type(claims["iat"]) is not int
+                or claims["iat"] < time.time() - 300
+                or any(
+                    not isinstance(claims[k], str) or not 0 < len(claims[k]) <= 255
+                    for k in ("sid", "sub", "jti")
+                )
+            ):
+                raise AuthError("invalid logout event")
+        except (jwt.PyJWTError, TypeError, ValueError, OverflowError) as exc:
+            raise AuthError("invalid logout token") from exc
+        return Logout(
+            _handle(self.issuer, claims["sub"], True, claims["sid"]), self._realm, claims["sub"]
+        )
+
     async def verify(self, token: str) -> Principal:
         try:
             header = jwt.get_unverified_header(token)
@@ -145,6 +191,8 @@ class TokenVerifier:
             )
         except jwt.PyJWTError as exc:
             raise AuthError(str(exc)) from exc
+        if "events" in claims:
+            raise AuthError("event tokens cannot authorize access")
         roles = (
             frozenset((claims.get("realm_access") or {}).get("roles", [])) & PLATFORM_ROLES
             if self._trust_roles
@@ -154,13 +202,12 @@ class TokenVerifier:
         methods = claims.get("amr")
         sid = claims.get("sid") or claims.get("session_state")
         stable = isinstance(sid, str) and bool(sid)
-        handle = json.dumps([self.issuer, claims["sub"], stable, sid if stable else token])
         try:
             expires = datetime.fromtimestamp(int(claims["exp"]), UTC)
         except (ValueError, OverflowError, OSError, TypeError) as exc:
             raise AuthError("invalid expiry") from exc
         return Principal(
-            session_id=hashlib.sha256(handle.encode()).hexdigest(),
+            session_id=_handle(self.issuer, claims["sub"], stable, str(sid) if stable else token),
             expires_at=expires,
             stable=stable,
             recovery=self._realm == "recovery",
@@ -186,7 +233,7 @@ class MultiRealmVerifier:
     async def check_issuers(self) -> int:
         return sum([await v.check_issuers() for v in self._by_issuer.values()])
 
-    async def verify(self, token: str) -> Principal:
+    def _select(self, token: str) -> TokenVerifier:
         try:
             issuer = jwt.decode(token, options={"verify_signature": False}).get("iss")
         except jwt.PyJWTError as exc:
@@ -194,7 +241,13 @@ class MultiRealmVerifier:
         verifier = self._by_issuer.get(str(issuer))
         if verifier is None:
             raise AuthError("untrusted issuer")
-        return await verifier.verify(token)
+        return verifier
+
+    async def verify(self, token: str) -> Principal:
+        return await self._select(token).verify(token)
+
+    async def verify_logout(self, token: str, client_id: str) -> Logout:
+        return await self._select(token).verify_logout(token, client_id)
 
 
 async def verified_session(request: Request) -> Principal:
@@ -211,7 +264,9 @@ async def verified_session(request: Request) -> Principal:
             and request.app.state.settings.oidc_require_staff_mfa
             and not principal.mfa
         ):
-            raise HTTPException(403, "员工登录需要多因素认证")
+            raise HTTPException(
+                403, "员工登录需要多因素认证。首次绑定动态码后，请点击顶部的重新验证登录。"
+            )
         from portal_api.sessions import register_session
 
         return await register_session(request, principal)

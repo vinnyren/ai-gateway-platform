@@ -323,6 +323,10 @@ portal:
     # 为空时由 keycloak.hostname 推出 {hostname}/realms/staff
     issuer: ""
     audience: portal
+    # 已确认身份源可为完整登录签发 amr 后开启。存量 realm 需同步配置。
+    requireStaffMfa: false
+    # 例 https://portal.example.com/api/v1/oidc/backchannel-logout
+    backchannelLogoutUrl: ""
     # 为空且 keycloak.enabled 时走集群内 Keycloak 服务取 JWKS
     jwksUrl: ""
     # customer realm（客户组织成员，开放注册）；门户不信任该 realm 令牌中的任何角色

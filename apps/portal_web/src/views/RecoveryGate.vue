@@ -12,6 +12,7 @@ const state = useQuery({
   refetchInterval: 5000, retry: false, gcTime: 0
 })
 const reason = ref('')
+const pending = computed(() => state.data.value?.grants.some(item => item.mine && !item.checker))
 async function apply() {
   await send(api.POST('/api/v1/recovery', { body: { reason: reason.value.trim() } }))
   await state.refetch()
@@ -23,10 +24,11 @@ async function decide(uid: string, action: 'approve' | 'revoke') {
 </script>
 
 <template>
-  <SCard title="双人应急登录" description="限预先登记的管理员使用。另一人批准后，仅本次会话可进入工作台，最长十分钟。">
+  <SCard title="双人应急登录" description="限预先登记的管理员使用。另一人批准后，仅本次会话可进入工作台，最长十分钟。任一方登录失效时权限收回。故障解除后请主动终止申请。">
     <SAlert v-if="state.error.value" color="destructive" :description="errorText(state.error.value)" />
     <div v-if="state.data.value" class="flex flex-col gap-2 text-sm">
-      <ActionDialog v-if="!state.data.value.active" label="申请应急访问" :field="null" :action="apply" :ready="reason.trim().length >= 3">
+      <p v-if="pending && !state.data.value.active" role="status">等待另一名管理员核对故障原因和申请人，页面每五秒刷新。</p>
+      <ActionDialog v-else-if="!state.data.value.active" label="申请应急访问" :field="null" :action="apply" :ready="reason.trim().length >= 3">
         <label>故障或演练原因<SInput v-model="reason" :maxlength="300" /></label>
       </ActionDialog>
       <div v-for="r in state.data.value.grants" :key="r.id" class="flex flex-wrap items-center gap-2">

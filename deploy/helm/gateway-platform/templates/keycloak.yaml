@@ -91,6 +91,12 @@ spec:
     otpPolicyDigits: 6
     otpPolicyPeriod: 30
     otpPolicyLookAheadWindow: 1
+    # 只给实际完成的执行步骤打 AMR 标记。SSO cookie 和身份代理不直接声明 MFA。
+    authenticatorConfig:
+      - alias: portal-password
+        config: { default.reference.value: pwd, default.reference.maxAge: "36000" }
+      - alias: portal-totp
+        config: { default.reference.value: otp, default.reference.maxAge: "36000" }
     authenticationFlows:
       - alias: browser-2fa
         description: 浏览器登录：已有会话直接通过，否则口令＋TOTP 都必须通过
@@ -107,8 +113,8 @@ spec:
         topLevel: false
         builtIn: false
         authenticationExecutions:
-          - { authenticator: auth-username-password-form, requirement: REQUIRED, priority: 10, authenticatorFlow: false, userSetupAllowed: false }
-          - { authenticator: auth-otp-form, requirement: REQUIRED, priority: 20, authenticatorFlow: false, userSetupAllowed: false }
+          - { authenticator: auth-username-password-form, authenticatorConfig: portal-password, requirement: REQUIRED, priority: 10, authenticatorFlow: false, userSetupAllowed: false }
+          - { authenticator: auth-otp-form, authenticatorConfig: portal-totp, requirement: REQUIRED, priority: 20, authenticatorFlow: false, userSetupAllowed: false }
     roles:
       realm:
         - { name: platform_admin, description: 平台超管 }
@@ -129,7 +135,17 @@ spec:
         attributes:
           pkce.code.challenge.method: S256
           post.logout.redirect.uris: "+"
+          {{- with $.Values.portal.oidc.backchannelLogoutUrl }}
+          backchannel.logout.url: {{ . | quote }}
+          backchannel.logout.session.required: "true"
+          {{- end }}
         protocolMappers:
+          - name: portal-amr
+            protocol: openid-connect
+            protocolMapper: oidc-amr-mapper
+            config:
+              access.token.claim: "true"
+              id.token.claim: "false"
           - name: portal-audience
             protocol: openid-connect
             protocolMapper: oidc-audience-mapper
@@ -216,6 +232,10 @@ spec:
         attributes:
           pkce.code.challenge.method: S256
           post.logout.redirect.uris: "+"
+          {{- with $.Values.portal.oidc.backchannelLogoutUrl }}
+          backchannel.logout.url: {{ . | quote }}
+          backchannel.logout.session.required: "true"
+          {{- end }}
         protocolMappers:
           - name: portal-audience
             protocol: openid-connect

@@ -7,17 +7,36 @@ const emit = defineEmits<{ applied: [] }>()
 const event = reactive<Schemas['DirectoryChange']>({ source: 'SCIM', externalId: '', displayName: '', active: true, version: 1, department_id: '' })
 const external=ref('')
 const reading=ref('')
+const locked = ref(false)
+function resetLookup() {
+  impact.value = undefined
+  success.value = reading.value = error.value = ''
+  if (locked.value) {
+    event.externalId = event.displayName = ''
+    event.active = true
+    event.version = 1
+  }
+  locked.value = false
+  event.directory_id = undefined
+}
+watch(external, resetLookup)
+watch(() => event.source, () => {
+  external.value = ''
+  resetLookup()
+})
 async function lookup(){
   if(busy.value || !external.value) return
   busy.value=true
-  error.value=reading.value=''
+  resetLookup()
   try {
     const item=await unwrap(api.GET('/api/v1/employees/directory/record',{params:{query:{source:event.source,subject:external.value}}}))
     impact.value=undefined
     event.externalId=item.subject
     event.displayName=item.display_name
     event.active=item.active
-    event.version=item.version??event.version
+    event.version=item.version ?? 1
+    event.directory_id = external.value
+    locked.value = true
     reading.value=(item.simulated?'本地演示样本':'已读取目录')+' · 请核对账号、姓名、部门和变更序号后再预览。'
   }catch(e){ error.value=errorText(e) }
   finally{ busy.value=false }
@@ -56,15 +75,18 @@ async function sync() {
         <label>目录来源<select v-model="event.source"><option>SCIM</option><option>LDAP</option></select></label>
         <label>目录用户标识<input v-model.trim="external" maxlength="255" placeholder="用于读取目录资料" /></label>
         <div class="flex items-end"><SButton type="button" variant="outline" :disabled="!external || busy" @click="lookup">读取目录资料</SButton></div>
-        <p class="text-xs text-muted-foreground sm:col-span-3">SCIM 取用户的外部标识为登录账号，使用上次修改时间作为序号。LDAP 通过员工身份源联合读取，请核对目录变更序号。{{ reading }}</p>
-        <label>账号 ID<input v-model.trim="event.externalId" maxlength="255" required pattern="\S+" /></label>
-        <label>员工姓名<input v-model.trim="event.displayName" maxlength="100" required /></label>
+        <p class="text-xs text-muted-foreground sm:col-span-3">SCIM 使用外部标识与上次修改时间。LDAP 通过员工身份源读取，请填写目录变更序号。预览和确认都会重新核对目录资料。{{ reading }}</p>
+        <div v-if="locked" class="sm:col-span-3">
+          <SButton type="button" variant="outline" size="sm" @click="external = ''">清空并转为手工补录</SButton>
+        </div>
+        <label>账号 ID<input :readonly="locked" v-model.trim="event.externalId" maxlength="255" required pattern="\S+" /></label>
+        <label>员工姓名<input :readonly="locked" v-model.trim="event.displayName" maxlength="100" required /></label>
         <label>归属部门<select v-model="event.department_id" required><option value="" disabled>选择部门</option><option v-for="d in departments" :key="d.value" :value="d.value">{{ d.label }}</option></select></label>
-        <label>变更序号<input v-model.number="event.version" type="number" min="1" required /></label>
-        <label>用工关系<select v-model="event.active"><option :value="true">在职</option><option :value="false">离职</option></select></label>
+        <label>变更序号<input :readonly="locked && event.source === 'SCIM'" v-model.number="event.version" type="number" min="1" required /></label>
+        <label>用工关系<select :disabled="locked" v-model="event.active"><option :value="true">在职</option><option :value="false">离职</option></select></label>
       </fieldset>
       <div aria-live="polite" class="mt-3 flex flex-wrap items-center gap-3 text-sm">
-        <SButton type="submit" :loading="busy" :color="impact && !event.active ? 'destructive' : 'primary'">{{ impact ? '确认同步' : '预览变更' }}</SButton>
+        <SButton type="submit" :disabled="Boolean(external) && !locked" :loading="busy" :color="impact && !event.active ? 'destructive' : 'primary'">{{ impact ? '确认同步' : '预览变更' }}</SButton>
         <span v-if="impact">{{ impact.action }} · 将吊销 {{ impact.revoked }} 个令牌，移除 {{ impact.removed_roles }} 项部门授权</span>
         <span v-if="error" class="text-destructive">{{ error }}</span><span v-else>{{ success }}</span>
       </div>

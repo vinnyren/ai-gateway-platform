@@ -3,21 +3,83 @@
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
+from urllib.parse import parse_qs
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 
 from portal_api import audit
 from portal_api.api.deps import ActorDep, PrincipalDep, SessionDep
-from portal_api.auth import Principal, verified_session
+from portal_api.auth import AuthError, Principal, verified_session
 from portal_api.models import PortalSession, RecoveryGrant
 from portal_api.sessions import require_grant
 
 router = APIRouter()
 
 
+@router.post("/oidc/backchannel-logout", include_in_schema=False)
+async def backchannel_logout(request: Request, session: SessionDep) -> Response:
+    """以完整会话标识幂等撤销。通知先于首次门户访问时，也必须挡住后续登录。"""
+    mime = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    if mime != "application/x-www-form-urlencoded":
+        raise HTTPException(415, "需要表单编码的注销通知")
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > 32768:
+            raise HTTPException(413, "注销通知过大")
+        body.extend(chunk)
+    settings = request.app.state.settings
+    try:
+        params = parse_qs(
+            body.decode("ascii"), strict_parsing=True, max_num_fields=8, keep_blank_values=True
+        )
+        (token,) = params["logout_token"]
+        event = await request.app.state.token_verifier.verify_logout(token, settings.web_client_id)
+    except (ValueError, KeyError, AuthError) as exc:
+        raise HTTPException(400, "注销通知无效") from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(503, "暂时无法验证注销通知") from exc
+    realm, subject = event.realm, event.subject
+    if realm == "recovery":
+        realm = "staff"
+        subject = settings.recovery_accounts.get(subject)
+        if not subject:
+            return Response(headers={"Cache-Control": "no-store"})
+    now = datetime.now(UTC)
+    uid = await session.scalar(
+        insert(PortalSession)
+        .values(
+            id=event.session_id,
+            realm=realm,
+            subject=subject,
+            stable=True,
+            peer="",
+            device="",
+            first_seen=now,
+            last_seen=now,
+            expires_at=now,
+            revoked=True,
+        )
+        .on_conflict_do_update(
+            index_elements=[PortalSession.id],
+            set_={"revoked": True, "trusted": False},
+            where=~PortalSession.revoked,
+        )
+        .returning(PortalSession.id)
+    )
+    if uid:
+        await audit.append(
+            session, audit.Actor(subject, event.realm), "session.idp_logout", "portal_session", uid
+        )
+    await session.commit()
+    return Response(headers={"Cache-Control": "no-store"})
+
+
 class Device(BaseModel):
+    mfa: bool | None
     id: str
     current: bool
     stable: bool
@@ -45,6 +107,7 @@ async def devices(principal: PrincipalDep, session: SessionDep) -> list[Device]:
         Device(
             id=r.id,
             current=r.id == principal.session_id,
+            mfa=principal.mfa if r.id == principal.session_id else None,
             stable=r.stable,
             device=r.device,
             peer=r.peer,

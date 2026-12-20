@@ -50,6 +50,7 @@ class Settings(BaseSettings):
     idp_admin_url: str = "http://localhost:8080"
     idp_realm: str = "staff"
     scim_url: str = ""
+    scim_ca_file: str = ""
     scim_token: SecretStr = SecretStr("")
     idp_sync_client_id: str = "portal-sync"
     idp_sync_client_secret: SecretStr = SecretStr("")

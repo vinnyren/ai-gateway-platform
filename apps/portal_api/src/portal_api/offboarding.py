@@ -19,13 +19,20 @@ from datetime import UTC, datetime
 from typing import Any, Protocol
 
 import httpx
-from sqlalchemy import ColumnElement, select
+from sqlalchemy import ColumnElement, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from gw_contracts.litellm_admin import LiteLLMAdmin, LiteLLMAdminError
 from portal_api import audit
-from portal_api.models import ApiToken, Employee, EmployeeStatus, StaffAccount, TokenStatus
+from portal_api.models import (
+    ApiToken,
+    Employee,
+    EmployeeStatus,
+    PortalSession,
+    StaffAccount,
+    TokenStatus,
+)
 from portal_api.projection import token_snapshot
 
 logger = logging.getLogger("portal_api.offboarding")
@@ -237,6 +244,15 @@ async def offboard_employee(
         insert(StaffAccount)
         .values(idp_subject=employee.idp_subject, disabled=True)
         .on_conflict_do_update(index_elements=[StaffAccount.idp_subject], set_={"disabled": True})
+    )
+    await session.execute(
+        update(PortalSession)
+        .where(
+            PortalSession.realm == "staff",
+            PortalSession.subject == employee.idp_subject,
+            ~PortalSession.revoked,
+        )
+        .values(revoked=True, trusted=False)
     )
     tokens = await revoke_all_tokens(
         session,

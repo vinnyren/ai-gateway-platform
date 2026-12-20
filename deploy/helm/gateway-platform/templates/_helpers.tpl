@@ -350,6 +350,8 @@ app.kubernetes.io/component: {{ index . 1 }}
 - name: PORTAL_LITELLM_MASTER_KEY
   valueFrom:
     secretKeyRef: { name: {{ .Values.secrets.litellm.name }}, key: {{ .Values.secrets.litellm.masterKeyKey }} }
+- name: PORTAL_OIDC_REQUIRE_STAFF_MFA
+  value: {{ .Values.portal.oidc.requireStaffMfa | quote }}
 - name: PORTAL_OIDC_ISSUER
   value: {{ include "gw.oidcIssuer" . | quote }}
 - name: PORTAL_PUBLIC_GATEWAY_URL

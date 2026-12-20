@@ -1,4 +1,5 @@
 import httpx
+import pytest
 from portal_fakes import FakeIdP
 from test_api import _setup_dept
 
@@ -65,8 +66,6 @@ async def test_ancestor_abac_cannot_be_relaxed_by_descendant(
 
 
 def test_scim_requires_bound_subject_timestamp_and_explicit_status() -> None:
-    import pytest
-
     from portal_api.api.org_routes import parse_scim
 
     user = {
@@ -87,3 +86,41 @@ def test_scim_requires_bound_subject_timestamp_and_explicit_status() -> None:
         with pytest.raises(ValueError):
             assert isinstance(invalid, dict)
             parse_scim({**user, **invalid}, "scim-1")
+
+
+async def test_directory_lookup_bound_to_change(
+    client: httpx.AsyncClient, idp: FakeIdP, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from portal_api.api import org_routes
+
+    dep, _, _ = await _setup_dept(client, idp)
+    admin = idp.headers("admin", ["platform_admin"])
+    record = org_routes.DirectoryRecord(subject="eve", display_name="王青", active=True, version=5)
+    history = []
+
+    async def read(source: str, subject: str, *_: object) -> org_routes.DirectoryRecord:
+        history.append((source, subject))
+        return record
+
+    monkeypatch.setattr(org_routes, "_read_directory", read)
+    url = "/api/v1/employees/directory/sync"
+    event = {
+        "directory_id": "scim-1",
+        "source": "SCIM",
+        "externalId": "eve",
+        "displayName": "王青",
+        "active": True,
+        "version": 5,
+        "department_id": dep,
+    }
+    preview = await client.post(url, headers=admin, json=event)
+    assert preview.status_code == 200
+    record.active = False
+    result = await client.post(
+        url, headers=admin, json={**event, "expected": preview.json()["stamp"]}
+    )
+    assert result.status_code == 409
+    assert history == [("SCIM", "scim-1")] * 2
+    assert not (await client.get("/api/v1/employees?q=eve", headers=admin)).json()["items"]
+    bad = {**event, "directory_id": "../other"}
+    assert (await client.post(url, headers=admin, json=bad)).status_code == 422

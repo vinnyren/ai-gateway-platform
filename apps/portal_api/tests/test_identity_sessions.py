@@ -98,3 +98,60 @@ async def test_two_person_recovery(
                         )
                     )
             assert (await c.get(write, headers=a)).status_code == 403
+
+
+async def test_backchannel_is_scoped_signed_and_idempotent(
+    client: httpx.AsyncClient, idp: FakeIdP, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    import time
+
+    from sqlalchemy import func, select
+
+    from portal_api.auth import LOGOUT_EVENT
+    from portal_api.models import AuditLog
+
+    url = "/api/v1/oidc/backchannel-logout"
+    me = "/api/v1/me"
+    headers = idp.headers("alice", sid="laptop")
+    assert (await client.get(me, headers=headers)).status_code == 200
+    event: dict[str, Any] = {
+        "aud": "portal-web",
+        "jti": "evt",
+        "sid": "laptop",
+        "events": {LOGOUT_EVENT: {}},
+    }
+
+    def form(**overrides: Any) -> dict[str, str]:
+        return {"logout_token": idp.token("alice", **(event | overrides))}
+
+    for invalid in (
+        form(aud="portal"),
+        form(iss="https://invalid"),
+        form(events={}),
+        form(sid=""),
+        form(nonce="abc"),
+        form(iat=int(time.time()) - 400),
+        {"logout_token": FakeIdP().token("alice", **event)},
+    ):
+        assert (await client.post(url, data=invalid)).status_code == 400
+    assert (await client.get(me, headers=headers)).status_code == 200
+    for _ in range(2):
+        r = await client.post(url, data=form())
+        assert r.status_code == 200 and r.headers["Cache-Control"] == "no-store"
+    async with sessionmaker() as db:
+        assert (
+            await db.scalar(select(func.count()).where(AuditLog.action == "session.idp_logout"))
+            == 1
+        )
+    assert (await client.get(me, headers=headers)).status_code == 401
+    assert (
+        await client.get(me, headers=idp.headers("alice", sid="laptop", jti="renewed"))
+    ).status_code == 401
+    for unaffected in (
+        idp.headers("alice", sid="phone"),
+        idp.customer_headers("alice", sid="laptop"),
+        idp.headers("bob", sid="laptop"),
+    ):
+        assert (await client.get(me, headers=unaffected)).status_code == 200
+    assert (await client.post(url, data=form(sid="new", jti="early"))).status_code == 200
+    assert (await client.get(me, headers=idp.headers("alice", sid="new"))).status_code == 401

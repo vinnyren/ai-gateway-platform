@@ -414,7 +414,11 @@ async def enable_employee(
     return employee
 
 
+DIRECTORY_ID = r"^[A-Za-z0-9_@-][A-Za-z0-9_.@-]{0,254}$"
+
+
 class DirectoryChange(BaseModel):
+    directory_id: str | None = Field(default=None, pattern=DIRECTORY_ID)
     source: Literal["SCIM", "LDAP"]
     externalId: str = Field(min_length=1, max_length=255, pattern=r"^\S+$")
     displayName: str = Field(min_length=1, max_length=100, pattern=r"\S")
@@ -444,6 +448,15 @@ async def apply_directory_change(
     import hashlib
 
     await require(request, session, principal, None, "staff_account", "manage")
+    if body.directory_id:
+        current = await _read_directory(body.source, body.directory_id, request, session, actor)
+        if (
+            current.subject != body.externalId
+            or current.active != body.active
+            or current.display_name != body.displayName
+            or (current.version is not None and current.version != body.version)
+        ):
+            raise HTTPException(409, "目录已变化，请重新读取并预览")
     if body.externalId == principal.subject:
         raise HTTPException(409, "无法变更本人账号")
     await _department(session, body.department_id)
@@ -546,6 +559,8 @@ async def apply_directory_change(
         after={
             **_state(e),
             "source": body.source,
+            "directory_id": body.directory_id,
+            "verified": bool(body.directory_id and request.app.state.settings.env != "e2e"),
             "version": body.version,
             "removed_roles": roles,
             "revoked": ids,
@@ -566,18 +581,39 @@ class DirectoryRecord(BaseModel):
 @router.get("/employees/directory/record")
 async def directory_record(
     source: Literal["SCIM", "LDAP"],
-    subject: Annotated[str, Query(pattern=r"^[A-Za-z0-9_@-][A-Za-z0-9_.@-]{0,254}$")],
+    subject: Annotated[str, Query(pattern=DIRECTORY_ID)],
     session: SessionDep,
     request: Request,
     principal: PrincipalDep,
     actor: ActorDep,
 ) -> DirectoryRecord:
+    await require(request, session, principal, None, "staff_account", "manage")
+    result = await _read_directory(source, subject, request, session, actor)
+    await audit.append(
+        session,
+        actor,
+        "employee.directory_read",
+        "directory",
+        result.subject,
+        after={"source": source, "simulated": result.simulated},
+    )
+    await session.commit()
+    return result
+
+
+async def _read_directory(
+    source: Literal["SCIM", "LDAP"],
+    subject: str,
+    request: Request,
+    session: SessionDep,
+    actor: ActorDep,
+) -> DirectoryRecord:
+    import ssl
 
     import httpx
 
     from portal_api.offboarding import DirectoryError, KeycloakDirectory
 
-    await require(request, session, principal, None, "staff_account", "manage")
     cfg = request.app.state.settings
     if cfg.env == "e2e":
         result = DirectoryRecord(
@@ -588,10 +624,14 @@ async def directory_record(
             if source == "SCIM":
                 if not cfg.scim_url.startswith("https://") or not cfg.scim_token.get_secret_value():
                     raise HTTPException(409, "请先为部署配置受信任的 SCIM 服务")
-                async with httpx.AsyncClient(timeout=5, trust_env=False) as client:
+                tls = ssl.create_default_context(cafile=cfg.scim_ca_file or None)
+                async with httpx.AsyncClient(timeout=5, trust_env=False, verify=tls) as client:
                     r = await client.get(
                         cfg.scim_url.rstrip("/") + "/Users/" + subject,
-                        headers={"Authorization": "Bearer " + cfg.scim_token.get_secret_value()},
+                        headers={
+                            "Authorization": "Bearer " + cfg.scim_token.get_secret_value(),
+                            "Accept": "application/scim+json",
+                        },
                     )
                     r.raise_for_status()
                     result = parse_scim(r.json(), subject)
@@ -611,19 +651,19 @@ async def directory_record(
                 result = DirectoryRecord(
                     subject=subject, display_name=user["username"], active=user["enabled"]
                 )
-        except (DirectoryError, KeyError, ValueError, TypeError, httpx.HTTPError) as exc:
+        except (DirectoryError, KeyError, ValueError, TypeError, OSError, httpx.HTTPError) as exc:
+            await audit.append(
+                session,
+                actor,
+                "employee.directory_read_failed",
+                "directory",
+                subject,
+                after={"source": source, "cause": type(exc).__name__},
+            )
+            await session.commit()
             raise HTTPException(
                 502, "读取失败或身份状态不完整，请核实目录绑定，未更改账号"
             ) from exc
-    await audit.append(
-        session,
-        actor,
-        "employee.directory_read",
-        "directory",
-        result.subject,
-        after={"source": source, "simulated": result.simulated},
-    )
-    await session.commit()
     return result
 
 

@@ -80,9 +80,9 @@ export async function restore(): Promise<void> {
   }
 }
 
-export async function login(realm: Realm, returnTo: string): Promise<void> {
+export async function login(realm: Realm, returnTo: string, reauthenticate = false): Promise<void> {
   window.sessionStorage.setItem(REALM_KEY, realm)
-  await (await manager(realm)).signinRedirect({ state: { returnTo } })
+  await (await manager(realm)).signinRedirect({ state: { returnTo }, prompt: reauthenticate ? 'login' : undefined })
 }
 
 /** /auth/callback：用授权码换令牌，返回登录前所在的页面。 */
