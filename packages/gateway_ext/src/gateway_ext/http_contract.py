@@ -4,6 +4,7 @@ import asyncio
 import re
 import time as clock
 import uuid
+from collections.abc import Awaitable, Callable
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, time
@@ -55,6 +56,10 @@ class RequestContext:
     local_error: tuple[str, str] | None = None
     local_status: int | None = None
     upstream_status: int | None = None
+    pass_name: str = ""
+    peer: str = ""
+    forwarded: str = ""
+    pass_finalize: Callable[[bool], Awaitable[None]] | None = None
     media_unit: str = ""
     media_quantity: int | None = None
     cached: bool = False
@@ -198,11 +203,16 @@ class InferenceContract:
             and path[3:] in _ENDPOINTS
             and path[3:] not in ("/rank", "/models")
         )
-        if scope["type"] != "http" or (path not in _ENDPOINTS and not v2):
+        passthrough = re.fullmatch(r"/portal-proxy/([a-zA-Z][a-zA-Z0-9_]{1,49})", path)
+        if scope["type"] != "http" or (path not in _ENDPOINTS and not v2 and not passthrough):
             await self.app(scope, receive, send)
             return
         ctx = RequestContext(path=path)
         headers_in = Headers(scope=scope)
+        if passthrough:
+            ctx.pass_name = passthrough[1]
+            ctx.peer = (scope.get("client") or ("",))[0]
+            ctx.forwarded = ", ".join(headers_in.getlist("x-forwarded-for"))
         keys = headers_in.getlist("idempotency-key")
         if keys and scope["method"] == "POST":
             ctx.replay = Replay(keys[0] if len(keys) == 1 else "")
@@ -247,6 +257,13 @@ class InferenceContract:
                 # Router 可能把本地预算拒绝包装为通用的「无可用部署」。
                 if status >= 400 and ctx.local_status is not None:
                     status = ctx.local_status
+                if passthrough and 200 <= status < 300:
+                    if not ctx.pass_finalize or ctx.stream:
+                        status = 502
+                        ctx.local_error = ("pass_unverified", "未核验透传计量或收到流式响应")
+                    else:
+                        headers["x-shuheng-usage-unit"] = "request"
+                        headers["x-shuheng-usage-quantity"] = "1"
                 if 200 <= status < 300 and ctx.media_unit:
                     if not ctx.media_quantity:
                         status = 502
@@ -330,7 +347,7 @@ class InferenceContract:
                 final_status = "interrupted"
             traffic.samples.append(
                 traffic.Sample(
-                    path,
+                    "/portal/proxy" if passthrough else path,
                     final_status,
                     ctx.stream,
                     ctx.attempts,
@@ -343,5 +360,11 @@ class InferenceContract:
                 )
             )
             current.reset(token)
-            if ctx.replay:
-                await ctx.replay.finish(ctx.request_id, final_status)
+            try:
+                if ctx.pass_finalize:
+                    finish = ctx.pass_finalize
+                    ctx.pass_finalize = None
+                    await finish(final_status.startswith("2"))
+            finally:
+                if ctx.replay:
+                    await ctx.replay.finish(ctx.request_id, final_status)

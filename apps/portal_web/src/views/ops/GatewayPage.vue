@@ -485,7 +485,8 @@ async function verify() {
             <label
               >每次成本（美元）<input v-model.number="editing.unit_cost" type="number" min="0" step=".0001"
             /></label>
-            <p>入口 /portal-proxy/{{ editing.name }} · 强制鉴权，不透传子路径</p>
+            <p>入口 /portal-proxy/{{ editing.name }} · 强制鉴权，仅限非流式，不透传子路径。</p>
+            <p>在令牌策略中添加授权标签 pass.{{ editing.name || '资源名' }}，若限定接口则同时开放认证透传。客户需为 pass/{{ editing.name || '资源名' }} 发布售价。每个成功请求记 1 个输入单位，失败释放预扣。</p>
           </template>
           <label v-if="kind === 'toolset'"
             >所属 MCP 服务<select v-model="editing.target">

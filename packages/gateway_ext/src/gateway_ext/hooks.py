@@ -32,6 +32,7 @@ from gateway_ext import (
     cost_routing,
     downstream,
     experiment,
+    managed_pass,
     media_meter,
     project_budget,
     release_routing,
@@ -123,6 +124,12 @@ class GatewayHooks(CustomLogger):
             await self.trace_publisher.drain()
 
     async def _emit(self, kwargs: dict[str, Any], response: Any = None) -> None:
+        payload = kwargs.get("standard_logging_object")
+        ctx = current.get()
+        if (ctx and ctx.pass_name) or (
+            isinstance(payload, dict) and payload.get("call_type") == managed_pass.CALL_TYPE
+        ):
+            return  # 认证透传只在 ASGI 请求终态结算。
         event = build_usage_event(kwargs, response)
         if event is not None:
             await self.publisher.publish(event)
@@ -139,6 +146,11 @@ class GatewayHooks(CustomLogger):
         data: dict[str, Any],
         call_type: str,
     ) -> dict[str, Any]:
+        original = data
+        context = current.get()
+        passthrough = context if context and context.pass_name else None
+        if passthrough:
+            data = managed_pass.billing_input(passthrough, original)
         trace = (
             Trace.begin(self.trace_publisher, user_api_key_dict, data)
             if self.trace_publisher
@@ -155,6 +167,8 @@ class GatewayHooks(CustomLogger):
             await source_ip.authorize(user_api_key_dict, data, call_type, limits)
             stage = "key_grant"
             check_grant(user_api_key_dict, data)
+            if passthrough or call_type == managed_pass.CALL_TYPE:
+                managed_pass.authorize(user_api_key_dict, original, passthrough, call_type)
             stage = "customer"
             downstream.check_customer(user_api_key_dict)
             stage = "experiment"
@@ -164,6 +178,9 @@ class GatewayHooks(CustomLogger):
             self.attempts.set(AttemptWindow.begin(router, data, limits))
             routing_policy.enforce(user_api_key_dict, data, call_type)
             input_only = routing.check_request(router, data, call_type, limits.default_output)
+            if passthrough:
+                media_meter.stamp(data, 1)
+                input_only = True
             self.cost.set(
                 cost_routing.CostFilter.begin(
                     router,
@@ -192,6 +209,10 @@ class GatewayHooks(CustomLogger):
                 and any(rule.remaining_below for rule in cost.plan.rules)
             ):
                 cost.remaining = await project.remaining()
+            if passthrough and self.project.get():
+                from gateway_ext.billing import _reject
+
+                raise _reject(503, "project_cost_unknown", "透传无法核验项目渠道成本")
             if limits.scopes:
                 # TPM 按估算输入与请求的输出上限计数，重试不重复消费入口额度。
                 tokens = 0
@@ -232,7 +253,11 @@ class GatewayHooks(CustomLogger):
         stash = metadata.get(BILLING_FIELD) if isinstance(metadata, dict) else None
         if trace and isinstance(stash, dict) and stash.get("hold_id"):
             trace.identity["hold_id"] = str(stash["hold_id"])
-        return data
+        if passthrough:
+            managed_pass.bind(
+                passthrough, user_api_key_dict, data, trace, self.publisher, self.reserver
+            )
+        return original
 
     async def async_filter_deployments(
         self,

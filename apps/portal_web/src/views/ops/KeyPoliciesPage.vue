@@ -26,7 +26,7 @@ const directory = computed(() => {
 const choice = ref<Schemas['KeyChoice']>()
 const info = ref<Schemas['GatewayKeyInfo']>()
 const values = ref<Schemas['PolicyValues']>()
-const endpoints = {chat:'对话', text:'文本补全', messages:'Anthropic 消息', responses:'Responses', embedding:'向量', rerank:'重排', image_generation:'图片生成', audio_transcription:'音频转写'}
+const endpoints = {chat:'对话', text:'文本补全', messages:'Anthropic 消息', responses:'Responses', embedding:'向量', rerank:'重排', image_generation:'图片生成', audio_transcription:'音频转写', passthrough:'认证透传'}
 const blockedNets = ref('')
 const regions = ref('')
 const tags = ref(''),
@@ -294,6 +294,7 @@ async function revoke() {
               /></label>
             </template>
             <label>用量标签<input v-model="tags" placeholder="用逗号分隔" /></label>
+            <p class="text-xs text-muted-foreground">以 pass. 开头的标签会授权同名认证透传资源。若限定了接口，还需勾选认证透传。</p>
             <div v-if="choice.scope !== '客户' && choice.models.length" class="col-span-full flex flex-col gap-2">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <strong>模型别名</strong>

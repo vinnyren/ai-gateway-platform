@@ -34,11 +34,12 @@
                 "rerank",
                 "text",
                 "image_generation",
-                "audio_transcription"
+                "audio_transcription",
+                "passthrough"
               ],
               "type": "string"
             },
-            "maxItems": 6,
+            "maxItems": 9,
             "title": "Endpoints",
             "type": "array"
           },

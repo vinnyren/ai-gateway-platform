@@ -28,6 +28,10 @@ test('网关目录和受控发布，护栏试检，工具、代理和透传', as
     await click('新建' + title)
     await page.getByLabel('资源名称').fill(name)
     if (target) await page.getByLabel('服务地址引用').selectOption(target)
+    if (title === '认证透传') {
+      await expect(page.getByText('在令牌策略中添加授权标签 pass.catalog', { exact: false })).toBeVisible()
+      await page.getByLabel('每次成本（美元）').fill('0.0005')
+    }
     if (title === '工具集') await page.getByLabel('所属 MCP 服务').selectOption({ label: 'gw_kb' })
     if (['MCP 服务', '工具集'].includes(title)) await page.getByLabel('允许工具').fill('search_docs')
     if (title === '内容护栏') await page.getByLabel('匹配关键词').fill('forbidden')

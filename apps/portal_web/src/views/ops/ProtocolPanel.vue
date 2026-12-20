@@ -93,7 +93,7 @@ const paths = computed(() => routing.data.value?.traffic)
           </tr></thead>
           <tbody>
             <tr v-for="row in paths" :key="row.path">
-              <td><code>{{ row.path }}</code><small v-if="row.media_quantity"> · {{ row.media_quantity }} {{ row.path.endsWith('/generations') ? '张' : '秒' }}</small></td><td>{{ row.requests }} / {{ row.streamed }} / {{ row.cache_hits ?? 0 }}</td>
+              <td><code>{{ row.path === '/portal/proxy' ? '认证透传（汇总）' : row.path }}</code><small v-if="row.media_quantity"> · {{ row.media_quantity }} {{ row.path.endsWith('/generations') ? '张' : '秒' }}</small></td><td>{{ row.requests }} / {{ row.streamed }} / {{ row.cache_hits ?? 0 }}</td>
               <td>{{ row.failed }} / {{ row.interrupted }}</td><td>{{ row.retries }} / {{ row.fallbacks }}</td>
               <td>{{ row.mean_ms }} ms</td><td>{{ row.overhead_p99_ms === null ? '—' : row.overhead_p99_ms + ' ms' }}</td>
               <td>{{ row.first_samples }}</td><td>{{ row.latest_error || '—' }}</td>

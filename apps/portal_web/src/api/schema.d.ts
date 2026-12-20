@@ -5471,7 +5471,7 @@ export interface components {
             /** End */
             end?: string | null;
             /** Endpoints */
-            endpoints?: ("chat" | "messages" | "responses" | "embedding" | "rerank" | "text" | "image_generation" | "audio_transcription")[];
+            endpoints?: ("chat" | "messages" | "responses" | "embedding" | "rerank" | "text" | "image_generation" | "audio_transcription" | "passthrough")[];
             /** Regions */
             regions?: string[];
             /** Start */

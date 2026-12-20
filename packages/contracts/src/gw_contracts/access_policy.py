@@ -17,6 +17,7 @@ Endpoint = Literal[
     "text",
     "image_generation",
     "audio_transcription",
+    "passthrough",
 ]
 
 
@@ -24,7 +25,7 @@ class AccessPolicy(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     denied_cidrs: list[str] = Field(default_factory=list, max_length=16)
     regions: list[Region] = Field(default_factory=list, max_length=32)
-    endpoints: list[Endpoint] = Field(default_factory=list, max_length=6)
+    endpoints: list[Endpoint] = Field(default_factory=list, max_length=9)
     start: Hour | None = None
     end: Hour | None = None
 
