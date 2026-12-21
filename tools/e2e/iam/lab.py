@@ -172,7 +172,9 @@ async def serve(profiles: dict[str, Any]) -> None:
     customer = MAIN + "/realms/customer"
     recovery = BACKUP + "/realms/staff"
     jwks = "/protocol/openid-connect/certs"
-    async with database("postgresql://postgres@127.0.0.1:38141/postgres") as url:
+    async with database(
+        os.getenv("IAM_TEST_ADMIN_URL", "postgresql://postgres@127.0.0.1:38141/postgres")
+    ) as url:
         settings = Settings(
             database_url=url,
             oidc_issuer=staff,
@@ -191,8 +193,13 @@ async def serve(profiles: dict[str, Any]) -> None:
             scim_ca_file=str(LAB / "k.crt"),
             scim_token=SecretStr((LAB / "scim-token").read_text()),
         )
-        app = create_app(settings, litellm=FakeLiteLLM().admin())
-        mount_spa(app, Path("apps/portal_web/dist"))
+        if os.getenv("LITELLM_CONTRACT_KEY"):
+            settings.litellm_base_url = os.environ["LITELLM_CONTRACT_URL"]
+            settings.litellm_master_key = SecretStr(os.environ["LITELLM_CONTRACT_KEY"])
+            app = create_app(settings)
+        else:
+            app = create_app(settings, litellm=FakeLiteLLM().admin())
+        mount_spa(app, Path(os.getenv("IAM_DIST", "apps/portal_web/dist")))
         server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=38132, access_log=False))
         await server.serve()
 

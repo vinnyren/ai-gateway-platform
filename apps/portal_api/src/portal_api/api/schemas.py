@@ -64,6 +64,21 @@ class ProjectOut(_Out):
     name: str
 
 
+class ApplicationIn(ProjectIn):
+    project_id: uuid.UUID
+
+
+class ApplicationOut(_Out):
+    id: uuid.UUID
+    name: str
+    project_id: uuid.UUID
+
+
+class DepartmentWorkspace(BaseModel):
+    permissions: list[str]
+    applications: list[ApplicationOut]
+
+
 class RoleBindingIn(BaseModel):
     employee_id: uuid.UUID
     role: str = Field(pattern="^dept_admin$")
@@ -160,6 +175,7 @@ class TokenIn(TokenOptions):
     alias: str = Field(min_length=1, max_length=100)
     allowed_cidrs: AllowedCidrs = Field(default_factory=list)
     project_id: uuid.UUID | None = None
+    application_id: uuid.UUID | None = None
     # 为空表示给自己签发；给他人签发需要 token:manage
     employee_id: uuid.UUID | None = None
 
@@ -173,6 +189,7 @@ class TokenOut(_TokenStatusOut):
     customer_org_id: uuid.UUID | None = None
     member_id: uuid.UUID | None = None
     project_id: uuid.UUID | None
+    application_id: uuid.UUID | None
     alias: str
     models: list[str]
     allowed_cidrs: list[str] = Field(default_factory=list)

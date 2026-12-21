@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import ModelScope from "../ModelScope.vue"
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 
 import { api, errorText, send, unwrap } from '../../api/client'
@@ -17,14 +17,15 @@ import TokenCidrsAction from '../TokenCidrsAction.vue'
 
 type Department = Schemas['DepartmentOut']
 
-const props = defineProps<{ department: Department; departments: Department[]; parentItems: { label: string; value: string }[] }>()
+const props = defineProps<{ department: Department; workspace: Schemas['DepartmentWorkspace']; departments: Department[]; parentItems: { label: string; value: string }[] }>()
 
 const queryClient = useQueryClient()
-const { can, me } = useStaff()
+const { me } = useStaff()
+const can = (...points: string[]) => points.some(p => props.workspace.permissions.includes(p))
 const id = computed(() => props.department.id)
 const path = computed(() => ({ params: { path: { department_id: id.value } } }))
 
-const tab = ref(can('employee:manage') ? 'employees' : 'projects')
+const tab = ref(can('employee:manage') ? 'employees' : can('token:issue_own') ? 'tokens' : 'projects')
 const on = (t: string) => computed(() => tab.value === t)
 const employees = useQuery({
   queryKey: ['dept-employees', id],
@@ -124,6 +125,16 @@ async function removeAdmin(b: Schemas['RoleBindingOut']) {
 const alias = ref('')
 const tokenEmployee = ref(NONE)
 const tokenProject = ref(NONE)
+const appName = ref('')
+const appProject = ref('')
+const tokenApp = ref(NONE)
+const projectItems = computed(() => (projects.data.value ?? []).map(p => ({ label: p.name, value: p.id })))
+const appItems = computed(() => props.workspace.applications.filter(a => a.project_id === tokenProject.value).map(a => ({ label: a.name, value: a.id })))
+watch(tokenProject, () => { tokenApp.value = NONE })
+async function addApplication() {
+  await unwrap(api.POST('/api/v1/departments/{department_id}/applications', { ...path.value, body: { name: appName.value.trim(), project_id: appProject.value } }))
+  await refresh('department-workspace')
+}
 const tokenModels = ref('')
 const tokenCidrs = ref('')
 const tokenExpiry = ref('0')
@@ -133,7 +144,7 @@ const short = ref(false)
 const minutes = ref(15)
 function resetToken() {
   alias.value = tokenModels.value = tokenCidrs.value = groupName.value = ''
-  tokenEmployee.value = tokenProject.value = NONE
+  tokenEmployee.value = tokenProject.value = tokenApp.value = NONE
   tokenExpiry.value = '0'
   environment.value = 'test'
   short.value = false
@@ -147,6 +158,7 @@ async function issueToken() {
       body: {
         alias: alias.value.trim(),
         employee_id: tokenEmployee.value === NONE ? null : tokenEmployee.value,
+        application_id: tokenApp.value === NONE ? null : tokenApp.value,
         project_id: tokenProject.value === NONE ? null : tokenProject.value,
         models: tokenModels.value.split(/[\s,，]+/).filter(Boolean),
         allowed_cidrs: parseCidrs(tokenCidrs.value),
@@ -253,7 +265,7 @@ const activeEmployees = computed(() => (employees.data.value ?? []).filter(e => 
       :items="[
         ...(can('employee:manage') ? [{ value: 'employees', label: `员工（${employees.data.value?.length ?? 0}）` }] : []),
         { value: 'projects', label: '项目' },
-        { value: 'admins', label: '部门管理员' },
+        ...(can('employee:manage','role_binding:manage') ? [{ value: 'admins', label: '部门管理员' }] : []),
         { value: 'tokens', label: '令牌' }
       ]"
     />
@@ -292,12 +304,17 @@ const activeEmployees = computed(() => (employees.data.value ?? []).filter(e => 
     </template>
 
     <template v-else-if="tab === 'projects'">
-      <div v-if="can('project:manage')" class="flex justify-end">
+      <div v-if="can('project:manage')" class="flex justify-end gap-2">
+        <ActionDialog v-if="projectItems.length" label="登记应用" description="将应用归入一个项目。在令牌页选择该项目即可绑定应用，轮换时保留归属。" :field="null" confirm-text="登记" :ready="!!appName.trim() && !!appProject" :action="addApplication" @open="appName = ''; appProject = projectItems[0]!.value">
+          <label>所属项目<SSelect v-model="appProject" :items="projectItems" /></label>
+          <label>应用名称<SInput v-model="appName" :maxlength="100" /></label>
+        </ActionDialog>
         <ActionDialog label="新建项目" description="项目用于区分应用的用量归属。项目令牌仍使用所在部门的预算。" :field="null" confirm-text="创建" :ready="projectNameInput.trim() !== ''" :action="addProject" @open="projectNameInput = ''">
           <label class="flex flex-col gap-1 text-sm">项目名称<SInput v-model="projectNameInput" :maxlength="100" /></label>
         </ActionDialog>
       </div>
-      <STable :columns="[{ accessorKey: 'name', header: '项目' }, { accessorKey: 'id', header: 'ID' }]" :data="projects.data.value ?? []" :row-key="(r: Schemas['ProjectOut']) => r.id" :multiple="false">
+      <STable :columns="[{ accessorKey: 'name', header: '项目' }, { accessorKey: 'applications', header: '所属应用' }, { accessorKey: 'id', header: 'ID' }]" :data="projects.data.value ?? []" :row-key="(r: Schemas['ProjectOut']) => r.id" :multiple="false">
+        <template #applications="{ row }">{{ workspace.applications.filter(a => a.project_id === row.id).map(a => a.name).join('、') || '未登记' }}</template>
         <template #id="{ value }"><code class="text-xs">{{ value }}</code></template>
       </STable>
     </template>
@@ -352,6 +369,10 @@ const activeEmployees = computed(() => (employees.data.value ?? []).filter(e => 
             项目（选填）
             <SSelect v-model="tokenProject" :items="[{ label: '不归属项目', value: NONE }, ...(projects.data.value ?? []).map(p => ({ label: p.name, value: p.id }))]" />
           </label>
+          <label v-if="appItems.length" class="flex flex-col gap-1 text-sm">
+            所属应用
+            <SSelect v-model="tokenApp" :items="[{ label: '不指定应用', value: NONE }, ...appItems]" />
+          </label>
           <p class="text-xs text-muted-foreground">名称用于检索和审计，请勿填写密钥。只填写应用需要的模型及实际出口地址。有效期自签发时起算，到期后网关拒绝调用。</p>
           <ModelScope label="限定模型" hint="留空继承部门授权，可填写已授权的内部别名。" v-model="tokenModels" />
           <label class="flex flex-col gap-1 text-sm">IP 白名单（IP 或网段，逗号分隔，留空不限）<SInput v-model="tokenCidrs" /></label>
@@ -388,7 +409,9 @@ const activeEmployees = computed(() => (employees.data.value ?? []).filter(e => 
           <p class="text-xs text-muted-foreground">{{ row.environment === 'test' ? '测试' : row.environment === 'prod' ? '生产' : '未分类' }} {{ row.group_name }} {{ row.temporary ? '· 临时' : '' }}</p>
         </template>
         <template #employee_id="{ value }">{{ value ? employeeName.get(String(value)) ?? value : '项目服务账号' }}</template>
-        <template #project_id="{ value }">{{ value ? projectName.get(String(value)) ?? value : '—' }}</template>
+        <template #project_id="{ value, row }">{{ value ? projectName.get(String(value)) ?? value : '—' }}
+          <p v-if="row.application_id" class="text-xs text-muted-foreground">{{ workspace.applications.find(a => a.id === row.application_id)?.name }}</p>
+        </template>
         <template #status="{ value }">{{ statusLabel(String(value)) }}</template>
         <template #allowed_cidrs="{ row }">{{ formatCidrs(row.allowed_cidrs) }}</template>
         <template #created_at="{ value }">{{ formatTime(value as string) }}</template>

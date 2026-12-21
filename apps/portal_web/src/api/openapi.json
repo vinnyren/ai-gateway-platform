@@ -637,6 +637,52 @@
         "title": "Annotation",
         "type": "object"
       },
+      "ApplicationIn": {
+        "properties": {
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "project_id"
+        ],
+        "title": "ApplicationIn",
+        "type": "object"
+      },
+      "ApplicationOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "project_id": {
+            "format": "uuid",
+            "title": "Project Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "project_id"
+        ],
+        "title": "ApplicationOut",
+        "type": "object"
+      },
       "ApprovalFlow": {
         "properties": {
           "kind": {
@@ -7723,6 +7769,30 @@
         "title": "DepartmentPatch",
         "type": "object"
       },
+      "DepartmentWorkspace": {
+        "properties": {
+          "applications": {
+            "items": {
+              "$ref": "#/components/schemas/ApplicationOut"
+            },
+            "title": "Applications",
+            "type": "array"
+          },
+          "permissions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Permissions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "permissions",
+          "applications"
+        ],
+        "title": "DepartmentWorkspace",
+        "type": "object"
+      },
       "Device": {
         "properties": {
           "changed": {
@@ -12684,6 +12754,18 @@
             "title": "Allowed Cidrs",
             "type": "array"
           },
+          "application_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Application Id"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -12834,6 +12916,7 @@
           "department_id",
           "employee_id",
           "project_id",
+          "application_id",
           "alias",
           "models",
           "created_at",
@@ -29001,6 +29084,18 @@
             "title": "Allowed Cidrs",
             "type": "array"
           },
+          "application_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Application Id"
+          },
           "employee_id": {
             "anyOf": [
               {
@@ -29189,6 +29284,18 @@
             "title": "Allowed Cidrs",
             "type": "array"
           },
+          "application_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Application Id"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -29334,6 +29441,7 @@
           "department_id",
           "employee_id",
           "project_id",
+          "application_id",
           "alias",
           "models",
           "created_at",
@@ -36846,6 +36954,56 @@
         ]
       }
     },
+    "/api/v1/departments/{department_id}/applications": {
+      "post": {
+        "operationId": "create_application_api_v1_departments__department_id__applications_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "department_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Department Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplicationIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Application"
+      }
+    },
     "/api/v1/departments/{department_id}/budget-requests": {
       "post": {
         "operationId": "request_budget_change_api_v1_departments__department_id__budget_requests_post",
@@ -37414,6 +37572,46 @@
           }
         },
         "summary": "Issue Token"
+      }
+    },
+    "/api/v1/departments/{department_id}/workspace": {
+      "get": {
+        "operationId": "department_workspace_api_v1_departments__department_id__workspace_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "department_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Department Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DepartmentWorkspace"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Department Workspace"
       }
     },
     "/api/v1/departments/{uid}/issue-policy": {

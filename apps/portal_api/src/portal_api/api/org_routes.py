@@ -310,6 +310,7 @@ async def update_employee(
     employee = await _locked_employee(session, employee_id)
     await require(request, session, principal, employee.department_id, "employee", "manage")
     before = _state(employee)
+    revoked: list[str] = []
     if body.department_id is not None and body.department_id != employee.department_id:
         await _department(session, body.department_id)
         await require(request, session, principal, body.department_id, "employee", "manage")
@@ -326,10 +327,18 @@ async def update_employee(
             raise HTTPException(
                 status.HTTP_409_CONFLICT, f"revoke the employee's {active} active tokens first"
             )
+        removed = await session.scalars(
+            delete(RoleBinding)
+            .where(RoleBinding.employee_id == employee.id)
+            .returning(RoleBinding.department_id)
+        )
+        revoked = sorted(str(d) for d in removed)
         employee.department_id = body.department_id
     if body.display_name is not None:
         employee.display_name = body.display_name
     after = _state(employee)
+    if revoked:
+        after = {**after, "removed_admin_departments": revoked}
     if after != before:
         await audit.append(
             session,

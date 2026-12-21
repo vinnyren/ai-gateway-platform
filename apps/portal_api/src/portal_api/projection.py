@@ -129,6 +129,7 @@ def token_snapshot(token: ApiToken) -> dict[str, object]:
         "department_id": token.department_id,
         "employee_id": token.employee_id,
         "project_id": token.project_id,
+        "application_id": token.application_id,
         "alias": token.alias,
         "models": list(token.models),
         "allowed_cidrs": list(token.allowed_cidrs),
@@ -152,6 +153,7 @@ def key_metadata(token: ApiToken) -> dict[str, Any]:
             "department_id": str(token.department_id),
             "employee_id": str(token.employee_id) if token.employee_id else "",
             "project_id": str(token.project_id) if token.project_id else None,
+            "application_id": str(token.application_id) if token.application_id else None,
             "kind": "internal",
         }
     if token.department_id and not token.employee_id and token.project_id:

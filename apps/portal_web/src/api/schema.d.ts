@@ -1935,6 +1935,23 @@ export interface paths {
         patch: operations["update_department_api_v1_departments__department_id__patch"];
         trace?: never;
     };
+    "/api/v1/departments/{department_id}/applications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Application */
+        post: operations["create_application_api_v1_departments__department_id__applications_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/departments/{department_id}/budget-requests": {
         parameters: {
             query?: never;
@@ -2069,6 +2086,23 @@ export interface paths {
         put?: never;
         /** Issue Token */
         post: operations["issue_token_api_v1_departments__department_id__tokens_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/departments/{department_id}/workspace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Department Workspace */
+        get: operations["department_workspace_api_v1_departments__department_id__workspace_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -6087,6 +6121,31 @@ export interface components {
             /** Score */
             score: number;
         };
+        /** ApplicationIn */
+        ApplicationIn: {
+            /** Name */
+            name: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+        };
+        /** ApplicationOut */
+        ApplicationOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+        };
         /** ApprovalFlow */
         ApprovalFlow: {
             /** Kind */
@@ -8420,6 +8479,13 @@ export interface components {
             /** Parent Id */
             parent_id?: string | null;
         };
+        /** DepartmentWorkspace */
+        DepartmentWorkspace: {
+            /** Applications */
+            applications: components["schemas"]["ApplicationOut"][];
+            /** Permissions */
+            permissions: string[];
+        };
         /** Device */
         Device: {
             /** Changed */
@@ -10415,6 +10481,8 @@ export interface components {
             alias: string;
             /** Allowed Cidrs */
             allowed_cidrs?: string[];
+            /** Application Id */
+            application_id: string | null;
             /**
              * Created At
              * Format: date-time
@@ -16293,6 +16361,8 @@ export interface components {
             alias: string;
             /** Allowed Cidrs */
             allowed_cidrs?: string[];
+            /** Application Id */
+            application_id?: string | null;
             /** Employee Id */
             employee_id?: string | null;
             /** Environment */
@@ -16343,6 +16413,8 @@ export interface components {
             alias: string;
             /** Allowed Cidrs */
             allowed_cidrs?: string[];
+            /** Application Id */
+            application_id: string | null;
             /**
              * Created At
              * Format: date-time
@@ -20991,6 +21063,41 @@ export interface operations {
             };
         };
     };
+    create_application_api_v1_departments__department_id__applications_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                department_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplicationIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     request_budget_change_api_v1_departments__department_id__budget_requests_post: {
         parameters: {
             query?: never;
@@ -21377,6 +21484,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IssuedTokenOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    department_workspace_api_v1_departments__department_id__workspace_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                department_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DepartmentWorkspace"];
                 };
             };
             /** @description Validation Error */

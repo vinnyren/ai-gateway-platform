@@ -23,9 +23,15 @@ const route = useRoute()
 const selected = ref<string | null>(typeof route.query.department==='string'?route.query.department:null)
 watch(tree, t => {
   if (!selected.value || !t.some(n => n.dept.id === selected.value)) selected.value = t[0]?.dept.id ?? null
-})
+}, { immediate: true })
 const current = computed(() => departments.data.value?.find(d => d.id === selected.value) ?? null)
 
+const developer = computed(() => can('token:issue_own') && !can('employee:manage','department:create','project:manage','token:manage'))
+const workspace = useQuery({
+  queryKey: ['department-workspace', selected],
+  enabled: computed(() => !!current.value),
+  queryFn: () => unwrap(api.GET('/api/v1/departments/{department_id}/workspace', { params: { path: { department_id: selected.value! } } }))
+})
 const name = ref('')
 const parent = ref(NO_PARENT)
 async function createDepartment() {
@@ -49,8 +55,13 @@ const movable = computed(() => (current.value ? subtreeIds(departments.data.valu
   <section class="flex flex-col gap-4">
     <div class="flex items-start justify-between gap-4">
       <div>
-        <h1 class="text-xl font-semibold">部门</h1>
-        <p class="text-sm text-muted-foreground">部门管理员可管理本部门员工、项目与令牌。</p>
+        <h1 class="text-xl font-semibold">{{ developer ? '开发者工作台' : '部门' }}</h1>
+        <ol v-if="developer" class="mt-2 flex flex-wrap gap-4 text-sm text-muted-foreground" aria-label="首次调用清单">
+          <li>1. 确认团队与预算</li>
+          <li>2. 签发本人令牌并选择所属应用</li>
+          <li>3. 保存一次性密钥，使用获准的模型发起调用</li>
+        </ol>
+        <p v-else class="text-sm text-muted-foreground">部门管理员可管理本部门员工、项目与令牌。</p>
       </div>
       <ActionDialog
         v-if="can('department:create')"
@@ -87,8 +98,10 @@ const movable = computed(() => (current.value ? subtreeIds(departments.data.valu
         </SButton>
       </nav>
       <div class="min-w-0 flex-1">
+        <SAlert v-if="workspace.isError.value" color="destructive" :description="errorText(workspace.error.value)" />
         <DepartmentDetail
-          v-if="current"
+          v-if="current && workspace.data.value"
+          :workspace="workspace.data.value"
           :key="current.id"
           :department="current"
           :parent-items="parentItems.filter(i => !movable.has(i.value))"

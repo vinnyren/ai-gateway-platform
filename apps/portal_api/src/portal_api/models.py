@@ -134,6 +134,14 @@ class Project(Timestamped, Base):
     name: Mapped[str] = mapped_column(String(100))
 
 
+class ProjectApplication(Base):
+    __tablename__ = "project_application"
+    __table_args__ = (UniqueConstraint("project_id", "name"), UniqueConstraint("project_id", "id"))
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=_uuid)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("project.id"))
+    name: Mapped[str] = mapped_column(String(100))
+
+
 class CustomerOrgStatus(enum.StrEnum):
     PENDING = "pending"  # 已注册，尚未开户（实名未通过或开户开关关闭）
     ACTIVE = "active"
@@ -437,6 +445,7 @@ class ApiToken(Timestamped, Base):
     )
     member_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("member.id"), index=True)
     project_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("project.id"))
+    application_id: Mapped[uuid.UUID | None] = mapped_column()
     alias: Mapped[str] = mapped_column(String(100))
     models: Mapped[list[str]] = mapped_column(ARRAY(String(200)), default=list)
     # 来源 IP 白名单（方案 5.17，规范化后的网段，见 gw_domain.network）；空表示不限来源。

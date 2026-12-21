@@ -495,6 +495,7 @@ async def rotate_token(
         alias=body.alias,
         department_id=old.department_id,
         project_id=old.project_id,
+        application_id=old.application_id,
         employee_id=old.employee_id,
         customer_org_id=old.customer_org_id,
         member_id=old.member_id,

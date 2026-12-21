@@ -21,8 +21,11 @@ from portal_api.api.deps import (
     require_org,
 )
 from portal_api.api.schemas import (
+    ApplicationIn,
+    ApplicationOut,
     DepartmentIn,
     DepartmentOut,
+    DepartmentWorkspace,
     EmployeeIn,
     EmployeeOut,
     IssuedTokenOut,
@@ -37,11 +40,13 @@ from portal_api.api.schemas import (
     TokenOut,
 )
 from portal_api.authz import (
+    CUSTOM,
     all_permissions,
     allowed,
     departments_allowing,
     employee_of,
     member_of,
+    role_permissions,
 )
 from portal_api.console_menu import INTERNAL_POINTS
 from portal_api.issue_policy import check_issue_policy
@@ -51,6 +56,7 @@ from portal_api.models import (
     Employee,
     EmployeeStatus,
     Project,
+    ProjectApplication,
     RoleBinding,
     TokenStatus,
 )
@@ -264,6 +270,67 @@ async def create_project(
 # ---- 角色绑定 ----
 
 
+@router.get("/departments/{department_id}/workspace", dependencies=INTERNAL_CONTROL)
+async def department_workspace(
+    department_id: uuid.UUID, request: Request, session: SessionDep, principal: PrincipalDep
+) -> DepartmentWorkspace:
+    roles = await require(request, session, principal, department_id, "department", "read")
+    permissions: set[str] = set()
+    for role in roles:
+        if role.startswith(CUSTOM):
+            permissions.add(role.removeprefix(CUSTOM))
+        else:
+            permissions.update(role_permissions(request.app.state.enforcer, role))
+    rows = await session.scalars(
+        select(ProjectApplication)
+        .join(Project)
+        .where(Project.department_id == department_id)
+        .order_by(ProjectApplication.name)
+    )
+    return DepartmentWorkspace(
+        permissions=sorted(permissions),
+        applications=[ApplicationOut.model_validate(app) for app in rows],
+    )
+
+
+@router.post(
+    "/departments/{department_id}/applications",
+    dependencies=INTERNAL_CONTROL,
+    status_code=201,
+    response_model=ApplicationOut,
+)
+async def create_application(
+    department_id: uuid.UUID,
+    body: ApplicationIn,
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    actor: ActorDep,
+) -> ProjectApplication:
+    await require(request, session, principal, department_id, "project", "manage")
+    project = await session.get(Project, body.project_id)
+    if project is None or project.department_id != department_id:
+        raise HTTPException(404, "项目不属于所选部门")
+    if not body.name.strip():
+        raise HTTPException(422, "应用名称不能为空")
+    app = ProjectApplication(project_id=project.id, name=body.name.strip())
+    session.add(app)
+    try:
+        await session.flush()
+    except IntegrityError as exc:
+        raise HTTPException(409, "该项目已登记同名应用") from exc
+    await audit.append(
+        session,
+        actor,
+        "application.create",
+        "project_application",
+        str(app.id),
+        after={"department_id": department_id, "project_id": project.id, "name": app.name},
+    )
+    await session.commit()
+    return app
+
+
 @router.post(
     "/departments/{department_id}/role-bindings",
     response_model=RoleBindingOut,
@@ -280,7 +347,10 @@ async def create_role_binding(
 ) -> RoleBinding:
     await _department(session, department_id)
     await require(request, session, principal, department_id, "role_binding", "manage")
-    if await session.get(Employee, body.employee_id) is None:
+    candidate = await session.get(
+        Employee, body.employee_id, with_for_update=True, populate_existing=True
+    )
+    if candidate is None or candidate.status != EmployeeStatus.ACTIVE:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "employee not found")
     me = await employee_of(session, principal)
     if me is not None and me.id == body.employee_id:
@@ -351,6 +421,10 @@ async def issue_token(
         ):
             raise HTTPException(status.HTTP_404_NOT_FOUND, "employee not found in department")
         holder = holder_or_none
+    if body.application_id is not None:
+        app = await session.get(ProjectApplication, body.application_id)
+        if app is None or app.project_id != body.project_id:
+            raise HTTPException(404, "应用不属于所选项目")
     if body.project_id is not None:
         project = await session.get(Project, body.project_id)
         if project is None or project.department_id != department_id:
@@ -374,6 +448,7 @@ async def issue_token(
         department_id=department_id,
         employee_id=holder.id,
         project_id=body.project_id,
+        application_id=body.application_id,
         alias=body.alias,
         models=body.models,
         allowed_cidrs=body.allowed_cidrs,
