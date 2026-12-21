@@ -32,6 +32,7 @@ Kind = Literal[
     "payments",
     "statement",
     "report",
+    "cost-report",
     "budget",
     "governance",
     "governance-split",
@@ -57,7 +58,7 @@ class MemoryObjects(ObjectStore):
         return sum(self.objects.pop(key, None) is not None for key in keys)
 
 
-async def _report(app: FastAPI, dept: str, tag: str) -> dict[str, str]:
+async def _report(app: FastAPI, dept: str, tag: str, *, with_details: bool) -> dict[str, str]:
     """按 worker 的契约写入一条加密内容和一条历史日汇总。"""
     async with app.state.sessionmaker() as session:
         if app.state.content is None:
@@ -81,28 +82,30 @@ async def _report(app: FastAPI, dept: str, tag: str) -> dict[str, str]:
     assert dek is not None
     await archive.objects.put(key, seal(dek, key, record))
     day = (now.date() - timedelta(days=40)).isoformat()
-    await app.state.clickhouse.insert(
-        "usage_event",
-        [
-            {
-                "call_id": f"showback-{tag}-{i}",
-                "occurred_at": day + " 04:00:00.000",
-                "principal_kind": "department",
-                "principal_id": dept,
-                "token_id": "test-token",
-                "model": "e2e-chat",
-                "channel_id": "test-channel",
-                "input_tokens": 41,
-                "output_tokens": 15,
-                "cost_micros": 500000,
-                "cost_reported": True,
-                "succeeded": i > 0,
-                "schema_version": 1,
-                "usage_source": "reported",
-            }
-            for i in range(3)
-        ],
-    )
+    # 历史汇总缺报与可下钻明细是两种独立账期，缺报用例必须保留未知状态。
+    if with_details:
+        await app.state.clickhouse.insert(
+            "usage_event",
+            [
+                {
+                    "call_id": f"showback-{tag}-{i}",
+                    "occurred_at": day + " 04:00:00.000",
+                    "principal_kind": "department",
+                    "principal_id": dept,
+                    "token_id": "test-token",
+                    "model": "e2e-chat",
+                    "channel_id": "test-channel",
+                    "input_tokens": 41,
+                    "output_tokens": 15,
+                    "cost_micros": 500000,
+                    "cost_reported": True,
+                    "succeeded": i > 0,
+                    "schema_version": 1,
+                    "usage_source": "reported",
+                }
+                for i in range(3)
+            ],
+        )
     await app.state.clickhouse.insert(
         "usage_daily",
         [
@@ -116,7 +119,7 @@ async def _report(app: FastAPI, dept: str, tag: str) -> dict[str, str]:
                 "model": "e2e-chat",
                 "channel_id": "test-channel",
                 "calls": 3,
-                "cost_missing_calls": 0,
+                "cost_missing_calls": 0 if with_details else None,
                 "failed_calls": 1,
                 "input_tokens": 123,
                 "output_tokens": 45,
@@ -251,10 +254,14 @@ async def _seed(
             )
         await app.state.clickhouse.insert("usage_daily", rows)
         return data | {"dept": name, "dept_id": dept["id"], "month": month}
-    if kind == "report":
+    if kind in {"report", "cost-report"}:
         name = f"报表部-{tag}"
         dept = await post("/departments", "admin", {"name": name})
-        return data | {"dept": name} | await _report(app, dept["id"], tag)
+        return (
+            data
+            | {"dept": name}
+            | await _report(app, dept["id"], tag, with_details=kind == "cost-report")
+        )
 
     owner = f"customer-{tag}"
     org = await post("/customer-orgs", owner, {"org_name": f"示例-{tag}", "display_name": tag})

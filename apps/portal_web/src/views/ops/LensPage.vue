@@ -187,7 +187,7 @@ function upload(){
           <label class="grow">追踪编号或会话摘要<input v-model.trim="filter.q" maxlength="32" :required="filter.session_only" :pattern="filter.session_only ? '[a-f0-9]{16}' : '[a-f0-9]{1,32}'" placeholder="追踪前缀或完整会话摘要" /></label>
           <label class="check"><input v-model="filter.session_only" type="checkbox" />精确匹配会话</label>
           <label class="check"><input v-model="filter.errors" type="checkbox" />仅看失败</label>
-          <SButton type="submit" :loading="busy">查询追踪</SButton>
+          <SButton type="submit" :loading="busy" :disabled="busy">查询追踪</SButton>
           <SButton type="button" variant="outline" :disabled="busy" @click="reset">重置</SButton>
         </form>
         <div v-if="saved" class="line">

@@ -184,7 +184,7 @@ test('内控审批中心分离申请与审批，调整和取消预算，关停�
 })
 
 test('成本分摊，月份、部门和七种分组，下载真实 CSV', async ({ page, request }) => {
-  const { dept, day } = await seed(request, 'report')
+  const { dept, day } = await seed(request, 'cost-report')
   await login(page, 'finance', '/admin/departments')
   await nav(page, '/admin/cost-report')
   await page.getByLabel('月份').fill(day.slice(0, 7))
