@@ -12,7 +12,7 @@ from sqlalchemy import String, cast, func, select
 from gw_contracts.clickhouse import ClickHouseError
 from gw_contracts.litellm_admin import LiteLLMAdminError
 from gw_domain.catalog import ChannelRuleError, check_token_models
-from portal_api import audit, rotation, token_issue
+from portal_api import audit, rotation, token_guard, token_issue
 from portal_api.api.deps import (
     INTERNAL_CONTROL,
     ActorDep,
@@ -236,6 +236,7 @@ async def impact(
             )
     except LiteLLMAdminError:
         gateway = "网关回执待核对"
+    live = await token_guard.activity(request.app.state.settings, token_id)
     await audit.append(
         session,
         actor,
@@ -244,6 +245,7 @@ async def impact(
         str(token_id),
         after={
             "gateway": gateway,
+            "in_flight": live,
             "calls": sum(d.calls for d in days) if days else None,
             "amount_micros": sum(d.amount_micros for d in days) if days else None,
         },
@@ -256,6 +258,7 @@ async def impact(
         )
     )
     return KeyImpact(
+        in_flight=live,
         previous_id=token.previous_id,
         replacement_id=replacement,
         days=days,
@@ -502,7 +505,13 @@ async def rotate_token(
         previous_id=old.id,
     )
     issued = await token_issue.issue(
-        session, admin, actor, candidate, daily_fuse_micros=fuse, plan=plan
+        session,
+        admin,
+        actor,
+        candidate,
+        daily_fuse_micros=fuse,
+        plan=plan,
+        settings=request.app.state.settings,
     )
     response.headers["Cache-Control"] = "no-store"
     return IssuedTokenOut(

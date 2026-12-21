@@ -270,9 +270,16 @@ async def test_price_book_cost_is_synced(
     assert "input_cost_per_token" not in litellm.deployments["ds-official"]["litellm_params"]
 
     # 渠道成本价（美元）× 汇率 → 元 / token
-    cost = {"currency": "USD", "input": 280_000, "output": 420_000, "cache_read": 28_000}
+    cost = {
+        "currency": "USD",
+        "input": 280_000,
+        "output": 420_000,
+        "cache_read": 28_000,
+        "per_request": 1000,
+    }
     await _publish(client, staff, _book(cost) | {"fx_rates": {"USD": 7_100_000}})
     params = litellm.deployments["ds-official"]["litellm_params"]
+    assert litellm.deployments["ds-official"]["model_info"]["gw_request_cost_micros"] == 7100
     assert params["input_cost_per_token"] == pytest.approx(280_000 * 7.1 / 1e12)
     assert params["output_cost_per_token"] == pytest.approx(420_000 * 7.1 / 1e12)
     assert params["cache_read_input_token_cost"] == pytest.approx(28_000 * 7.1 / 1e12)
@@ -281,6 +288,7 @@ async def test_price_book_cost_is_synced(
     await _publish(client, staff, _book(None))
     params = litellm.deployments["ds-official"]["litellm_params"]
     assert "input_cost_per_token" not in params and params["api_key"] == SECRET
+    assert "gw_request_cost_micros" not in litellm.deployments["ds-official"]["model_info"]
 
 
 async def test_projection_failure_is_recorded_and_retried(

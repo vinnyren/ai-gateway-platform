@@ -99,6 +99,12 @@ async def test_adjustment_maker_checker_and_reads(client: httpx.AsyncClient, idp
     }
     # 客户组织管理员能看自己组织的余额与分录，看不到别的组织
     alice = idp.customer_headers("alice")
+    messages = (
+        await client.get(f"/api/v1/customer-orgs/{org_id}/notifications", headers=alice)
+    ).json()
+    changes = [v["body"] for v in messages["items"] if v["kind"] == "ledger_adjusted"]
+    assert len(changes) == 2 and "+30.000000" in changes[0] and "+100.000000" in changes[1]
+    assert "开户赠送" not in "".join(changes)
     r = await client.get(f"/api/v1/customer-orgs/{org_id}/ledger", headers=alice)
     assert r.status_code == 200
     entries = r.json()
@@ -362,6 +368,20 @@ async def test_daily_reconciliation_no_netting_and_scoping(
         assert await closing.recheck(session, day) == (0, 0)
         assert await closing.recheck(session, day + timedelta(days=1)) == (4, 120)
         assert await closing.recheck(session, day + timedelta(days=8)) == (4, 120)
+        assert (
+            await session.scalar(
+                text("SELECT count(*) FROM support_ticket WHERE org=:org AND severity='high'"),
+                {"org": org.id},
+            )
+            == 4
+        )
+        assert (
+            await session.scalar(
+                text("SELECT count(*) FROM support_ticket WHERE org=:org AND call_id IS NOT NULL"),
+                {"org": org.id},
+            )
+            > 0
+        )
         assert not await closing.blocked(session, org.id, day - timedelta(days=1))
         assert not await closing.blocked(session, uuid.uuid4(), day)
         assert (

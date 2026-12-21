@@ -148,12 +148,15 @@ class CostFilter:
             incoming = _price(params, "input_cost_per_token")
             outgoing = _price(params, "output_cost_per_token")
             score = None
-            if incoming is not None and (outgoing is not None or self.outputs == 0):
-                score = (
-                    (incoming * self.inputs + (outgoing or 0) * self.outputs)
-                    * 1_000_000
-                    * (1 + risk / 100)
-                )
+            fixed = info.get("gw_request_cost_micros", 0)
+            if (
+                incoming is not None
+                and (outgoing is not None or self.outputs == 0)
+                and type(fixed) is int
+                and fixed >= 0
+            ):
+                variable = (incoming * self.inputs + (outgoing or 0) * self.outputs) * 1_000_000
+                score = (variable + fixed) * (1 + risk / 100)
             row = CostCandidate(
                 channel=channel,
                 quality=quality,

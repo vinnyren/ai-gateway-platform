@@ -14,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from gw_domain.statements import Period, is_overdue
-from portal_api import approvals
+from portal_api import approvals, credit
 from portal_api.api.deps import ActorDep, PrincipalDep, SessionDep, require, require_org
 from portal_api.api.schemas import (
     ApprovalOut,
@@ -98,6 +98,7 @@ def _statements(rows: list[tuple[MonthlyStatement, str]], grace: int) -> list[St
         StatementOut.model_validate(bill).model_copy(
             update={
                 "customer_org_name": name,
+                "collection_stage": credit.collection_stage(bill, today, grace),
                 "overdue": bill.status == "issued"
                 and is_overdue(bill.due_date, today, grace, bill.waived_until),
             }

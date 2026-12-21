@@ -140,7 +140,8 @@ async def archive(database_url: str, objects: ObjectStore) -> AsyncIterator[Cont
 
 @pytest.fixture
 async def ch() -> AsyncIterator[ClickHouse]:
-    client = ClickHouse.create(CLICKHOUSE_URL, f"portal_t_{uuid.uuid4().hex[:8]}")
+    # Docker 共享宿主并发迁移时 DDL 可能超过常规查询的 30 秒上限。
+    client = ClickHouse.create(CLICKHOUSE_URL, f"portal_t_{uuid.uuid4().hex[:8]}", timeout=90)
     try:
         await client.command("SELECT 1", use_db=False)
     except httpx.HTTPError as exc:
@@ -148,10 +149,14 @@ async def ch() -> AsyncIterator[ClickHouse]:
         if os.environ.get("PORTAL_REQUIRE_DB") == "1":
             raise
         pytest.skip(f"ClickHouse 不可用：{exc}")
-    await migrate(client)
-    yield client
-    await client.command(f"DROP DATABASE IF EXISTS {client.database}", use_db=False)
-    await client.aclose()
+    try:
+        await migrate(client)
+        yield client
+    finally:
+        try:
+            await client.command(f"DROP DATABASE IF EXISTS {client.database}", use_db=False)
+        finally:
+            await client.aclose()
 
 
 def _app_client(

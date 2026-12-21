@@ -2,11 +2,11 @@
 
 import uuid
 from datetime import datetime, timedelta
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
-from pydantic import AwareDatetime
-from sqlalchemy import select
+from pydantic import AwareDatetime, BaseModel
+from sqlalchemy import Select, String, cast, func, select
 
 from gw_contracts.litellm_admin import LiteLLMAdminError
 from gw_domain.price_book import DEFAULT_TIER
@@ -194,6 +194,72 @@ def _listing_state(listing: ModelListing) -> dict[str, object]:
     }
 
 
+class EnvironmentSpend(BaseModel):
+    environment: str
+    calls: int
+    bill_micros: int
+
+
+async def _visible_usage(
+    org_id: uuid.UUID,
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    token_id: uuid.UUID | None,
+    observed_at: datetime | None,
+    call_id: str | None,
+) -> Select[tuple[UsageRecord, str]]:
+    await customer.load_org(session, org_id)
+    roles = await require_org(request, session, principal, org_id, "customer_org", "read")
+    query = (
+        select(UsageRecord, ApiToken.portal_policy["environment"].astext.label("environment"))
+        .outerjoin(
+            ApiToken,
+            (cast(ApiToken.id, String) == UsageRecord.token_id)
+            & (ApiToken.customer_org_id == org_id),
+        )
+        .where(UsageRecord.customer_org_id == org_id)
+    )
+    if call_id is not None:
+        query = query.where(UsageRecord.call_id == call_id)
+    if not (roles & _ORG_WIDE or ORG_READ in roles):
+        me = await member_of(session, principal)
+        if not me:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "当前账号未加入该组织")
+        query = query.where(ApiToken.member_id == me.id)
+    if token_id is not None:
+        query = query.where(UsageRecord.token_id == str(token_id))
+    if observed_at is not None:
+        query = query.where(
+            UsageRecord.occurred_at > observed_at - timedelta(hours=24),
+            UsageRecord.occurred_at <= observed_at,
+        )
+    return query
+
+
+@router.get("/customer-orgs/{org_id}/usage-by-environment")
+async def usage_by_environment(
+    org_id: uuid.UUID,
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    token_id: uuid.UUID | None = None,
+    observed_at: AwareDatetime | None = None,
+    call_id: Annotated[str | None, Query(min_length=1, max_length=200)] = None,
+) -> list[EnvironmentSpend]:
+    """在授权范围内按签发环境汇总全部留存明细，共享组织钱包。"""
+    rows = (
+        await _visible_usage(org_id, request, session, principal, token_id, observed_at, call_id)
+    ).subquery()
+    env = func.coalesce(rows.c.environment, "unknown")
+    totals = await session.execute(
+        select(env, func.count(), func.sum(rows.c.bill_micros)).group_by(env).order_by(env)
+    )
+    return [
+        EnvironmentSpend(environment=e, calls=n, bill_micros=int(amount)) for e, n, amount in totals
+    ]
+
+
 @router.get("/customer-orgs/{org_id}/usage-records", response_model=list[UsageRecordOut])
 async def usage_records(
     org_id: uuid.UUID,
@@ -203,38 +269,28 @@ async def usage_records(
     token_id: uuid.UUID | None = None,
     observed_at: AwareDatetime | None = None,
     call_id: Annotated[str | None, Query(min_length=1, max_length=200)] = None,
+    environment: Literal["test", "prod", "unknown"] | None = None,
     before_id: Annotated[int | None, Query(gt=0)] = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
 ) -> list[UsageRecordOut]:
     """调用明细（近 90 天），按时间倒序；before_id 翻页。成员只能看自己的令牌。"""
-    await customer.load_org(session, org_id)
-    roles = await require_org(request, session, principal, org_id, "customer_org", "read")
     query = (
-        select(UsageRecord, Channel.model_kind)
+        (await _visible_usage(org_id, request, session, principal, token_id, observed_at, call_id))
+        .add_columns(Channel.model_kind)
         .outerjoin(
             Channel, (UsageRecord.channel_id == Channel.name) & (UsageRecord.model == Channel.model)
         )
-        .where(UsageRecord.customer_org_id == org_id)
     )
-    if call_id is not None:
-        query = query.where(UsageRecord.call_id == call_id)
-    if not (roles & _ORG_WIDE or ORG_READ in roles):
-        me = await member_of(session, principal)
-        own = select(ApiToken.id).where(ApiToken.member_id == (me.id if me else None))
+    if environment:
         query = query.where(
-            UsageRecord.token_id.in_([str(t) for t in (await session.scalars(own)).all()])
-        )
-    if token_id is not None:
-        query = query.where(UsageRecord.token_id == str(token_id))
-    if observed_at is not None:
-        query = query.where(
-            UsageRecord.occurred_at > observed_at - timedelta(hours=24),
-            UsageRecord.occurred_at <= observed_at,
+            func.coalesce(ApiToken.portal_policy["environment"].astext, "unknown") == environment
         )
     if before_id is not None:
         query = query.where(UsageRecord.id < before_id)
     page = await session.execute(query.order_by(UsageRecord.id.desc()).limit(limit))
     return [
-        UsageRecordOut.model_validate(record).model_copy(update={"model_kind": kind})
-        for record, kind in page
+        UsageRecordOut.model_validate(record).model_copy(
+            update={"model_kind": kind, "environment": env}
+        )
+        for record, env, kind in page
     ]

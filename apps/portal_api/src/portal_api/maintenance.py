@@ -245,7 +245,7 @@ async def sync_staff_task(settings: Settings) -> int:
         settings.idp_sync_client_secret.get_secret_value(),
     )
     try:
-        report = await sync_staff(make_sessionmaker(engine), litellm, directory)
+        report = await sync_staff(make_sessionmaker(engine), litellm, directory, settings)
     except DirectoryError as exc:
         logger.error("sync-staff: directory unavailable, nothing changed: %s", exc)
         return 1

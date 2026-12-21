@@ -32,6 +32,7 @@ from portal_api.models import (
 )
 from portal_api.offboarding import revoke_all_tokens
 from portal_api.projection import project_customer_org, team_id_for_org
+from portal_api.settings import Settings
 
 ONBOARDING_FLAG = compliance.ONBOARDING_FLAG
 
@@ -146,6 +147,7 @@ async def disable_member(
     actor: audit.Actor,
     member_id: uuid.UUID,
     note: str,
+    settings: Settings | None = None,
 ) -> Member:
     """停用成员并吊销其全部令牌（含签发中的），在调用方事务内；网关失败时抛 LiteLLMAdminError。"""
     member = await session.get(Member, member_id, with_for_update=True, populate_existing=True)
@@ -154,7 +156,12 @@ async def disable_member(
     if member.status != MemberStatus.ACTIVE:
         return member
     tokens = await revoke_all_tokens(
-        session, litellm, actor, ApiToken.member_id == member_id, note=f"member disabled: {note}"
+        session,
+        litellm,
+        actor,
+        ApiToken.member_id == member_id,
+        note=f"member disabled: {note}",
+        settings=settings,
     )
     before = member_state(member)
     member.status = MemberStatus.DISABLED

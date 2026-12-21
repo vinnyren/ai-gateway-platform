@@ -557,6 +557,7 @@ class CreditSetIn(ReasonIn):
 
 
 class StatementOut(_Out):
+    collection_stage: str = ""
     customer_org_name: str = ""
     overdue: bool = False
     id: uuid.UUID
@@ -785,6 +786,7 @@ class MarketplaceOut(BaseModel):
 
 
 class UsageRecordOut(_Out):
+    environment: str | None = None
     model_kind: ModelKind | None = None
     id: int
     call_id: str

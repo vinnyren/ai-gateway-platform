@@ -1,6 +1,8 @@
 """只包装推理入口。请求号从 ASGI 传到代理子任务，成功响应和 SSE 不做缓冲。"""
 
 import asyncio
+import logging
+import os
 import re
 import time as clock
 import uuid
@@ -19,8 +21,10 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from gateway_ext import traffic
 from gateway_ext.billing import _reject
 from gateway_ext.cache_flights import Flight
+from gateway_ext.publisher import _shared_client
 from gateway_ext.replay import Replay
 from gateway_ext.usage import token_principal
+from gw_contracts import token_activity
 from gw_contracts.admission import AdmissionLimits
 
 _ENDPOINTS = {
@@ -56,7 +60,9 @@ class RequestContext:
     request_id: str = field(default_factory=lambda: uuid.uuid4().hex)
     local_error: tuple[str, str] | None = None
     local_status: int | None = None
+    cost_blocked: bool = False
     upstream_status: int | None = None
+    activity_token: uuid.UUID | None = None
     google_model: str = ""
     google_verified: bool = False
     pass_name: str = ""
@@ -141,6 +147,24 @@ class RequestContext:
         )
 
     async def check(self, auth: Any, limits: AdmissionLimits) -> None:
+        meta = getattr(auth, "metadata", None)
+        if (
+            self.activity_token is None
+            and isinstance(meta, dict)
+            and token_principal(meta)
+            and os.getenv("GATEWAY_VALKEY_URL")
+        ):
+            try:
+                token = uuid.UUID(str(meta["token_id"]))
+                async with asyncio.timeout(1):
+                    accepted = await token_activity.begin(_shared_client(), token, self.request_id)
+            except (ValueError, KeyError) as exc:
+                raise _reject(403, "token_identity_missing", "无法确认令牌身份") from exc
+            except Exception as exc:
+                raise _reject(503, "capacity_unavailable", "无法核对令牌状态") from exc
+            if not accepted:
+                raise _reject(401, "token_revoked", "令牌已撤销或到期，请使用新令牌")
+            self.activity_token = token
         endpoint = self.path.removeprefix("/v1").removeprefix("/v2").strip("/")
         if endpoint == "rank":
             endpoint = "rerank"
@@ -174,6 +198,8 @@ def _error(status: int, ctx: RequestContext, anthropic: bool) -> JSONResponse:
     message = "请求未成功"
     if ctx.local_error:
         code, message = ctx.local_error
+        if code == "routing_policy_excluded":
+            hint = "请管理员核对渠道评分、采购报价和路由规则"
         if code == "budget_exceeded":
             hint = "请联系管理员调整预算或等待下个预算周期"
     if anthropic:
@@ -271,6 +297,17 @@ class InferenceContract:
                 # Router 可能把本地预算拒绝包装为通用的「无可用部署」。
                 if status >= 400 and ctx.local_status is not None:
                     status = ctx.local_status
+                if (
+                    status == 429
+                    and ctx.cost_blocked
+                    and not ctx.attempts
+                    and ctx.upstream_status is None
+                    and not ctx.local_error
+                    and ctx.local_status is None
+                ):
+                    # Router 将无合格供给归为 429，调整请求速率无法解决。
+                    status = 503
+                    ctx.local_error = ("routing_policy_excluded", "没有符合成本与质量要求的渠道")
                 if google and 200 <= status < 300 and not ctx.google_verified:
                     status = ctx.local_status or 502
                     ctx.local_error = ctx.local_error or (
@@ -382,6 +419,16 @@ class InferenceContract:
             if ctx.cache_flight:
                 ctx.cache_flight.finish(ctx.cached)
             current.reset(token)
+            if ctx.activity_token:
+                try:
+                    async with asyncio.timeout(1):
+                        await asyncio.shield(
+                            token_activity.finish(
+                                _shared_client(), ctx.activity_token, ctx.request_id
+                            )
+                        )
+                except Exception:
+                    logging.getLogger(__name__).warning("token lease release unavailable")
             try:
                 if finish := ctx.pass_finalize or ctx.rank_finalize:
                     ctx.pass_finalize = ctx.rank_finalize = None

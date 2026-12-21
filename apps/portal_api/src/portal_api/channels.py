@@ -212,6 +212,8 @@ def desired_deployment(channel: Channel, secret: str | None, cost: PriceRule | N
             COMPLIANCE_FIELD: channel.compliance_level.value,
             "mode": channel.model_kind.mode,
             "gw_model_kind": channel.model_kind.value,
+            # 供网关成本选路使用。LiteLLM 的原生 token 单价不含按次采购费。
+            **({"gw_request_cost_micros": cost.per_request} if cost and cost.per_request else {}),
             # 不传空值。清除旧值时投影器删除重建，避免 /model/update 的合并语义。
             **{
                 key: limit

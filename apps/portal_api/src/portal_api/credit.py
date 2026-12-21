@@ -47,6 +47,7 @@ from portal_api.approvals import ApprovalError, ApprovalKind, register
 from portal_api.ledger import post
 from portal_api.models import (
     Approval,
+    AuditLog,
     BillingMode,
     CustomerOrg,
     CustomerOrgStatus,
@@ -123,6 +124,67 @@ async def set_grace_days(session: AsyncSession, actor: audit.Actor, days: int, n
 # ---- 逾期判定与恢复 ----
 
 
+def collection_stage(bill: MonthlyStatement, today: date, grace: int) -> str:
+    """以北京时间自然日为界。账单结清和有效豁免优先于催收。"""
+    if bill.status != StatementStatus.ISSUED.value or bill.paid_micros >= bill.amount_due_micros:
+        return ""
+    if bill.waived_until and today <= bill.waived_until:
+        return "waived"
+    if is_overdue(bill.due_date, today, grace, bill.waived_until):
+        return "suspend"
+    if today > bill.due_date:
+        return "limited"
+    return "notice" if today >= bill.due_date - timedelta(days=3) else ""
+
+
+async def restrict_new_access(session: AsyncSession, org_id: uuid.UUID) -> bool:
+    # 不依赖后台任务运行时间。到期日之后、宽限期内保留既有访问。
+    today = today_bj()
+    return bool(await overdue_statements(session, org_id, today, 0))
+
+
+async def _reminders(session: AsyncSession, org: CustomerOrg, today: date, grace: int) -> None:
+    # 调用方持有组织行锁。同一账单同一阶段只生成一次站内信。
+    for bill in await session.scalars(
+        select(MonthlyStatement).where(
+            MonthlyStatement.customer_org_id == org.id,
+            MonthlyStatement.status == StatementStatus.ISSUED.value,
+            MonthlyStatement.due_date <= today + timedelta(days=3),
+        )
+    ):
+        stage = collection_stage(bill, today, grace)
+        if stage not in ("limited", "notice"):
+            continue
+        action = "statement." + stage
+        sent = await session.scalar(
+            select(AuditLog.id)
+            .where(
+                AuditLog.resource_type == "monthly_statement",
+                AuditLog.resource_id == str(bill.id),
+                AuditLog.action == action,
+            )
+            .limit(1)
+        )
+        if sent is not None:
+            continue
+        notice = await notifications.notify(
+            session,
+            org,
+            "statement_" + stage,
+            {"period": bill.period, "due_date": bill.due_date.isoformat()},
+            by_email=False,
+            by_sms=False,
+        )
+        await audit.append(
+            session,
+            SYSTEM_ACTOR,
+            action,
+            "monthly_statement",
+            str(bill.id),
+            after={"notification_id": str(notice.id), "stage": stage, "grace_days": grace},
+        )
+
+
 async def overdue_statements(
     session: AsyncSession, org_id: uuid.UUID, today: date, grace: int
 ) -> list[MonthlyStatement]:
@@ -195,6 +257,8 @@ async def overdue_guard(
             org = await session.get(CustomerOrg, org_id, with_for_update=True)
             assert org is not None
             overdue = await overdue_statements(session, org_id, today, grace)
+            if not overdue and org.status == CustomerOrgStatus.ACTIVE:
+                await _reminders(session, org, today, grace)
             if overdue and org.status == CustomerOrgStatus.ACTIVE:
                 before = credit_state(org)
                 org.suspended_credit_limit_micros = org.credit_limit_micros
@@ -430,6 +494,10 @@ async def _set_credit(
         raise ApprovalError(409, f"customer org is {org.status}")
     before = credit_state(org)
     org.billing_mode = BillingMode.POSTPAID
+    if payload.credit_limit_micros > org.credit_limit_micros and await restrict_new_access(
+        session, org.id
+    ):
+        raise ApprovalError(409, "账单已过付款期限，结清或获批宽限后才可提高授信。")
     org.credit_limit_micros = payload.credit_limit_micros
     org.payment_terms_days = payload.payment_terms_days
     await session.flush()

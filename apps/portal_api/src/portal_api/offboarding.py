@@ -24,7 +24,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from gw_contracts.litellm_admin import LiteLLMAdmin, LiteLLMAdminError
-from portal_api import audit
+from portal_api import audit, token_guard
 from portal_api.models import (
     ApiToken,
     Employee,
@@ -34,6 +34,7 @@ from portal_api.models import (
     TokenStatus,
 )
 from portal_api.projection import token_snapshot
+from portal_api.settings import Settings
 
 logger = logging.getLogger("portal_api.offboarding")
 
@@ -189,6 +190,7 @@ async def revoke_all_tokens(
     owner: ColumnElement[bool],
     *,
     note: str,
+    settings: Settings | None = None,
 ) -> list[ApiToken]:
     """在调用方事务内吊销某归属的全部有效令牌（含签发中的），逐条入审计，返回被吊销的令牌。
 
@@ -216,6 +218,11 @@ async def revoke_all_tokens(
         await litellm.delete_keys(hashes)
         token.status = TokenStatus.REVOKED
         token.revoked_at = now
+        live = (
+            await token_guard.contain(session, settings, token.id, "人员与组织断权")
+            if settings
+            else None
+        )
         await audit.append(
             session,
             actor,
@@ -223,14 +230,18 @@ async def revoke_all_tokens(
             "api_token",
             str(token.id),
             before=before,
-            after=token_snapshot(token),
+            after={**token_snapshot(token), "in_flight": live},
             note=note,
         )
     return list(tokens)
 
 
 async def offboard_employee(
-    session: AsyncSession, litellm: LiteLLMAdmin, employee_id: uuid.UUID, reason: str
+    session: AsyncSession,
+    litellm: LiteLLMAdmin,
+    employee_id: uuid.UUID,
+    reason: str,
+    settings: Settings | None = None,
 ) -> int | None:
     """在调用方事务内停用员工并吊销其全部令牌，返回吊销的令牌数；员工已不是在职状态时返回 None。"""
     employee = await session.get(
@@ -259,6 +270,7 @@ async def offboard_employee(
         litellm,
         SYSTEM_ACTOR,
         ApiToken.employee_id == employee_id,
+        settings=settings,
         note=f"offboarding: idp user {reason}",
     )
     before = _employee_state(employee)
@@ -280,6 +292,7 @@ async def sync_staff(
     sessionmaker: async_sessionmaker[AsyncSession],
     litellm: LiteLLMAdmin,
     directory: StaffDirectory,
+    settings: Settings | None = None,
 ) -> SyncReport:
     async with sessionmaker() as session:
         active = (
@@ -298,7 +311,7 @@ async def sync_staff(
             continue
         try:
             async with sessionmaker() as session, session.begin():
-                revoked = await offboard_employee(session, litellm, employee_id, reason)
+                revoked = await offboard_employee(session, litellm, employee_id, reason, settings)
         except LiteLLMAdminError as exc:
             logger.error("offboarding employee %s failed: %s", employee_id, exc)
             async with sessionmaker() as session, session.begin():

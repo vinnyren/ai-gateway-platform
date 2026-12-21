@@ -128,6 +128,7 @@ class AccessPurpose(StrEnum):
 
 class AccessRequest(BaseModel):
     purpose: AccessPurpose
+    allow_export: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -250,6 +251,13 @@ async def read_granted(
     if blob is None:
         raise ContentAccessError(404, "content object not found")
     record = unseal(dek, ref.object_key, blob)
+    if (
+        record.principal_kind != PrincipalKind.DEPARTMENT
+        or record.principal_id != str(ref.department_id)
+        or record.call_id != ref.call_id
+        or approval.department_id != ref.department_id
+    ):
+        raise ContentAccessError(403, "归档对象与授权范围不符")
 
     await audit.append(
         session,

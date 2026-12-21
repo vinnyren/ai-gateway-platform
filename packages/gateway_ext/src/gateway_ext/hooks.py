@@ -336,6 +336,9 @@ class GatewayHooks(CustomLogger):
         ]
         await cost.refresh(managed)
         decision = cost.choose(model, managed, attempts.channels if attempts else set())
+        if ctx := current.get():
+            # 只标记本次候选集。允许 Router 尝试已授权的其他模型。
+            ctx.cost_blocked = not decision.chosen and bool(decision.candidates)
         if trace := self.trace.get():
             await cost_routing.record(trace.identity["request_id"], decision)
         return [d for d in managed if d["model_info"]["id"] == decision.chosen]

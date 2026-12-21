@@ -3,10 +3,12 @@
 import asyncio
 import uuid
 from datetime import timedelta
+from decimal import Decimal
 
 import pytest
 import redis.asyncio as redis
 from sqlalchemy import text
+from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncEngine
 from worker_billing import T0, _book, _event, _hold, _org, _paid, _publish_book, _records, _sync
 
@@ -160,3 +162,70 @@ async def test_cycle_upgrade_and_cancellation(portal_db: AsyncEngine) -> None:
         await store.order(c, oid, "stop", Order("cancel", 1, batch="next"), end)
         report = await store.reconcile(c, oid, end)
         assert not report.discrepancies and report.funds_micros == 72000
+
+
+async def test_five_factor_versioned_rounding_journal(
+    portal_db: AsyncEngine, valkey: "redis.Redis"
+) -> None:
+    """同月两次定价，同一批点。直接查三本账与尾差，不调用报价函数生成预期。"""
+    org = await _org(portal_db, 20000)
+    oid = uuid.UUID(org)
+    worker = Settler(portal_db, valkey, trial_point_orgs=frozenset({oid}))
+    for version, rate, rounding in [(1, 100, "nearest"), (2, 125, "up")]:
+        book = _book(1_000_000)
+        book["points"] = {
+            "points_per_yuan": rate,
+            "rounding": rounding,
+            "rules": [
+                {"stage": "channel", "channel": "chan-1", "ppm": 900000},
+                {"stage": "period", "start": 22, "end": 9, "ppm": 800000},
+                {"stage": "group", "group": "standard", "ppm": 950000},
+                {"stage": "volume", "minimum": 1500, "ppm": 750000},
+                {"stage": "plan", "model": "chat", "ppm": 1050000},
+            ],
+        }
+        at = T0 + timedelta(days=version - 1)
+        await _publish_book(portal_db, version, 1_000_000, at, content=book)
+        if version == 1:
+            async with portal_db.begin() as c:
+                await store.order(c, oid, "cash", Order("paid", 1, 100), at)
+        event = _event(org, f"post-{version}", occurred_at=at + timedelta(minutes=10))
+        assert await worker.settle(event)
+        assert await worker.settle(event)
+    assert await _paid(portal_db, org) == 20000
+    async with portal_db.begin() as c:
+        rows = (
+            await c.execute(
+                text("""
+            SELECT t.version, t.rate_id, fx.rate, t.quote, r.residue, u.price_version, u.point_quote
+            FROM point_txn t JOIN point_rate fx ON t.rate_id=fx.id
+            JOIN point_rounding r USING(org,key)
+            JOIN usage_record u ON u.settle_key=t.key AND u.customer_org_id=t.org
+            WHERE t.org=:org AND t.kind='usage' ORDER BY t.version
+        """),
+                {"org": oid},
+            )
+        ).all()
+        assert len(rows) == 2 and rows[0].rate_id != rows[1].rate_id
+        # 2,000 微元 × 汇率 × .90 × .80 × .95 × .75 × 1.05，最终只做一次舍入。
+        for row, version, rate, exact, charged in [
+            (rows[0], 1, 100, "0.10773", "0.11"),
+            (rows[1], 2, 125, "0.1346625", "0.14"),
+        ]:
+            assert row.version == row.price_version == version and row.rate == rate
+            assert row.point_quote == {**row.quote, "wallet": True}
+            assert row.quote["matched_rules"] == [1, 2, 3, 4, 5]
+            assert row.quote["sale_micros"] == 2000
+            assert Decimal(row.quote["exact"]) == Decimal(exact)
+            assert Decimal(row.quote["charged"]) == Decimal(charged)
+            assert row.residue == Decimal(exact) - Decimal(charged)
+        assert (await store.batches(c, oid))[0].remaining == 75
+        report = await store.reconcile(c, oid, T0 + timedelta(days=2), save=True)
+        assert not report.discrepancies and report.measured == 2
+        assert Decimal(report.residue) == Decimal("-0.0076075")
+        with pytest.raises(ProgrammingError, match="point_rounding is append-only"):
+            async with c.begin_nested():
+                await c.execute(
+                    text("UPDATE point_rounding SET residue=0 WHERE org=:org"), {"org": oid}
+                )
+        assert not (await store.reconcile(c, oid, T0 + timedelta(days=2))).discrepancies

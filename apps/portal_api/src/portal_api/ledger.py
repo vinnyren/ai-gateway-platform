@@ -21,6 +21,7 @@ from gw_domain.ledger import (
     Transaction,
     adjustment,
 )
+from portal_api import notifications
 from portal_api.approvals import ApprovalError, ApprovalKind, register
 from portal_api.models import (
     Approval,
@@ -195,7 +196,7 @@ async def _apply(
     if org.status is CustomerOrgStatus.CLOSED:
         raise ApprovalError(409, "customer org is closed")
     before = await balances(session, org.id, lock=True)
-    await post(
+    posted = await post(
         session,
         adjustment(org.id, _ADJUSTABLE[payload.account], payload.delta_micros),
         kind=LedgerTxnKind.ADJUSTMENT,
@@ -206,6 +207,21 @@ async def _apply(
         memo=payload.memo,
     )
     await session.flush()
+    # 调账保留原分录。只向客户公布账户、金额和可核对流水号，不带内部复核意见。
+    delta = payload.delta_micros
+    yuan, fraction = divmod(abs(delta), 1_000_000)
+    await notifications.notify(
+        session,
+        org,
+        "ledger_adjusted",
+        {
+            "entry": str(posted.txn_id),
+            "account": "实付" if payload.account == "paid" else "赠送",
+            "change": f"{'+' if delta >= 0 else '-'}{yuan}.{fraction:06d}",
+        },
+        by_email=False,
+        by_sms=False,
+    )
     return balances_state(before), balances_state(await balances(session, org.id))
 
 

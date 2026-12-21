@@ -196,6 +196,11 @@ async def test_content_access_flow(
         )
         assert {row.actor for row in denied} >= {"bob", "comp-a", "comp-b"}
         assert all("机密" not in str(row.after) for row in denied)
+    assert (
+        await client.post(
+            f"/api/v1/content-access/{approval['id']}/evidence", headers=_compliance(idp)
+        )
+    ).status_code == 403
     # 超过时限
     async with sessionmaker() as session:
         with pytest.raises(content.ContentAccessError) as exc:
@@ -416,3 +421,64 @@ async def test_hold_preserves_key_and_object_until_other_actor_releases(
             "governance.denied",
             "content_key.purge_failed",
         } <= actions
+
+
+async def test_export_requires_scoped_grant_and_valid_window(
+    content_client: httpx.AsyncClient,
+    idp: FakeIdP,
+    archive: ContentArchive,
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    import base64
+    import hashlib
+    import io
+    import json
+
+    import pyzipper
+
+    from portal_api.models import Approval
+
+    client = content_client
+    dept = await _department(client, idp)
+    record = await _archive_call(archive, dept, "case-12")
+    resp = await client.post(
+        "/api/v1/content-access-requests",
+        json={
+            "department_id": dept,
+            "day": DAY.isoformat(),
+            "call_id": "case-12",
+            "purpose": "regulator",
+            "allow_export": True,
+            "reason": "监管调阅与取证",
+        },
+        headers=_compliance(idp),
+    )
+    uid = resp.json()["id"]
+    url = f"/api/v1/content-access/{uid}/evidence"
+    assert (await client.post(url, headers=_compliance(idp))).status_code == 409
+    peer = _compliance(idp, "comp-b")
+    assert (await client.post(f"/api/v1/approvals/{uid}/approve", json={}, headers=peer)).is_success
+    assert (await client.post(url, headers=peer)).status_code == 403
+    resp = await client.post(url, headers=_compliance(idp))
+    assert resp.status_code == 200 and "no-store" in resp.headers["cache-control"]
+    data = resp.json()
+    blob = base64.b64decode(data["archive"])
+    assert hashlib.sha256(blob).hexdigest() == data["sha256"]
+    with pyzipper.AESZipFile(io.BytesIO(blob)) as package:
+        with pytest.raises(RuntimeError):
+            package.read("record.json")
+        package.setpassword(data["password"].encode())
+        saved = package.read("record.json")
+        meta = json.loads(package.read("manifest.json"))
+        assert meta["files"]["record.json"] == hashlib.sha256(saved).hexdigest()
+        assert ContentRecord.model_validate_json(saved) == record
+        assert meta["target"].startswith(dept + "/")
+    async with sessionmaker.begin() as session:
+        audit_row = await session.scalar(
+            select(AuditLog).where(AuditLog.action == "content.export")
+        )
+        assert audit_row and audit_row.after and audit_row.after["sha256"] == data["sha256"]
+        item = await session.get(Approval, uuid.UUID(uid))
+        assert item
+        item.decided_at = datetime.now(UTC) - content.ACCESS_WINDOW - timedelta(minutes=1)
+    assert (await client.post(url, headers=_compliance(idp))).status_code == 410

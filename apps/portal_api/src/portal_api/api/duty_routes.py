@@ -77,7 +77,9 @@ def _visible(request: Request) -> dict[str, str]:
     internal = request.app.state.settings.internal_control_enabled
     return {
         **{k: v.label for k, v in run_center.TASKS.items() if run_center.visible(k, internal)},
+        "traffic": "调用异常",
         "drill": "值班演练",
+        "token": "令牌处置",
         "supply": "渠道处置",
     }
 

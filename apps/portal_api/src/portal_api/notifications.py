@@ -41,12 +41,28 @@ from portal_api.settings import Settings
 
 logger = logging.getLogger("portal_api.notifications")
 
-# 通知类别 → (标题, 正文)。变量与短信模板同名（sms.TEMPLATES），org 由 notify 填入
+# 调账流水及授信阶段仅在已认证的门户内展示，即使调用方使用默认值也不外发。
+INBOX_ONLY = frozenset({"ledger_adjusted", "statement_notice", "statement_limited"})
+
+# 通知类别 → (标题, 正文)。多渠道变量与短信模板同名，org 由 notify 填入
 TEMPLATES: dict[str, tuple[str, str]] = {
+    "ledger_adjusted": (
+        "余额调账已复核",
+        "{org} 的{account}账户变动 {change} 元。请在账单中核对流水 {entry}。",
+    ),
     "statement_issued": (
         "{period} 月结账单已出",
         "{org}：{period} 月结账单已出，应付 ¥{amount}，请在 {due_date} 前付款。"
         "可在控制台「充值与账单」查看账单明细并付款。",
+    ),
+    "statement_notice": (
+        "{period} 账单即将到期",
+        "{org} 的 {period} 账单请在 {due_date} 前结清，逾期将限制签发新令牌和提高授信。",
+    ),
+    "statement_limited": (
+        "{period} 账单超过付款期限",
+        "{org} 的 {period} 账单已过 {due_date}。暂不能签发新令牌或提额，"
+        "宽限期后暂停授信。请联系财务核销。",
     ),
     "overdue_suspended": (
         "授信额度已暂停",
@@ -116,6 +132,8 @@ async def notify(
     notification = CustomerNotification(customer_org_id=org.id, kind=kind, title=title, body=body)
     session.add(notification)
     await session.flush()
+    if kind in INBOX_ONLY:
+        return notification
     if by_email:
         session.add(
             EmailMessage(

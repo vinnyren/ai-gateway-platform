@@ -1,11 +1,12 @@
 """审批与部门预算 API。"""
 
 import uuid
+from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
-from pydantic import Field
-from sqlalchemy import or_, select
+from pydantic import BaseModel, Field
+from sqlalchemy import func, or_, select
 
 from portal_api import approvals, audit, channels, governance
 from portal_api.api.deps import (
@@ -122,6 +123,57 @@ async def change_flow(
         note=body.reason,
     )
     await session.commit()
+
+
+class BudgetInbox(BaseModel):
+    pending: int = 0
+    rejected_id: uuid.UUID | None = None
+    rejected_note: str | None = None
+
+
+@router.get("/budget-inbox")
+async def budget_inbox(
+    request: Request, session: SessionDep, principal: PrincipalDep
+) -> BudgetInbox:
+    if principal.realm != STAFF_REALM:
+        raise HTTPException(403, "staff only")
+    if not request.app.state.settings.internal_control_enabled:
+        return BudgetInbox()
+    account = await staff_account(session, principal)
+    if account and account.disabled:
+        return BudgetInbox()
+    scope = await departments_allowing(
+        session, request.app.state.enforcer, principal, "budget", "approve"
+    )
+    budget = Approval.type == DEPARTMENT_BUDGET.type
+    todo = (
+        select(func.count())
+        .select_from(Approval)
+        .where(
+            budget,
+            Approval.status == ApprovalStatus.PENDING,
+            Approval.maker != principal.subject,
+            Approval.first_checker.is_distinct_from(principal.subject),
+        )
+    )
+    if scope is not None:
+        todo = todo.where(Approval.department_id.in_(scope))
+    last = await session.scalar(
+        select(Approval)
+        .where(
+            budget,
+            Approval.maker == principal.subject,
+            Approval.status == ApprovalStatus.REJECTED,
+            Approval.decided_at >= datetime.now(UTC) - timedelta(days=1),
+        )
+        .order_by(Approval.decided_at.desc())
+        .limit(1)
+    )
+    return BudgetInbox(
+        pending=(await session.scalar(todo)) or 0,
+        rejected_id=last.id if last else None,
+        rejected_note=last.decision_note if last else None,
+    )
 
 
 class ApprovalItemOut(ApprovalOut):

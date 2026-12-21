@@ -7,6 +7,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from gw_domain.plans import BILLING_TZ
+from portal_api import audit
 
 # 以结算幂等键关联。反向检查孤立分录，不能只查已有调用的外键。
 BASE = """
@@ -66,6 +67,56 @@ async def blocked(session: AsyncSession, org_id: uuid.UUID, through: date) -> bo
     )
 
 
+def case_id(org: uuid.UUID, reference: str) -> uuid.UUID:
+    return uuid.uuid5(org, "daily-dispute:" + reference)
+
+
+async def _open_cases(session: AsyncSession, params: dict[str, date]) -> None:
+    # 不在不同组织之间转发原始调用号。孤立分录的工单仅关联本组织。
+    for row in (
+        await session.execute(
+            text(
+                BASE
+                + """
+        SELECT org,reference,call_id,result FROM lines WHERE mismatch AND org IS NOT NULL
+        ORDER BY org,reference
+    """
+            ),
+            params,
+        )
+    ).mappings():
+        uid = case_id(row.org, row.reference)
+        made = await session.scalar(
+            text("""
+            INSERT INTO support_ticket(id,org,subject,severity,status,call_id,due_at)
+            VALUES(:id,:org,:title,'high','open',NULLIF(:call,''),now()+interval '4 hours')
+            ON CONFLICT(id) DO NOTHING RETURNING id
+        """),
+            {
+                "id": uid,
+                "org": row.org,
+                "title": f"日对账差异 · {params['day']} · {row.result}",
+                "call": row.call_id,
+            },
+        )
+        if made:
+            await session.execute(
+                text("""
+                INSERT INTO support_message(ticket,action,from_staff,note)
+                VALUES(:id,'open',true,'已暂停出账。请核对计量和账本，修正后重新对账。')
+            """),
+                {"id": uid},
+            )
+            await audit.append(
+                session,
+                audit.Actor("daily-closing", "system"),
+                "ticket.reconciliation",
+                "support_ticket",
+                str(uid),
+                after={"day": str(params["day"]), "reason": row.result},
+            )
+
+
 async def recheck(session: AsyncSession, today: date) -> tuple[int, int]:
     """只结已结束账日。幂等重查最近三天及未解决日，事务出错保留旧挂起。"""
     await session.execute(text("SELECT pg_advisory_xact_lock(7930,1)"))
@@ -93,6 +144,8 @@ async def recheck(session: AsyncSession, today: date) -> tuple[int, int]:
                 params,
             )
         ).one()
+        if total[0]:
+            await _open_cases(session, params)
         count += int(total[0])
         delta += int(total[1])
     return count, delta

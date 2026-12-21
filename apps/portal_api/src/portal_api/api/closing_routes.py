@@ -6,7 +6,7 @@ from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel
-from sqlalchemy import text
+from sqlalchemy import select, text
 
 from gw_domain.plans import BILLING_TZ
 from portal_api import audit, closing
@@ -25,6 +25,7 @@ class ClosingRow(BaseModel):
     result: str
     version: int | None
     call_id: str
+    ticket_id: str | None = None
 
 
 class ClosingSummary(BaseModel):
@@ -77,6 +78,17 @@ async def daily_closing(
         .mappings()
         .all()
     )
+    from portal_api.models import AuditLog
+
+    ids = {row.reference: str(closing.case_id(row.org, row.reference)) for row in rows if row.org}
+    cases = set(
+        await session.scalars(
+            select(AuditLog.resource_id).where(
+                AuditLog.action == "ticket.reconciliation",
+                AuditLog.resource_id.in_(list(ids.values())),
+            )
+        )
+    )
     counts = rows[0] if rows else {}
     return ClosingSummary(
         day=day,
@@ -88,7 +100,15 @@ async def daily_closing(
         missing_cost=counts.get("missing_cost", 0),
         exceptions=counts.get("exceptions", 0),
         absolute_delta=counts.get("absolute_delta", 0),
-        rows=[ClosingRow.model_validate(row) for row in rows],
+        rows=[
+            ClosingRow.model_validate(
+                dict(
+                    row,
+                    ticket_id=ids.get(row.reference) if ids.get(row.reference) in cases else None,
+                )
+            )
+            for row in rows
+        ],
     )
 
 

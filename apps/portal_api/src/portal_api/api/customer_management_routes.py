@@ -305,6 +305,7 @@ async def edit_organization(
 
 @router.post("/{org_id}/close", dependencies=ADMIN, status_code=204)
 async def close_organization(
+    request: Request,
     org_id: UUID,
     session: SessionDep,
     actor: ActorDep,
@@ -330,7 +331,12 @@ async def close_organization(
         raise HTTPException(409, "请先处理组织状态、余额、授信与有效订阅")
     try:
         revoked = await revoke_all_tokens(
-            session, litellm, actor, ApiToken.customer_org_id == org_id, note=body.note
+            session,
+            litellm,
+            actor,
+            ApiToken.customer_org_id == org_id,
+            note=body.note,
+            settings=request.app.state.settings,
         )
     except LiteLLMAdminError as exc:
         raise token_issue.upstream_error(exc) from exc
@@ -487,6 +493,7 @@ async def edit_managed_member(
 
 @router.post("/{org_id}/members/{member_id}/disable", dependencies=ADMIN, status_code=204)
 async def disable_managed_member(
+    request: Request,
     org_id: UUID,
     member_id: UUID,
     session: SessionDep,
@@ -499,7 +506,9 @@ async def disable_managed_member(
     await protect_admin(session, member)
     before = _snapshot(member)
     try:
-        await customer.disable_member(session, litellm, actor, member_id, body.note)
+        await customer.disable_member(
+            session, litellm, actor, member_id, body.note, request.app.state.settings
+        )
     except LiteLLMAdminError as exc:
         raise token_issue.upstream_error(exc) from exc
     member.customer_team_id = None

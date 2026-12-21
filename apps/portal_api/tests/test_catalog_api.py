@@ -159,6 +159,7 @@ async def test_usage_records_scoped_to_member(
                 customer_org_id=uuid.UUID(org_id),
                 member_id=member,
                 alias=f"{name}-key",
+                portal_policy={"environment": "test" if name == "dan" else "prod"},
                 models=[],
             )
             session.add(token)
@@ -187,8 +188,18 @@ async def test_usage_records_scoped_to_member(
     assert r.status_code == 200, r.text
     assert [row["call_id"] for row in r.json()][:2] == ["dan-2", "carol-2"]
     assert len(r.json()) == 6
-
     dan = idp.customer_headers("dan")
+    stats = f"{base}/usage-by-environment"
+    both = [{"environment": e, "calls": 3, "bill_micros": 303} for e in ("prod", "test")]
+    assert (await client.get(stats, headers=carol)).json() == both
+    assert (await client.get(stats, headers=dan)).json() == both[1:]
+    assert (await client.get(f"{base}/usage-records?environment=prod", headers=dan)).json() == []
+    assert (await client.get(stats + "?token_id=" + tokens["carol"], headers=dan)).json() == []
+    assert [
+        s["environment"]
+        for s in (await client.get(f"{base}/usage-records?environment=prod", headers=carol)).json()
+    ] == ["prod"] * 3
+
     rows = (await client.get(f"{base}/usage-records?limit=2", headers=dan)).json()
     assert [row["call_id"] for row in rows] == ["dan-2", "dan-1"]
     rest = await client.get(f"{base}/usage-records?before_id={rows[-1]['id']}", headers=dan)

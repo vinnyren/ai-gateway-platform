@@ -13,11 +13,12 @@ from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from gw_contracts.litellm_admin import LiteLLMAdmin, LiteLLMAdminError
-from portal_api import audit, rotation
+from portal_api import audit, credit, rotation, token_guard
 from portal_api.issue_policy import check_issue_policy
 from portal_api.key_rules import approved_rules
 from portal_api.models import ApiToken, TokenStatus
 from portal_api.projection import issue_key, token_snapshot
+from portal_api.settings import Settings
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,7 +46,14 @@ async def issue(
     *,
     daily_fuse_micros: int | None = None,
     plan: rotation.Rotation | None = None,
+    settings: Settings | None = None,
 ) -> Issued:
+    if (
+        token.customer_org_id
+        and not plan
+        and await credit.restrict_new_access(session, token.customer_org_id)
+    ):
+        raise HTTPException(409, "账单已过付款期限，暂停新签令牌。请联系财务核销或申请宽限。")
     await check_issue_policy(session, token, actor)
     rules = await approved_rules(session)
     if not rules.valid(token.alias):
@@ -119,13 +127,25 @@ async def issue(
             )
             await session.commit()
             raise
+        live = (
+            await token_guard.contain(
+                session,
+                settings,
+                old.id,
+                "双钥轮换" if plan.seconds else "紧急换发",
+                emergency=not plan.seconds,
+                until=old.expires_at if plan.seconds else None,
+            )
+            if settings
+            else None
+        )
         await audit.append(
             session,
             actor,
             "token.rotate" if plan.seconds else "token.emergency_replace",
             "api_token",
             str(old.id),
-            after={"replacement": str(locked.id), "cutoff": old.expires_at},
+            after={"replacement": str(locked.id), "cutoff": old.expires_at, "in_flight": live},
         )
     locked.status = TokenStatus.ACTIVE
     locked.litellm_key_hash = issued.key_hash

@@ -32,6 +32,7 @@ _REQUEST_ID = (
 
 
 class TrafficFilters(InsightFilters):
+    chain_ref: str | None = Field(None, pattern=r"^[a-f0-9]{32}$")
     request_id: str | None = Field(None, pattern=_REQUEST_ID)
     error_code: str | None = Field(None, max_length=64)
     upstream_version: str | None = Field(None, max_length=256)
@@ -164,6 +165,9 @@ async def _traffic(
     }
     source = " FROM request_trace FINAL WHERE " + _WINDOW
     source += await personal_scope(request, session, principal, filters, params)
+    if filters.chain_ref:
+        source += " AND " + _REF + "={chain_ref:String}"
+        params["chain_ref"] = filters.chain_ref
     if filters.request_id:
         source += " AND request_id={request_id:String}"
         params["request_id"] = filters.request_id
@@ -408,5 +412,13 @@ async def incident(
         note=body.note.strip(),
     )
     revision = saved.id
+    if state == "open":
+        await session.execute(
+            text("SELECT dispatch_duty('traffic', :event, 'P2', :summary)"),
+            {
+                "event": f"{ref}:{body.at_ms}:{revision}",
+                "summary": f"单次调用异常 · 工单 #{revision}，请核查失败阶段。",
+            },
+        )
     await session.commit()
     return revision

@@ -6,12 +6,13 @@ from typing import Any
 
 from botocore.exceptions import BotoCoreError, ClientError
 from cryptography.exceptions import InvalidTag
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
 from gw_contracts.content_archive import ContentArchiveError, content_key
-from portal_api import approvals, content
+from gw_contracts.events import ContentRecord
+from portal_api import approvals, audit, content, content_package
 from portal_api.api.access_audit import audit_refusals
 from portal_api.api.deps import INTERNAL_CONTROL, ActorDep, PrincipalDep, SessionDep, require
 from portal_api.api.schemas import ApprovalOut
@@ -72,6 +73,7 @@ class AccessRequestIn(BaseModel):
     day: date = Field(description="调用结束时刻的 UTC 日期")
     call_id: str = Field(min_length=1, max_length=50, pattern=r"^[A-Za-z0-9._-]+$")
     purpose: content.AccessPurpose
+    allow_export: bool = False
     reason: str = Field(min_length=1, max_length=2000)
 
 
@@ -130,7 +132,12 @@ async def request_content_access(
     ref = content.ContentRef(body.department_id, body.day, body.call_id)
     try:
         approval = await approvals.submit(
-            session, actor, kind, str(ref), content.AccessRequest(purpose=body.purpose), body.reason
+            session,
+            actor,
+            kind,
+            str(ref),
+            content.AccessRequest(purpose=body.purpose, allow_export=body.allow_export),
+            body.reason,
         )
     except approvals.ApprovalError as exc:
         raise _http(exc) from exc
@@ -175,6 +182,41 @@ async def read_content(
     ) as exc:
         raise HTTPException(503, "内容对象读取或完整性核验失败") from exc
     return record.model_dump(mode="json")
+
+
+@router.post(
+    "/content-access/{approval_id}/evidence",
+    dependencies=[*INTERNAL_CONTROL, Depends(audit_refusals)],
+)
+async def export_evidence(
+    approval_id: uuid.UUID,
+    request: Request,
+    response: Response,
+    session: SessionDep,
+    principal: PrincipalDep,
+    actor: ActorDep,
+) -> content_package.EvidenceFile:
+    approval = await session.get(Approval, approval_id)
+    if (
+        not approval
+        or approval.type != content.CONTENT_ACCESS.type
+        or approval.payload.get("allow_export") is not True
+        or approval.maker != actor.subject
+    ):
+        raise HTTPException(403, "仅可导出本人获批的取证申请")
+    data = await read_content(approval_id, request, session, principal, actor)
+    package = content_package.build(approval, ContentRecord.model_validate(data))
+    await audit.append(
+        session,
+        actor,
+        "content.export",
+        "approval",
+        str(approval_id),
+        after={"sha256": package.sha256, "department_id": str(approval.department_id)},
+    )
+    await session.commit()
+    response.headers["Cache-Control"] = "no-store"
+    return package
 
 
 class SampleRequest(content.OrgSample):

@@ -2,9 +2,11 @@
 
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from uuid import UUID, uuid4
 
 import redis.asyncio as redis
+from customer_receiver import receive_budget
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 from worker_billing import T0, _event, _org, _publish_book, _token
@@ -22,7 +24,7 @@ from portal_worker.settlement import Settler
 
 
 async def test_multi_key_member_budget_remains_correct_after_resync(
-    portal_db: AsyncEngine, valkey: "redis.Redis"
+    portal_db: AsyncEngine, valkey: "redis.Redis", tmp_path: Path
 ) -> None:
     await _publish_book(portal_db, 1, 1_000_000, T0)
     org = await _org(portal_db, paid=100_000)
@@ -86,9 +88,12 @@ async def test_multi_key_member_budget_remains_correct_after_resync(
         v for v in await valkey.zrange(PENDING, 0, -1) if isinstance(v, bytes) and org.encode() in v
     ]
     assert len(events) == 1 and PortalBudgetEvent.model_validate_json(events[0]).entity_id == member
+    await receive_budget(valkey, events[0], tmp_path)
     await budget(member, 2, 4_000, now + timedelta(seconds=1))
     await sync.resync_all(now + timedelta(seconds=2))
     assert await sync.state.reserve(second, ms(2)) == ReserveResult.OK
+    current = await sync.state.hold(request.hold_id)
+    assert current and current.created_ms == ms(0)
     settler = Settler(portal_db, valkey)
     event = _event(org, request.hold_id, token_id=token, occurred_at=now + timedelta(seconds=3))
     assert await settler.settle(event) == await settler.settle(event)

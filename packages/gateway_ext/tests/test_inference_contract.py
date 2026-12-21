@@ -277,3 +277,52 @@ async def test_litellm_auth_budget_vs_throttle(path: str, budget: bool) -> None:
         assert ("预算" in body["suggestion"]) is budget
         if path.endswith("/messages"):
             assert body["type"] == "rate_limit_error"
+
+
+async def test_cost_exclusion_is_not_rate_limit_and_fallback_can_recover() -> None:
+    from gateway_ext.cost_routing import CostFilter
+    from gw_contracts.cost_routing import CostInput, CostPlan
+
+    app = FastAPI()
+    app.add_middleware(InferenceContract)
+    hooks = GatewayHooks()
+    plan = CostPlan(floor=70, channels=[CostInput(channel="rank-new", quality=85)])
+    deployment: dict[str, Any] = {
+        "model_info": {"id": "rank-new", "gw_model_kind": "rerank", "gw_request_cost_micros": 5000},
+        "litellm_params": {"input_cost_per_token": 0.0, "output_cost_per_token": 0.0},
+    }
+    unscored = {**deployment, "model_info": {**deployment["model_info"], "id": "rank-old"}}
+
+    @app.post("/v1/rerank")
+    async def choose(fallback: bool = False) -> JSONResponse:
+        cost = CostFilter(plan, 14, 0)
+        hooks.cost.set(cost)
+        assert await hooks.async_filter_deployments("rank", [unscored], None) == []
+        if fallback:
+            assert await hooks.async_filter_deployments("rank", [deployment], None) == [deployment]
+        return JSONResponse({"error": "not public"}, 429)
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        denied = await client.post("/v1/rerank")
+        assert denied.status_code == 503
+        assert denied.json()["error"]["code"] == "routing_policy_excluded"
+        assert "rank-old" not in denied.text and "not public" not in denied.text
+        limited = await client.post("/v1/rerank?fallback=true")
+        assert limited.status_code == 429
+        assert limited.json()["error"]["code"] == "rate_limit_exceeded"
+    other = {
+        **deployment,
+        "model_info": {
+            **deployment["model_info"],
+            "id": "aa-expensive",
+            "gw_request_cost_micros": 7000,
+        },
+    }
+    priced = CostFilter(CostPlan(), 14, 0).choose("rank", [other, deployment], set())
+    assert priced.chosen == "rank-new"
+    assert {c.channel: c.score_micros for c in priced.candidates} == {
+        "rank-new": 5000,
+        "aa-expensive": 7000,
+    }

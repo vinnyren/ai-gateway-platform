@@ -221,6 +221,44 @@ async def test_statement_settlement_and_overdue_suspension(
     assert r.json() == {"days": 5}
     guard = await credit.overdue_guard(sessionmaker)
     assert guard.suspended == []  # 还没到期
+    # 时钟只推进账期，不更改凭据有效期。相同日期反复巡检只产生一条提醒。
+    from portal_api import billing_clock
+
+    due = datetime.fromisoformat(statement["due_date"]).replace(tzinfo=BILLING_TZ)
+    for days, phase in ((-2, "notice"), (0, "notice"), (1, "limited"), (5, "limited")):
+        when = due + timedelta(days=days)
+        override = billing_clock.as_of.set(when)
+        try:
+            for _ in range(2):
+                assert not (await credit.overdue_guard(sessionmaker, when)).suspended
+            rows = (
+                await client.get(f"/api/v1/customer-orgs/{org_id}/statements", headers=gus)
+            ).json()
+            assert rows[0]["collection_stage"] == phase
+            async with sessionmaker() as db:
+                assert await credit.restrict_new_access(db, uuid.UUID(org_id)) is (days > 0)
+            if days == 1:
+                blocked = await client.post(
+                    f"/api/v1/customer-orgs/{org_id}/tokens",
+                    headers=gus,
+                    json={"alias": "late-key", "models": []},
+                )
+                assert blocked.status_code == 409 and "暂停新签" in blocked.text
+        finally:
+            billing_clock.as_of.reset(override)
+    async with sessionmaker() as db:
+        counts = await db.execute(
+            text("""
+            SELECT kind,count(*) FROM customer_notification
+            WHERE customer_org_id=:org AND kind IN ('statement_notice','statement_limited')
+            GROUP BY kind
+        """),
+            {"org": uuid.UUID(org_id)},
+        )
+        assert {kind: total for kind, total in counts} == {
+            "statement_notice": 1,
+            "statement_limited": 1,
+        }
     await _make_overdue(sessionmaker, org_id)
     guard = await credit.overdue_guard(sessionmaker)
     assert guard.suspended == [org_id]

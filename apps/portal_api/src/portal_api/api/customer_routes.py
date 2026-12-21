@@ -292,7 +292,9 @@ async def disable_member(
     if target is None or target.customer_org_id != org_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "member not found")
     try:
-        member = await customer.disable_member(session, litellm, actor, member_id, body.note)
+        member = await customer.disable_member(
+            session, litellm, actor, member_id, body.note, request.app.state.settings
+        )
     except LiteLLMAdminError as exc:
         raise token_issue.upstream_error(exc) from exc
     await session.commit()

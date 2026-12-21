@@ -457,6 +457,15 @@ async def revoke_token(
             raise _upstream_error(exc) from exc
     token.status = TokenStatus.REVOKED
     token.revoked_at = datetime.now(UTC)
+    from portal_api import token_guard
+
+    active = await token_guard.contain(
+        session,
+        request.app.state.settings,
+        token.id,
+        "应急吊销" if emergency_suffix else "令牌撤销",
+        emergency=bool(emergency_suffix),
+    )
     await audit.append(
         session,
         actor,
@@ -464,7 +473,7 @@ async def revoke_token(
         "api_token",
         str(token.id),
         before=before,
-        after=token_snapshot(token),
+        after={**token_snapshot(token), "in_flight": active},
     )
     await session.commit()
     return token

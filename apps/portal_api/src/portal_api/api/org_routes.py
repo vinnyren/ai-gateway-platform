@@ -365,7 +365,12 @@ async def disable_employee(
     before = _state(employee)
     try:
         tokens = await revoke_all_tokens(
-            session, litellm, actor, ApiToken.employee_id == employee.id, note=body.reason
+            session,
+            litellm,
+            actor,
+            ApiToken.employee_id == employee.id,
+            note=body.reason,
+            settings=request.app.state.settings,
         )
     except LiteLLMAdminError as exc:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "gateway update failed") from exc
@@ -536,10 +541,15 @@ async def apply_directory_change(
             raise HTTPException(409, "员工已登记，请重新预览") from exc
     try:
         if not body.active:
-            await offboard_employee(session, litellm, e.id, "directory")
+            await offboard_employee(session, litellm, e.id, "directory", request.app.state.settings)
         elif moved:
             await revoke_all_tokens(
-                session, litellm, actor, ApiToken.employee_id == e.id, note="目录调岗"
+                session,
+                litellm,
+                actor,
+                ApiToken.employee_id == e.id,
+                settings=request.app.state.settings,
+                note="目录调岗",
             )
     except LiteLLMAdminError as exc:
         raise HTTPException(502, "网关暂未完成吊销，请重新预览后重试") from exc

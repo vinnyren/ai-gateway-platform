@@ -270,7 +270,12 @@ class LiteLLMAdmin:
             info = current.get("model_info") or {}
             clear_info = any(
                 info.get(k) is not None and k not in desired.model_info
-                for k in ("gw_context_tokens", "gw_dimensions", "gw_max_documents")
+                for k in (
+                    "gw_context_tokens",
+                    "gw_dimensions",
+                    "gw_max_documents",
+                    "gw_request_cost_micros",
+                )
             )
             if clear_info or stale - set(desired.litellm_params):
                 await self.delete_deployment(desired.model_id)
