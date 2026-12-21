@@ -33,7 +33,7 @@ async function exportDay() {
     <SAlert v-if="error||failure" color="destructive" :description="failure||errorText(error)" />
     <template v-if="data && !error">
       <p class="ds-tip">北京时间 · 在线明细按写入时间归集，今日尚未封账。按结算键核对，优先展示异常，最多显示 100 条。单日导出上限为 5 万条。</p>
-      <p class="ds-tip">日终任务按组织暂停有差异的月结单。修正后在运行中心重试账本对账，复核通过自动解除。此处重新核对只刷新明细。</p>
+      <p class="ds-tip">日终任务按组织暂停有差异的月结单，并在工单中按结算键登记差异。修正后在运行中心重试账本对账，复核通过自动解除。此处重新核对只刷新明细。</p>
       <p class="bad" v-if="data.held_customers.length">暂停出账 · {{data.held_customers.join('、')}}</p>
       <div class="figures">
         <span>已核对 <b>{{ data.checked }} 笔</b></span><span>应收 <b>{{ formatMicros(data.billed) }}</b></span>
@@ -48,7 +48,7 @@ async function exportDay() {
           <td :class="{bad:!['正常','点数','套餐'].includes(r.result)}">{{r.result}}</td>
           <td>{{ r.customer }} · {{ r.model || '未关联' }}</td><td>{{ r.version ?? '—' }}</td>
           <td>{{ formatMicros(r.billed) }}</td><td>{{ formatMicros(r.posted) }}</td>
-          <td><code>{{r.call_id || '—'}}<br/>{{r.reference}}</code></td>
+          <td><p v-if="r.ticket_id">已建争议工单 · <code>{{r.ticket_id}}</code></p><code>{{r.call_id || '—'}}<br/>{{r.reference}}</code></td>
         </tr></tbody>
       </table></div>
       <p v-else class="ds-empty">账日暂无计量与消费分录</p>

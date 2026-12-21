@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { collectionLabel } from '../../format'
 import { verification } from '../../verification'
 import { computed, ref } from 'vue'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
@@ -314,6 +315,7 @@ const firstError = computed(() =>
     <SCard v-if="org.data.value?.billing_mode === 'postpaid'" title="月结账单" description="不足一分的零头计入下一期。">
       <SAlert v-if="exportError" color="destructive" :description="exportError" class="mb-3" />
       <STable :columns="statementColumns" :data="statements.data.value ?? []" :row-key="(row: Statement) => row.id" :multiple="false">
+        <template #due_date="{ row }">{{row.due_date}}<div v-if="row.collection_stage" class="text-sm font-medium">{{collectionLabel(row.collection_stage)}}</div></template>
         <template #charges_micros="{ value }"><span class="tabular-nums">{{ formatMicros(Number(value)) }}</span></template>
         <template #amount_due_micros="{ value }"><span class="tabular-nums">{{ formatMicros(Number(value)) }}</span></template>
         <template #paid_micros="{ value }"><span class="tabular-nums">{{ formatMicros(Number(value)) }}</span></template>

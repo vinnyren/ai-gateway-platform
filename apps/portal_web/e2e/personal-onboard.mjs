@@ -60,7 +60,8 @@ async function login(user) {
   page.on('response', (r) => {
     if (r.status() >= 400) console.log('HTTP', r.status(), new URL(r.url()).pathname)
   })
-  await page.goto('/admin/channels')
+  const landing = user === 'finance' ? '/admin/approvals' : '/admin/channels'
+  await page.goto(landing)
   await click('员工登录')
   const shortcut = page.locator('button[value="' + user + '"]')
   await page.getByLabel('用户名').or(shortcut).first().waitFor()
@@ -68,7 +69,7 @@ async function login(user) {
     await page.getByLabel('用户名').fill(user)
     await click('登录')
   } else await shortcut.click()
-  await page.waitForURL('/admin/channels')
+  await page.waitForURL(landing)
   await page.locator('.workspace-body h1').first().waitFor()
 }
 async function snap(name) {

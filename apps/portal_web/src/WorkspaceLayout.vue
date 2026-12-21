@@ -7,7 +7,7 @@ import PageHelp from './PageHelp.vue'
 import WorkspaceNav from './WorkspaceNav.vue'
 import NavLink from './NavLink.vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
-import { useMutation, useQueryClient } from '@tanstack/vue-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 
 import { api, errorText, unwrap } from './api/client'
 import { login, session } from './auth'
@@ -35,6 +35,16 @@ const router = useRouter()
 const menus = useMenus()
 const search = ref('')
 const groups = computed(() => groupMenus(menus.data.value ?? []))
+const showBudget = computed(() => groups.value.some(group=>group.items.some(item=>item.path==='/admin/approvals')) &&
+  ['/admin/approvals','/admin/departments'].includes(route.path))
+const budgetInbox=useQuery({
+  queryKey:['approvals','budget-inbox',computed(()=>me.data.value?.subject)],
+  enabled:showBudget,
+  queryFn:()=>unwrap(api.GET('/api/v1/budget-inbox')),
+  refetchInterval:4000,
+  retry:false
+})
+const budgetUpdate=computed(()=>showBudget.value && !budgetInbox.isError.value ? budgetInbox.data.value : undefined)
 const matches = computed(() => groupMenus(menus.data.value ?? [], search.value))
 const labels = computed(() => new Map(groups.value.flatMap(g => g.items.map(i => [i.path, i.label] as const))))
 const paths = computed(() => new Set(labels.value.keys()))
@@ -100,20 +110,36 @@ const signup = useMutation({
 <template>
   <div v-if="!session.ready" class="flex justify-center py-16"><SSpinner /></div>
 
-  <SCard
-    v-else-if="!session.user"
-    id="workspace-access" data-signature data-own
-    class="login-panel mx-auto mt-16 max-w-md"
-    title="登录管理工作台" title-as="h1"
-    description="登录后按角色显示可用功能。员工账号需完成两步验证。"
-  >
-    <div class="flex flex-wrap gap-3">
-      <SButton @click="login('staff', route.fullPath)">员工登录</SButton>
-      <SButton v-if="site.recoveryLogin" variant="outline" @click="login('recovery', route.fullPath)">双人应急登录</SButton>
-      <SButton v-if="site.customerLogin" variant="outline" @click="login('customer', route.fullPath)">登录 / 注册</SButton>
+  <section v-else-if="!session.user" id="workspace-content" class="access" data-own aria-labelledby="access-title" tabindex="-1">
+    <div class="wrap">
+      <div class="access-lead">
+        <h1 id="access-title">登录管理工作台</h1>
+        <p>登录后按角色显示可用功能。员工账号需完成 2 步验证。</p>
+      </div>
+      <div id="workspace-access" class="access-actions" data-signature data-own>
+        <section id="staff-access" aria-labelledby="staff-label">
+          <strong id="staff-label">内部员工</strong>
+          <p>使用员工身份进入运营、审批或审计工作区。</p>
+          <SButton @click="login('staff', route.fullPath)">员工登录</SButton>
+        </section>
+        <section id="client-access" aria-labelledby="client-label" v-if="site.customerLogin">
+          <strong id="client-label">客户与开发者</strong>
+          <p>使用组织账号接入模型，管理令牌和核对用量。</p>
+          <SButton variant="outline" @click="login('customer', route.fullPath)">登录 / 注册</SButton>
+        </section>
+        <div v-if="site.recoveryLogin">
+          <strong>身份服务故障</strong>
+          <p>仅供获批的应急人员使用，需由另一人复核。</p>
+          <SButton variant="outline" @click="login('recovery', route.fullPath)">双人应急登录</SButton>
+        </div>
+      </div>
+      <section id="access-help" aria-labelledby="help-label">
+        <strong id="help-label">找不到工作区？</strong>
+        <p>核对登录身份和所属组织。若账号尚未获得授权，请联系管理员。</p>
+      </section>
+      <div class="access-progress" aria-hidden="true"></div>
     </div>
-    <p v-if="site.customerLogin" class="mt-3 text-sm text-muted-foreground">客户请使用「登录 / 注册」管理令牌、查看用量与账单。</p>
-  </SCard>
+  </section>
 
   <div v-else-if="me.isPending.value" class="flex justify-center py-16"><SSpinner /></div>
   <SAlert v-else-if="me.isError.value" color="destructive" :description="errorText(me.error.value)" />
@@ -168,6 +194,8 @@ const signup = useMutation({
         <template v-for="group in matches" :key="group.key">
           <div v-if="group.heading" class="nav-section">{{ group.heading }}</div>
           <NavLink v-for="item in group.items" :key="item.key" :to="item.path" :label="item.label" @click="navigation?.close()">
+            <STag v-if="item.path==='/admin/approvals' && budgetUpdate?.pending" size="sm" variant="soft" color="warning"
+              class="ml-auto" :content="String(budgetUpdate.pending)" :aria-label="budgetUpdate.pending+' 项预算待办'" />
             <STag v-if="item.key === 'my.notifications' && unread" size="sm" variant="solid" color="destructive"
               class="ml-auto" :content="unread > 99 ? '99+' : String(unread)" :aria-label="`${unread} 条未读`" />
           </NavLink>
@@ -182,6 +210,9 @@ const signup = useMutation({
         :description="NOTICES[org.data.value.status]"
       />
       <PageHelp v-if="allowed" :key="route.fullPath" :path="route.path" :menus="labels" />
+      <p v-if="allowed && budgetUpdate?.rejected_id" role="status" class="my-2 rounded border p-3 text-sm break-words">
+        近 24 小时内最近驳回的预算申请 · {{budgetUpdate.rejected_id.slice(-8)}} · {{budgetUpdate.rejected_note}}
+      </p>
       <RouterView v-if="allowed" />
       <SEmpty v-else-if="route.path !== '/admin'" title="没有访问此页面的权限" description="请选择菜单中的其他功能，或联系管理员。" />
     </div>

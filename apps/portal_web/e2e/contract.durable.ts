@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect } from "@playwright/test";
 import { test } from "./durable-helpers";
-import { button, login, open, row, runId } from "./staff-helpers";
+import { button, close, login, open, row, runId, submit } from "./staff-helpers";
 
 test("自托管渠道从零登记后修正未试跑的契约并重新读取", async ({ page }) => {
   const key = await readFile(process.env.TEST_PROXY_KEY_FILE!, "utf8");
@@ -41,4 +41,8 @@ test("自托管渠道从零登记后修正未试跑的契约并重新读取", as
   await page.reload();
   await launch();
   await expect(dialog).toContainText("契约 next-" + name);
+  // 尚未试跑的独立草稿不能干扰后续成本路由的合格供给检查。
+  await close(dialog);
+  await submit(await open(row(page, name), "停用"), name);
+  await expect(row(page, name)).toContainText("已停用");
 });

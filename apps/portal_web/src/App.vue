@@ -17,7 +17,9 @@ const year = new Date().getFullYear()
   <SConfigProvider locale="zh-CN">
     <HumanCheck v-if="pendingCheck" />
     <div class="min-h-screen flex flex-col">
-      <header class="app-header">
+      <a class="page-skip" href="#page-main">跳至主要内容</a>
+      <header class="app-header nav">
+        <nav class="nav-inner wrap" aria-label="站点导航">
         <RouterLink to="/models" class="wordmark">
           <img v-if="site.brand.logo" :src="site.brand.logo" alt="" />
           <span>{{ site.brand.name }}</span>
@@ -33,13 +35,16 @@ const year = new Date().getFullYear()
             <button @click="logout()"><Icon icon="lucide:log-out" />退出</button>
           </template>
         </div>
+        </nav>
       </header>
-      <main class="app-main">
+      <main id="page-main" class="app-main" tabindex="-1">
         <RecoveryGate v-if="session.realm === 'recovery' && session.user"><RouterView /></RecoveryGate>
         <RouterView v-else />
       </main>
-      <footer class="border-t px-6 py-4 text-xs text-muted-foreground flex flex-wrap items-center gap-x-4 gap-y-1">
+      <footer class="border-t px-6 py-4 text-sm text-muted-foreground">
+        <div class="footer-inner wrap flex flex-wrap items-center gap-x-4 gap-y-1">
         <span>{{ site.brand.footerText || `© ${year} ${site.brand.name}` }}</span>
+        <nav aria-label="帮助与许可" class="flex flex-wrap items-center gap-x-4">
         <a
           v-for="l in site.brand.links"
           :key="l.url"
@@ -50,6 +55,7 @@ const year = new Date().getFullYear()
           >{{ l.label }}</a
         >
         <RouterLink to="/about/licenses" class="hover:underline">开源许可</RouterLink>
+        </nav>
         <span v-if="site.brand.supportEmail">客服邮箱 {{ site.brand.supportEmail }}</span>
         <span v-if="site.brand.supportPhone">客服电话 {{ site.brand.supportPhone }}</span>
         <a
@@ -60,6 +66,7 @@ const year = new Date().getFullYear()
           class="hover:underline"
           >{{ site.brand.icp }}</a
         >
+        </div>
       </footer>
     </div>
   </SConfigProvider>

@@ -7,22 +7,23 @@ import { estimate } from '../../estimate'
 import { formatMicros } from '../../format'
 import {usePlans,paths} from '../ops/personal/usePlans'
 import {reason,money,elapsed,type Receipt} from '../ops/personal/api'
-import { chatBody, issueFor, readChat, readCompletion, retryDelay, type StreamDelta, type Params } from '../../playground'
+import { callReceipt, chatBody, issueFor, readChat, readCompletion, retryDelay, type StreamDelta, type Params } from '../../playground'
 
 type Model = Schemas['MarketplaceModelOut']
 type Run = {
   params: Params; model: Model; text: string; status: '生成中' | '完成' | '失败' | '已停止'
   input: number; output: number; measured: boolean; first: number | null; elapsed: number
-  id?: string; issue?: ReturnType<typeof issueFor>
+  id?: string; callId?: string; issue?: ReturnType<typeof issueFor>
 }
 const props = defineProps<{
+  trial?: boolean
   personal?:boolean
   models: Model[]
   gateway: string | null
   version?: number | null
   initial: Omit<Params, 'model'>
 }>()
-const emit = defineEmits<{ success: []; docs: [params: Params]; locked: [value: boolean] }>()
+const emit = defineEmits<{ success: []; entered: [value:boolean]; docs: [params: Params]; locked: [value: boolean] }>()
 const selected = defineModel<string>({ required: true })
 const { org, isAdmin } = useOrg()
 const compare = ref(false)
@@ -81,6 +82,7 @@ function stop() {
   controller?.abort()
 }
 onMounted(() => {
+  if (props.trial) credential.value?.focus()
   tick = setInterval(() => { now.value = Date.now() }, 1000)
   window.addEventListener('pagehide', stop)
 })
@@ -99,9 +101,9 @@ async function request(run: Run, base: string, content: string, secret: string, 
       cache: 'no-store', signal, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + secret },
       body: JSON.stringify(chatBody(run.params, content))
     })
-    const requestId = response.headers.get('x-request-id') ?? response.headers.get('x-litellm-call-id')
-    if (requestId && /^[a-zA-Z0-9_:.\/-]{1,128}$/.test(requestId) && !requestId.includes(secret))
-      run.id = requestId
+    // 调用明细按结算编号过滤，保留请求编号用于网关排障。
+    const receipt = callReceipt(response.headers, secret)
+    Object.assign(run, receipt)
     if (!response.ok) {
       if (response.status === 429) {
         now.value = Date.now()
@@ -144,6 +146,7 @@ async function send() {
   if (!ready.value || !base || running.value || !credential.value) return
   const secret = credential.value.value.trim()
   credential.value.value = ''
+  emit('entered', false)
   if (!secret || /\s/.test(secret) || prompt.value.includes(secret)) {
     feedback.value = '请单独输入令牌，提问中请勿包含凭据。'
     return
@@ -224,7 +227,7 @@ async function copyId(id: string) {
         <p class="text-xs text-muted-foreground">只发送本次提问。请勿输入个人信息、凭据或机密内容。</p>
         <template v-if="!personal">
         <label>本次调用令牌
-          <input ref="credential" class="block w-full rounded border bg-card p-2" type="password" placeholder="仅输入 API Key" autocomplete="off" spellcheck="false" />
+          <input ref="credential" @input="emit('entered', Boolean(credential?.value.trim()))" class="block w-full rounded border bg-card p-2" type="password" placeholder="仅输入 API Key" autocomplete="off" spellcheck="false" />
         </label>
         <p v-if="gateway" class="break-all text-xs text-muted-foreground">直连 {{ gateway }}。凭据发送后清空，页面不保存。请核对目标地址和令牌归属。</p>
         <p v-else role="alert">未配置安全公开网关地址，暂时无法运行。</p>
@@ -283,6 +286,7 @@ async function copyId(id: string) {
             <p>估算费用 {{ r.text ? cost(r.model, r.input, r.output) : '—' }}</p>
           </div>
           <SButton variant="outline" size="sm" :disabled="running" @click="emit('docs', r.params)">生成接入代码</SButton>
+          <RouterLink v-if="r.callId && r.status === '完成'" class="text-sm text-primary" :to="{path:'/admin/my/usage',query:{call:r.callId}}">核对这次费用</RouterLink>
         </article>
       </div>
       <p class="text-xs leading-relaxed text-muted-foreground">

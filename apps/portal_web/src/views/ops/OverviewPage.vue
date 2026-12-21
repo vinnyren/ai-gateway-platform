@@ -80,7 +80,7 @@ function refresh() {
         <p v-if="report.isError.value" role="status">暂时无法读取趋势</p>
         <div v-else-if="days.length && total?.calls" class="bars">
           <RouterLink v-for="d in days" :key="d.day" :to="{path:'/admin/insights',query:{day:d.day}}"
-            :aria-label="d.day+' 调用 '+d.calls+' 次，失败 '+d.failed_calls+' 次'">
+            :aria-description="d.day+' 调用 '+d.calls+' 次，失败 '+d.failed_calls+' 次'">
             <b>{{ d.calls.toLocaleString() }}</b>
             <i :style="{height:Math.max(1,d.calls/peak*126)+'px'}">
               <em v-if="d.failed_calls && d.calls" :style="{height:100*d.failed_calls/d.calls+'%'}" />

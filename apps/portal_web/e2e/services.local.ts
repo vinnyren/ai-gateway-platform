@@ -22,6 +22,7 @@ async function act(page: Page, name: string) {
 test('内部双人复核与本机节点实停、改绑、会话、冷却、停用和退役', async ({ page, colleague }) => {
   await login(page, 'admin', '/admin/runtime')
   const panel = exercise(page)
+  await expect(panel, '隔离演练未就绪。检查 E2E_LOCAL_SERVICES、E2E_WEIGHT_PORT、E2E_WEIGHT_ALIAS、E2E_MODEL_KEY_FILE 和模型监听状态').toBeVisible()
   await panel.locator('summary').first().click()
   if (await button(panel, '退役本批次').isVisible()) await act(page, '退役本批次')
   await panel.getByLabel('首选节点').selectOption('a')

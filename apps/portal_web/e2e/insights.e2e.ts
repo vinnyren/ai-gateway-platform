@@ -1,7 +1,7 @@
 import { expect } from '@playwright/test'
 import { test, button, choose, close, download, login, open, row, runId, submit, tab } from './staff-helpers'
 
-test('部门令牌调用入库后可按模型、渠道下钻并安全导出', async ({ page, request }) => {
+test('部门令牌调用入库后可按模型、渠道下钻并安全导出', async ({ page, request, colleague }) => {
   const tag = runId()
   const dept = `观测部-${tag}`
   const name = `观测员-${tag}`
@@ -54,6 +54,40 @@ test('部门令牌调用入库后可按模型、渠道下钻并安全导出', as
   const summary = (await traces.locator('td[colspan] code').first().innerText()).trim()
   await submit(await open(traces, '登记异常'), '确认存在限流')
   await expect(traces).toContainText('处理中')
+  const duty=await colleague('admin2','/admin/runtime')
+  await duty.locator('summary').filter({hasText:'值班与回执'}).click()
+  await duty.getByRole('link',{name:'定位调用瀑布'}).first().click()
+  const path=duty.getByRole('navigation',{name:'调用层级'})
+  await expect(path).toContainText('单次调用瀑布')
+  await expect(duty.getByRole('region',{name:'请求与尝试'})).toContainText(requestId)
+  await button(path,'保存当前请求').click()
+  const bookmark = duty.url()
+  const finance = await colleague('finance', '/admin/approvals')
+  const memberAuth = finance.waitForRequest(r=>r.url().endsWith('/api/v1/me') && !!r.headers().authorization)
+  await finance.goto(bookmark)
+  const auth = (await memberAuth).headers().authorization
+  await expect(finance.getByText('没有访问此页面的权限')).toBeVisible()
+  await expect(finance.getByText(requestId, { exact: false })).toHaveCount(0)
+  const chain = new URL(bookmark).searchParams.get('chain')
+  expect(chain).toBeTruthy()
+  const start = new URL(bookmark).searchParams.get('day')!
+  const end = new Date(Date.parse(start) + 86400000).toISOString().slice(0, 10)
+  const denied = await finance.request.get('/api/v1/insights/traffic', {
+    headers: { authorization: auth }, params: { start, end, chain_ref: chain! }
+  })
+  expect(denied.status()).toBe(403)
+  expect((await denied.text()).includes(requestId)).toBe(false)
+  await finance.close()
+  await duty.reload()
+  await expect(path).toBeVisible()
+  await button(path,'同一租户').click()
+  await expect(duty.getByLabel('租户摘要')).toHaveValue(summary)
+  await button(duty,'恢复保存的请求').click()
+  await expect(path).toBeVisible()
+  await button(duty,'删除保存的请求').click()
+  await button(path,'全部请求').click()
+  await expect(duty.getByLabel('租户摘要')).toHaveValue('')
+  await duty.close()
   await submit(await open(traces, '标记解决'), '备用部署恢复')
   await expect(traces).toContainText('已解决')
   await submit(await open(traces, '重新打开工单'), '复核费用')
@@ -95,6 +129,12 @@ test('部门令牌调用入库后可按模型、渠道下钻并安全导出', as
   await expect(groups).toContainText('segment-11')
   await button(groups, '上一页').click()
   await expect(groups).toContainText('segment-00')
-  await page.locator('.chart button:enabled').first().click()
+  const dayButton = page.locator('.chart button:enabled').first()
+  await expect(dayButton).toHaveAccessibleName(/\d{2}-\d{2}/)
+  const day = await dayButton.locator('time').getAttribute('datetime')
+  const selectedMetric = await page.getByLabel('趋势指标').locator('option:checked').innerText()
+  const value = await dayButton.locator('span').innerText()
+  await expect(dayButton).toHaveAccessibleDescription(`${day} ${selectedMetric} ${value}`)
+  await dayButton.click()
   await expect(page.getByLabel('开始日期')).toHaveValue(await page.getByLabel('结束日期').inputValue())
 })

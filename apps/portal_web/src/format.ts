@@ -76,3 +76,8 @@ const LABELS: Record<string, string> = {
 export function statusLabel(status: string): string {
   return LABELS[status] ?? status
 }
+
+export function collectionLabel(stage?:string) {
+  const names:Record<string,string>={notice:'即将到期', limited:'限制新签令牌和提额', suspend:'逾期，进入停授信阶段', waived:'已获批宽限'}
+  return names[stage ?? ''] ?? ''
+}

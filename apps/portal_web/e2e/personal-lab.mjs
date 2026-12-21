@@ -1,5 +1,6 @@
 // Run on the local demo. Requests that use the subscription need an explicit --send flag.
 import { chromium, expect } from '@playwright/test'
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { recordClick } from './record-click.mjs'
 const baseURL = 'http://localhost:8890'
@@ -12,6 +13,24 @@ async function login(name) {
   const p = await browser.newPage({ baseURL, viewport: { width: 1490, height: 950 } })
   p.setDefaultTimeout(15000)
   p.on('console', recordClick)
+  // 只在当前测试浏览器载入计次构建，不替换正在运行的本地演示站点。
+  const assets = process.env.PORTAL_INSTRUMENTED_DIST
+  if (assets) {
+    if (!process.argv.includes('--no-spend') || !process.env.PORTAL_CONTROL_FILE) {
+      throw Error('计次构建仅适用于本机、禁止消耗的验收')
+    }
+    await p.route(baseURL + '/**', async (route) => {
+      const req = route.request()
+      const name = new URL(req.url()).pathname
+      if (req.method() === 'GET' && req.resourceType() === 'document' && (name === '/auth/callback' || /^\/admin(?:\/|$)/.test(name))) {
+        return route.fulfill({ path: join(assets, 'index.html') })
+      }
+      if (req.method() === 'GET' && /^\/assets\/[A-Za-z0-9._-]+\.(js|css)$/.test(name) && existsSync(join(assets, name))) {
+        return route.fulfill({ path: join(assets, name) })
+      }
+      await route.fallback()
+    })
+  }
   await p.goto('/admin')
   await btn(name === 'demo' ? '登录 / 注册' : '员工登录', p).click()
   const me = p.waitForRequest((r) => r.url() === baseURL + '/api/v1/me' && !!r.headers().authorization)
@@ -381,7 +400,9 @@ const main = async () => {
   const amount = new Intl.NumberFormat('zh-CN', {
     style: 'currency', currency: 'CNY', minimumFractionDigits: 2, maximumFractionDigits: 6
   }).format(total / 1e6)
-  await expect(p.locator('dt').filter({ hasText: '已知渠道成本' }).locator('..').locator('dd')).toHaveText(amount)
+  await expect(p.locator('dt').filter({ hasText: '已知渠道成本' }).locator('..').locator('dd')).toHaveText(
+    amount + ' 已计成本 ' + scoped.total.cost_samples + ' / ' + calls.length + ' 次'
+  )
   const traffic = p.getByRole('region', { name: '请求与尝试' })
   await expect(btn('查看请求链', traffic)).toBeEnabled()
   await snap('insights')

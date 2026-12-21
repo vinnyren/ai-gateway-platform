@@ -88,21 +88,23 @@ async function pricing() {
   const book = await modal(p, p, '提交新版本', '提交价目表新版本')
   const note = '实机定价-' + channel
   await book.getByLabel('原因').fill(note)
-  await book.getByText(/模型基准成本与售价倍率/).click()
-  await click(book, '添加模型定价')
-  const sale = book.getByLabel('模型标识').last().locator('xpath=ancestor::details[1]')
-  await book.getByLabel('模型标识').last().fill(alias)
-  if (process.env.TEST_PROXY_MEMBERS || process.env.TEST_PROXY_KIND==='rerank') await sale.getByLabel('按次费用').last().fill('0.01')
-  await sale.getByLabel('输入单价', { exact: true }).last().fill((process.env.TEST_PROXY_MEMBERS || process.env.TEST_PROXY_KIND==='rerank') ? '0' : '2')
-  await sale.getByLabel('输出单价', { exact: true }).last().fill((process.env.TEST_PROXY_MEMBERS || process.env.TEST_PROXY_KIND==='rerank') ? '0' : '8')
+  if (!process.env.TEST_PROXY_EXTRA_SUPPLY) {
+    await book.getByText(/模型基准成本与售价倍率/).click()
+    await click(book, '添加模型定价')
+    const sale = book.getByLabel('模型标识').last().locator('xpath=ancestor::details[1]')
+    await book.getByLabel('模型标识').last().fill(alias)
+    if (process.env.TEST_PROXY_MEMBERS || process.env.TEST_PROXY_KIND==='rerank') await sale.getByLabel('按次费用').last().fill('0.01')
+    await sale.getByLabel('输入单价', { exact: true }).last().fill((process.env.TEST_PROXY_MEMBERS || process.env.TEST_PROXY_KIND==='rerank') ? '0' : '2')
+    await sale.getByLabel('输出单价', { exact: true }).last().fill((process.env.TEST_PROXY_MEMBERS || process.env.TEST_PROXY_KIND==='rerank') ? '0' : '8')
+  }
   await book.getByText(/渠道采购成本（/).click()
   await click(book, '添加采购成本')
   const purchase = book.getByLabel('渠道标识').last().locator('xpath=ancestor::details[1]')
   await book.getByLabel('渠道标识').last().fill(channel)
   await book.getByLabel('对应模型').last().fill(alias)
   if (process.env.TEST_PROXY_KIND==='rerank') await purchase.getByLabel('按次费用').last().fill('0.005')
-  await purchase.getByLabel('输入单价', { exact: true }).last().fill(process.env.TEST_PROXY_KIND==='rerank'?'0':'1')
-  await purchase.getByLabel('输出单价', { exact: true }).last().fill(process.env.TEST_PROXY_KIND==='rerank'?'0':'4')
+  await purchase.getByLabel('输入单价', { exact: true }).last().fill(process.env.TEST_PROXY_KIND==='rerank'?'0':process.env.TEST_PROXY_INPUT_COST||'1')
+  await purchase.getByLabel('输出单价', { exact: true }).last().fill(process.env.TEST_PROXY_KIND==='rerank'?'0':process.env.TEST_PROXY_OUTPUT_COST||'4')
   await submit(p, book)
   console.log('PASS submit sale and cost')
   await approve()
@@ -353,7 +355,13 @@ async function play() {
         run.click()
       ])
       await expect(credential).toHaveValue('')
-      if(answer.status()!==200) throw Error('media status '+answer.status())
+      if (answer.status() !== 200) {
+        const failure = (await answer.json().catch(() => null))?.error
+        const code = failure?.code ?? failure?.type
+        const categories = (failure?.message || '').match(/限额|预算|额度|过期|不存在|并发|限制|失败|队列|[Ff]allback|[Rr]ate|[Ll]imit|[Rr]outer|[Dd]eployment|cooldown|[Mm]odel|quota|policy|[Tt]eam|[Kk]ey|available|healthy/g)
+        if (categories) console.log('media error type', categories.slice(0, 10).join(' '))
+        throw Error('media status ' + answer.status() + (/^[a-z0-9_]{1,48}$/i.test(code ?? '') ? ' ' + code : ''))
+      }
       await expect(media).toContainText(rank?'已重排 3 篇文档':image?'已生成 1 张图片':'已转写')
       if (rank) await expect(media.getByRole('listitem').first()).toContainText('城市天气预报')
       else if (image) {

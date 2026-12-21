@@ -53,8 +53,20 @@ const appeal = useMutation({
 })
 
 const call = computed(() => typeof route.query.call === 'string' ? route.query.call.slice(0,200) : '')
+type Environment = 'test'|'prod'|'unknown'
+const envLabels:Record<Environment,string> = {test:'测试',prod:'生产',unknown:'未标记'}
+const environment = ref<Environment|''>('')
+const spend = useQuery({
+  queryKey:['usage-environment',orgId,keyId,at,call],
+  queryFn:()=>unwrap(api.GET('/api/v1/customer-orgs/{org_id}/usage-by-environment',{
+    params:{path:{org_id:orgId.value!},query:{token_id:keyId.value||undefined,observed_at:at.value,call_id:call.value||undefined}}
+  })),
+  enabled:computed(()=>!!orgId.value),
+  refetchInterval: q=>call.value && !q.state.error && q.state.dataUpdateCount < 16 && !q.state.data?.length ? 1000 : false
+})
+function envName(key:string|null|undefined){return envLabels[key as Environment] || envLabels.unknown}
 const records = useInfiniteQuery({
-  queryKey: ['usage', orgId,keyId,at,call],
+  queryKey: ['usage', orgId,keyId,at,call,environment],
   refetchInterval: (query: { state: { error: unknown; dataUpdateCount: number; data?: {pages: unknown[]} } }) => call.value && !query.state.error && query.state.dataUpdateCount < 16 &&
     Array.isArray(query.state.data?.pages[0]) && !query.state.data.pages[0].length ? 1000 : false,
   initialPageParam: undefined as number | undefined,
@@ -63,7 +75,7 @@ const records = useInfiniteQuery({
       api.GET('/api/v1/customer-orgs/{org_id}/usage-records', {
         params: {
           path: { org_id: orgId.value as string },
-          query: { limit: PAGE, call_id:call.value || undefined, token_id:keyId.value || undefined, observed_at:at.value, ...(pageParam ? { before_id: pageParam } : {}) }
+          query: { limit: PAGE, environment:environment.value||undefined, call_id:call.value || undefined, token_id:keyId.value || undefined, observed_at:at.value, ...(pageParam ? { before_id: pageParam } : {}) }
         }
       })
     ),
@@ -76,6 +88,7 @@ const rows = computed(() => records.data.value?.pages.flat() ?? [])
 const columns = [
   { accessorKey: 'occurred_at', header: '时间' },
   { accessorKey: 'model', header: '模型' },
+  { accessorKey:'environment', header:'环境' },
   { accessorKey: 'usage', header: '用量（次、张、秒或输入 / 输出 token）' },
   { accessorKey: 'bill_micros', header: '费用' },
   { accessorKey: 'succeeded', header: '结果' }
@@ -117,6 +130,12 @@ function outcome(row: Row): string {
       <p v-if="!rows.length && !records.isError.value" class="mt-1 text-muted-foreground">暂无可见记录。刚提交的调用会自动查询约 15 秒，结算延迟时请稍后刷新。</p>
     </div>
     <div class="flex flex-wrap items-center gap-3">
+      <label class="text-sm">按环境筛选
+        <select v-model="environment" class="ml-1 rounded border bg-card p-2">
+          <option value="">全部环境</option>
+          <option v-for="(label,env) in envLabels" :key="env" :value="env">{{label}}</option>
+        </select>
+      </label>
       <label class="text-sm">按令牌筛选
         <select v-model="keyId" class="ml-1 max-w-52 border rounded p-2">
           <option value="">全部可见令牌</option>
@@ -168,9 +187,23 @@ function outcome(row: Row): string {
         </STable>
       </template>
     </div>
+    <section aria-label="环境分账" class="space-y-2 rounded-lg border p-4 text-sm">
+      <h2 class="font-semibold">环境分账</h2>
+      <p class="text-muted-foreground">按令牌签发环境汇总可见的留存明细，含未加载的分页。环境筛选只改变下方明细，测试与生产共用组织钱包。</p>
+      <p v-if="spend.isError.value" role="alert">{{errorText(spend.error.value)}}</p>
+      <p v-else-if="spend.isPending.value">正在汇总…</p>
+      <p v-else-if="!spend.data.value?.length">暂无已结算的调用。</p>
+      <dl v-else class="flex flex-wrap gap-6 tabular-nums">
+        <div v-for="v in spend.data.value" :key="v.environment">
+          <dt>{{envName(v.environment)}} · {{v.calls}} 次</dt>
+          <dd class="text-lg font-semibold">{{formatMicros(v.bill_micros)}}</dd>
+        </div>
+      </dl>
+    </section>
     <SAlert v-if="records.isError.value" color="destructive" :description="errorText(records.error.value)" />
     <STable v-else :columns="columns" :data="rows" :row-key="(row: Row) => row.id" :multiple="false">
       <template #occurred_at="{ value }">{{ formatTime(String(value)) }}</template>
+      <template #environment="{ row }">{{envName(row.environment)}}</template>
       <template #usage="{ row }"><span class="tabular-nums">{{ tokens(row) }}</span></template>
       <template #bill_micros="{ row }"><span class="tabular-nums">{{ cost(row) }}</span></template>
       <template #succeeded="{ row }">{{ outcome(row) }}</template>

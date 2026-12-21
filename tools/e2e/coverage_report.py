@@ -15,6 +15,7 @@ SPECIAL = {
         "views/ops/CustomerManagementPage.vue"
     ),
     "/api/v1/customer-orgs/{org_id}/billing-digest": "views/customer/BillingDigest.vue",
+    "/api/v1/customer-orgs/{org_id}/statements/current/export": "views/customer/BillingDigest.vue",
     "/api/v1/customer-orgs/{org_id}/billing-digest/exports/{job_id}": (
         "views/customer/BillingDigest.vue"
     ),

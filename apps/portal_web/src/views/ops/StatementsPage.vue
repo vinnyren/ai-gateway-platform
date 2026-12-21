@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { collectionLabel } from '../../format'
 /** 月结账单：核销与逾期宽限均须审批；逾期宽限天数为全局设置。 */
 import { computed, ref } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
@@ -103,7 +104,7 @@ const columns = [
       <template #amount_due_micros="{ row }">{{ formatMicros(row.amount_due_micros) }}<div v-if="row.total_micros > row.amount_due_micros" class="text-xs text-muted-foreground">结转 {{formatMicros(row.total_micros - row.amount_due_micros)}}</div></template>
       <template #paid_micros="{ value }">{{ formatMicros(Number(value)) }}</template>
       <template #due_date="{ row }">
-        {{ row.due_date }}
+        {{ row.due_date }}<div v-if="row.collection_stage" class="text-sm font-medium">{{collectionLabel(row.collection_stage)}}</div>
         <STag v-if="overdue(row)" size="xs" color="destructive" variant="soft" content="逾期" />
         <div v-if="row.waived_until" class="text-xs text-muted-foreground">宽限至 {{ row.waived_until }}</div>
       </template>

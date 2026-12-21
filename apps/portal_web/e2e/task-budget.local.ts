@@ -4,19 +4,7 @@ import { test, button, close, download, login, nav, open, popup, row, seed, subm
 // Count browser clicks from the default workspace. Exclude typing and login.
 // Cases use synthetic accounts and sandbox orders in an isolated harness.
 test.use({ permissions: ['clipboard-read', 'clipboard-write'] })
-async function start(page: Page) {
-  await page.evaluate(() => {
-    const root = document.documentElement
-    root.dataset.e2eInteractions = '0'
-    document.addEventListener(
-      'click',
-      (event) => {
-        if (event.isTrusted) root.dataset.e2eInteractions = String(Number(root.dataset.e2eInteractions) + 1)
-      },
-      true
-    )
-  })
-}
+import { firstCall, start } from './first-call'
 async function result(page: Page, task: string, limit: number) {
   const count = await page.evaluate(() => Number(document.documentElement.dataset.e2eInteractions))
   expect(count).toBeGreaterThan(0)
@@ -68,6 +56,9 @@ test('客户默认概览到签发、沙箱充值、违规申诉，合规复核',
 test('财务从默认工作台导出月账单', async ({ page, request }) => {
   const { org } = await seed(request, 'statement')
   await login(page, 'finance', '/admin/overview')
+  for (const path of ['runtime','insights','channels','catalog']) {
+    await expect(page.locator('a[href="/admin/'+path+'"]')).toHaveCount(0)
+  }
   await start(page)
   await nav(page, '/admin/statements')
   const file = await download(page, () => button(row(page, org), '导出').click(), /^statement-.*\.xlsx$/)
@@ -101,26 +92,5 @@ test('首次接入从客户概览计次，完整保留临时令牌保存、费�
   await page.getByLabel('用户名').fill('customer-' + tag)
   await button(page, '登录').click()
   await expect(page).toHaveURL('/admin/my/overview')
-  const guide = page.getByRole('region', { name: '开发者工具' })
-  await start(page)
-  await guide.getByRole('button', { name: /接入向导/ }).click()
-  await guide.getByLabel('测试用途名称').fill('trial-test')
-  await button(guide, '下一步 · 策略').click()
-  await button(guide, '签发临时令牌').click()
-  await button(guide, '复制临时令牌').click()
-  const key = await page.evaluate(() => navigator.clipboard.readText())
-  expect(key.startsWith('sk-')).toBe(true)
-  await guide.getByRole('checkbox', { name: '我已安全保存' }).click()
-  await button(guide, '完成并查看示例').click()
-  await button(guide, '复制接入代码').click()
-  await expect(guide).toContainText('接入代码已复制')
-  await button(guide, '打开 Playground').click()
-  await guide.getByLabel('本次调用令牌').fill(key)
-  await guide.getByRole('checkbox', { name: /确认发送 1 次/ }).click()
-  await button(guide, '运行测试').click()
-  await expect(guide).toContainText('完成测试')
-  await expect(page.getByText(/已完成 3 \/ 3/)).toBeVisible()
-  const count = await page.evaluate(() => Number(document.documentElement.dataset.e2eInteractions))
-  console.log('TASK FIRST', count, 6)
-  expect(count).toBeGreaterThan(0)
+  await firstCall(page,false)
 })

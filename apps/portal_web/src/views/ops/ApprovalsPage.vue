@@ -143,7 +143,7 @@ const tabs = [
           <span class="font-mono text-xs text-muted-foreground">{{ row.target_type }} {{ row.target_id.slice(0, 8) }}</span>
         </div>
       </template>
-      <template #reason="{ value }"><span class="line-clamp-2 text-sm">{{ value }}</span></template>
+      <template #reason="{ row, value }"><span class="line-clamp-2 text-sm">{{ row.type==='content_access' && row.payload.allow_export ? '【含加密导出】' : '' }}{{ value }}</span></template>
       <template #maker="{ row }">
         <span class="font-mono text-xs">{{ row.maker.slice(0, 8) }}</span>
         <STag v-if="mine(row)" class="ml-1" size="xs" variant="soft" content="我" />
@@ -180,6 +180,7 @@ const tabs = [
         <div><span class="text-muted-foreground">状态：</span>{{ staffStatus(detail.status) }}</div>
         <div><span class="text-muted-foreground">对象：</span>{{ detail.target_type }} <code class="text-xs">{{ detail.target_id }}</code></div>
         <div><span class="text-muted-foreground">申请人：</span><code class="text-xs">{{ detail.maker }}</code> · {{ formatTime(detail.created_at) }}</div>
+        <p v-if="detail.type==='content_access'" class="font-semibold">{{detail.payload.allow_export ? '含导出权限 · 允许申请人下载本次调用的加密取证包' : '仅可在授权时限内查看本次调用'}}</p>
         <div><span class="text-muted-foreground">申请理由：</span>{{ detail.reason }}</div>
         <div v-if="detail.checker">
           <span class="text-muted-foreground">审批人：</span><code class="text-xs">{{ detail.checker }}</code> · {{ formatTime(detail.decided_at) }}

@@ -12,9 +12,11 @@ test("客户双钥重叠期都能调用，切换后仅保留替换令牌", async
   const issued = page.getByRole("dialog", { name: "令牌已签发" });
   const previous = (await issued.locator("code").innerText()).trim();
   await close(issued);
-  const invoke = async (key: string) =>
+  const peer = process.env.TEST_SECOND_GATEWAY
+  if (peer && !/^http:\/\/127\.0\.0\.1:\d+$/.test(peer)) throw Error("仅允许本机隔离副本")
+  const invoke = async (key: string, base = "") =>
     (
-      await page.request.post("/v1/chat/completions", {
+      await page.request.post(base + "/v1/chat/completions", {
         headers: { Authorization: "Bearer " + key },
         data: {
           model,
@@ -45,8 +47,20 @@ test("客户双钥重叠期都能调用，切换后仅保留替换令牌", async
     await close(impact);
     expect(await invoke(previous)).toBe(200);
     expect(await invoke(replacement)).toBe(200);
+    if(peer) {
+      expect(await invoke(previous,peer)).toBe(200)
+      expect(await invoke(replacement,peer)).toBe(200)
+    }
+    const started = Date.now()
     await revoke(old);
     expect(await invoke(previous)).toBe(401);
+    if(peer) {
+      expect(await invoke(previous,peer)).toBe(401)
+      const elapsed = Date.now()-started
+      console.log('REVOKED 2 replicas ms',elapsed)
+      expect(elapsed).toBeLessThan(5000)
+      expect(await invoke(replacement,peer)).toBe(200)
+    }
     expect(await invoke(replacement)).toBe(200);
   } finally {
     await page.reload();
@@ -79,7 +93,7 @@ test("客户配置单钥风险阈值、站内通知、分时用量与账单订�
       .all())
       await box.uncheck();
     await submit(d, undefined, "保存");
-    const rsp = await page.request.post("/v1/chat/completions", {
+    const rsp = await page.request.post( "/v1/chat/completions", {
       headers: { Authorization: "Bearer " + key },
       data: {
         model,

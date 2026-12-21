@@ -37,6 +37,11 @@ function defaults() {
 }
 const { day, metric: initialMetric } = useRoute().query
 const draft = ref(defaults())
+if (typeof pageRoute.query.chain==='string' && typeof day==='string' && /^\d{4}-\d{2}-\d{2}$/.test(day)
+    && Number.isFinite(Date.parse(day)) && day===shift(day,0) && day<=draft.value.last && day>=shift(draft.value.last,-30)) {
+  draft.value.start=day
+  draft.value.last=day
+}
 if (typeof pageRoute.query.channel==='string'){
  draft.value.channel_id=pageRoute.query.channel
  draft.value.personal=true
@@ -279,7 +284,7 @@ function selectDay(day: string) {
           <div class="chart" :class="{ failed: metric === 'failed_calls' }" :aria-label="metrics[metric]">
             <button
               v-for="p in points" :key="p.day" type="button" :disabled="!p.calls || dirty"
-              :aria-label="`${p.day} ${metrics[metric]} ${p.label}`" @click="selectDay(p.day)"
+              :aria-description="`${p.day} ${metrics[metric]} ${p.label}`" @click="selectDay(p.day)"
             >
               <span>{{ p.label }}</span>
               <i :style="{ height: ((p.value ?? 0) / peak * 90) + 'px' }"></i>

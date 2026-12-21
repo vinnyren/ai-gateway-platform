@@ -71,6 +71,11 @@ async function subscribe(){
       <SAlert v-if="!archived && analysis.isError.value" color="destructive" :description="errorText(analysis.error.value)" />
       <template v-if="report && (valid || archived)">
         <p>{{ report.start }} 至 {{ report.until }}（不含） · 上期从 {{ report.previous }} 起</p>
+        <details class="rounded border px-3 py-2 text-sm">
+          <summary class="cursor-pointer font-medium">金额与缓存计算口径</summary>
+          <p>已知成本按微元累加后以元展示，保留六位小数。未定价的调用无法计入已知成本。请按报表起止日核对，结束日不计入。</p>
+          <p>缓存读取占比以读取量除以输入和缓存读取总量。预计可省按假设折扣计算，不会触发调价或修改实际账单。</p>
+        </details>
         <dl class="grid gap-4 rounded-md bg-muted/50 p-3 sm:grid-cols-3 lg:grid-cols-5">
           <div><dt>本期已知成本</dt><dd>¥{{ report.total }}</dd></div>
           <div><dt>上期已知成本</dt><dd>¥{{ report.prior }}</dd></div>

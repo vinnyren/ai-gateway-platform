@@ -81,6 +81,11 @@
       },
       "AccessRequestIn": {
         "properties": {
+          "allow_export": {
+            "default": false,
+            "title": "Allow Export",
+            "type": "boolean"
+          },
           "call_id": {
             "maxLength": 50,
             "minLength": 1,
@@ -2286,6 +2291,40 @@
         "title": "BudgetEdit",
         "type": "object"
       },
+      "BudgetInbox": {
+        "properties": {
+          "pending": {
+            "default": 0,
+            "title": "Pending",
+            "type": "integer"
+          },
+          "rejected_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rejected Id"
+          },
+          "rejected_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rejected Note"
+          }
+        },
+        "title": "BudgetInbox",
+        "type": "object"
+      },
       "BudgetPeriod": {
         "description": "取值即 LiteLLM budget_duration 的写法。",
         "enum": [
@@ -4266,6 +4305,17 @@
           "result": {
             "title": "Result",
             "type": "string"
+          },
+          "ticket_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ticket Id"
           },
           "version": {
             "anyOf": [
@@ -8999,6 +9049,29 @@
         "title": "Entry",
         "type": "object"
       },
+      "EnvironmentSpend": {
+        "properties": {
+          "bill_micros": {
+            "title": "Bill Micros",
+            "type": "integer"
+          },
+          "calls": {
+            "title": "Calls",
+            "type": "integer"
+          },
+          "environment": {
+            "title": "Environment",
+            "type": "string"
+          }
+        },
+        "required": [
+          "environment",
+          "calls",
+          "bill_micros"
+        ],
+        "title": "EnvironmentSpend",
+        "type": "object"
+      },
       "Estimate": {
         "additionalProperties": false,
         "properties": {
@@ -9141,6 +9214,29 @@
           "note"
         ],
         "title": "Evidence",
+        "type": "object"
+      },
+      "EvidenceFile": {
+        "properties": {
+          "archive": {
+            "title": "Archive",
+            "type": "string"
+          },
+          "password": {
+            "title": "Password",
+            "type": "string"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "archive",
+          "password",
+          "sha256"
+        ],
+        "title": "EvidenceFile",
         "type": "object"
       },
       "Exercise": {
@@ -27329,6 +27425,11 @@
             "title": "Charges Micros",
             "type": "integer"
           },
+          "collection_stage": {
+            "default": "",
+            "title": "Collection Stage",
+            "type": "string"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -29634,6 +29735,17 @@
             "title": "Call Id",
             "type": "string"
           },
+          "environment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Environment"
+          },
           "id": {
             "title": "Id",
             "type": "integer"
@@ -30846,6 +30958,24 @@
         "summary": "Put Payment Limits"
       }
     },
+    "/api/v1/budget-inbox": {
+      "get": {
+        "operationId": "budget_inbox_api_v1_budget_inbox_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BudgetInbox"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Budget Inbox"
+      }
+    },
     "/api/v1/catalog/bundle-quote": {
       "post": {
         "operationId": "bundle_quote_api_v1_catalog_bundle_quote_post",
@@ -31823,6 +31953,46 @@
           }
         },
         "summary": "Read Content"
+      }
+    },
+    "/api/v1/content-access/{approval_id}/evidence": {
+      "post": {
+        "operationId": "export_evidence_api_v1_content_access__approval_id__evidence_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "approval_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Approval Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceFile"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Evidence"
       }
     },
     "/api/v1/content-archive/custody": {
@@ -36039,6 +36209,103 @@
         ]
       }
     },
+    "/api/v1/customer-orgs/{org_id}/usage-by-environment": {
+      "get": {
+        "description": "在授权范围内按签发环境汇总全部留存明细，共享组织钱包。",
+        "operationId": "usage_by_environment_api_v1_customer_orgs__org_id__usage_by_environment_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "token_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Token Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "observed_at",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Observed At"
+            }
+          },
+          {
+            "in": "query",
+            "name": "call_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Call Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/EnvironmentSpend"
+                  },
+                  "title": "Response Usage By Environment Api V1 Customer Orgs  Org Id  Usage By Environment Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Usage By Environment"
+      }
+    },
     "/api/v1/customer-orgs/{org_id}/usage-records": {
       "get": {
         "description": "调用明细（近 90 天），按时间倒序；before_id 翻页。成员只能看自己的令牌。",
@@ -36104,6 +36371,27 @@
                 }
               ],
               "title": "Call Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "environment",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "test",
+                    "prod",
+                    "unknown"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Environment"
             }
           },
           {
@@ -39383,6 +39671,23 @@
           },
           {
             "in": "query",
+            "name": "chain_ref",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-f0-9]{32}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Chain Ref"
+            }
+          },
+          {
+            "in": "query",
             "name": "request_id",
             "required": false,
             "schema": {
@@ -39567,6 +39872,23 @@
               "description": "仅统计授权个人套餐的实测用量",
               "title": "Personal Only",
               "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "chain_ref",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[a-f0-9]{32}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Chain Ref"
             }
           },
           {

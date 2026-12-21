@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chatBody, exampleCode, gatewayBase, issueFor, readChat, readCompletion, retryDelay, type StreamDelta } from './playground'
+import { callReceipt, chatBody, exampleCode, gatewayBase, issueFor, readChat, readCompletion, retryDelay, type StreamDelta } from './playground'
 
 const base = 'https://gateway.example/v1'
 const params = { model: 'chat-1', max_tokens: 80, temperature: 0.5 }
@@ -84,4 +84,12 @@ describe('组合模型的非流式响应与接入示例', () => {
     await expect(read({choices:[]})).rejects.toThrow('incomplete response')
     await expect(readCompletion(new Response('x'.repeat(4_000_001)).body!)).rejects.toThrow('too large')
   })
+})
+
+it('排障和结算编号分开使用，响应头不能回显凭据', () => {
+  const headers = new Headers({ 'x-request-id': 'request-1', 'x-litellm-call-id': 'bill-2' })
+  expect(callReceipt(headers,'secret')).toEqual({id:'request-1', callId:'bill-2'})
+  headers.set('x-request-id','secret')
+  headers.set('x-litellm-call-id','sk-not-a-call')
+  expect(callReceipt(headers,'secret')).toEqual({id:undefined,callId:undefined})
 })

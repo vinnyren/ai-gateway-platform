@@ -99,8 +99,8 @@ async function submit(){
     const id = response.headers.get('x-request-id') ?? response.headers.get('x-litellm-call-id')
     const trace = id && /^[a-zA-Z0-9_:.\/-]{1,128}$/.test(id) && !id.includes(token) ? ' · 请求 ' + id : ''
     if (!response.ok) {
-      await response.body?.cancel()
-      note.value = 'HTTP ' + response.status + ' · ' + issueFor(response.status).title + trace
+      const failure = await response.json().catch(() => null)
+      note.value = 'HTTP ' + response.status + ' · ' + (failure?.error?.code === 'routing_policy_excluded' ? '暂无符合策略的渠道，请联系管理员核对渠道评分、采购价和路由规则' : issueFor(response.status).title) + trace
       return
     }
     const data = await response.json()

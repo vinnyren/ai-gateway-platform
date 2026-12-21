@@ -3,10 +3,16 @@ import { computed, reactive, ref } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { api, errorText, unwrap, type Schemas } from '../../api/client'
 import ActionDialog from '../../staff/ActionDialog.vue'
+import { reportDay } from './reportDay'
+import {site} from '../../site'
 import { useStaff } from '../../staff/perms'
 import { formatTime } from '../../format'
 import '../AlertControls.css'
 
+function chainLink(key:string) {
+  const [chain, at] = key.split(':')
+  return {path:'/admin/insights',query:{chain,day:reportDay(site.reportTimezone,Number(at))}}
+}
 const { can } = useStaff()
 const writable = computed(() => can('maintenance:retry'))
 const board = useQuery({
@@ -125,6 +131,7 @@ const visible = computed(() => board.data.value?.receipts.filter(r => !selected.
           <article v-for="r in visible" :key="r.id">
             <div>
               <strong :class="{risk:r.level==='P1'}">{{ r.level }} · {{ r.label }}</strong> · {{ r.summary }}
+              <RouterLink v-if="r.source==='traffic' && can('observability:read')" class="text-primary underline" :to="chainLink(r.event_key)">定位调用瀑布</RouterLink>
               <p>{{ r.recipient }} · {{ r.medium }} · 本地已接收</p>
               <p v-if="r.mail_status">
                 邮件{{ mailStatus[r.mail_status] }} · 尝试 {{ r.attempts }} 次

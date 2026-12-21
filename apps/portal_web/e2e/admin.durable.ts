@@ -151,6 +151,8 @@ test("空库新员工首次登录、部门管理员任命、部门报表授权�
     }).toPass({timeout:24000})
     await expect(summary).toContainText(model)
     await expect(summary).toContainText('预计可省')
+    await summary.getByText('金额与缓存计算口径').click()
+    await expect(summary.getByText(/已知成本按微元/)).toBeVisible()
     console.log("dimensions",dept,project)
     await button(summary, "订阅本部门报表").click();
     await expect(summary).toContainText("下期自");

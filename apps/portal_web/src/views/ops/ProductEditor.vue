@@ -107,14 +107,14 @@ async function direct(action:'check'|'save') {
 <template>
   <div class="product">
     <div class="heading"><SButton variant="outline" @click="emit('back')">返回目录</SButton>
-      <div><h2>{{line.model}}</h2><p>{{line.live ? '当前发布 ' + line.live.version : line.legacy ? '存量展示，待迁移' : '尚未正式发布'}} · 修订 {{line.revision}}</p></div>
+      <div><h2>{{line.model}}</h2><p>{{line.live ? '当前发布 ' + line.live.version : line.legacy ? '存量展示，待迁移' : '尚未正式发布'}} · 修订 {{line.revision}}</p><p v-if="!manage" class="text-muted-foreground">只读模式 · 如需调整上架配置，请联系有目录管理权限的运营人员。</p></div>
     </div>
     <div class="layout">
       <div class="ds-panel editor">
         <nav aria-label="上架配置步骤">
           <button v-for="(s,i) in steps" :key="s" :aria-pressed="active===i" @click="active=i">{{ i+1 }}　{{ s }}</button>
         </nav>
-        <fieldset :disabled="busyReadOnly||busy">
+        <fieldset :disabled="busyReadOnly||busy" :title="!manage ? '仅可查看，请联系具备目录管理权限的运营人员修改' : review ? '复核期间不可编辑，退回后可修改' : busy ? '正在保存，请稍候' : undefined">
           <template v-if="active===0">
             <h3>商品形态</h3>
             <div class="options"><label v-for="(text,k) in kinds" :key="k"><input type="radio" v-model="form.kind" :value="k" @change="kindsChanged"/>{{text}}</label></div>
@@ -230,6 +230,7 @@ async function direct(action:'check'|'save') {
           <p v-if="line.author">申请人 {{line.author}} · 修订 {{line.revision}}</p>
           <p v-if="line.message">{{line.message}}</p>
           <p v-if="info" role="status">{{info}}</p>
+          <p v-if="!review && !materialReady" role="status">请在「商品定义」填写展示名称和厂商，再保存或检查配置。</p>
           <p v-if="fault" role="alert" class="warn">{{fault}}</p>
           <ul v-if="checked?.length"><li v-for="msg in checked" :key="msg" class="warn">{{msg}}</li></ul>
           <p v-else-if="checked && !review && line.status!=='retired'">配置通过检查。提交及复核时会再次校验。</p>
@@ -244,7 +245,8 @@ async function direct(action:'check'|'save') {
             <template v-if="!review">
               <SButton variant="outline" :disabled="busy||!materialReady" @click="direct('save')">保存草稿</SButton>
               <SButton variant="outline" :disabled="busy||!materialReady" @click="direct('check')">检查配置</SButton>
-              <ActionDialog label="提交复核" description="将当前配置交由另一位有发布权限的员工审核。" :ready="materialReady && checked?.length===0" :action="(n:string)=>send('submit',n)"/>
+              <ActionDialog label="提交复核" :disabled="busy || !materialReady || checked?.length !== 0"
+                blocked-reason="请先返回上架配置，检查资料、供给、售价和公告并处理未通过项。" description="将当前配置交由另一位有发布权限的员工审核。" :ready="materialReady && checked?.length===0" :action="(n:string)=>send('submit',n)"/>
               <ActionDialog v-if="(line.live||line.legacy)&&active===2" label="下架商品" color="destructive" description="停止目录展示，保留令牌和历史账目。公告、迁移方案与替代商品将通过站内信通知近 90 天使用方及关联在订组织。请勿填写内部资料。" :ready="!!(form.migration && form.announcement)" :action="(n:string)=>send('retire',n)"/>
             </template>
             <ActionDialog v-else-if="own" label="撤回申请" :action="(n:string)=>send('withdraw',n)"/>

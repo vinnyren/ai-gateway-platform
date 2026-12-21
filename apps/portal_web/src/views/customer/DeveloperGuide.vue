@@ -70,8 +70,21 @@ const locked = ref(false)
 const draft = ref(false)
 type Panel = 'playground' | 'docs' | 'trial' | ''
 const panel = ref<Panel>('')
+const quick = ref(false)
+const entered = ref(false)
+let opened = false
+watch([progress, () => tokens.isSuccess.value, models], ([id, ready, list]) => {
+  if (id && ready && list.length && !route.hash && !opened && !copiedHere.value && !called.value) open('trial')
+}, { immediate: true })
+function completeTrial(run: boolean) {
+  open(run ? 'playground' : 'docs')
+  entered.value = false
+  quick.value = run
+}
 function open(target: Panel) {
   if (locked.value) return
+  opened = true
+  quick.value = false
   if (target === 'trial') draft.value = true
   note.value = ''
   panel.value = target
@@ -127,10 +140,16 @@ const tasks = computed(() => [
       <SSpinner v-else-if="panel && !market" />
       <p v-else-if="panel && panel!=='playground' && !models.length">尚无可用对话模型。请先到 <RouterLink class="text-primary" to="/admin/my/models">模型广场</RouterLink> 确认组织可用范围。</p>
       <TrialKey v-if="draft" v-show="panel === 'trial'" v-model="selected" :models="models.map(m => m.model)"
-        @locked="locked = $event" @complete="open('docs')" />
+        @locked="locked = $event" @complete="completeTrial" />
       <MediaPlayground v-if="panel === 'playground' && market" :models="market.models" :has-chat="!!models.length"
         :gateway="gateway" :version="market.price_version" :locked="locked" @locked="locked = $event" @success="success">
-        <PlaygroundPanel v-model="selected" :models="models" :gateway="gateway" :version="market.price_version"
+        <div v-if="quick" class="grid gap-2 rounded border p-3">
+          <strong>首次试调</strong>
+          <p>先将刚保存的令牌粘贴到下方输入框，再复制不含密钥的示例。复制会覆盖剪贴板。</p>
+          <SButton variant="outline" :disabled="!snippet || locked || !entered" @click="copy">复制接入代码</SButton>
+          <p role="status">{{ note }}</p>
+        </div>
+        <PlaygroundPanel v-model="selected" :trial="quick" @entered="entered = $event" :models="models" :gateway="gateway" :version="market.price_version"
           :initial="options" @locked="locked = $event" @success="success" @docs="docs" />
       </MediaPlayground>
       <div v-if="panel === 'docs'" class="grid min-w-0 gap-3 leading-relaxed">

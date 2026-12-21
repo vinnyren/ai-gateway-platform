@@ -87,14 +87,35 @@ test('运营发布价目，财务审批后试算、上架模型、编辑与隐�
   const edit = await open(target, '编辑资料', `模型展示信息 · ${model}`)
   await edit.getByLabel('展示名称').fill('内部演示')
   await edit.getByRole('switch').click()
+  const editRequest = page.waitForRequest(r => r.method() === 'PUT' && r.url().includes('/model-listings/'))
   await submit(edit, undefined, '保存')
+  const saved = await editRequest
   await expect(target).toContainText('已隐藏')
   await expect(target).toContainText('内部演示')
   await clearFilter(page, '筛选模型')
   await expect(row(page, 'e2e-chat')).toBeVisible()
-  await nav(checker, '/admin/catalog')
-  await expect(row(checker, model)).toContainText('已隐藏')
-  await expect(button(checker, '编辑资料')).toHaveCount(0)
+  await expect(checker.locator('nav a[href="/admin/catalog"]')).toHaveCount(0)
+  await checker.goto('/admin/catalog')
+  await expect(checker.getByText('没有访问此页面的权限')).toBeVisible()
+  await expect(row(checker,model)).toHaveCount(0)
+  const auditor = await colleague('auditor', '/admin/catalog')
+  await expect(row(auditor, model)).toContainText('已隐藏')
+  await expect(button(auditor, '编辑资料')).toHaveCount(0)
+  const authorized = auditor.waitForRequest(r => r.url().endsWith('/api/v1/me') && !!r.headers().authorization)
+  await auditor.reload()
+  await button(row(auditor, model), '查看配置').click()
+  await expect(auditor.getByText(/只读模式.*目录管理/)).toBeVisible()
+  const fields = auditor.locator('fieldset[disabled]').filter({ hasText: '商品形态' }).first()
+  await expect(fields).toHaveAttribute('title', /仅可查看/)
+  await expect(fields.getByRole('radio').first()).toBeDisabled()
+  await expect(button(auditor, '保存草稿')).toHaveCount(0)
+  const rejected = await auditor.request.put(saved.url(), {
+    data: saved.postDataJSON(),
+    headers: { authorization: (await authorized).headers().authorization }
+  })
+  expect(rejected.status()).toBe(403)
+  await button(auditor, '返回目录').click()
+  await expect(row(auditor, model)).toContainText('内部演示')
 })
 
 test('套餐经撤回、驳回、发布后下架，显示已下架开关有效', async ({ page, colleague }) => {

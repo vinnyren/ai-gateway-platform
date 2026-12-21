@@ -197,6 +197,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/budget-inbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Budget Inbox */
+        get: operations["budget_inbox_api_v1_budget_inbox_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/catalog/bundle-quote": {
         parameters: {
             query?: never;
@@ -545,6 +562,23 @@ export interface paths {
         get: operations["read_content_api_v1_content_access__approval_id__get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/content-access/{approval_id}/evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Export Evidence */
+        post: operations["export_evidence_api_v1_content_access__approval_id__evidence_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1763,6 +1797,26 @@ export interface paths {
         put?: never;
         /** Request Unfreeze */
         post: operations["request_unfreeze_api_v1_customer_orgs__org_id__unfreeze_requests_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/customer-orgs/{org_id}/usage-by-environment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Usage By Environment
+         * @description 在授权范围内按签发环境汇总全部留存明细，共享组织钱包。
+         */
+        get: operations["usage_by_environment_api_v1_customer_orgs__org_id__usage_by_environment_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5741,6 +5795,11 @@ export interface components {
         AccessPurpose: "regulator" | "moderation_review" | "owner_request";
         /** AccessRequestIn */
         AccessRequestIn: {
+            /**
+             * Allow Export
+             * @default false
+             */
+            allow_export: boolean;
             /** Call Id */
             call_id: string;
             /**
@@ -6565,6 +6624,18 @@ export interface components {
             /** Webhook */
             webhook: boolean;
         };
+        /** BudgetInbox */
+        BudgetInbox: {
+            /**
+             * Pending
+             * @default 0
+             */
+            pending: number;
+            /** Rejected Id */
+            rejected_id?: string | null;
+            /** Rejected Note */
+            rejected_note?: string | null;
+        };
         /**
          * BudgetPeriod
          * @description 取值即 LiteLLM budget_duration 的写法。
@@ -7176,6 +7247,8 @@ export interface components {
             reference: string;
             /** Result */
             result: string;
+            /** Ticket Id */
+            ticket_id?: string | null;
             /** Version */
             version: number | null;
         };
@@ -8827,6 +8900,15 @@ export interface components {
             /** Units */
             units: number;
         };
+        /** EnvironmentSpend */
+        EnvironmentSpend: {
+            /** Bill Micros */
+            bill_micros: number;
+            /** Calls */
+            calls: number;
+            /** Environment */
+            environment: string;
+        };
         /** Estimate */
         Estimate: {
             /** Final Micros */
@@ -8871,6 +8953,15 @@ export interface components {
              * Format: date-time
              */
             occurred_at: string;
+        };
+        /** EvidenceFile */
+        EvidenceFile: {
+            /** Archive */
+            archive: string;
+            /** Password */
+            password: string;
+            /** Sha256 */
+            sha256: string;
         };
         /** Exercise */
         Exercise: {
@@ -15602,6 +15693,11 @@ export interface components {
             /** Charges Micros */
             charges_micros: number;
             /**
+             * Collection Stage
+             * @default
+             */
+            collection_stage: string;
+            /**
              * Created At
              * Format: date-time
              */
@@ -16436,6 +16532,8 @@ export interface components {
             bill_micros: number;
             /** Call Id */
             call_id: string;
+            /** Environment */
+            environment?: string | null;
             /** Id */
             id: number;
             /** Model */
@@ -17062,6 +17160,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    budget_inbox_api_v1_budget_inbox_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BudgetInbox"];
                 };
             };
         };
@@ -17809,6 +17927,37 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_evidence_api_v1_content_access__approval_id__evidence_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                approval_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvidenceFile"];
                 };
             };
             /** @description Validation Error */
@@ -20494,12 +20643,48 @@ export interface operations {
             };
         };
     };
+    usage_by_environment_api_v1_customer_orgs__org_id__usage_by_environment_get: {
+        parameters: {
+            query?: {
+                token_id?: string | null;
+                observed_at?: string | null;
+                call_id?: string | null;
+            };
+            header?: never;
+            path: {
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnvironmentSpend"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     usage_records_api_v1_customer_orgs__org_id__usage_records_get: {
         parameters: {
             query?: {
                 token_id?: string | null;
                 observed_at?: string | null;
                 call_id?: string | null;
+                environment?: ("test" | "prod" | "unknown") | null;
                 before_id?: number | null;
                 limit?: number;
             };
@@ -22768,6 +22953,7 @@ export interface operations {
                 channel_id?: string | null;
                 /** @description 仅统计授权个人套餐的实测用量 */
                 personal_only?: boolean;
+                chain_ref?: string | null;
                 request_id?: string | null;
                 error_code?: string | null;
                 upstream_version?: string | null;
@@ -22811,6 +22997,7 @@ export interface operations {
                 channel_id?: string | null;
                 /** @description 仅统计授权个人套餐的实测用量 */
                 personal_only?: boolean;
+                chain_ref?: string | null;
                 request_id?: string | null;
                 error_code?: string | null;
                 upstream_version?: string | null;

@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import {session} from '../../auth'
+import { ref, computed, watch, nextTick } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { api, unwrap, errorText, download } from '../../api/client'
 import { formatMicros, formatTime } from '../../format'
@@ -15,16 +17,46 @@ const props = defineProps<{
   revision: number
   dirty: boolean
 }>()
+const route = useRoute()
+const chain = ref('')
+const slot = computed(() => session.user?.profile.sub ? 'traffic-view:' + session.realm + ':' + session.user.profile.sub : '')
+const saved = ref('')
+function loadSaved(){
+  try {saved.value=slot.value && sessionStorage.getItem(slot.value) || ''} catch {saved.value=''}
+}
+watch(slot,loadSaved,{immediate:true})
+function remember(ref:string) {
+  if(!slot.value)return
+  try {
+    if(ref) sessionStorage.setItem(slot.value,ref)
+    else sessionStorage.removeItem(slot.value)
+    loadSaved()
+  } catch { failure.value='无法使用浏览器会话存储。' }
+}
 const scope = ref<'' | 'department' | 'customer_org'>('')
 const { can } = useStaff()
 const draft = ref({ request: '', error: '', version: '', tenant: '' })
 const criteria = ref({ ...draft.value })
-const query = computed(() => ({ ...props.filters, scope: scope.value || undefined,
+const query = computed(() => ({ ...props.filters, chain_ref:chain.value || undefined, scope: scope.value || undefined,
   request_id: criteria.value.request || undefined,
   error_code: criteria.value.error || undefined, upstream_version: criteria.value.version || undefined,
   tenant_ref: criteria.value.tenant || undefined
 }))
+function jump(ref:string,tenant=''){
+  clear()
+  if(!/^[a-f0-9]{32}$/.test(ref)) return
+  chain.value=ref
+  draft.value.tenant=tenant
+  criteria.value={...draft.value}
+  open.value=true
+}
+function tenantOnly(id:string) {
+  clear()
+  draft.value.tenant=id
+  criteria.value={...draft.value}
+}
 function clear() {
+  chain.value=''
   draft.value = { request: '', error: '', version: '', tenant: '' }
   criteria.value = { ...draft.value }
   scope.value = ''
@@ -60,6 +92,11 @@ function hint(code: string) {
   if (/content|guard/.test(code)) return '请核对模型护栏和内容审核记录'
   return '请核对请求参数、令牌权限和入口策略'
 }
+function waterfall(steps:Schemas['Chain']['steps'],sequence:number,ms:number){
+  const total=Math.max(1,steps.reduce((n,s)=>n+(s.duration||0),0))
+  const before=steps.reduce((n,s)=>n+(s.sequence<sequence?s.duration||0:0),0)
+  return {marginLeft:before*100/total+'%',width:ms*100/total+'%'}
+}
 const percent = (a: number, b: number) => b ? (a * 100 / b).toFixed(2) + '%' : '—'
 const profiles = { economy:'省钱', quality:'质量优先', balanced:'均衡' }
 const exclusions = { cost_cap:'超出单次成本', rule:'规则排除', quality: '低于质量底线', failed: '本次已失败', unpriced: '缺少报价', '': '候选' }
@@ -69,6 +106,14 @@ const stage: Record<string, string> = {
   stream: '流式响应', retry: '重试', fallback: '回退'
 }
 watch(query, () => { active.value = ''; failure.value = '' })
+watch(()=>route.query.chain,v=>{if(typeof v==='string') jump(v)}, {immediate:true})
+watch([chain,data],async ([id,report])=>{
+  if(!id || !report?.recent.some(r=>r.ref===id)) return
+  open.value=true
+  active.value=id
+  await nextTick()
+  document.getElementById('request-path')?.focus()
+},{immediate:true,flush:'post'})
 watch(() => props.revision, (now, prev) => { if (now && prev) void traces.refetch() })
 async function exportCsv() {
   const params = new URLSearchParams()
@@ -92,7 +137,7 @@ async function exportCsv() {
       <SButton size="sm" variant="outline" :disabled="!data?.recent.length || dirty" :loading="saving" @click="exportCsv">导出请求链</SButton>
       <SButton size="sm" :disabled="!open && !data?.recent.length" :aria-expanded="open" @click="open = !open">{{ open ? '收起请求' : '查看请求链' }}</SButton>
     </header>
-    <form v-if="open" class="flex flex-wrap items-end gap-3 my-3" @submit.prevent="criteria = { ...draft }">
+    <form v-if="open" class="flex flex-wrap items-end gap-3 my-3" @submit.prevent="chain='';criteria = { ...draft }">
       <label>请求号<input v-model.trim="draft.request" pattern="[a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}" placeholder="x-request-id" maxlength="36" /></label>
       <label>错误码<input v-model.trim="draft.error" placeholder="例如 http_429" maxlength="64" /></label>
       <label>上游版本<input v-model.trim="draft.version" placeholder="精确匹配" maxlength="256" /></label>
@@ -100,6 +145,11 @@ async function exportCsv() {
       <SButton size="sm" type="submit" :disabled="dirty">筛选请求</SButton>
       <SButton size="sm" type="button" variant="outline" @click="clear">清空追踪筛选</SButton>
     </form>
+    <div v-if="saved" class="flex gap-2 items-center flex-wrap py-2">
+      <span>本人本次会话 · 在当前报表日期内查询</span>
+      <SButton size="sm" variant="outline" @click="jump(saved)">恢复保存的请求</SButton>
+      <SButton size="sm" variant="ghost" @click="remember('')">删除保存的请求</SButton>
+    </div>
     <p v-if="failure" role="alert" class="text-destructive">{{ failure }}</p>
     <p v-if="traces.error.value" role="alert" class="text-destructive">{{ errorText(traces.error.value) }}</p>
     <p v-else-if="!data" role="status">正在读取入口和上游记录…</p>
@@ -136,6 +186,12 @@ async function exportCsv() {
                 </tr>
                 <tr v-if="active === r.ref">
                   <td colspan="8" class="bg-muted/40">
+                    <nav tabindex="-1" id="request-path" aria-label="调用层级" class="flex flex-wrap items-center gap-3 py-2">
+                      <SButton size="sm" variant="ghost" @click="clear">全部请求</SButton> /
+                      <SButton size="sm" variant="ghost" @click="tenantOnly(r.tenant_ref)">同一租户</SButton> /
+                      <strong aria-current="page">单次调用瀑布</strong>
+                      <SButton size="sm" variant="outline" @click="remember(r.ref)">保存当前请求</SButton>
+                    </nav>
                     <div class="flex items-center gap-2">
                       <span>租户摘要 <code>{{ r.tenant_ref }}</code></span>
                       <template v-if="r.request_id">
@@ -156,6 +212,10 @@ async function exportCsv() {
                         命中优先级 {{ r.cost_decision.rule_priority }} · {{ r.cost_decision.rule_mode === 'shadow' ? '仅模拟' : '已应用' }}
                         · 按规则选择 {{ r.cost_decision.projected ?? '无可用渠道' }} · 实际选择 {{ r.cost_decision.chosen ?? '无可用渠道' }}
                       </p>
+                      <p v-if="r.cost_decision.rule_mode==='shadow'" class="my-2 rounded border p-2">
+                        影子对照 · {{r.cost_decision.projected===r.cost_decision.chosen?'选路一致':'选路不同'}}。
+                        只发送实际请求，瀑布图展示实测时延。影子渠道的费用按输入、输出和重试率估算，质量采用登记评分，不计入账单。
+                      </p>
                       <p v-for="candidate in r.cost_decision.candidates" :key="candidate.channel">
                         <b>{{ candidate.channel }} · {{ candidate.channel === r.cost_decision.chosen ? '选中' : exclusions[candidate.excluded] }}</b>
                         · 质量 {{ candidate.quality ?? '未登记' }} · 输入 {{ candidate.input_rate ?? '—' }} 元/Token · 输出 {{ candidate.output_rate ?? '—' }} 元/Token
@@ -164,8 +224,10 @@ async function exportCsv() {
                     </div>
                     <p v-if="r.error">{{ r.error }} · {{ hint(r.error) }}</p>
                     <p v-if="!r.steps.length">未收到上游尝试，先检查入口拒绝阶段及采集状态。</p>
+                    <p v-if="r.steps.length">按尝试顺序归一化显示各段耗时，不含排队间隔。</p>
                     <ol><li v-for="s in r.steps" :key="s.sequence" class="py-1">
                       {{ s.sequence }} · {{ stage[s.stage] || s.stage }} · {{ s.channel || '未知渠道' }} → {{ s.target || r.model }} · {{ s.version || '未报版本' }} · {{ s.duration == null ? '无耗时' : s.duration + ' ms' }}
+                      <div v-if="s.duration!=null" class="my-1 h-2 rounded bg-primary" :style="waterfall(r.steps,s.sequence,s.duration)" />
                       <strong :class="s.ok ? 'text-success' : 'text-destructive'">{{ s.ok ? '成功' : s.error || '失败' }}</strong> <span v-if="!s.ok">{{ hint(s.error) }}</span>
                     </li></ol>
                   </td>

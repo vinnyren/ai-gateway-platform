@@ -88,6 +88,14 @@ const query = useQuery({
 const board = computed(() => query.data.value)
 const draft = ref<Policy>()
 const policy = computed(() => draft.value ?? board.value?.policy as Policy | undefined)
+const ineligibleModels = computed(() => {
+  const plan = policy.value?.cost_plan
+  if (!plan?.floor) return []
+  const scores = new Map(plan.channels?.map(row => [row.channel, row.quality]))
+  const ready = board.value?.deployments.filter(row => row.ready) ?? []
+  const eligible = new Set(ready.filter(row => (scores.get(row.name) ?? 0) >= plan.floor!).map(row => row.model))
+  return [...new Set(ready.map(row => row.model))].filter(model => !eligible.has(model))
+})
 const note = ref('')
 const restoring = ref<number>()
 const previous = ref(0)
@@ -316,7 +324,8 @@ function newBudget(p: Policy) {
                 @click="addRating(policy)">登记渠道评分</SButton>
             </div>
             <p>按渠道已同步的合同单价估算本次输入和输出上限的费用，再乘以 1 加预期重试率。按档位比较达标渠道。无报价的渠道不参与比价。</p>
-            <p>质量分和重试率由管理员根据评测结果登记，未登记时均按 0 处理。提高底线前请确认每个模型都有达标的报价。</p>
+            <p>未登记的质量分和重试率按 0 处理。新渠道上架前请核对评分和按次采购费。</p>
+            <p role="status" class="text-warning" v-if="ineligibleModels.length">无渠道达到质量底线，调用将被拦截。请登记渠道评分或调整供给。涉及模型 {{ ineligibleModels.join('、') }}</p>
             <div class="fields">
               <label>默认选路档位<select v-model="policy.cost_plan.profile"><option v-for="(label,key) in profiles" :key="key" :value="key">{{ label }}</option></select></label>
               <label>探索流量（%）<input type="number" v-model.number="policy.cost_plan.explore" min="0" max="10" required /></label>

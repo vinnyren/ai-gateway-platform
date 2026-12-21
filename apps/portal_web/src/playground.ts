@@ -151,3 +151,14 @@ export async function readChat(stream: ReadableStream<Uint8Array>, update: (delt
     reader.releaseLock()
   }
 }
+
+// 请求编号供排障，计费查询使用上游调用编号。拒绝把凭据或不合规的响应头拼入页面地址。
+export function callReceipt(headers: Headers, secret: string) {
+  function safe(name: string) {
+    const value = headers.get(name)
+    return value && /^[a-zA-Z0-9_:.\/-]{1,128}$/.test(value) && !value.includes(secret) && !/^sk-/i.test(value)
+      ? value : undefined
+  }
+  const callId = safe('x-litellm-call-id')
+  return { id: safe('x-request-id') ?? callId, callId }
+}
