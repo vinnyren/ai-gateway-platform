@@ -1877,6 +1877,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/daily-closing/supplier": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Register Supplier Line
+         * @description 按渠道账单行号去重。更正需另一人持最新版本登记新凭证，保留原件。
+         */
+        post: operations["register_supplier_line_api_v1_daily_closing_supplier_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/departments": {
         parameters: {
             query?: never;
@@ -5198,6 +5218,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/reports/showback/calls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Showback Calls
+         * @description 逐次查验当下的报表权限。仅返回脱敏调用摘要，不返回员工或令牌。
+         */
+        get: operations["showback_calls_api_v1_reports_showback_calls_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/routing": {
         parameters: {
             query?: never;
@@ -7235,6 +7275,8 @@ export interface components {
             billed: number;
             /** Call Id */
             call_id: string;
+            /** Channel */
+            channel: string;
             /** Cost */
             cost: number | null;
             /** Customer */
@@ -7247,6 +7289,12 @@ export interface components {
             reference: string;
             /** Result */
             result: string;
+            /** Revision */
+            revision: number;
+            /** Supplier Cost */
+            supplier_cost: number | null;
+            /** Supplier Line */
+            supplier_line: string | null;
             /** Ticket Id */
             ticket_id?: string | null;
             /** Version */
@@ -7507,6 +7555,21 @@ export interface components {
              */
             signup: number;
         };
+        /** CostCall */
+        CostCall: {
+            /** At Ms */
+            at_ms: number;
+            /** Cache Read */
+            cache_read: number;
+            /** Call Ref */
+            call_ref: string;
+            /** Cost Micros */
+            cost_micros: number | null;
+            /** Model */
+            model: string;
+            /** Succeeded */
+            succeeded: boolean;
+        };
         /** CostCandidate */
         CostCandidate: {
             /** Channel */
@@ -7602,6 +7665,15 @@ export interface components {
              * @default 0
              */
             retry_percent: number;
+        };
+        /** CostPage */
+        CostPage: {
+            /** Calls */
+            calls: components["schemas"]["CostCall"][];
+            /** Count */
+            count: number;
+            /** Known Yuan */
+            known_yuan: string;
         };
         /** CostPlan */
         CostPlan: {
@@ -8532,6 +8604,8 @@ export interface components {
             candidate?: string | null;
             /** Failed */
             failed: number;
+            /** Key */
+            key?: string | null;
             /** Missing */
             missing: number;
             /** Name */
@@ -15940,6 +16014,24 @@ export interface components {
             /** Synchronized At */
             synchronized_at?: string | null;
         };
+        /** SupplierLine */
+        SupplierLine: {
+            /** Channel */
+            channel: string;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Line */
+            line: string;
+            /** Micros */
+            micros: number;
+            /** Reference */
+            reference: string;
+            /** Revision */
+            revision: number;
+        };
         /** SupplierPolicy */
         SupplierPolicy: {
             /**
@@ -20778,6 +20870,39 @@ export interface operations {
             };
         };
     };
+    register_supplier_line_api_v1_daily_closing_supplier_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SupplierLine"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClosingRow"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_departments_api_v1_departments_get: {
         parameters: {
             query?: never;
@@ -24472,6 +24597,7 @@ export interface operations {
                 model?: string;
                 q?: string;
                 errors?: boolean;
+                session_only?: boolean;
                 offset?: number;
             };
             header?: never;
@@ -27455,6 +27581,42 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Showback"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    showback_calls_api_v1_reports_showback_calls_get: {
+        parameters: {
+            query: {
+                start: string;
+                end: string;
+                department_id?: string | null;
+                dimension?: "all" | "project" | "model";
+                key?: string;
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CostPage"];
                 };
             };
             /** @description Validation Error */

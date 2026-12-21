@@ -4275,6 +4275,10 @@
             "title": "Call Id",
             "type": "string"
           },
+          "channel": {
+            "title": "Channel",
+            "type": "string"
+          },
           "cost": {
             "anyOf": [
               {
@@ -4305,6 +4309,32 @@
           "result": {
             "title": "Result",
             "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "supplier_cost": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supplier Cost"
+          },
+          "supplier_line": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supplier Line"
           },
           "ticket_id": {
             "anyOf": [
@@ -4338,7 +4368,11 @@
           "cost",
           "result",
           "version",
-          "call_id"
+          "call_id",
+          "channel",
+          "supplier_line",
+          "supplier_cost",
+          "revision"
         ],
         "title": "ClosingRow",
         "type": "object"
@@ -5005,6 +5039,51 @@
         "title": "Controls",
         "type": "object"
       },
+      "CostCall": {
+        "properties": {
+          "at_ms": {
+            "title": "At Ms",
+            "type": "integer"
+          },
+          "cache_read": {
+            "title": "Cache Read",
+            "type": "integer"
+          },
+          "call_ref": {
+            "title": "Call Ref",
+            "type": "string"
+          },
+          "cost_micros": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost Micros"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "succeeded": {
+            "title": "Succeeded",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "call_ref",
+          "at_ms",
+          "model",
+          "succeeded",
+          "cost_micros",
+          "cache_read"
+        ],
+        "title": "CostCall",
+        "type": "object"
+      },
       "CostCandidate": {
         "properties": {
           "channel": {
@@ -5278,6 +5357,32 @@
           "quality"
         ],
         "title": "CostInput",
+        "type": "object"
+      },
+      "CostPage": {
+        "properties": {
+          "calls": {
+            "items": {
+              "$ref": "#/components/schemas/CostCall"
+            },
+            "title": "Calls",
+            "type": "array"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "known_yuan": {
+            "title": "Known Yuan",
+            "type": "string"
+          }
+        },
+        "required": [
+          "calls",
+          "count",
+          "known_yuan"
+        ],
+        "title": "CostPage",
         "type": "object"
       },
       "CostPlan": {
@@ -8075,6 +8180,17 @@
           "failed": {
             "title": "Failed",
             "type": "integer"
+          },
+          "key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key"
           },
           "missing": {
             "title": "Missing",
@@ -28029,6 +28145,54 @@
         "title": "SupplierControl",
         "type": "object"
       },
+      "SupplierLine": {
+        "properties": {
+          "channel": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Channel",
+            "type": "string"
+          },
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "line": {
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,95}$",
+            "title": "Line",
+            "type": "string"
+          },
+          "micros": {
+            "maximum": 9007199254740991.0,
+            "minimum": 0.0,
+            "title": "Micros",
+            "type": "integer"
+          },
+          "reference": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Reference",
+            "type": "string"
+          },
+          "revision": {
+            "exclusiveMaximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "day",
+          "reference",
+          "channel",
+          "line",
+          "micros",
+          "revision"
+        ],
+        "title": "SupplierLine",
+        "type": "object"
+      },
       "SupplierPolicy": {
         "additionalProperties": false,
         "properties": {
@@ -36531,6 +36695,45 @@
         "summary": "Daily Export"
       }
     },
+    "/api/v1/daily-closing/supplier": {
+      "post": {
+        "description": "按渠道账单行号去重。更正需另一人持最新版本登记新凭证，保留原件。",
+        "operationId": "register_supplier_line_api_v1_daily_closing_supplier_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupplierLine"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClosingRow"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Register Supplier Line"
+      }
+    },
     "/api/v1/departments": {
       "get": {
         "operationId": "list_departments_api_v1_departments_get",
@@ -42061,6 +42264,16 @@
           },
           {
             "in": "query",
+            "name": "session_only",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Session Only",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
             "name": "offset",
             "required": false,
             "schema": {
@@ -46121,6 +46334,112 @@
           }
         },
         "summary": "Cost Summary"
+      }
+    },
+    "/api/v1/reports/showback/calls": {
+      "get": {
+        "description": "逐次查验当下的报表权限。仅返回脱敏调用摘要，不返回员工或令牌。",
+        "operationId": "showback_calls_api_v1_reports_showback_calls_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "start",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "Start",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "end",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "End",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "department_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Department Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "dimension",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "enum": [
+                "all",
+                "project",
+                "model"
+              ],
+              "title": "Dimension",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "key",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 256,
+              "title": "Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 1000000,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CostPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Showback Calls"
       }
     },
     "/api/v1/routing": {

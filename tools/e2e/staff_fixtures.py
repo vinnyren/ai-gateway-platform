@@ -28,6 +28,7 @@ Kind = Literal[
     "directory",
     "kyc",
     "failed-call",
+    "supplier-day",
     "payments",
     "statement",
     "report",
@@ -81,6 +82,28 @@ async def _report(app: FastAPI, dept: str, tag: str) -> dict[str, str]:
     await archive.objects.put(key, seal(dek, key, record))
     day = (now.date() - timedelta(days=40)).isoformat()
     await app.state.clickhouse.insert(
+        "usage_event",
+        [
+            {
+                "call_id": f"showback-{tag}-{i}",
+                "occurred_at": day + " 04:00:00.000",
+                "principal_kind": "department",
+                "principal_id": dept,
+                "token_id": "test-token",
+                "model": "e2e-chat",
+                "channel_id": "test-channel",
+                "input_tokens": 41,
+                "output_tokens": 15,
+                "cost_micros": 500000,
+                "cost_reported": True,
+                "succeeded": i > 0,
+                "schema_version": 1,
+                "usage_source": "reported",
+            }
+            for i in range(3)
+        ],
+    )
+    await app.state.clickhouse.insert(
         "usage_daily",
         [
             {
@@ -93,6 +116,7 @@ async def _report(app: FastAPI, dept: str, tag: str) -> dict[str, str]:
                 "model": "e2e-chat",
                 "channel_id": "test-channel",
                 "calls": 3,
+                "cost_missing_calls": 0,
                 "failed_calls": 1,
                 "input_tokens": 123,
                 "output_tokens": 45,
@@ -288,13 +312,31 @@ async def _seed(
                 ),
                 {"tag": tag, "org": uuid.UUID(org["id"])},
             )
-    if kind == "statement":
+    if kind in {"statement", "supplier-day"}:
         req = await post(
             f"{base}/credit-requests",
             "ops",
             {"credit_limit_micros": 1_000_000_000, "payment_terms_days": 10, "reason": tag},
         )
         await post(f"/approvals/{req['id']}/approve", "finance", {})
+        if kind == "supplier-day":
+            day = credit.today_bj() - timedelta(days=1)
+            async with app.state.sessionmaker.begin() as db:
+                entity = await db.get(CustomerOrg, uuid.UUID(org["id"]))
+                await ledger.consume(db, entity, 1700, idempotency_key="usage:" + tag, actor="e2e")
+                await db.execute(
+                    text("""
+                INSERT INTO usage_record(settle_key,call_id,customer_org_id,token_id,model,
+                    channel_id,usage,usage_source,succeeded,price_tier,bill_micros,
+                    cost_micros,ledger_txn_id,occurred_at,created_at)
+                SELECT idempotency_key,:tag,customer_org_id,'test','e2e-chat','local-service',
+                    '{}','reported',true,'standard',1700,1200,id,
+                    now()-interval '1 day',now()-interval '1 day'
+                FROM ledger_txn WHERE idempotency_key=:ref
+                """),
+                    {"tag": tag, "ref": "usage:" + tag},
+                )
+            return data | {"day": day.isoformat(), "call": tag}
         return data | await _statement(app, org["id"])
     if kind == "payments":
         for index in range(2):

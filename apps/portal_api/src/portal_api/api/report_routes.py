@@ -417,3 +417,100 @@ async def update_inbox(
     result = await cost_inbox.read(session, key)
     await session.commit()
     return result
+
+
+class CostCall(BaseModel):
+    call_ref: str
+    at_ms: int
+    model: str
+    succeeded: bool
+    cost_micros: int | None
+    cache_read: int
+
+
+class CostPage(BaseModel):
+    calls: list[CostCall]
+    count: int
+    known_yuan: str
+
+
+@router.get("/showback/calls", dependencies=INTERNAL_CONTROL)
+async def showback_calls(
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    actor: ActorDep,
+    start: date,
+    end: date,
+    department_id: DepartmentId = None,
+    dimension: Literal["all", "project", "model"] = "all",
+    key: Annotated[str, Query(max_length=256)] = "",
+    page: Annotated[int, Query(ge=1, le=1000000)] = 1,
+) -> CostPage:
+    """逐次查验当下的报表权限。仅返回脱敏调用摘要，不返回员工或令牌。"""
+    from portal_api.api.insight_routes import InsightFilters, personal_scope
+
+    await require(request, session, principal, department_id, *PERMISSION)
+    if not 2000 <= start.year <= 2098 or not 1 <= (end - start).days <= 31:
+        raise HTTPException(422, "请选择 1 至 31 天的报表区间")
+    if (dimension == "all" and key) or (dimension == "model" and not key):
+        raise HTTPException(422, "请选择有效的下钻维度")
+    ch: ClickHouse | None = request.app.state.clickhouse
+    if ch is None:
+        raise HTTPException(503, "明细存储暂不可用")
+    params = {
+        "start": start.isoformat(),
+        "end": end.isoformat(),
+        "tz": request.app.state.settings.report_timezone,
+        "offset": str((page - 1) * 50),
+    }
+    where = await personal_scope(
+        request, session, principal, InsightFilters(start=start, end=end), params
+    )
+    if department_id:
+        params["org"] = str(department_id)
+        where += " AND principal_id={org:String}"
+    if dimension != "all":
+        params["key"] = key
+        where += (
+            " AND project_id={key:String}" if dimension == "project" else " AND model={key:String}"
+        )
+    try:
+        rows = await ch.query(
+            """
+            SELECT substring(lower(hex(SHA256(call_id))),1,16) AS call_ref,
+            toUnixTimestamp64Milli(occurred_at) AS at_ms, model, succeeded,
+            if(cost_reported,cost_micros,NULL) AS known,cache_read_tokens AS cache_read,
+            count() OVER() AS records,sumIf(cost_micros,cost_reported) OVER() AS total
+            FROM usage_event FINAL WHERE principal_kind='department'
+            AND occurred_at>=toDateTime({start:Date},{tz:String})
+            AND occurred_at<toDateTime({end:Date},{tz:String})
+        """
+            + where
+            + " ORDER BY occurred_at DESC,call_id DESC LIMIT 50 OFFSET {offset:UInt64}",
+            params,
+        )
+    except ClickHouseError as exc:
+        raise HTTPException(503, "读取调用明细失败") from exc
+    if page > 1 and not rows:
+        raise HTTPException(404, "此页已无明细，请重新打开报表")
+    await audit.append(
+        session,
+        actor,
+        "cost_report.calls",
+        "cost_report",
+        str(department_id or "all"),
+        after={
+            "start": str(start),
+            "end": str(end),
+            "dimension": dimension,
+            "page": page,
+            "rows": len(rows),
+        },
+    )
+    await session.commit()
+    return CostPage(
+        calls=[CostCall(**r, cost_micros=r["known"]) for r in rows],
+        count=rows[0]["records"] if rows else 0,
+        known_yuan=cost_report.yuan(int(rows[0]["total"]) if rows else 0),
+    )

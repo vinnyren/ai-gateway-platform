@@ -124,10 +124,20 @@ async def traces(
     model: Annotated[str, Query(max_length=256)] = "",
     q: Annotated[str, Query(pattern="^[a-f0-9]{0,32}$")] = "",
     errors: bool = False,
+    session_only: bool = False,
     offset: Annotated[int, Query(ge=0, le=100000)] = 0,
 ) -> list[LensTrace]:
+    if session_only and len(q) != 16:
+        raise HTTPException(422, "按会话检索需要完整的 16 位摘要")
     rows = await lens_traces.recent(
-        _ch(request), hours=hours, model=model, query=q, errors=errors, limit=51, offset=offset
+        _ch(request),
+        hours=hours,
+        model=model,
+        query=q,
+        session_only=session_only,
+        errors=errors,
+        limit=51,
+        offset=offset,
     )
     restricted: set[str] = getattr(request.state, "restricted", set())
     rows = [r for r in rows if r.trace_id not in restricted]

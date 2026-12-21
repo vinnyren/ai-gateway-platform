@@ -7,7 +7,7 @@ import { api, unwrap, errorText, type Schemas } from '../../api/client'
 import ActionDialog from '../../staff/ActionDialog.vue'
 import { stage, cost } from './lens'
 
-const props=defineProps<{steps:Schemas['LensSpan'][];manage:boolean}>()
+const props=defineProps<{steps:Schemas['LensSpan'][];manage:boolean;focus:string}>()
 const tag=new TextEncoder().encode('LENS1')
 const key=ref('')
 const secret=ref('')
@@ -55,6 +55,11 @@ function reset(){
   if(file.value) file.value.value=''
 }
 watch(()=>props.steps,reset)
+watch([()=>props.steps,()=>props.focus,expanded], () => {
+  if (local.value || !expanded.value) return
+  stop()
+  position.value=Math.max(0,props.steps.findIndex(step=>step.span_id===props.focus))
+}, { immediate:true })
 onUnmounted(stop)
 
 async function apply(reason:string){

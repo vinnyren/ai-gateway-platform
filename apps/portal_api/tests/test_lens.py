@@ -1,6 +1,7 @@
 """真实 PostgreSQL / ClickHouse，预算网关使用进程内替身。"""
 
 import gzip
+import hashlib
 import json
 import time
 from datetime import UTC, datetime
@@ -53,6 +54,38 @@ def sample() -> dict[str, object]:
         for i in (3, 4, 5)
     ]
     return {"resourceSpans": [{"scopeSpans": [{"spans": [base, *tools]}]}]}
+
+
+async def test_session_root_scoped_search(report_client: httpx.AsyncClient, idp: FakeIdP) -> None:
+    c = report_client
+    admin = idp.headers("admin", ["platform_admin"])
+    query = ROOT + "/traces"
+
+    def session_ref(tenant: str) -> str:
+        label = hashlib.sha256(b"private-id").hexdigest()[:16]
+        return hashlib.sha256(f"{tenant}/{label}".encode()).hexdigest()[:16]
+
+    tenant = "a" * 16
+    ref = session_ref(tenant)
+    # A different tenant intentionally uses the same conversation ID and a matching trace prefix.
+    for key, owner in ((TRACE, tenant), ("2" * 32, tenant), (ref + "3" * 16, "b" * 16)):
+        document: Any = sample()
+        spans = document["resourceSpans"][0]["scopeSpans"][0]["spans"]
+        for span in spans:
+            span["traceId"] = key
+        spans[0]["attributes"].append(
+            {"key": "gateway.tenant_ref", "value": {"stringValue": owner}}
+        )
+        assert (await c.post(OTLP, headers=admin, json=document)).status_code == 200
+    params = {"q": ref, "session_only": "true"}
+    result = await c.get(query, params=params, headers=admin)
+    assert result.status_code == 200, result.text
+    assert {row["trace_id"] for row in result.json()} == {TRACE, "2" * 32}
+    assert all(row["steps"] == 4 and row["session_ref"] == ref for row in result.json())
+    assert (await c.get(query, params={**params, "q": ref[:8]}, headers=admin)).status_code == 422
+    for who in (idp.customer_headers("admin"), idp.headers("d", ["dept_admin"])):
+        assert (await c.get(query, params=params, headers=who)).status_code == 403
+        assert (await c.get(query + "/" + TRACE, headers=who)).status_code == 403
 
 
 async def test_lens_ingest_review_schedule(

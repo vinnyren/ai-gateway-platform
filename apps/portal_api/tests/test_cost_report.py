@@ -354,3 +354,49 @@ async def test_inbox_scope_delivery_and_unsubscribe(
         "subscribed"
     ]
     assert not (await report_client.get(path, headers=bob)).json()["report"]
+
+
+async def test_showback_calls_rechecks_department_and_redacts(
+    report_client: httpx.AsyncClient, idp: FakeIdP, world: dict[str, Any], ch: ClickHouse
+) -> None:
+    a, b = world["a"], world["b"]
+    actor = idp.headers(a["bob"])
+    path = "/api/v1/reports/showback/calls"
+    params = {"start": "2026-12-01", "end": "2027-01-01", "department_id": a["dept"]}
+    rows = [
+        {
+            "principal_kind": "department",
+            "principal_id": a["dept"] if i < 52 else b["dept"],
+            "project_id": a["project"] if i < 51 else "",
+            "call_id": f"private-call-{i}",
+            "token_id": "private-key",
+            "model": "cost-model",
+            "channel_id": "test",
+            "occurred_at": "2026-12-01 01:02:03.000",
+            "cost_micros": 100,
+            "cost_reported": i != 51,
+            "succeeded": True,
+        }
+        for i in range(53)
+    ]
+    await ch.insert("usage_event", rows)
+
+    async def fetch(**kw: Any) -> httpx.Response:
+        return await report_client.get(path, params={**params, **kw}, headers=actor)
+
+    result = await fetch()
+    assert result.status_code == 200, result.text
+    assert "private" not in result.text
+    assert result.json()["count"] == 52 and result.json()["known_yuan"] == "0.005100"
+    last = await fetch(page=2)
+    assert len(last.json()["calls"]) == 2
+    assert len({i["call_ref"] for i in result.json()["calls"] + last.json()["calls"]}) == 52
+    assert (await fetch(dimension="project", key=a["project"])).json()["count"] == 51
+    assert (await fetch(dimension="project", key="")).json()["calls"][0]["cost_micros"] is None
+    assert (await fetch(dimension="model", key="unknown")).json()["count"] == 0
+    assert (await fetch(department_id=b["dept"])).status_code == 403
+    assert (await fetch(end="2027-01-02")).status_code == 422
+    assert (await fetch(page=3)).status_code == 404
+    assert (
+        await report_client.get(path, params=params, headers=idp.customer_headers("admin"))
+    ).status_code == 403

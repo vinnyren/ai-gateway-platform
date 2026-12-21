@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { expect, type Page } from '@playwright/test'
 import { button, cancel, decide, download, login, open, row, runId, submit, test } from './staff-helpers'
 
@@ -11,11 +12,17 @@ test('Lens 追踪导入、时间线、调查证据、发布回滚与评测门禁
   const model='lens-'+tag
   const id=Date.now().toString(16).padStart(32,'1')
   const now=Date.now()-12000
+  const conversation = 'sensitive-conversation-' + tag
+  const owner = 'a'.repeat(16)
+  const digest = (value:string) => createHash('sha256').update(value).digest('hex').slice(0,16)
+  const summary = digest(owner+'/'+digest(conversation))
   const root={
     traceId:id,spanId:'2'.repeat(16),name:'sensitive-name',
     startTimeUnixNano:now+'000000',endTimeUnixNano:(now+8000)+'000000',
     status:{code:2,message:'sensitive-error'},
-    attributes:[{key:'gen_ai.request.model',value:{stringValue:model}},
+    attributes:[{key:'session.id',value:{stringValue:conversation}},
+      {key:'gateway.tenant_ref',value:{stringValue:owner}},
+      {key:'gen_ai.request.model',value:{stringValue:model}},
       {key:'gen_ai.prompt',value:{stringValue:'sensitive-prompt'}},
       {key:'gateway.cost_micros',value:{intValue:'1345'}}],
     events:[{name:'gen_ai.user.message'},{name:'gen_ai.choice'}]
@@ -23,6 +30,11 @@ test('Lens 追踪导入、时间线、调查证据、发布回滚与评测门禁
   const tool={...root,spanId:'3'.repeat(16),parentSpanId:root.spanId,status:{code:1},
     attributes:[{key:'gen_ai.tool.name',value:{stringValue:'search'}}]}
   const others=Array.from({length:50},(_,i)=>({...root,traceId:(i+1).toString(16).padStart(32,'e'),status:{code:1}}))
+  // Two traces share one tenant's conversation. The other tenant sends the same raw label.
+  for (const item of others.slice(1)) {
+    item.attributes = item.attributes.map(a=>a.key==='gateway.tenant_ref'
+      ? {key:a.key,value:{stringValue:'b'.repeat(16)}} : a)
+  }
   const payload={resourceSpans:[{scopeSpans:[{spans:[root,tool,...others]}]}]}
   await page.setViewportSize({width:1440,height:900})
   await login(page,'admin','/admin/lens')
@@ -45,7 +57,39 @@ test('Lens 追踪导入、时间线、调查证据、发布回滚与评测门禁
   await click('查看步骤')
   await expect(page.getByText('用户 → 助手',{exact:false})).toBeVisible()
   await expect(page.locator('body')).not.toContainText('sensitive-')
+  const path=page.getByRole('navigation',{name:'取证层级'})
   const expand=page.getByText('脱敏回放与加密证据',{exact:true})
+  await button(path,'会话 '+summary).click()
+  await expect(field('精确匹配会话')).toBeChecked()
+  await expect(field('追踪编号或会话摘要')).toHaveValue(summary)
+  await expect(button(page,'查看步骤')).toHaveCount(2)
+  const sameSession=page.getByRole('table',{name:'运行记录'})
+  await expect(sameSession.getByText(summary,{exact:true})).toHaveCount(2)
+  await button(row(sameSession,id.slice(0,16)), '查看步骤').click()
+  await page.getByRole('button',{name:/工具调用 · search/}).click()
+  await expect(path).toContainText(tool.spanId)
+  await click('保存取证视图')
+  const resume=page.getByRole('link',{name:'恢复取证视图'})
+  const bookmark=await resume.getAttribute('href')
+  expect(bookmark).toBe('/admin/lens?trace='+id+'&span='+tool.spanId)
+  await button(path,'追踪 '+id.slice(0,12)).click()
+  await expect(path).toContainText(root.spanId)
+  await page.reload()
+  await resume.click()
+  await expect(path).toContainText(tool.spanId)
+  await expand.click()
+  await expect(page.getByText(/第 2 \/ 2 步.*工具调用/)).toBeVisible()
+  await expect(page.locator('body')).not.toContainText('sensitive-')
+  await expand.click()
+  const finance=await colleague('finance','/admin/approvals')
+  await finance.goto(bookmark!)
+  await expect(finance.getByText('没有访问此页面的权限')).toBeVisible()
+  await expect(finance.locator('body')).not.toContainText(model)
+  await finance.close()
+  await click('删除取证视图')
+  await expect(resume).toHaveCount(0)
+  await button(path,'追踪 '+id.slice(0,12)).click()
+  await expect(path).toContainText(root.spanId)
   await expand.click()
   await click('下一步')
   await expect(page.getByText(/第 2 \/ 2 步/)).toBeVisible()

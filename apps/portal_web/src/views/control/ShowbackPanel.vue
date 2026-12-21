@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CostAmount from './CostAmount.vue'
 import { ref, computed, watch } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
 import { api, errorText, unwrap } from '../../api/client'
@@ -31,7 +32,7 @@ const notice=ref('')
 const archived=ref(false)
 const delivery=inbox.data
 const report=computed(()=>archived.value?delivery.value?.report:analysis.data.value)
-watch([cadence,anchor,discount],()=>{archived.value=false; notice.value=''})
+watch([cadence,anchor,discount,()=>props.departmentId],()=>{archived.value=false; notice.value=''})
 async function subscribe(){
   const path=scope.value
   const enabled=!delivery.value?.subscribed
@@ -73,12 +74,12 @@ async function subscribe(){
         <p>{{ report.start }} 至 {{ report.until }}（不含） · 上期从 {{ report.previous }} 起</p>
         <details class="rounded border px-3 py-2 text-sm">
           <summary class="cursor-pointer font-medium">金额与缓存计算口径</summary>
-          <p>已知成本按微元累加后以元展示，保留六位小数。未定价的调用无法计入已知成本。请按报表起止日核对，结束日不计入。</p>
+          <p>已知成本按微元累加后以元展示，保留六位小数。点按金额查看逐笔明细。预计可省按合计成本乘折扣后向下取整到微元。未定价的调用无法计入已知成本。请按报表起止日核对，结束日不计入。</p>
           <p>缓存读取占比以读取量除以输入和缓存读取总量。预计可省按假设折扣计算，不会触发调价或修改实际账单。</p>
         </details>
         <dl class="grid gap-4 rounded-md bg-muted/50 p-3 sm:grid-cols-3 lg:grid-cols-5">
-          <div><dt>本期已知成本</dt><dd>¥{{ report.total }}</dd></div>
-          <div><dt>上期已知成本</dt><dd>¥{{ report.prior }}</dd></div>
+          <div><dt>本期已知成本</dt><dd><CostAmount label="本期" :amount="report.total" :start="report.start" :end="report.until" :department="departmentId" /></dd></div>
+          <div><dt>上期已知成本</dt><dd><CostAmount label="上期" :amount="report.prior" :start="report.previous" :end="report.start" :department="departmentId" /></dd></div>
           <div><dt>环比</dt><dd>{{ report.change ?? '暂不可比' }}</dd></div>
           <div><dt>项目归属率</dt><dd>{{ report.attribution ?? '无调用' }}</dd></div>
           <div><dt>缓存读取占比</dt><dd>{{ report.cache_share ?? '无数据' }}</dd></div>
@@ -89,7 +90,8 @@ async function subscribe(){
             <p v-if="!report[kind].length" class="py-2 text-muted-foreground">本期没有汇总记录</p>
             <ul><li v-for="(r,i) in report[kind]" :key="i" class="flex flex-wrap justify-between gap-2 border-b py-2">
               <span>{{ r.name }} · {{ r.calls }} 次</span>
-              <span>¥{{ r.amount }} <span v-if="r.candidate" class="text-emerald-700">{{report.incomplete?'截至当前已入账用量，':''}}预计可省 ¥{{ r.candidate }}</span></span>
+              <CostAmount :label="r.name" :amount="r.amount" :start="report.start" :end="report.until"
+                :department="departmentId" :dimension="kind==='models' ? 'model' : 'project'" :match="r.key" :estimate="r.candidate" />
             </li></ul>
           </div>
         </div>

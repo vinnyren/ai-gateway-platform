@@ -26,6 +26,7 @@ def periods(anchor: date, cadence: Literal["week", "month"]) -> tuple[date, date
 
 
 class Driver(BaseModel):
+    key: str | None = None
     name: str
     calls: int
     amount: str
@@ -56,6 +57,7 @@ class Showback(BaseModel):
 def metrics(row: CostRow, discount: int = 0) -> Driver:
     missing = row.cost_unknown_calls + row.cost_missing_calls
     return Driver(
+        key=row.key,
         name=row.label or "未分配",
         calls=row.calls,
         amount=yuan(row.cost_micros),

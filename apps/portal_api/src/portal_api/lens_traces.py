@@ -226,18 +226,21 @@ async def recent(
     model: str = "",
     errors: bool = False,
     query: str = "",
+    session_only: bool = False,
     limit: int = 50,
     offset: int = 0,
 ) -> list[LensTrace]:
     sql = f"""
-        SELECT trace_id,source,any(session_ref) AS session_ref,
+        SELECT trace_id,source,
+            argMin(events.session_ref,tuple(parent_id!='',start_ms,span_id)) AS session_ref,
             anyIf(model,model!='') AS alias,min(start_ms) AS at_ms,
             if(count(duration_ms)=0,NULL,max(start_ms+ifNull(duration_ms,0))-min(start_ms))
                 AS elapsed,countIf(failed) AS failures,count() AS steps
-        FROM ({_OTEL} UNION ALL {_GATEWAY})
+        FROM ({_OTEL} UNION ALL {_GATEWAY}) AS events
         GROUP BY source,trace_id
         HAVING ({{model:String}}='' OR countIf(model={{model:String}})>0)
-            AND ({{q:String}}='' OR startsWith(trace_id,{{q:String}}) OR session_ref={{q:String}})
+            AND (session_ref={{q:String}} OR ({{session_only:UInt8}}=0 AND
+                 ({{q:String}}='' OR startsWith(trace_id,{{q:String}}))))
             AND failures >= {{errors:UInt8}}
         ORDER BY at_ms DESC,trace_id LIMIT {{limit:UInt16}} OFFSET {{offset:UInt32}}
     """
@@ -249,6 +252,7 @@ async def recent(
                 "model": model,
                 "errors": int(errors),
                 "q": query,
+                "session_only": int(session_only),
                 "limit": limit,
                 "offset": offset,
             },

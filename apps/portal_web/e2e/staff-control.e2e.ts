@@ -208,6 +208,8 @@ test('成本分摊，月份、部门和七种分组，下载真实 CSV', async (
   await expect(summary).toContainText('下期自')
   await button(summary,'查看最近送达').click()
   await expect(summary).toContainText('正在查看已送达报表')
+  await summary.getByRole('button',{name:/本期调用明细/}).click()
+  await expect(summary.getByRole('region',{name:'本期逐笔成本'})).toContainText('可见')
   await button(summary,'返回实时分析').click()
   await button(summary,'取消订阅').click()
   await expect(button(summary,'订阅本部门报表')).toBeVisible()
@@ -215,6 +217,18 @@ test('成本分摊，月份、部门和七种分组，下载真实 CSV', async (
   await summary.getByLabel('降档试算折扣').fill('10')
   await button(summary,'更新分析').click()
   await expect(summary).toContainText('1.500000')
+  for(const title of ['本期','上期','未归属项目','e2e-chat']){
+    const action=summary.getByRole('button',{name:new RegExp(title+'.*调用明细')})
+    await action.click()
+    const detail=summary.getByRole('region',{name:new RegExp(title+'.*逐笔成本')})
+    await expect(detail).toContainText(title==='上期'?'可见 0 笔':'可见 3 笔，已知成本 ¥1.500000')
+    if(title!=='上期'){
+      await expect(detail.getByRole('listitem')).toHaveCount(3)
+      await expect(detail).not.toContainText('showback-')
+      await expect(detail).not.toContainText('test-token')
+    }
+    await action.click()
+  }
   await choose(page, '部门', '全公司')
   await choose(page, '分组', '部门')
   await expect(row(page, dept)).toContainText('¥1.50')

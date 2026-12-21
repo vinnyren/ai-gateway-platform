@@ -96,6 +96,14 @@ def _free_to_delete(model: type[UsageRecord] | type[ModerationEvent]) -> ColumnE
     )
 
 
+# 使用与日对账相同的入账日。冻结期间不能因归档而失去争议核对依据。
+_NOT_IN_DISPUTE = text("""
+    NOT EXISTS (SELECT 1 FROM closing_hold
+    WHERE org=usage_record.customer_org_id
+    AND day=(usage_record.created_at AT TIME ZONE 'Asia/Shanghai')::date)
+""")
+
+
 async def prune_usage_records(
     sessionmaker: async_sessionmaker[AsyncSession],
     ch: ClickHouse,
@@ -129,6 +137,7 @@ async def prune_usage_records(
                         UsageRecord.occurred_at < report.cutoff,
                         UsageRecord.id > after,
                         _free_to_delete(UsageRecord),
+                        _NOT_IN_DISPUTE,
                         UsageRecord.plan_bucket_id.is_(None) | ~plan_active,
                     )
                     .order_by(UsageRecord.id)
@@ -161,10 +170,11 @@ async def _delete_batch(
     """删除一批明细，同一事务把其中的令牌消费累加到 pruned_spend_micros 并入审计。"""
     async with sessionmaker() as session, session.begin():
         await retention_hold.lock(session)
+        await session.execute(text("SELECT pg_advisory_xact_lock_shared(7930,1)"))
         deleted = (
             await session.execute(
                 delete(UsageRecord)
-                .where(UsageRecord.id.in_(ids), _free_to_delete(UsageRecord))
+                .where(UsageRecord.id.in_(ids), _free_to_delete(UsageRecord), _NOT_IN_DISPUTE)
                 .returning(
                     UsageRecord.token_id,
                     UsageRecord.bill_micros,

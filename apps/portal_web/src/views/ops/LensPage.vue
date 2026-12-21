@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, unwrap, type Schemas } from '../../api/client'
-import { accessToken } from '../../auth'
+import { accessToken, session } from '../../auth'
 import { formatTime, formatTokens } from '../../format'
 import { useStaff } from '../../staff/perms'
 import {usePlans,paths} from './personal/usePlans'
@@ -21,7 +21,7 @@ const {records}=usePlans()
 const sections = ['追踪与步骤','信号与调查','提示词与评测'] as const
 const tab = ref<typeof sections[number]>('追踪与步骤')
 const { busy, error, notice, run } = useLensAction()
-const defaults = () => ({hours:336, q:'', model:'', errors:false})
+const defaults = () => ({hours:336, q:'', model:'', errors:false, session_only:false})
 const filter = ref(defaults())
 const applied = ref(defaults())
 const offset = ref(0)
@@ -40,6 +40,33 @@ const category = ref<Schemas['LensSignal']['category']>('error')
 const focus = ref('')
 const selected = computed(()=>steps.value.find(s=>s.span_id===focus.value))
 const caseId = ref('')
+const conversation = computed(() => steps.value[0]?.session_ref)
+const viewKey = computed(() => {
+  const subject = session.user?.profile.sub
+  return subject ? 'lens-view:' + session.realm + ':' + subject : ''
+})
+const saved = ref('')
+watch(viewKey, key => {
+  saved.value = ''
+  try {
+    const value = key && sessionStorage.getItem(key)
+    if (value && /^[a-f0-9]{32}:[a-f0-9]{16}$/.test(value)) saved.value = value
+  } catch { /* 禁用本地存储时仍可查询。 */ }
+}, { immediate:true })
+function remember(value: string) {
+  if (!viewKey.value) return
+  try {
+    if (value) sessionStorage.setItem(viewKey.value, value)
+    else sessionStorage.removeItem(viewKey.value)
+    saved.value = value
+    notice.value = value ? '已保存到当前标签页，仅保留追踪和步骤编号。' : '已移除保存的视图。'
+  } catch { error.value = '此浏览器不能保存视图，请允许会话存储。' }
+}
+function showConversation() {
+  if (!conversation.value) return
+  filter.value = { ...defaults(), q: conversation.value, session_only:true }
+  search()
+}
 const flagged = ref<number>()
 const file = ref<HTMLInputElement>()
 const roles: Record<string,string> = {user:'用户',assistant:'助手',system:'系统',tool:'工具'}
@@ -54,6 +81,7 @@ async function load(query = defaults(), start=0){
 function search(query=filter.value, start=0){
   void run(async()=>{
     steps.value=[]
+    traces.value=[]
     await load({...query},start)
   })
 }
@@ -77,6 +105,7 @@ function openEvidence(trace_id:string,span_id=''){
 watch([read, () => route.query.trace, () => route.query.span], ([ok, trace, span], _, onCleanup) => {
   if (!ok) return
   const show = () => run(async () => {
+    traces.value = []
     if (typeof trace === 'string' && /^[a-f0-9]{32}$/.test(trace)) {
       filter.value = { ...defaults(), q: trace }
       await inspect(trace, typeof span === 'string' ? span : '')
@@ -155,11 +184,17 @@ function upload(){
         <form class="line" @submit.prevent="search()">
           <label>时间范围<select v-model="filter.hours"><option v-for="n in [1,24,168,336]" :key="n" :value="n">近 {{ n>=24 ? n/24+' 天' : '1 小时' }}</option></select></label>
           <label>模型<input v-model.trim="filter.model" maxlength="256" placeholder="全部模型" /></label>
-          <label class="grow">追踪编号或会话摘要<input v-model.trim="filter.q" maxlength="32" pattern="[a-f0-9]{1,32}" placeholder="追踪前缀或完整会话摘要" /></label>
+          <label class="grow">追踪编号或会话摘要<input v-model.trim="filter.q" maxlength="32" :required="filter.session_only" :pattern="filter.session_only ? '[a-f0-9]{16}' : '[a-f0-9]{1,32}'" placeholder="追踪前缀或完整会话摘要" /></label>
+          <label class="check"><input v-model="filter.session_only" type="checkbox" />精确匹配会话</label>
           <label class="check"><input v-model="filter.errors" type="checkbox" />仅看失败</label>
           <SButton type="submit" :loading="busy">查询追踪</SButton>
           <SButton type="button" variant="outline" :disabled="busy" @click="reset">重置</SButton>
         </form>
+        <div v-if="saved" class="line">
+          <a :href="router.resolve({path:'/admin/lens',query:{trace:saved.split(':')[0],span:saved.split(':')[1]}}).href">恢复取证视图</a>
+          <span class="hint">打开时重新校验权限及保留期限。</span>
+          <SButton size="sm" variant="ghost" :disabled="busy" @click="remember('')">删除取证视图</SButton>
+        </div>
         <details v-if="manage">
           <summary>接入智能体追踪</summary>
           <p>使用员工管理权限的 Bearer 令牌，向以下地址推送 OTLP/HTTP。支持 JSON、Protobuf 和 gzip。</p>
@@ -172,7 +207,15 @@ function upload(){
         </details>
         <p class="hint">近 14 天的网关请求及 OTel 步骤。仅保留消息角色与运行指标，正文和工具参数不入库。</p>
       </div>
-      <LensReplay :steps="steps" :manage="can('audit:read')" />
+      <nav v-if="activeTrace && selected" class="line evidence-path" aria-label="取证层级">
+        <SButton size="sm" variant="ghost" :disabled="busy" @click="showConversation">会话 {{conversation}}</SButton>
+        <span aria-hidden="true">/</span>
+        <SButton size="sm" variant="ghost" :disabled="busy" @click="openEvidence(activeTrace)">追踪 {{activeTrace.slice(0,12)}}</SButton>
+        <span aria-hidden="true">/</span>
+        <span aria-current="step">{{stage(selected.operation)}} · {{selected.span_id}}</span>
+        <SButton v-if="viewKey" size="sm" variant="outline" :disabled="busy" @click="remember(activeTrace+':'+selected.span_id)">保存取证视图</SButton>
+      </nav>
+      <LensReplay :focus="focus" :steps="steps" :manage="can('audit:read')" />
       <p v-if="error" role="alert" class="text-destructive">{{error}}</p>
       <p v-if="notice" role="status" class="text-success">{{notice}}</p>
       <section v-if="steps.length" class="work-panel box" aria-label="步骤时间线">
@@ -225,6 +268,7 @@ function upload(){
 <style>
 .lens { min-width:0; overflow-wrap:anywhere }
 .lens .line { display:flex; flex-wrap:wrap; align-items:end; gap:12px }
+.lens .evidence-path { align-items:center; gap:6px; font-size:13px }
 .lens .line > * { min-width:0; max-width:100% }
 .lens header.line { align-items:center }
 .lens .switch { display:flex; gap:clamp(12px,3vw,32px); border-bottom:1px solid hsl(var(--border)) }

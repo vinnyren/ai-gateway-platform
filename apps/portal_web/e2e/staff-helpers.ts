@@ -8,7 +8,7 @@ export const button = (scope: Scope, name: string) => scope.getByRole('button', 
 export const row = (scope: Scope, text: string | RegExp) => scope.getByRole('row').filter({ hasText: text })
 export const runId = () => Math.random().toString(36).slice(2, 10)
 
-export async function seed(request: APIRequestContext, kind: 'customer' | 'directory' | 'kyc' | 'payments' | 'statement' | 'report' | 'accounts' | 'employees' | 'audit'): Promise<Record<string, string>> {
+export async function seed(request: APIRequestContext, kind: 'customer' | 'directory' | 'supplier-day' | 'kyc' | 'payments' | 'statement' | 'report' | 'accounts' | 'employees' | 'audit'): Promise<Record<string, string>> {
   const response = await request.post(`/e2e/staff/fixtures/${kind}`)
   await expect(response).toBeOK()
   return response.json()
