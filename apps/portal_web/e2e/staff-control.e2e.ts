@@ -417,4 +417,3 @@ test('四级归属跨六种身份，组织树授权、令牌绑定与在职调�
   await expect(auditor.getByRole('heading',{name:'审计日志',exact:true})).toBeVisible()
   await expect(auditor.getByText('application.create').first()).toBeVisible()
 })
-

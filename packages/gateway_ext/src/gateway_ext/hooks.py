@@ -341,6 +341,15 @@ class GatewayHooks(CustomLogger):
             ctx.cost_blocked = not decision.chosen and bool(decision.candidates)
         if trace := self.trace.get():
             await cost_routing.record(trace.identity["request_id"], decision)
+            project = self.project.get()
+            if project and decision.chosen and cost.remaining is not None:
+                project.pending_transition = (
+                    model,
+                    decision.chosen,
+                    trace.identity["request_id"],
+                    cost.remaining,
+                    cost.budget_rule,
+                )
         return [d for d in managed if d["model_info"]["id"] == decision.chosen]
 
     async def async_pre_call_deployment_hook(self, kwargs: dict[str, Any], call_type: Any) -> None:

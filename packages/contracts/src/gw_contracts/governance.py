@@ -15,12 +15,24 @@ from gw_domain.network import allowed, normalize_cidrs, parse_ip
 Period = Literal["day", "week", "month", "year"]
 
 
+TEAM_SIGNALS = "gw:team:signals"
+
+
 class Ceiling(BaseModel):
     model_config = ConfigDict(extra="forbid")
     level: Literal["organization", "team", "project", "key"]
     subject: UUID | None = None
     period: Period
     micros: int = Field(gt=0, le=10**15, strict=True)
+
+    thresholds: list[int] = Field(default=[70, 85, 95], max_length=5)
+
+    @field_validator("thresholds")
+    @classmethod
+    def ordered_percent(cls, values: list[int]) -> list[int]:
+        if sorted(set(values)) != values or any(not 1 <= v <= 100 for v in values):
+            raise ValueError("阈值须为从小到大、不重复的百分比")
+        return values
 
     @model_validator(mode="after")
     def scope(self) -> Self:

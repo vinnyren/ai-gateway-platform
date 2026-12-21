@@ -26,13 +26,15 @@ class Rotation:
     limits: dict[str, int]
 
 
-async def prepare(admin: LiteLLMAdmin, old: ApiToken, hours: int, fuse: int | None) -> Rotation:
+async def prepare(
+    admin: LiteLLMAdmin, old: ApiToken, hours: int, fuse: int | None, minutes: int = 0
+) -> Rotation:
     if (
         old.status != TokenStatus.ACTIVE
         or not old.litellm_key_hash
         or (
             old.expires_at
-            and old.expires_at <= datetime.now(UTC) + timedelta(hours=hours, minutes=1)
+            and old.expires_at <= datetime.now(UTC) + timedelta(hours=hours, minutes=minutes + 1)
         )
     ):
         raise HTTPException(409, "原令牌须在宽限期结束后仍有有效期")
@@ -97,13 +99,16 @@ async def prepare(admin: LiteLLMAdmin, old: ApiToken, hours: int, fuse: int | No
         json.dumps(key_metadata(old), sort_keys=True),
         old.expires_at,
         fuse,
-        hours * 3600,
+        hours * 3600 + minutes * 60,
         limits,
     )
 
 
 async def cutoff(admin: LiteLLMAdmin, old: ApiToken, plan: Rotation) -> datetime:
-    if await prepare(admin, old, plan.seconds // 3600, plan.fuse) != plan:
+    if (
+        await prepare(admin, old, plan.seconds // 3600, plan.fuse, (plan.seconds % 3600) // 60)
+        != plan
+    ):
         raise HTTPException(409, "轮换期间原令牌已被修改，请重新核对")
     now = datetime.now(UTC)
     if old.expires_at and old.expires_at <= now + timedelta(seconds=plan.seconds + 30):

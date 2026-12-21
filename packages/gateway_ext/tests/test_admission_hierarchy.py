@@ -115,3 +115,53 @@ async def test_reservations_and_access(monkeypatch: pytest.MonkeyPatch) -> None:
         assert [int(await cache.hget(k, "spent") or 0) for k in keys] == [before + 5, 5, 5, 5]
         assert all([await cache.ttl(k) > 0 for k in keys])
         await cache.hincrby(keys[0], "spent", -5)
+
+
+async def test_budget_flow_shared_accounting(monkeypatch: pytest.MonkeyPatch) -> None:
+    if not os.getenv("WORKER_TEST_VALKEY_URL"):
+        pytest.skip("需 Valkey")
+    async with redis.from_url(os.environ["WORKER_TEST_VALKEY_URL"], decode_responses=True) as cache:
+        monkeypatch.setattr(project_budget, "_shared_client", lambda: cache)
+        team, token = uuid.uuid4(), uuid.uuid4()
+        stream = f"test:budget:{team}"
+        monkeypatch.setattr(project_budget, "TEAM_SIGNALS", stream)
+        dep = {"model_info": {"id": "m"}}
+        price = {"m": {"input_cost_per_token": 1, "output_cost_per_token": 1}}
+
+        def node(amount: int = 100) -> project_budget.ProjectBudget:
+            cap = Ceiling(level="team", subject=team, period="month", micros=amount * 1000000)
+            return project_budget.ProjectBudget(
+                "", 0, 0, 1, price, (cap,), team_id=str(team), token_id=str(token)
+            )
+
+        async def charge(cost: int) -> None:
+            p = node()
+            p.outputs = cost
+            await p.reserve(dep)
+            response = SimpleNamespace(usage={"prompt_tokens": 0, "completion_tokens": cost})
+            await p.settle(response)
+            await p.settle(response)
+
+        for spend, level in [(69, 0), (1, 1), (15, 2), (10, 3)]:
+            await charge(spend)
+            assert await cache.xlen(stream) == level
+        slow = node()
+        slow.outputs = 5
+        await slow.reserve(dep)
+        with pytest.raises(ProxyException) as err:
+            await node().reserve(dep)
+        assert "project_budget_exceeded" in str(err.value.type) or str(err.value.code) == "402"
+        await slow.settle(SimpleNamespace(usage={"prompt_tokens": 0, "completion_tokens": 5}))
+        assert await node().remaining() == 0
+        first = node()
+        await first.transition("chat", "low", "r", 0, 42)
+        await node().transition("chat", "low", "r2", 0, 42)
+        raised = node(200)
+        assert await raised.remaining() == 50
+        await raised.reserve(dep)
+        await raised.transition("chat", "high", "r3", 50, None)
+        data = [row for _, row in await cache.xrange(stream)]
+        assert [x["percent"] for x in data[:3]] == ["70", "85", "95"]
+        assert [x["kind"] for x in data[3:]] == ["downgraded", "restored"]
+        assert data[-1]["request"] == "r3"
+        await cache.delete(stream, *[k for k, _, _ in raised.buckets(datetime.now(UTC))])

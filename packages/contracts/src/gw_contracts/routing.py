@@ -23,6 +23,7 @@ RUNTIME_FIELDS = (
     "model_group_retry_policy",
     "enable_weighted_failover",
 )
+ROUTER_REVISION = "gw:router:refresh"
 CACHE_PREFIX = "gw-exact-v1-"
 
 

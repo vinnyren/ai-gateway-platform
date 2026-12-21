@@ -17,10 +17,12 @@ from litellm.types.utils import BudgetConfig, PriorityReservationSettings
 from gateway_ext import admission, cache_flights, circuit, harness, routing_capacity, traffic
 from gateway_ext.billing import _reject
 from gateway_ext.metrics import BILLING_CIRCUIT_OPEN
+from gateway_ext.publisher import _shared_client
 from gateway_ext.usage import token_principal
 from gw_contracts.routing import (
     ADVANCED_CACHE,
     CACHE_PREFIX,
+    ROUTER_REVISION,
     RUNTIME_FIELDS,
     cache_profiles,
     fingerprint,
@@ -224,8 +226,30 @@ def sync_checks(proxy: Any) -> None:
         limiter._init_provider_budgets()
 
 
+async def refresh_revision(proxy: Any, previous: bytes | None) -> bytes | None:
+    if not os.getenv("GATEWAY_VALKEY_URL"):
+        return previous
+    async with asyncio.timeout(0.5):
+        revision = await _shared_client().get(ROUTER_REVISION)
+    if isinstance(revision, str):
+        revision = revision.encode()
+    if revision and revision != previous and proxy.prisma_client is not None:
+        await proxy.proxy_config.add_deployment(
+            prisma_client=proxy.prisma_client, proxy_logging_obj=proxy.proxy_logging_obj
+        )
+        return bytes(revision) if isinstance(revision, bytes) else str(revision).encode()
+    return previous
+
+
 async def watch(proxy: Any) -> None:
+    previous = None
     while True:
+        try:
+            previous = await refresh_revision(proxy, previous)
+        except Exception:
+            logging.getLogger(__name__).warning(
+                "router revision unavailable; retaining active policy"
+            )
         try:
             sync_checks(proxy)
         except Exception:

@@ -17,6 +17,7 @@ from gw_domain.network import MAX_CIDRS, CidrError, normalize_cidrs
 from gw_domain.points import PointQuote
 from portal_api.models import ApprovalStatus, DataScope
 from portal_api.price_book import PriceWindow
+from portal_api.team_alerts import Notice
 
 
 class _Out(BaseModel):
@@ -77,6 +78,7 @@ class ApplicationOut(_Out):
 class DepartmentWorkspace(BaseModel):
     permissions: list[str]
     applications: list[ApplicationOut]
+    notices: list[Notice]
 
 
 class RoleBindingIn(BaseModel):

@@ -13,7 +13,7 @@ const name=(id?:string|null)=>id?(tree.value.find(r=>r.id===id)?.name??id):'全�
 const messages:Record<string,string>={allowed:'允许',ip_not_allowed:'来源受限',attribution_required:'未归属，已拦截',region_not_allowed:'地区不符',outside_access_hours:'时段受限',endpoint_not_allowed:'接口受限'}
 const eventType=ref('all')
 const events=computed(()=>(snap.value?.events??[]).filter(r=>eventType.value==='all'||(eventType.value==='denied'?r[3]!=='allowed':r[3]===eventType.value)))
-function addCap(){(props.limits.ceilings??=[]).push({level:'organization',period:'month',micros:100000000,subject:null})}
+function addCap(){(props.limits.ceilings??=[]).push({level:'organization',period:'month',micros:100000000,subject:null,thresholds:[70,85,95]})}
 function addNet(){(props.limits.networks??=[]).push({code:'',cidr:''})}
 </script>
 <template>
@@ -43,6 +43,13 @@ function addNet(){(props.limits.networks??=[]).push({code:'',cidr:''})}
         </select></label>
         <label>预算周期<select v-model="cap.period"><option v-for="(s,k) in periods" :key="k" :value="k">{{s}}</option></select></label>
         <label>周期额度（元）<input type="number" min="0.000001" max="1000000000" step="0.000001" required :value="cap.micros/1000000" @input="cap.micros=Math.round(Number(($event.target as HTMLInputElement).value)*1000000)"></label>
+        <fieldset v-if="cap.level==='team'" class="flex flex-wrap gap-2">
+          <legend>团队结算预警（%）</legend>
+          <label v-for="(v,j) in (cap.thresholds ?? [70,85,95])" :key="j">第{{j+1}}级
+            <input type="number" min="1" max="100" step="1" :value="v" required @input="(cap.thresholds ??= [70,85,95])[j] = Number(($event.target as HTMLInputElement).value)" />
+          </label>
+          <small>从小到大设置。每期每级通知一次，管理员在部门页查收。已结算金额触发提醒，在途预留只参与拦截。</small>
+        </fieldset>
         <SButton v-if="editable" type="button" variant="ghost" size="sm" @click="limits.ceilings?.splice(i,1)">移除联动额度</SButton>
       </div>
       <SButton v-if="editable" type="button" size="sm" variant="outline" @click="addCap">添加联动额度</SButton>

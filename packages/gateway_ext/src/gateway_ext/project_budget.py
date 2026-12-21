@@ -1,6 +1,7 @@
 """内控项目日预算。每次部署按输入上界、显式输出上限和投影成本预留。"""
 
 import asyncio
+import json
 import logging
 import math
 import uuid
@@ -12,7 +13,7 @@ from typing import Any
 from gateway_ext.billing import _prompt_bytes, _reject
 from gateway_ext.publisher import _shared_client
 from gw_contracts.admission import AdmissionLimits
-from gw_contracts.governance import Ceiling
+from gw_contracts.governance import TEAM_SIGNALS, Ceiling
 
 logger = logging.getLogger(__name__)
 # 先验证全部计数器，再写入。每次尝试的结算只修改原周期，重复回调无副作用。
@@ -38,7 +39,34 @@ for i,key in ipairs(KEYS) do
     if prev then
         redis.call('HINCRBY',key,'spent',tonumber(ARGV[2])-tonumber(prev))
         redis.call('HDEL',key,ARGV[1])
+        local settled = redis.call('HINCRBY',key,'settled',ARGV[2])
+        local item = ARGV[i+4]
+        if item and item ~= '' then
+            local cap = cjson.decode(item)
+            for _,pct in ipairs(cap[2]) do
+                if settled*100 >= pct*cap[1]
+                   and redis.call('HSETNX',key,'warn:'..pct,1)==1 then
+                    redis.call('XADD',ARGV[3],'MAXLEN','~',10000,'*',
+                        'team',ARGV[4],'kind','threshold','percent',pct,
+                        'spent',settled,'limit',cap[1],'period',key)
+                end
+            end
+        end
     end
+end
+return 1
+"""
+
+
+_SWITCH = """
+local old = redis.call('GET',KEYS[1]) or ''
+if old ~= ARGV[1] then
+    if ARGV[1] == '' then redis.call('DEL',KEYS[1])
+    else redis.call('SET',KEYS[1],ARGV[1],'EX',2678400) end
+    redis.call('XADD',ARGV[2],'MAXLEN','~',10000,'*',
+        'team',ARGV[3],'kind',ARGV[1]=='' and 'restored' or 'downgraded',
+        'model',ARGV[4],'channel',ARGV[5],'request',ARGV[6],
+        'percent',ARGV[7],'priority',ARGV[1]=='' and old or ARGV[1])
 end
 return 1
 """
@@ -63,6 +91,33 @@ class ProjectBudget:
     tiers: tuple[Ceiling, ...] = ()
     settled_keys: tuple[str, ...] = ()
     hold: tuple[str, str, Decimal, Decimal] | None = None
+
+    pending_transition: tuple[str, str, str, int, int | None] | None = None
+    token_id: str = ""
+    team_id: str = ""
+
+    async def transition(
+        self, model: str, channel: str, request_id: str, remaining: int, priority: int | None
+    ) -> None:
+        if not self.team_id or not self.token_id:
+            return
+        key = f"gw:budget:routing:{self.team_id}:{self.token_id}:{model}"
+        try:
+            async with asyncio.timeout(0.15):
+                await _shared_client().eval(
+                    _SWITCH,
+                    1,
+                    key,
+                    str(priority or ""),
+                    TEAM_SIGNALS,
+                    self.team_id,
+                    model,
+                    channel,
+                    request_id,
+                    str(remaining),
+                )
+        except Exception:
+            logger.warning("budget route notification unavailable")
 
     @classmethod
     def begin(
@@ -121,6 +176,8 @@ class ProjectBudget:
             0 if input_only else output * (data.get("n") or 1),
             quotes,
             tiers,
+            token_id=str(key.get("token_id") or ""),
+            team_id=str(key.get("department_id") or ""),
         )
 
     def buckets(self, now: datetime) -> list[tuple[str, int, int]]:
@@ -186,6 +243,12 @@ class ProjectBudget:
             )
         self.settled_keys = keys
         self.hold = (keys[0], item, incoming, outgoing)
+        # 两个节点可能分批收到调额。未通过预留的候选渠道不构成实际降档或恢复。
+        if self.pending_transition and self.pending_transition[1] == (
+            kwargs.get("model_info") or {}
+        ).get("id"):
+            await self.transition(*self.pending_transition)
+            self.pending_transition = None
 
     async def settle(self, response: Any) -> None:
         usage = getattr(response, "usage", None)
@@ -210,8 +273,15 @@ class ProjectBudget:
         amount = math.ceil(inputs * incoming + outputs * outgoing)
         try:
             async with asyncio.timeout(0.5):
+                args = [TEAM_SIGNALS, self.team_id]
+                if self.limit:
+                    args.append("")
+                args.extend(
+                    json.dumps([c.micros, c.thresholds]) if c.level == "team" else ""
+                    for c in self.tiers
+                )
                 await _shared_client().eval(
-                    _SETTLE, len(self.settled_keys), *self.settled_keys, item, str(amount)
+                    _SETTLE, len(self.settled_keys), *self.settled_keys, item, str(amount), *args
                 )
             self.hold = None
         except Exception:

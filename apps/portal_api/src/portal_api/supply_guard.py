@@ -339,7 +339,7 @@ async def circuits(url: str, names: list[str]) -> dict[str, int]:
             cache.pipeline(transaction=False) as pipe,
         ):
             for name in names:
-                pipe.hmget(f"gw:route:circuit:{name}", ["opened", "recovered", "until"])
+                pipe.hmget(f"gw:route:circuit:{name}", ["opened", "recovered", "until", "relapsed"])
             values = await pipe.execute()
     except (RedisError, TimeoutError, OSError):
         logger.warning("未读到共享熔断器，保留本地巡检")
@@ -347,11 +347,13 @@ async def circuits(url: str, names: list[str]) -> dict[str, int]:
     signals = {}
     for name, values_row in zip(names, values, strict=True):
         try:
-            opened, recovered, until = (int(v or 0) for v in values_row)
+            opened, recovered, until, relapsed = (int(v or 0) for v in values_row)
         except (ValueError, TypeError):
             continue
         # 熔断冷却结束后可能已转入半开。直到新的成功上报，仍应为其建单。
-        if recovered > 0 and 0 <= opened - recovered < 600 and until > 0:
+        if relapsed > 0:
+            signals[name] = relapsed
+        elif recovered > 0 and 0 <= opened - recovered < 600 and until > 0:
             signals[name] = opened
     return signals
 
@@ -438,6 +440,8 @@ async def scheduled(
                 monitored.append(channel.id)
                 if record.name in signals:
                     await circuit_order(session, record.id, signals[record.name])
+                if not record.watch:
+                    continue
                 await check(
                     session, channel, await current(session, record.id), box, production=production
                 )

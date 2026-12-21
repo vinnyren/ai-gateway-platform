@@ -56,6 +56,11 @@ if until_at > 0 or (#samples == window and bad*100 >= percent*window) then
         samples = ''
     else
         redis.call('HSET',key,'until',now+cooldown,'opened',now)
+        -- 快速恢复不能抹去两次巡检之间发生的假恢复。
+        local recovered = tonumber(data[8] or 0)
+        if recovered > 0 and now >= recovered and now-recovered < 600 and until_at == 0 then
+            redis.call('HSET',key,'relapsed',now)
+        end
     end
 end
 redis.call('HSET',key,'samples',samples)

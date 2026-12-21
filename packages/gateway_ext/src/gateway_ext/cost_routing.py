@@ -32,6 +32,7 @@ class CostFilter:
     outputs: int
     selected: str | None = None
     remaining: int | None = None
+    budget_rule: int | None = None
     cohort: int = field(default_factory=lambda: secrets.randbelow(100))
     pending: str | None = None
     tags: frozenset[str] = frozenset()
@@ -203,6 +204,7 @@ class CostFilter:
         rule = None
         projected = None
         apply = False
+        self.budget_rule = None
         for candidate in sorted(self.plan.rules, key=lambda item: -item.priority):
             if candidate.model != model or self.inputs < candidate.min_inputs:
                 continue
@@ -226,6 +228,7 @@ class CostFilter:
                 scoped = ordered(restricted, candidate.profile or self.plan.profile)
                 projected = scoped[0][1] if scoped else None
             if active:
+                self.budget_rule = candidate.priority if candidate.remaining_below else None
                 profile = candidate.profile or self.plan.profile
                 ceiling = cap
                 removed = {c for _, c in ranking} - {c for _, c in restricted}

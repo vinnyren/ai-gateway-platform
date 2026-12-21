@@ -10,12 +10,14 @@ from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import String, cast, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from gw_contracts import valkey
 from gw_contracts.inference import normalize_chat, normalize_google
 from gw_contracts.litellm_admin import LiteLLMAdmin, LiteLLMAdminError
 from gw_contracts.routing import (
     ADVANCED_CACHE,
     CACHE_PREFIX,
     CACHE_STATE,
+    ROUTER_REVISION,
     RUNTIME_FIELDS,
     cache_profiles,
     fingerprint,
@@ -786,6 +788,17 @@ async def publish_routing(
                 "priority_reservation_settings": policy.dynamic_settings()
             }
         await litellm._call("POST", "/config/update", json=payload)
+        settings = request.app.state.settings
+        if settings.litellm_master_key.get_secret_value():
+            try:
+                async with (
+                    asyncio.timeout(1),
+                    valkey.connect(settings.gateway_valkey_url or settings.valkey_url) as cache,
+                ):
+                    # 只广播失效信号。策略来自网关自己的数据库，禁止从缓存注入。
+                    await cache.set(ROUTER_REVISION, str(event.id), ex=300)
+            except Exception:
+                error = "配置已写入，副本刷新通知未确认。请检查共享缓存并逐节点核对"
         if policy.cache != "off" or remote.managed_cache:
             await litellm._call(
                 "POST",

@@ -11,10 +11,11 @@ const open = ref(false)
 const confirm = ref('')
 const nextName = ref('')
 const hours = ref(24)
+const shortGrace = ref(false)
 const issued = ref('')
 async function rotate(immediate=false) {
   const result = await unwrap(api.POST('/api/v1/tokens/{token_id}/rotate', {
-    params: params.value, body: { alias: nextName.value.trim(), hours: immediate?0:hours.value, emergency_suffix:immediate?confirm.value:null }
+    params: params.value, body: { alias: nextName.value.trim(), hours: immediate||shortGrace.value?0:hours.value, minutes: !immediate && shortGrace.value ? hours.value : 0, emergency_suffix:immediate?confirm.value:null }
   }))
   issued.value = result.key
   if (!immediate) emit('done')
@@ -78,10 +79,11 @@ async function revoke() {
         </div>
         <ActionDialog v-if="token.status === 'active' && details.can_manage && !details.replacement_id && !token.temporary && (!token.project_id || token.employee_id)"
           label="双钥轮换" confirm-text="签发替换令牌" :field="null" :action="()=>rotate()"
-          :ready="!!nextName.trim() && nextName.trim() !== token.alias && Number.isInteger(hours) && hours >= 1 && hours <= 168"
+          :ready="!!nextName.trim() && nextName.trim() !== token.alias && Number.isInteger(hours) && hours >= 1 && hours <= (shortGrace ? 59 : 168)"
           description="新令牌继承持有人、来源、模型、环境和原有效期。宽限期内新旧令牌可并行调用，限流分别计数。旧令牌在宽限期结束后失效。">
           <label>替换令牌名称<SInput v-model="nextName" :maxlength="100" /></label>
-          <label>宽限期（1 至 168 小时）<input class="block rounded border bg-card p-2" v-model.number="hours" type="number" min="1" max="168" /></label>
+          <label>宽限单位<select class="block rounded border bg-card p-2" v-model="shortGrace" @change="hours=shortGrace?15:24"><option :value="false">小时</option><option :value="true">分钟</option></select></label>
+          <label>{{shortGrace?'宽限期（1 至 59 分钟）':'宽限期（1 至 168 小时）'}}<input class="block rounded border bg-card p-2" v-model.number="hours" type="number" min="1" :max="shortGrace?59:168" /></label>
           <p class="text-xs text-muted-foreground">原令牌必须在宽限期后仍然有效。存在独立消费上限、临时增额或无法安全复制的网关配置时，系统会拒绝轮换。已泄露的令牌请直接吊销。</p>
         </ActionDialog>
         <ActionDialog

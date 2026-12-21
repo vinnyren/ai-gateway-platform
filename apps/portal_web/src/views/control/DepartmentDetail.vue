@@ -260,6 +260,18 @@ const activeEmployees = computed(() => (employees.data.value ?? []).filter(e => 
       </div>
     </SCard>
 
+    <section v-if="workspace.notices.length" class="rounded-lg border p-4" aria-label="团队预算通知">
+      <h2 class="font-semibold">团队预算通知</h2>
+      <p class="text-sm text-muted-foreground">按结算额提醒，选路记录以实际请求为准。审计员可按记录编号核查。</p>
+      <ol class="mt-2 max-h-56 overflow-auto divide-y text-sm">
+        <li v-for="n in workspace.notices" :key="n.id" class="py-2">
+          <time>{{formatTime(n.at)}}</time> ·
+          <strong v-if="n.kind==='threshold'">已达 {{n.percent}}% · {{formatMicros(n.spent!)}} / {{formatMicros(n.limit!)}}</strong>
+          <span v-else>{{n.kind==='restored'?'恢复常规选路':'预算降档'}} · 剩余 {{n.percent}}% · {{n.model}} → {{n.channel}} · 规则 {{n.priority}} · 请求 {{n.request}}</span>
+          <span class="text-muted-foreground"> · 审计 #{{n.id}}</span>
+        </li>
+      </ol>
+    </section>
     <STabs
       v-model="tab"
       :items="[

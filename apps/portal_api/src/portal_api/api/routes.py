@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 
 from gw_contracts.litellm_admin import LiteLLMAdminError
 from gw_domain.catalog import ChannelRuleError, check_token_models
-from portal_api import audit, notifications, staff, token_issue
+from portal_api import audit, notifications, staff, team_alerts, token_issue
 from portal_api.api import identity_routes, session_routes
 from portal_api.api.deps import (
     INTERNAL_CONTROL,
@@ -288,6 +288,9 @@ async def department_workspace(
         .order_by(ProjectApplication.name)
     )
     return DepartmentWorkspace(
+        notices=await team_alerts.recent(session, department_id)
+        if "token:manage" in permissions or "budget:approve" in permissions
+        else [],
         permissions=sorted(permissions),
         applications=[ApplicationOut.model_validate(app) for app in rows],
     )

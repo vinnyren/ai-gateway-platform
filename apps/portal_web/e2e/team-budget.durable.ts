@@ -1,0 +1,114 @@
+import { expect } from '@playwright/test'
+import { test, model, channel } from './durable-helpers'
+import { button, choose, close, login, open, popup, row, runId, submit, tab } from './staff-helpers'
+
+test('团队预算分级站内通知、自动转低价、拒绝、调额恢复及审计', async ({page,browser,baseURL}) => {
+  test.setTimeout(175000)
+  const cheaper=process.env.TEST_CHEAPER_CHANNEL!
+  const peer=process.env.TEST_SECOND_GATEWAY!
+  if(!cheaper || !/^http:\/\/127\.0\.0\.1:\d+$/.test(peer)) throw Error('缺少受控第二网关和低价供给')
+  const team='预算-'+runId()
+  await login(page,'admin','/admin/departments')
+  const create=await open(page,'新建部门')
+  await create.getByLabel('部门名称').fill(team)
+  await submit(create,undefined,'创建')
+  await expect(page.getByRole('heading',{name:team})).toBeVisible()
+  const add=await open(page,'添加员工')
+  await add.getByLabel('姓名').fill(team)
+  await add.getByLabel('账号 ID').fill('budget-'+runId())
+  await submit(add,undefined,'添加')
+  await expect(row(page,team)).toBeVisible()
+  await tab(page,'令牌')
+  const issue=await open(page,'签发令牌')
+  const alias='team-'+runId()
+  await issue.getByLabel('名称',{exact:true}).fill(alias)
+  await choose(issue,'持有人',team)
+  await issue.getByLabel('限定模型',{exact:true}).fill(model)
+  await submit(issue,undefined,'签发')
+  const issued=page.getByRole('dialog',{name:'令牌已签发'})
+  const key=(await issued.locator('code').innerText()).trim()
+  await close(issued)
+  const ops=await browser.newPage({baseURL})
+  const review=await browser.newPage({baseURL})
+  const call=async (base='')=>page.request.post(base+'/v1/chat/completions',{
+    headers:{Authorization:'Bearer '+key},
+    data:{model,max_tokens:8,messages:[{role:'user',content:'Hi'}]}
+  })
+  async function configure(amount:string, initial=false) {
+    await ops.reload()
+    await button(ops,'编辑策略').click()
+    if(initial){
+      await ops.getByLabel('默认策略').selectOption('cost-based-routing')
+      await ops.getByLabel('会话亲和').uncheck()
+      await ops.getByLabel('质量底线（分）').fill('0')
+      for(const label of ['移除选路规则','移除联动额度']) {
+        while(await button(ops,label).count())await button(ops,label).first().click()
+      }
+      for(const [name,priority,below] of [[cheaper,'92','30'],[channel,'91','0']] as const){
+        await button(ops,'添加选路规则').click()
+        await ops.getByLabel('匹配模型').last().selectOption(model)
+        await ops.getByLabel('规则渠道 '+name).last().check()
+        await ops.getByLabel('规则优先级').last().fill(priority)
+        await ops.getByLabel('剩余预算低于').last().fill(below)
+        await ops.getByLabel('命中动作').last().selectOption('restrict')
+        await ops.getByLabel('放量比例').last().fill('100')
+      }
+      await button(ops,'添加联动额度').click()
+      await ops.getByLabel('预算层级').selectOption('team')
+      await ops.getByLabel('预算主体').selectOption({label:team})
+      await expect(ops.getByLabel('第1级')).toHaveValue('70')
+      await expect(ops.getByLabel('第2级')).toHaveValue('85')
+      await expect(ops.getByLabel('第3级')).toHaveValue('95')
+    }
+    await ops.getByLabel('周期额度（元）').fill(amount)
+    const note='预算与优先级 '+runId()
+    await ops.getByLabel('变更原因').fill(note)
+    await button(ops,'运行仿真').click()
+    await button(ops,'提交审批').click()
+    await expect(button(ops,'撤回变更')).toBeVisible()
+    await review.reload()
+    await expect(review.getByRole('article').filter({hasText:note})).toBeVisible()
+    await submit(await open(review,'批准并发布'),'核对预算及自动降档','确认发布')
+    const at=Date.now()
+    await expect(review.getByText('回读一致',{exact:true})).toBeVisible()
+    return at
+  }
+  try {
+    await login(ops,'admin','/admin/routing')
+    await login(review,'admin2','/admin/routing')
+    await configure('0.0015',true)
+    let calls=0
+    while(calls<130){
+      const result=await call()
+      if(!result.ok()){
+        const code=(await result.json()).error?.code
+        console.log('STOP',calls,result.status(),code)
+        expect(result.status()).toBe(402)
+        expect(code).toBe('project_budget_exceeded')
+        break
+      }
+      expect(result.headers()['x-gateway-simulated']).toBeUndefined()
+      calls++
+    }
+    expect(calls).toBeLessThan(130)
+    expect(calls).toBeGreaterThan(2)
+    const blocked=await call(peer)
+    console.log('PEER stop',blocked.status())
+    expect(blocked.status()).toBe(402)
+    const inbox=page.getByRole('region',{name:'团队预算通知'})
+    for(const n of [70,85,95])await expect(inbox).toContainText('已达 '+n+'%',{timeout:16000})
+    await expect(inbox).toContainText('预算降档')
+    await expect(inbox).toContainText(cheaper)
+    const at=await configure('0.004')
+    await expect.poll(async()=>Promise.all(['',peer].map(async host=>(await call(host)).status())),{timeout:4700,intervals:[100,200,300]}).toEqual([200,200])
+    console.log('TEAM budget warnings 70/85/95; recovery ms',Date.now()-at)
+    expect(Date.now()-at).toBeLessThan(5000)
+    await expect(inbox).toContainText('恢复常规选路',{timeout:16000})
+    await expect(inbox.locator('li').first()).toContainText(channel)
+    await expect(inbox.locator('li')).toHaveCount(5)
+  }finally{
+    await review.close()
+    await ops.close()
+    await popup(row(page,alias),'吊销','吊销后该令牌立即失效，不可恢复。')
+  }
+})

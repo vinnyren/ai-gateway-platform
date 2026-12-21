@@ -3033,6 +3033,19 @@
               }
             ],
             "title": "Subject"
+          },
+          "thresholds": {
+            "default": [
+              70,
+              85,
+              95
+            ],
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 5,
+            "title": "Thresholds",
+            "type": "array"
           }
         },
         "required": [
@@ -7778,6 +7791,13 @@
             "title": "Applications",
             "type": "array"
           },
+          "notices": {
+            "items": {
+              "$ref": "#/components/schemas/Notice"
+            },
+            "title": "Notices",
+            "type": "array"
+          },
           "permissions": {
             "items": {
               "type": "string"
@@ -7788,7 +7808,8 @@
         },
         "required": [
           "permissions",
-          "applications"
+          "applications",
+          "notices"
         ],
         "title": "DepartmentWorkspace",
         "type": "object"
@@ -17576,6 +17597,125 @@
         "title": "NoteIn",
         "type": "object"
       },
+      "Notice": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "channel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Channel"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "threshold",
+              "downgraded",
+              "restored"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "percent": {
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Percent",
+            "type": "integer"
+          },
+          "period": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Period"
+          },
+          "priority": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Priority"
+          },
+          "request": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request"
+          },
+          "spent": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spent"
+          },
+          "team": {
+            "format": "uuid",
+            "title": "Team",
+            "type": "string"
+          }
+        },
+        "required": [
+          "team",
+          "kind",
+          "percent",
+          "at",
+          "id"
+        ],
+        "title": "Notice",
+        "type": "object"
+      },
       "NoticeReceipt": {
         "properties": {
           "audience": {
@@ -24561,6 +24701,13 @@
             "maximum": 168.0,
             "minimum": 0.0,
             "title": "Hours",
+            "type": "integer"
+          },
+          "minutes": {
+            "default": 0,
+            "maximum": 59.0,
+            "minimum": 0.0,
+            "title": "Minutes",
             "type": "integer"
           }
         },

@@ -70,6 +70,79 @@ test("客户双钥重叠期都能调用，切换后仅保留替换令牌", async
   }
 });
 
+test("自然宽限截止前双节点都接受新旧钥，截止后只接受替换令牌", async ({ page }) => {
+  await enter(page, "tokens");
+  const tag = runId();
+  const old = "old-" + tag,
+    next = "new-" + tag;
+  await page.getByLabel("名称", { exact: true }).fill(old);
+  await button(page, "签发").click();
+  const issued = page.getByRole("dialog", { name: "令牌已签发" });
+  const previous = (await issued.locator("code").innerText()).trim();
+  await close(issued);
+  const peer = process.env.TEST_SECOND_GATEWAY
+  if (peer && !/^http:\/\/127\.0\.0\.1:\d+$/.test(peer)) throw Error("仅允许本机隔离副本")
+  const invoke = async (key: string, base = "") =>
+    (
+      await page.request.post(base + "/v1/chat/completions", {
+        headers: { Authorization: "Bearer " + key },
+        data: {
+          model,
+          messages: [{ role: "user", content: "ok" }],
+          max_tokens: 3,
+        },
+      })
+    ).status();
+  const revoke = async (alias: string) => {
+    await button(row(page, alias), "吊销").click();
+    await button(page, "吊销").last().click();
+    await expect(button(row(page, alias), "吊销")).toHaveCount(0);
+  };
+  try {
+    const impact = await open(
+      row(page, old),
+      "监测与应急",
+      "监测与应急 · " + old,
+    );
+    await expect(impact).toContainText("已投影");
+    const d = await open(impact, "双钥轮换");
+    await d.getByLabel("替换令牌名称").fill(next);
+    await d.getByLabel('宽限单位').selectOption({label:'分钟'})
+    await d.getByLabel('宽限期（1 至 59 分钟）').fill('1')
+    const list = page.waitForResponse(r=>r.request().method()==='GET' && new URL(r.url()).pathname.endsWith('/tokens') && r.ok())
+    await submit(d, undefined, "签发替换令牌");
+    const until = Date.parse((await (await list).json()).find((t:{alias:string})=>t.alias===old).expires_at)
+    expect(until-Date.now()).toBeGreaterThan(52000)
+    const replacement = (await impact.locator("code").innerText()).trim();
+    expect(replacement !== previous).toBeTruthy();
+    await button(impact, "已安全保存").click();
+    await expect(impact).toContainText("旧令牌截止");
+    await close(impact);
+    expect(await invoke(previous)).toBe(200);
+    expect(await invoke(replacement)).toBe(200);
+    if(peer) {
+      expect(await invoke(previous,peer)).toBe(200)
+      expect(await invoke(replacement,peer)).toBe(200)
+    }
+    if(!peer)throw Error('需要第二个网关')
+    const both = (key:string)=>Promise.all([invoke(key),invoke(key,peer)])
+    await page.waitForTimeout(Math.max(0,until-Date.now()-3500))
+    expect(await both(previous)).toEqual([200,200])
+    expect(await both(replacement)).toEqual([200,200])
+    await page.waitForTimeout(Math.max(0,until-Date.now()))
+    await expect.poll(()=>both(previous),{timeout:4800,intervals:[120,180,300]}).toEqual([401,401])
+    const ms=Date.now()-until
+    expect(ms).toBeLessThan(5000)
+    expect(await both(replacement)).toEqual([200,200])
+    console.log('NATURAL 60s, 2 nodes, old rejected after ms',ms)
+  } finally {
+    await page.reload();
+    await expect(row(page, old)).toBeVisible();
+    for (const alias of [old, next])
+      if (await button(row(page, alias), "吊销").count()) await revoke(alias);
+  }
+});
+
 test("客户配置单钥风险阈值、站内通知、分时用量与账单订阅，不开启外发", async ({
   page,
 }) => {
@@ -110,7 +183,17 @@ test("客户配置单钥风险阈值、站内通知、分时用量与账单订�
     await page.getByText("逐小时用量与费用").click();
     await nav(page, "/admin/my/billing");
     const panel = page.getByRole("region", { name: "账单订阅与预算预测" });
-    await panel.getByLabel("站内订阅频率").selectOption("monthly");
+    const cadence = panel.getByLabel("站内订阅频率");
+    await expect(cadence).toBeVisible();
+    await expect(panel).toContainText("近 30 个完整自然日");
+    if (await cadence.inputValue() === "monthly") {
+      await cadence.selectOption("weekly");
+      await button(panel, "保存订阅").click();
+      await expect(panel).toContainText("已更新站内订阅频率");
+      await page.reload()
+      await expect(cadence).toHaveValue("weekly")
+    }
+    await cadence.selectOption("monthly");
     await panel.getByLabel("达到 100%").check();
     await button(panel, "保存订阅").click();
     await expect(panel).toContainText("已更新站内订阅频率");
@@ -136,7 +219,7 @@ test('真实超限事件进邮件队列并由回环 SMTP 接收',async({page})=>
       const res=await page.request.post('/v1/chat/completions',{headers:{Authorization:'Bearer '+key},data:{model,messages:[{role:'user',content:runId()}],max_tokens:4}})
       expect(res.status()).toBe(200)
       await submit(await open(risk,'立即检查'))
-      await expect(risk).toContainText('等待投递')
+      await expect(risk).toContainText(/等待投递|服务商已受理/)
       console.log('outbox-ready')
       await expect.poll(async()=>{
          await button(risk,'刷新回执').click()

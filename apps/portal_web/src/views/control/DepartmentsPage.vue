@@ -29,6 +29,7 @@ const current = computed(() => departments.data.value?.find(d => d.id === select
 const developer = computed(() => can('token:issue_own') && !can('employee:manage','department:create','project:manage','token:manage'))
 const workspace = useQuery({
   queryKey: ['department-workspace', selected],
+  refetchInterval: can('token:manage','budget:approve') ? 8000 : false,
   enabled: computed(() => !!current.value),
   queryFn: () => unwrap(api.GET('/api/v1/departments/{department_id}/workspace', { params: { path: { department_id: selected.value! } } }))
 })

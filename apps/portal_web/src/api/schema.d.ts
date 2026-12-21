@@ -6972,6 +6972,15 @@ export interface components {
             period: "day" | "week" | "month" | "year";
             /** Subject */
             subject?: string | null;
+            /**
+             * Thresholds
+             * @default [
+             *       70,
+             *       85,
+             *       95
+             *     ]
+             */
+            thresholds: number[];
         };
         /** Chain */
         Chain: {
@@ -8483,6 +8492,8 @@ export interface components {
         DepartmentWorkspace: {
             /** Applications */
             applications: components["schemas"]["ApplicationOut"][];
+            /** Notices */
+            notices: components["schemas"]["Notice"][];
             /** Permissions */
             permissions: string[];
         };
@@ -12185,6 +12196,42 @@ export interface components {
             /** Note */
             note: string;
         };
+        /** Notice */
+        Notice: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /** Channel */
+            channel?: string | null;
+            /** Id */
+            id: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "threshold" | "downgraded" | "restored";
+            /** Limit */
+            limit?: number | null;
+            /** Model */
+            model?: string | null;
+            /** Percent */
+            percent: number;
+            /** Period */
+            period?: string | null;
+            /** Priority */
+            priority?: number | null;
+            /** Request */
+            request?: string | null;
+            /** Spent */
+            spent?: number | null;
+            /**
+             * Team
+             * Format: uuid
+             */
+            team: string;
+        };
         /** NoticeReceipt */
         NoticeReceipt: {
             /** Audience */
@@ -14850,6 +14897,11 @@ export interface components {
             emergency_suffix?: string | null;
             /** Hours */
             hours: number;
+            /**
+             * Minutes
+             * @default 0
+             */
+            minutes: number;
         };
         /** RotationIn */
         RotationIn: {
