@@ -295,3 +295,79 @@ async def test_local_preference_never_enables_external_delivery(
     [alert] = (await client.get(path, headers=user)).json()["receipts"]
     assert set(alert["local_media"]) == set(media)
     assert not any(alert[name] for name in ("email", "sms", "webhook"))
+
+
+async def test_team_thresholds_deliver_primary_and_only_escalate_critical_to_backup(
+    client: httpx.AsyncClient,
+    idp: FakeIdP,
+    sessionmaker: Sessions,
+    database_url: str,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from test_api import _setup_dept
+
+    from portal_api import team_alerts
+
+    url = os.getenv("WORKER_TEST_VALKEY_URL")
+    if not url:
+        pytest.skip("需要隔离 Valkey")
+    team, _, _ = await _setup_dept(client, idp)
+    now = datetime.now(UTC)
+    stream = "budget-test-" + uuid4().hex
+    monkeypatch.setattr(team_alerts, "TEAM_SIGNALS", stream)
+    transport: Any = client._transport
+    monkeypatch.setattr(transport.app.state.settings, "duty_mailboxes", DIRECTORY)
+    shift = {
+        "primary_name": "主班",
+        "backup_name": "备班",
+        "send_mail": True,
+        "media": ["邮件"],
+        "starts_at": (now - timedelta(hours=1)).isoformat(),
+        "ends_at": (now + timedelta(hours=1)).isoformat(),
+        "note": "分级投递",
+    }
+    admin = idp.headers("admin", ["platform_admin"])
+    assert (await client.post(DUTY + "/shifts", headers=admin, json=shift)).status_code == 200
+    async with (
+        inbox(tmp_path, monkeypatch) as receiver,
+        valkey.connect(url, decode_responses=True) as cache,
+    ):
+        try:
+            for threshold in (70, 85, 95):
+                await cache.xadd(
+                    stream,
+                    {
+                        "team": team,
+                        "kind": "threshold",
+                        "percent": threshold,
+                        "spent": threshold * 1_000_000,
+                        "limit": 100_000_000,
+                        "model": "private-alias",
+                    },
+                )
+            config = settings(receiver, database_url)
+            for _ in range(2):
+                await team_alerts.deliver(sessionmaker, url)
+                assert await maintenance.send_email_task(config) == 0
+            assert len(receiver.mail) == 4
+            for message in receiver.mail:
+                content = message.get_content()
+                assert "team_budget" in content and "审计 #" in content
+                assert (
+                    team not in content
+                    and "private-alias" not in content
+                    and "000000" not in content
+                )
+            expected = [
+                (DIRECTORY["主班"], "70%"),
+                (DIRECTORY["主班"], "85%"),
+                (DIRECTORY["主班"], "95%"),
+                (DIRECTORY["备班"], "95%"),
+            ]
+            for address, tag in expected:
+                assert (
+                    sum(m["To"] == address and tag in m.get_content() for m in receiver.mail) == 1
+                )
+        finally:
+            await cache.delete(stream)
