@@ -17,14 +17,16 @@ const base=useQuery({
 })
 const options=(key:'model'|'channel'|'token')=>[...new Set((base.data.value??[]).map(x=>x[key]))]
 const members=computed(()=>new Map((base.data.value??[]).filter(x=>x.member_id).map(x=>[x.member_id!,x.name])))
+const teams = computed(() => new Map((base.data.value ?? []).filter(x => x.team_id)
+  .map(x => [x.team_id!, x.team_name ?? x.team_id!] as const)))
 const modes={cash:'现金',points:'点点',plan:'套餐'}
-const defaults=()=>({model:'',channel:'',token:'',member:'',mode:'' as keyof typeof modes|'',succeeded:'' as ''|'true'|'false',since:'',through:''})
+const defaults=()=>({model:'',channel:'',token:'',team:'',member:'',mode:'' as keyof typeof modes|'',succeeded:'' as ''|'true'|'false',since:'',through:''})
 const extra=reactive(defaults())
 function reset(){ tag.value=''; Object.assign(extra,defaults()) }
 watch([month,()=>props.orgId],reset)
 const params=computed(()=>({
   month:month.value,tag:tag.value||undefined,model:extra.model||undefined,token:extra.token||undefined,
-  member:extra.member||undefined,channel:extra.channel||undefined,mode:extra.mode||undefined,
+  team:extra.team||undefined,member:extra.member||undefined,channel:extra.channel||undefined,mode:extra.mode||undefined,
   succeeded:extra.succeeded===''?undefined:extra.succeeded==='true',since:extra.since||undefined,through:extra.through||undefined
 }))
 const usage = useQuery({
@@ -68,6 +70,7 @@ async function exportData() {
     <div class="ds-toolbar">
       <label>用量开始日<input v-model="extra.since" type="date"/></label>
       <label>用量结束日<input v-model="extra.through" type="date"/></label>
+      <label>预扣团队<select v-model="extra.team"><option value="">全部</option><option v-for="[id,name] of teams" :key="id" :value="id">{{name}}</option></select></label>
       <label>调用成员<select v-model="extra.member"><option value="">全部</option><option v-for="[id,name] of members" :key="id" :value="id">{{name}}</option></select></label>
       <label>调用模型<select v-model="extra.model"><option value="">全部</option><option v-for="v in options('model')" :key="v">{{v}}</option></select></label>
       <label>计费渠道<select v-model="extra.channel"><option value="">全部</option><option v-for="v in options('channel')" :key="v">{{v}}</option></select></label>
@@ -80,17 +83,25 @@ async function exportData() {
     <code>GET /api/v1/customer-management/{{props.orgId}}/usage?{{search}}</code>
   </details>
   <p v-if="!valid" role="alert">标签只能包含字母、数字、点、横线和下划线。</p>
-  <p class="ds-tip">预算用量含点点抵扣前计费金额。选定标签可查该标签预算版本。多标签调用只计一次。按北京时间和原预扣时刻分组，展示门户保留的结算明细（通常近 90 天）。版本 0 表示尚未配置预算。</p>
+  <p class="ds-tip">折合点数按当时的价目换算。实扣按点账流水分别汇总点、次和 Token。预算用量含点点抵扣前计费金额。选定标签可查该标签预算版本。多标签调用只计一次。按北京时间和原预扣时刻分组，展示门户保留的结算明细（通常近 90 天）。版本 0 表示尚未配置预算。</p>
   <SAlert v-if="failure || usage.error.value" color="destructive" :description="failure || errorText(usage.error.value)" />
   <div v-if="rows.length" class="ds-scroll">
     <table>
-      <thead><tr><th>成员</th><th>模型 ID</th><th>请求</th><th>输入及输出 Token</th><th>费用</th><th>已知成本</th><th>组织 / 成员预算版本</th><th>价目版本</th><th>请求时标签</th><th>点点计价</th><th>预算用量</th><th>扣费方式 / 结果</th><th>渠道 / 令牌编号</th><th>标签版本</th></tr></thead>
+      <thead><tr><th>成员</th><th>预扣团队</th><th>模型 ID</th><th>请求</th><th>输入及输出 Token</th><th>费用</th><th>已知成本</th><th>组织 / 团队 / 成员预算版本</th><th>价目版本</th><th>请求时标签</th><th>折合点数</th><th>点账实扣</th><th>预算用量</th><th>扣费方式 / 结果</th><th>渠道 / 令牌编号</th><th>标签版本</th></tr></thead>
       <tbody><tr v-for="(v, i) in rows" :key="i">
-        <td>{{ v.name }}</td><td><code>{{ v.model }}</code></td><td>{{ v.calls }}</td><td>{{ v.tokens }}</td>
+        <td>{{ v.name }}</td><td>{{ v.team_name ?? v.team_id ?? '—' }}</td><td><code>{{ v.model }}</code></td><td>{{ v.calls }}</td><td>{{ v.tokens }}</td>
         <td>{{ formatMicros(v.bill_micros) }}</td><td>{{ v.cost_micros == null ? '未上报' : formatMicros(v.cost_micros) }}
           <small v-if="v.missing_cost">（{{ v.missing_cost }} 笔缺失）</small></td>
-        <td>V{{ v.org_version }} / V{{ v.member_version }}</td><td>{{ v.price_version ?? '未定价' }}</td>
+        <td>V{{ v.org_version }} / {{ v.team_id ? 'V' + v.team_version : '—' }} / V{{ v.member_version }}</td><td>{{ v.price_version ?? '未定价' }}</td>
         <td>{{ v.tags || '未设置' }}</td><td>{{ v.shadow_points ?? '—' }}<small v-if="v.points_missing">（{{ v.points_missing }} 笔无快照）</small></td>
+        <td>
+          <template v-if="v.debited_points != null">
+            <span v-if="Number(v.debited_points) || (!v.debited_requests && !v.debited_tokens)">{{ v.debited_points }} 点</span>
+            <span v-if="v.debited_requests" class="block">{{ v.debited_requests }} 次</span>
+            <span v-if="v.debited_tokens" class="block">{{ v.debited_tokens }} Token</span>
+          </template>
+          <span v-else>{{ v.mode === 'points' ? '待核对' : '—' }}</span>
+        </td>
         <td>{{formatMicros(v.budget_micros)}}</td><td>{{modes[v.mode]}} · {{v.succeeded?'成功':'失败'}}</td>
         <td>{{v.channel}} · {{v.token}}</td><td>{{v.tag_version??'—'}}</td>
       </tr></tbody>

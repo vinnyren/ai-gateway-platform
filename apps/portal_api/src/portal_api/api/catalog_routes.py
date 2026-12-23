@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request, status
 from pydantic import AwareDatetime, BaseModel
-from sqlalchemy import Select, String, cast, func, select
+from sqlalchemy import Select, String, cast, func, select, text
 
 from gw_contracts.litellm_admin import LiteLLMAdminError
 from gw_domain.price_book import DEFAULT_TIER
@@ -16,11 +16,13 @@ from portal_api.api.schemas import (
     MarketplaceOut,
     ModelListingIn,
     ModelListingOut,
+    UsageDebit,
     UsageRecordOut,
     WebConfigOut,
 )
 from portal_api.authz import ORG_READ, member_of
 from portal_api.models import ApiToken, Channel, ModelListing, UsageRecord
+from portal_api.product_access import effective_models
 
 router = APIRouter(prefix="/api/v1")
 
@@ -70,9 +72,14 @@ async def org_marketplace(
     """该组织实际适用的售价：本组织的价格等级，有专属价的模型用专属价。"""
     org = await customer.load_org(session, org_id)
     await require_org(request, session, principal, org_id, "customer_org", "read")
-    return await catalog.marketplace(
+    me = await member_of(session, principal)
+    scope = await effective_models(session, org_id, me.id if me else None)
+    market = await catalog.marketplace(
         session, org.price_tier, org_id, deployed=await _deployments(request, session)
     )
+    if scope is not None:
+        market.models = [p for p in market.models if p.model in scope]
+    return market
 
 
 @router.get("/catalog/bundle-report")
@@ -287,10 +294,25 @@ async def usage_records(
         )
     if before_id is not None:
         query = query.where(UsageRecord.id < before_id)
-    page = await session.execute(query.order_by(UsageRecord.id.desc()).limit(limit))
+    page = (await session.execute(query.order_by(UsageRecord.id.desc()).limit(limit))).all()
+    keys = [record.settle_key for record, _, _ in page if (record.point_quote or {}).get("wallet")]
+    debits: dict[str, UsageDebit] = {}
+    if keys:
+        rows = await session.execute(
+            text("""
+            SELECT key,points::text AS points,requests,tokens FROM point_usage_debit
+            WHERE org=:org AND key=ANY(CAST(:keys AS text[]))
+        """),
+            {"org": org_id, "keys": keys},
+        )
+        debits = {r.key: UsageDebit.model_validate(r._mapping) for r in rows}
     return [
         UsageRecordOut.model_validate(record).model_copy(
-            update={"model_kind": kind, "environment": env}
+            update={
+                "model_kind": kind,
+                "environment": env,
+                "wallet_debit": debits.get(record.settle_key),
+            }
         )
         for record, env, kind in page
     ]

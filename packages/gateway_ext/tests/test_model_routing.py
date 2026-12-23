@@ -125,7 +125,7 @@ async def test_retrieval_hold_includes_full_input_and_fee_without_chat_output(
     }
     reserver = Reserver()
     state = AsyncMock()
-    state.reserve.return_value = ReserveResult.OK
+    state.reserve_with_team.return_value = (ReserveResult.OK, None)
     monkeypatch.setattr(reserver, "_billing", lambda: state)
     monkeypatch.setattr(reserver, "_backlog_ok", AsyncMock(return_value=True))
     monkeypatch.setattr(
@@ -133,7 +133,7 @@ async def test_retrieval_hold_includes_full_input_and_fee_without_chat_output(
     )
     hooks = GatewayHooks(reserver=reserver, moderation=ModerationGate(enabled=False))
     result = await hooks.async_pre_call_hook(AUTH, None, body.copy(), call)
-    hold = state.reserve.await_args.args[0]
+    hold = state.reserve_with_team.await_args.args[0]
     assert hold.amount_micros == _prompt_bytes(body) + 123
     assert hold.est_tokens == _prompt_bytes(body)
     assert result["metadata"]["gw_billing"]["hold_id"] == hold.hold_id

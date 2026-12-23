@@ -132,6 +132,7 @@ async def test_budget_rbac_idempotent_reset_and_versioned_export(
         "rpm": 10,
         "tpm": None,
         "cap_micros": 1000,
+        "cap_centipoints": 35,
         "webhook": True,
         "operation_id": str(uuid4()),
         **NOTE,
@@ -148,9 +149,11 @@ async def test_budget_rbac_idempotent_reset_and_versioned_export(
     assert (
         await client.put(endpoint, json=body | {"operation_id": str(uuid4())}, headers=fin)
     ).status_code == 409
+    body.pop("cap_centipoints")  # 兼容旧客户端重置
     body.update(operation_id=str(uuid4()), expected_version=1, reset=True)
     first = await client.put(endpoint, json=body, headers=fin)
     assert first.is_success and first.json()["version"] == 2
+    assert first.json()["cap_centipoints"] == 35
     assert (await client.put(endpoint, json=body, headers=fin)).json() == first.json()
     assert (
         await client.put(endpoint, json=body | {"cap_micros": 500}, headers=fin)
@@ -213,3 +216,76 @@ async def test_budget_rbac_idempotent_reset_and_versioned_export(
     export = await client.get(url + "/usage.csv", params=filters, headers=fin)
     data = list(csv.reader(io.StringIO(export.text)))
     assert len(data) == 3 and data[1][2] == "'=test" and data[2][8] == "100"
+
+
+async def test_team_budget_rbac_reset_and_historical_report(
+    client: httpx.AsyncClient, idp: FakeIdP, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    ops = idp.headers("ops", ["operations"])
+    fin = idp.headers("finance", ["finance"])
+    org, other = [
+        (await client.post(ROOT, headers=ops, json=create(i))).json()["id"] for i in (31, 32)
+    ]
+    url = f"{ROOT}/{org}"
+    group = {"name": "研发组", "code": "research", **NOTE}
+    assert (await client.post(url + "/teams", headers=ops, json=group)).is_success
+    team = (await client.get(url, headers=ops)).json()["teams"][0]["id"]
+    body = dict(
+        expected_version=0,
+        period="daily",
+        rpm=60,
+        tpm=10000,
+        cap_micros=5000,
+        webhook=True,
+        operation_id=str(uuid4()),
+        **NOTE,
+    )
+    endpoint = f"{url}/budgets/{team}"
+    assert (await client.put(endpoint, json=body, headers=ops)).status_code == 403
+    assert (
+        await client.put(f"{ROOT}/{other}/budgets/{team}", json=body, headers=fin)
+    ).status_code == 404
+    assert (
+        await client.put(endpoint, json=body | {"tag": "other"}, headers=fin)
+    ).status_code == 422
+    saved = (await client.put(endpoint, json=body, headers=fin)).json()
+    assert saved["is_team"] and saved["subject_id"] == team
+    assert saved == (await client.put(endpoint, json=body, headers=fin)).json()
+    reset = body | dict(operation_id=str(uuid4()), expected_version=1, reset=True)
+    assert (await client.put(endpoint, json=reset | {"rpm": 70}, headers=fin)).status_code == 422
+    updated = (await client.put(endpoint, json=reset, headers=fin)).json()
+    assert updated["version"] == 2 and updated["reset_at"] == updated["effective_at"]
+    at = datetime.fromisoformat(updated["effective_at"])
+    async with sessionmaker.begin() as session:
+        session.add(
+            UsageRecord(
+                settle_key="u",
+                call_id="call",
+                customer_org_id=UUID(org),
+                budget_team_id=UUID(team),
+                token_id="expired",
+                model="chat",
+                channel_id="cn-a",
+                usage={},
+                usage_source="real",
+                succeeded=True,
+                price_tier="standard",
+                bill_micros=0,
+                cost_micros=20,
+                occurred_at=at,
+                budget_at=at,
+                point_quote={"wallet": True, "sale_micros": 4000},
+            )
+        )
+    query = {"team": team, "month": at.astimezone(ZoneInfo("Asia/Shanghai")).strftime("%Y-%m")}
+    (row,) = (await client.get(url + "/usage", params=query, headers=fin)).json()
+    assert (row["team_name"], row["team_version"], row["budget_micros"]) == ("研发组", 2, 4000)
+    assert not (
+        await client.get(url + "/usage", params=query | {"team": str(uuid4())}, headers=fin)
+    ).json()
+    data = (await client.get(url + "/usage.csv", params=query, headers=fin)).text
+    assert list(csv.reader(io.StringIO(data)))[1][-3:] == [team, "研发组", "2"]
+    assert (await client.post(f"{url}/teams/{team}/remove", json=NOTE, headers=ops)).is_success
+    assert (await client.put(endpoint, json=reset, headers=fin)).status_code == 404
+    (entry,) = (await client.get(url + "/usage", params=query, headers=fin)).json()
+    assert entry["team_id"] == team and entry["team_version"] == 2 and entry["team_name"] is None

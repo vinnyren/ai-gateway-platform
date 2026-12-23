@@ -462,3 +462,161 @@ def test_publication_respects_audience_and_consistent_rollout() -> None:
     chosen = [org for org in population if policy.allows("chat", org)]
     assert 0 < len(chosen) < len(population)
     assert all(policy.allows("chat", org) for org in chosen)
+
+
+async def test_team_budget_is_shared_across_members_and_new_keys(valkey: "redis.Redis") -> None:
+    org, team, first, second = [str(uuid.uuid4()) for _ in range(4)]
+    state = BillingState(valkey)
+    reserver = Reserver(valkey, refresh_s=0)
+    amount = _prompt_bytes(_data()) + 2000
+    rule = dict(
+        is_team=True,
+        cap=amount,
+        version=1,
+        spent=0,
+        period="monthly",
+        field="current",
+        webhook=False,
+        rpm=0,
+        tpm=0,
+        reset=0,
+    )
+    customer = {"members": {first: team, second: team}, "rules": {team: rule}}
+    account = AccountState("active", 0, 100_000, 0, 0)
+    await state.resync(org, account, customer=customer)
+
+    def key(member: str) -> SimpleNamespace:
+        auth = _auth(org, token=str(uuid.uuid4()))
+        auth.metadata["member_id"] = member
+        return auth
+
+    async def call(member: str) -> str:
+        data = _data(metadata={"budget_team_id": str(uuid.uuid4()), "tags": ["free"]})
+        try:
+            await reserver.reserve(key(member), data)
+        except ProxyException as exc:
+            return str(exc.type)
+        meta = data["metadata"][BILLING_FIELD]
+        assert meta["reservation"]["budget_team_id"] == team
+        hold = await state.hold(meta["hold_id"])
+        assert hold and hold.budget_team_id == team
+        return "ok"
+
+    results = await asyncio.gather(*(call(m) for m in [first, second] * 5))
+    assert results.count("ok") == 1 and results.count("customer_budget_exceeded") == 9
+    assert await call(second) == "customer_budget_exceeded"
+    assert await call(str(uuid.uuid4())) == "customer_unattributed"
+    for hold_id in await state.open_holds(org):
+        await state.release(org, hold_id)
+    rule["tpm"] = 1
+    await state.resync(org, account, customer=customer)
+    assert await call(first) == "customer_rate_exceeded"
+
+
+async def test_product_gate_precedes_plans_and_scopes_discovery(valkey: "redis.Redis") -> None:
+    from gateway_ext.publication import member_products
+
+    org, member = str(uuid.uuid4()), str(uuid.uuid4())
+    state = BillingState(valkey)
+    reserver = Reserver(valkey, refresh_s=0)
+    account = AccountState("active", 0, 100_000, 0, 0)
+    bucket = dict(
+        id=uuid.uuid4().hex,
+        models=["*"],
+        unit="requests",
+        limit=1,
+        window="lifetime",
+        exp=4_102_444_800_000,
+    )
+    auth = _auth(org)
+    auth.metadata["member_id"] = member
+    for products in ({}, {"other": True}, {"chat": True}):
+        await state.resync(
+            org,
+            account,
+            plans=[bucket],
+            customer={
+                "members": {member: ""},
+                "products": {member: products},
+            },
+        )
+        assert await member_products(valkey, org, member) == set(products)
+        assert await member_products(valkey, org, "unknown") == set()
+        if "chat" not in products:
+            error = await _rejected(reserver, auth, _data())
+            assert error.type == "product_not_allowed"
+            assert not await state.open_holds(org)
+    data = _data()
+    await reserver.reserve(auth, data)
+    hold = await state.hold(data["metadata"][BILLING_FIELD]["hold_id"])
+    assert hold and hold.plan_bucket_id == bucket["id"]
+    await state.resync(org, account, customer={"members": {member: ""}})
+    assert await member_products(valkey, org, member) is None
+    assert not await valkey.exists("gw:cm:products:" + org)
+
+
+async def test_multi_key_point_cap_is_atomic_and_does_not_charge_cash(
+    valkey: "redis.Redis",
+) -> None:
+    org, team, first, second = [str(uuid.uuid4()) for _ in range(4)]
+    state = BillingState(valkey)
+    reserver = Reserver(valkey, refresh_s=0)
+    customer = {
+        "members": {first: team, second: team},
+        "rules": {
+            team: dict(
+                is_team=True,
+                cap=0,
+                point_cap=30,
+                version=1,
+                spent=0,
+                period="monthly",
+                field="current",
+                webhook=False,
+                rpm=0,
+                tpm=0,
+                reset=0,
+            )
+        },
+    }
+    points = dict(
+        enabled=True,
+        frozen=False,
+        fallback="points_cash",
+        addon_first=False,
+        rpm=0,
+        concurrency=0,
+        lots=[
+            dict(
+                id="paid",
+                models=["chat"],
+                source="paid",
+                start=1,
+                exp=4_102_444_800_000,
+                unit="points",
+                available=500,
+            )
+        ],
+    )
+    await state.resync(
+        org, AccountState("active", 0, 100_000, 0, 0), customer=customer, points=points
+    )
+
+    async def call(member: str) -> str:
+        auth = _auth(org, token=str(uuid.uuid4()))
+        auth.metadata["member_id"] = member
+        try:
+            await reserver.reserve(auth, _data())
+        except ProxyException as exc:
+            return str(exc.type)
+        return "ok"
+
+    results = await asyncio.gather(*(call(m) for m in [first, second] * 5))
+    assert results.count("ok") == 1 and results.count("point_budget_exceeded") == 9
+    (hold_id,) = await state.open_holds(org)
+    assert await valkey.hget("gw:lots:" + org, "paid") == b"470"
+    account = await state.account(org)
+    assert account and account["paid"] == 100_000
+    assert await state.release(org, hold_id)
+    assert await valkey.hget("gw:lots:" + org, "paid") == b"500"
+    assert await call(second) == "ok"

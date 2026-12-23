@@ -108,6 +108,7 @@ class Reservation(BaseModel):
     tier: str = Field(min_length=1)
     created_ms: int = Field(ge=0)
     billing_tags: tuple[str, ...] = Field(default=(), max_length=23)
+    budget_team_id: str | None = None
     plan_bucket_id: str | None = None
     plan_field: str | None = None
     point_holds: dict[str, int] | None = None

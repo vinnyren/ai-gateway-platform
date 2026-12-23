@@ -133,17 +133,23 @@ _BUDGETS = text("""
         WHERE customer_org_id=:org AND effective_at<=:now
         ORDER BY subject_id,version DESC
     )
-    SELECT b.subject_id,b.period,b.cap_micros,b.tag,b.reset_at,b.webhook,m.display_name,
-      coalesce((SELECT sum(u.bill_micros) FROM usage_record u
+    SELECT b.subject_id,b.period,b.cap_micros,b.tag,b.reset_at,b.webhook,
+      m.display_name,g.name AS team_name,
+      coalesce((SELECT sum(CASE WHEN u.point_quote->>'wallet'='true'
+            THEN (u.point_quote->>'sale_micros')::bigint ELSE u.bill_micros END)
+        FROM usage_record u
         LEFT JOIN api_token t ON u.token_id=t.id::text AND t.customer_org_id=:org
         WHERE u.customer_org_id=:org AND coalesce(u.budget_at,u.occurred_at)<=:now
           AND coalesce(u.budget_at,u.occurred_at)>=greatest(b.reset_at,
              CASE WHEN b.period='monthly' THEN CAST(:m AS timestamptz)
                   ELSE CAST(:d AS timestamptz) END)
-          AND (b.subject_id=:org OR t.member_id=b.subject_id OR b.tag=ANY(u.billing_tags))
+          AND (CASE WHEN b.is_team THEN u.budget_team_id=b.subject_id
+                  WHEN b.tag IS NOT NULL THEN b.tag=ANY(u.billing_tags)
+                  ELSE b.subject_id=:org OR t.member_id=b.subject_id END)
       ),0) AS used
     FROM current b LEFT JOIN member m ON m.customer_org_id=:org AND m.id=b.subject_id
-    WHERE b.cap_micros IS NOT NULL
+    LEFT JOIN customer_team g ON b.is_team AND g.customer_org_id=:org AND g.id=b.subject_id
+    WHERE b.cap_micros IS NOT NULL AND (NOT b.is_team OR g.id IS NOT NULL)
 """)
 
 
@@ -183,11 +189,14 @@ async def samples(
     for budget in await session.execute(
         _BUDGETS, {"org": org.id, "now": now, "m": month, "d": day}
     ):
-        name = (
-            f"标签 {budget.tag}"
-            if budget.tag
-            else ("组织" if budget.subject_id == org.id else f"成员 {budget.display_name}")
-        )
+        if budget.team_name:
+            name = f"团队 {budget.team_name}"
+        elif budget.tag:
+            name = f"标签 {budget.tag}"
+        elif budget.subject_id == org.id:
+            name = "组织"
+        else:
+            name = f"成员 {budget.display_name}"
         period = month if budget.period == "monthly" else day
         start = max(period, budget.reset_at or period)
         rows.append(

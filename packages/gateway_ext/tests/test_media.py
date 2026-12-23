@@ -75,7 +75,7 @@ async def test_real_media_router_sandbox(kind: str, monkeypatch: pytest.MonkeyPa
     }
     reserve = Reserver()
     state = AsyncMock()
-    state.reserve.return_value = ReserveResult.OK
+    state.reserve_with_team.return_value = (ReserveResult.OK, None)
     monkeypatch.setattr(reserve, "_billing", lambda: state)
     monkeypatch.setattr(reserve, "_backlog_ok", AsyncMock(return_value=True))
     monkeypatch.setattr(
@@ -132,7 +132,7 @@ async def test_real_media_router_sandbox(kind: str, monkeypatch: pytest.MonkeyPa
     reset = current.set(ctx)
     try:
         await hooks.async_pre_call_hook(auth, None, data, kind)
-        assert state.reserve.await_args.args[0].amount_micros == 60000
+        assert state.reserve_with_team.await_args.args[0].amount_micros == 60000
         response = await getattr(router, "a" + kind)(**data)
         if image:
             await hooks.async_post_call_success_hook(data, auth, response)
@@ -144,7 +144,7 @@ async def test_real_media_router_sandbox(kind: str, monkeypatch: pytest.MonkeyPa
         usage.publish.assert_awaited_once()
         event = usage.publish.await_args.args[0]
         assert event.usage.input_tokens == ctx.media_quantity and not event.usage.output_tokens
-        assert event.hold_id == state.reserve.await_args.args[0].hold_id
+        assert event.hold_id == state.reserve_with_team.await_args.args[0].hold_id
     finally:
         current.reset(reset)
 

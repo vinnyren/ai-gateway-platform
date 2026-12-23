@@ -162,7 +162,14 @@ class KycStatus(enum.StrEnum):
     REJECTED = "rejected"
 
 
-class CustomerOrg(Timestamped, Base):
+class ProductAccess:
+    """NULL 继承，空数组停用全部产品。版本用于防止并发覆盖。"""
+
+    product_models: Mapped[list[str] | None] = mapped_column(ARRAY(String(200)))
+    product_version: Mapped[int] = mapped_column(default=0, server_default="0")
+
+
+class CustomerOrg(ProductAccess, Timestamped, Base):
     """客户组织（方案 5.1）：外部付费方。个人开发者是只有一名成员的客户组织。"""
 
     __tablename__ = "customer_org"
@@ -224,7 +231,7 @@ class CustomerOrg(Timestamped, Base):
         return mask_phone(self.contact_phone) if self.contact_phone else None
 
 
-class CustomerTeam(Base):
+class CustomerTeam(ProductAccess, Base):
     """门户可选团队。LiteLLM 的顶层 Team 仍对应客户组织。"""
 
     __tablename__ = "customer_team"
@@ -246,7 +253,7 @@ class CustomerTeam(Base):
 
 
 class CustomerBudgetVersion(Base):
-    """以组织或成员 UUID 为主体。只追加版本，期中重置保留旧账单边界。"""
+    """按组织、团队、成员或计费标签设置预算。只追加版本，期中重置保留旧账单边界。"""
 
     __tablename__ = "customer_budget_version"
 
@@ -255,9 +262,11 @@ class CustomerBudgetVersion(Base):
     )
     subject_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
     tag: Mapped[str | None] = mapped_column(String(64))
+    is_team: Mapped[bool] = mapped_column(Boolean, server_default=false(), default=False)
     version: Mapped[int] = mapped_column(primary_key=True)
     period: Mapped[str] = mapped_column(String(10))
     cap_micros: Mapped[int | None] = mapped_column(BigInteger)
+    cap_centipoints: Mapped[int | None] = mapped_column(BigInteger)
     rpm: Mapped[int | None]
     tpm: Mapped[int | None]
     webhook: Mapped[bool]
@@ -276,7 +285,7 @@ class MemberStatus(enum.StrEnum):
     DISABLED = "disabled"
 
 
-class Member(Timestamped, Base):
+class Member(ProductAccess, Timestamped, Base):
     """客户组织的成员，身份来自 customer realm。一个 customer realm 账号只属于一个客户组织。"""
 
     __tablename__ = "member"
@@ -707,6 +716,7 @@ class UsageRecord(Base):
     plan_field: Mapped[str | None] = mapped_column(String(20))
     plan_units: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
     budget_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    budget_team_id: Mapped[uuid.UUID | None]
     billing_tags: Mapped[list[str]] = mapped_column(
         ARRAY(String), default=list, server_default="{}"
     )

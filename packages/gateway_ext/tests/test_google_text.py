@@ -114,7 +114,7 @@ async def test_native_http_adapter_hold_and_actual_usage(monkeypatch: pytest.Mon
 
     reserve = Reserver()
     state = AsyncMock()
-    state.reserve.return_value = ReserveResult.OK
+    state.reserve_with_team.return_value = (ReserveResult.OK, None)
     sell = {
         "tiers": {
             "standard": {
@@ -204,7 +204,7 @@ async def test_native_http_adapter_hold_and_actual_usage(monkeypatch: pytest.Mon
     )
     assert "gw_billing" not in str(payload) and "input" not in payload
     await asyncio.wait_for(done.wait(), 3)
-    hold = state.reserve.await_args.args[0]
+    hold = state.reserve_with_team.await_args.args[0]
     assert hold.amount_micros >= 300_000
     event = usage.publish.await_args.args[0]
     assert event.hold_id == hold.hold_id

@@ -17,6 +17,7 @@ from portal_api import audit, credit, rotation, token_guard
 from portal_api.issue_policy import check_issue_policy
 from portal_api.key_rules import approved_rules
 from portal_api.models import ApiToken, TokenStatus
+from portal_api.product_access import effective_models
 from portal_api.projection import issue_key, token_snapshot
 from portal_api.settings import Settings
 
@@ -54,6 +55,12 @@ async def issue(
         and await credit.restrict_new_access(session, token.customer_org_id)
     ):
         raise HTTPException(409, "账单已过付款期限，暂停新签令牌。请联系财务核销或申请宽限。")
+    if token.customer_org_id:
+        if not token.member_id:
+            raise HTTPException(403, "客户令牌必须绑定有效成员")
+        allowed = await effective_models(session, token.customer_org_id, token.member_id)
+        if allowed is not None and (not allowed or set(token.models) - set(allowed)):
+            raise HTTPException(403, "令牌申请超出持有人的产品授权范围")
     await check_issue_policy(session, token, actor)
     rules = await approved_rules(session)
     if not rules.valid(token.alias):

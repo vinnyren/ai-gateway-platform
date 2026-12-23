@@ -240,7 +240,9 @@ class Reserver:
             est_tokens=prompt_bytes + max_output,
         )
         try:
-            result = await self._billing().reserve(request, now_ms=created_ms)
+            result, budget_team_id = await self._billing().reserve_with_team(
+                request, now_ms=created_ms
+            )
             # 普通预扣无额外查询。套餐必须保留已选中的桶及时间窗，迟到回调不得改扣现金。
             plan = (
                 await self._billing().hold(hold_id)
@@ -262,14 +264,20 @@ class Reserver:
             raise _reject(429, "plan_rate", "已达套餐每分钟请求上限")
         if result is ReserveResult.POINT_FROZEN:
             raise _reject(403, "point_frozen", "点点账户已冻结，请联系财务核对")
+        if result is ReserveResult.POINT_BUDGET:
+            raise _reject(402, "point_budget_exceeded", "组织、团队、成员或标签的点点预算不足")
         if result is ReserveResult.POINT_LIMIT:
             raise _reject(402, "point_limit", "套餐与可用点点不足，未扣现金")
         if result is ReserveResult.INSUFFICIENT:
             raise _reject(402, "insufficient_quota", "余额不足")
+        if result is ReserveResult.PRODUCT_DENIED:
+            raise _reject(403, "product_not_allowed", "该模型或组合产品不在当前成员的授权范围内")
         if result is ReserveResult.CUSTOMER_BUDGET:
-            raise _reject(402, "customer_budget_exceeded", "组织、成员或标签的可用预算不足")
+            raise _reject(402, "customer_budget_exceeded", "组织、团队、成员或标签的可用预算不足")
         if result is ReserveResult.CUSTOMER_RATE:
-            raise _reject(429, "customer_rate_exceeded", "已达到组织、成员或标签的每分钟速率限制")
+            raise _reject(
+                429, "customer_rate_exceeded", "已达到组织、团队、成员或标签的每分钟速率限制"
+            )
         if result is ReserveResult.UNATTRIBUTED:
             raise _reject(403, "customer_unattributed", "客户归因信息缺失，已隔离")
         if result is ReserveResult.TOKEN_LIMIT:
@@ -287,6 +295,7 @@ class Reserver:
                 await self._billing().release(org_id, hold_id)
                 raise
         reservation = Reservation(
+            budget_team_id=budget_team_id,
             bundle=evidence,
             billing_tags=tags,
             tier=tier,

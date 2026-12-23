@@ -130,7 +130,7 @@ async function copyKey() {
           名称
           <SInput v-model="alias" required :maxlength="100" placeholder="例如：生产环境" class="w-64" />
         </label>
-        <ModelScope label="模型白名单" :org-id="orgId" hint="留空继承组织权限。临时令牌需指定模型。" v-model="models" class="w-72 max-w-full" />
+        <ModelScope label="模型白名单" :org-id="orgId" hint="留空继承持有人的组织、团队和个人产品权限。临时令牌需指定模型。" v-model="models" class="w-72 max-w-full" />
         <label class="flex flex-col gap-1 text-sm">
           IP 白名单（选填，逗号分隔，留空不限）
           <SInput v-model="cidrs" placeholder="例如：203.0.113.0/24, 2001:db8::/32" class="w-96" />
@@ -170,7 +170,7 @@ async function copyKey() {
         <p class="text-xs text-muted-foreground">{{ row.environment === 'test' ? '测试' : row.environment === 'prod' ? '生产' : '未分类' }} {{ row.group_name }} {{ row.temporary ? '· 临时' : '' }}</p>
       </template>
       <template #status="{ value }">{{ statusLabel(String(value)) }}</template>
-      <template #models="{ row }">{{ row.models.length ? row.models.join('、') : '全部' }}</template>
+      <template #models="{ row }">{{ row.models.length ? row.models.join('、') : '继承持有人授权' }}</template>
       <template #limit_daily_micros="{ row }">{{ limits(row) }}</template>
       <template #allowed_cidrs="{ row }">{{ formatCidrs(row.allowed_cidrs) }}</template>
       <template #created_at="{ value }">{{ formatTime(String(value)) }}</template>

@@ -34,7 +34,7 @@ def local(monkeypatch: pytest.MonkeyPatch) -> Any:
     }
     reserve = Reserver()
     state = AsyncMock()
-    state.reserve.return_value = ReserveResult.OK
+    state.reserve_with_team.return_value = (ReserveResult.OK, None)
     monkeypatch.setattr(reserve, "_billing", lambda: state)
     monkeypatch.setattr(reserve, "_backlog_ok", AsyncMock(return_value=True))
     monkeypatch.setattr(
@@ -106,7 +106,7 @@ async def test_meter_once_on_final_response(local: Any) -> None:
         assert ok.json() == raw
         assert ok.headers["x-shuheng-usage-unit"] == "request"
         assert ok.headers["x-shuheng-usage-quantity"] == "1"
-        hold = local.state.reserve.await_args.args[0]
+        hold = local.state.reserve_with_team.await_args.args[0]
         assert hold.amount_micros == 30000
         event = local.usage.publish.await_args.args[0]
         assert event.hold_id == hold.hold_id and event.call_id == ok.headers["x-request-id"]
@@ -118,7 +118,7 @@ async def test_meter_once_on_final_response(local: Any) -> None:
         assert bad.status_code == 502
         assert "fail" not in bad.text
         local.state.release.assert_awaited_once_with(
-            "org-1", local.state.reserve.await_args.args[0].hold_id
+            "org-1", local.state.reserve_with_team.await_args.args[0].hold_id
         )
         local.usage.publish.assert_awaited_once()
 
@@ -148,7 +148,7 @@ async def test_no_implicit_or_client_supplied_authorization(local: Any) -> None:
             rejected.status_code == 403 and rejected.json()["error"]["code"] == "pass_not_allowed"
         )
     local.usage.publish.assert_not_awaited()
-    local.state.reserve.assert_not_awaited()
+    local.state.reserve_with_team.assert_not_awaited()
 
 
 async def test_pass_rejects_raw_data_if_policy_requires_redaction(local: Any) -> None:
@@ -160,7 +160,7 @@ async def test_pass_rejects_raw_data_if_policy_requires_redaction(local: Any) ->
         rejected = await http.post("/portal-proxy/catalog", json={"value": "需脱敏"})
     assert rejected.status_code == 400
     assert rejected.json()["error"]["code"] == "content_policy_violation"
-    local.state.reserve.assert_not_awaited()
+    local.state.reserve_with_team.assert_not_awaited()
 
 
 async def test_rate_limit_and_concurrency_release(

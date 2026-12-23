@@ -6,6 +6,7 @@ import { formatMicros, formatTime, statusLabel } from '../../format'
 import ActionDialog from '../../staff/ActionDialog.vue'
 import { useStaff } from '../../staff/perms'
 import CustomerBudgetDialog from './CustomerBudgetDialog.vue'
+import CustomerProductDialog from './CustomerProductDialog.vue'
 import CustomerEditor from './CustomerEditor.vue'
 import CustomerManagementEvents from './CustomerManagementEvents.vue'
 import CustomerUsageReport from './CustomerUsageReport.vue'
@@ -82,13 +83,28 @@ function tagLabel(t:string) {
 watch(selected, () => { freeTag.value=''; appGroup.value=''; budgetScope.value='tag' })
 const chosen = computed(() => data.value?.versions.find(v => v.tag === tag.value))
 const current = (id: string) => data.value?.versions.find(v => v.subject_id === id)
-const money = (v?: Schemas['BudgetRevision']) => v?.cap_micros
-  ? formatMicros(v.cap_micros) + (v.period === 'daily' ? ' / 日' : ' / 月') : '不限'
-const subject = (id: string) => id === selected.value ? org.value?.name :
-  data.value?.members.find(m => m.id === id)?.display_name ?? id
+function money(v?: Schemas['BudgetRevision']) {
+  if (!v?.cap_micros && !v?.cap_centipoints) return '不限'
+  const limits = v.cap_micros ? [formatMicros(v.cap_micros)] : []
+  if (v.cap_centipoints) {
+    const raw = String(v.cap_centipoints).padStart(3, '0')
+    limits.push(raw.slice(0,-2) + '.' + raw.slice(-2) + ' 点')
+  }
+  return limits.join(' · ') + (v.period === 'daily' ? ' / 日' : ' / 月')
+}
+function subject(v: Schemas['BudgetRevision']) {
+  if (v.tag) return tagLabel(v.tag)
+  if (v.subject_id === selected.value) return '组织 · ' + org.value?.name
+  if (v.is_team) {
+    const name = data.value?.teams.find(t => t.id === v.subject_id)?.name
+    return '团队 · ' + (name ?? '已删除 ' + v.subject_id)
+  }
+  return '成员 · ' + (data.value?.members.find(m => m.id === v.subject_id)?.display_name ?? v.subject_id)
+}
+const scopeLabel = (scope: string[] | null) => scope === null ? '继承' : scope.length ? '指定 ' + scope.length + ' 个' : '全部暂停'
 const team = (id: string | null) => data.value?.teams.find(t => t.id === id)?.name ?? '未分组'
 const actions: Record<string,string> = {
-  create: '新建组织', edit: '编辑组织', close: '关闭组织', member: '保存成员', disable: '停用成员',
+  products: '变更产品授权', create: '新建组织', edit: '编辑组织', close: '关闭组织', member: '保存成员', disable: '停用成员',
   follow:'客户跟进', export_feed:'导出团队观测', team: '保存团队', remove_team: '删除团队', budget: '分配预算', reset: '期中重置', export: '导出报表'
 }
 watch(search, () => { page.value = 1 })
@@ -101,7 +117,7 @@ function show(id = '') {
 async function changed(id?: string) {
   if (id && selected.value !== id) show(id)
   else await detail.refetch()
-  message.value = '变更已保存。归因与预算设置将在下一轮计费同步后生效。'
+  message.value = '变更已保存。归因、授权与预算设置将在下一轮计费同步后生效。'
 }
 async function openOrg() {
   await unwrap(api.POST('/api/v1/customer-orgs/{org_id}/open', { params: { path: path.value } }))
@@ -183,6 +199,7 @@ async function disable(member_id: string, note: string) {
               </div>
               <p>当前组织 {{org.name}}。如需提前恢复全量，请提交 100% 并完成复核。正文减采不能补回，须核对合同和留存要求。</p>
             </ActionDialog>
+            <CustomerProductDialog v-if="active && admin" :detail="data" :target="org" @saved="changed()"/>
             <CustomerEditor v-if="active && manage" kind="组织" :detail="data" @saved="changed"/>
             <ActionDialog v-if="active && admin" label="关闭组织" variant="ghost" color="destructive"
               :description="org.name + ' 将永久关闭，全部令牌会被吊销，历史账单和审计记录保留。'"
@@ -190,6 +207,7 @@ async function disable(member_id: string, note: string) {
           </div>
         </div>
         <div class="ds-toolbar">
+          <div><small>组织产品范围</small><p>{{ org.product_models === null ? '跟随上架范围' : scopeLabel(org.product_models) }}</p></div>
           <div><small>组织预算</small><h2>{{ money(current(selected)) }}</h2></div>
           <div class="ds-filters" v-if="active && finance">
             <CustomerBudgetDialog :org-id="selected" :subject="selected" :name="org.name" :current="current(selected)" @saved="changed()"/>
@@ -207,7 +225,7 @@ async function disable(member_id: string, note: string) {
         </div>
         <details class="ds-guide">
           <summary>查看归因头与引擎映射</summary>
-          <p>引擎 Team <code>{{ org.litellm_team_id || '尚未建立' }}</code>。同一成员的全部有效 Key 共用一份成员预算，同时受组织预算约束。</p>
+          <p>引擎 Team <code>{{ org.litellm_team_id || '尚未建立' }}</code>。同一成员的全部有效 Key 共用一份成员预算，同时受所属团队与组织的预算约束。</p>
           <pre>x-shuheng-customer-org-alias: {{ org.attribution_alias || '&lt;组织别名&gt;' }}
 x-shuheng-customer-member-id: &lt;成员标识&gt;
 x-shuheng-customer-team-id: &lt;可选团队编号&gt;</pre>
@@ -220,15 +238,19 @@ x-shuheng-customer-team-id: &lt;可选团队编号&gt;</pre>
           <div class="ds-toolbar"><h2>成员 · {{ data.members.length }}</h2>
             <CustomerEditor v-if="active && admin" kind="成员" :detail="data" @saved="changed"/>
           </div>
+          <p class="ds-tip">同一成员的新旧 API Key 共用个人额度。每次请求同时检查组织、所属团队和个人的上限。未分组成员不受团队额度限制。</p>
           <div v-if="data.members.length" class="ds-scroll"><table>
-            <thead><tr><th>名称 / 成员标识</th><th>角色</th><th>团队</th><th>有效 Key</th><th>预算</th><th>状态</th><th v-if="active && (admin || finance)">操作</th></tr></thead>
+            <thead><tr><th>名称 / 成员标识</th><th>角色</th><th>团队</th><th>有效 Key</th><th>个人预算</th><th>状态</th><th v-if="active && (admin || finance)">操作</th></tr></thead>
             <tbody><tr v-for="m of data.members" :key="m.id">
-              <td>{{ m.display_name }}<br/><code>{{ m.attribution_alias || m.id }}</code></td>
-              <td>{{ statusLabel(m.role) }}</td><td>{{ team(m.customer_team_id) }}</td>
+              <td>{{ m.display_name }}<br/><code>{{ m.attribution_alias || m.id }}</code><small class="block">产品 · {{ scopeLabel(m.product_models) }}</small></td>
+              <td>{{ statusLabel(m.role) }}</td><td>{{ team(m.customer_team_id) }}
+                <small v-if="m.customer_team_id" class="block">共享 {{ money(current(m.customer_team_id)) }}</small>
+              </td>
               <td>{{ m.keys }}</td><td>{{ money(current(m.id)) }}</td><td>{{ statusLabel(m.status) }}</td>
               <td v-if="active && (admin || finance)">
                 <div v-if="m.status==='active'" class="ds-actions">
                   <CustomerBudgetDialog v-if="finance" :org-id="selected" :subject="m.id" :name="m.display_name" :current="current(m.id)" @saved="changed()"/>
+                  <CustomerProductDialog v-if="admin" :detail="data" :target="m" @saved="changed()"/>
                   <CustomerEditor v-if="admin" kind="成员" :member="m" :detail="data" @saved="changed"/>
                   <ActionDialog v-if="admin" label="停用成员" :description="m.display_name + ' 将失去访问权限，名下全部令牌会被吊销。'"
                     color="destructive" variant="ghost" :action="note => disable(m.id, note)" @done="changed()"/>
@@ -242,19 +264,32 @@ x-shuheng-customer-team-id: &lt;可选团队编号&gt;</pre>
           <div class="ds-toolbar"><h2>团队 · {{ data.teams.length }}</h2>
             <CustomerEditor v-if="active && manage" kind="团队" :detail="data" @saved="changed"/>
           </div>
+          <p class="ds-tip">团队预算由全体成员共享。归属同步后，现有和新签发的 API Key 自动执行团队限额，无需添加标签。转组前已预扣的请求仍计入原团队。</p>
           <div v-if="data.teams.length" class="ds-scroll"><table>
-            <thead><tr><th>团队名称</th><th>团队编号</th><th>成员数</th><th>站内观测 · 近 30 天</th><th v-if="active && manage">操作</th></tr></thead>
+            <thead><tr><th>团队名称</th><th>团队编号</th><th>成员数</th><th>团队预算</th><th>站内观测 · 近 30 天</th><th v-if="active && (manage || finance)">操作</th></tr></thead>
             <tbody><tr v-for="t of data.teams" :key="t.id">
-              <td>{{ t.name }}</td><td>{{ t.code }}</td><td>{{ data.members.filter(m => m.customer_team_id===t.id).length }}</td>
+              <td>{{ t.name }}<small class="block">产品 · {{ scopeLabel(t.product_models) }}</small></td><td>{{ t.code }}</td><td>{{ data.members.filter(m => m.customer_team_id===t.id).length }}</td>
+              <td>{{ money(current(t.id)) }}
+                <small v-if="current(t.id)?.rpm || current(t.id)?.tpm" class="block">
+                  {{ current(t.id)?.rpm ?? '不限' }} RPM · {{ current(t.id)?.tpm ?? '不限' }} TPM
+                </small>
+              </td>
               <td>
                 <p>{{ [t.quality_feed?'质量分析':'',t.incident_feed?'故障排查':''].filter(Boolean).join(' / ') || '已关闭' }}</p>
                 <p v-for="f in data.feeds.filter(r=>r.team_id===t.id)" :key="f.stream">{{ f.stream==='quality'?'质量':'故障' }} · {{f.total}} 条 · 失败 {{f.failed}} · 平均 {{f.mean_ms??'—'}} ms</p>
                 <SButton variant="ghost" size="sm" @click="exportFeed(t.id)">导出观测汇总</SButton>
                 <p v-if="feedError" role="alert">{{feedError}}</p>
               </td>
-              <td v-if="active && manage"><CustomerEditor kind="团队" :team="t" :detail="data" @saved="changed"/>
-                <ActionDialog label="删除团队" color="destructive" variant="ghost" :description="'将删除空团队 ' + t.name"
-                  :action="note => removeTeam(t.id, note)" @done="changed()"/></td>
+              <td v-if="active && (manage || finance)">
+                <div class="ds-actions">
+                  <CustomerBudgetDialog v-if="finance" :org-id="selected" :subject="t.id" :name="'团队 · ' + t.name"
+                    :current="current(t.id)" @saved="changed()"/>
+                  <CustomerProductDialog v-if="admin" :detail="data" :target="t" @saved="changed()"/>
+                  <CustomerEditor v-if="manage" kind="团队" :team="t" :detail="data" @saved="changed"/>
+                  <ActionDialog v-if="manage" label="删除团队" color="destructive" variant="ghost" :description="'将删除空团队 ' + t.name"
+                    :action="note => removeTeam(t.id, note)" @done="changed()"/>
+                </div>
+              </td>
             </tr></tbody>
           </table></div>
           <p v-else class="ds-empty">尚未分组。可先新建团队，再编辑成员的团队归属。</p>
@@ -274,17 +309,17 @@ x-shuheng-customer-team-id: &lt;可选团队编号&gt;</pre>
                 <CustomerBudgetDialog :key="tag" :org-id="selected" :subject="selected" :tag="tag" :name="tagLabel(tag)" :current="chosen" @saved="changed()"/>
               </div>
             </div>
-            <p class="ds-tip">环境和应用分组取自签发记录，从启用计量后累计。组织、成员、标签和分组限额同时生效，任一命中即拒绝。组织钱包共享，环境分别限额。分组名区分大小写。</p>
+            <p class="ds-tip">环境和应用分组取自签发记录，从启用计量后累计。组织、团队、成员、标签和分组限额同时生效，任一命中即拒绝。组织钱包共享，环境分别限额。分组名区分大小写。</p>
           </section>
           <div v-if="data.versions.length" class="ds-scroll"><table>
             <thead><tr><th>生效时间</th><th>对象</th><th>版本</th><th>预算</th><th>RPM / TPM</th><th>Webhook</th><th>期中重置时间</th></tr></thead>
             <tbody><tr v-for="v of data.versions" :key="v.subject_id+v.version">
-              <td>{{ formatTime(v.effective_at) }}</td><td>{{ v.tag ? tagLabel(v.tag) : (v.subject_id===selected ? '组织' : '成员')+' · '+subject(v.subject_id) }}</td>
+              <td>{{ formatTime(v.effective_at) }}</td><td>{{ subject(v) }}</td>
               <td>V{{ v.version }}</td><td>{{ money(v) }}</td><td>{{ v.rpm ?? '不限' }} / {{ v.tpm ?? '不限' }}</td>
               <td>{{ v.webhook ? '已开启' : '已关闭' }}</td><td>{{ formatTime(v.reset_at) }}</td>
             </tr></tbody>
           </table></div>
-          <p v-else class="ds-empty">尚未分配预算。财务人员可在组织或成员处设置上限。</p>
+          <p v-else class="ds-empty">尚未分配预算。财务人员可在组织、团队或成员处设置上限。</p>
         </template>
         <CustomerUsageReport v-else-if="tab === '用量与成本' && can('ledger:read')" :org-id="selected"/>
         <template v-else>

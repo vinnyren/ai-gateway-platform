@@ -5,8 +5,8 @@ resync（每 balance_sync_interval_s 秒，全部客户组织）：
     脚本据此整体重建计数（再叠加仍未结的预扣）；套餐购买、过期、限额变化也由它带到网关。
     先列出 Valkey 中各组织未结的预扣，再在一个 REPEATABLE READ 快照里读 PG 余额与其中已结算的预扣，
     交给 resync 脚本：副本 = PG 余额 − 仍未结的预扣，已结算的预扣一并收掉。
-    PG 余额与「哪些预扣已入账」取自同一快照，所以不会把同一笔消费扣两次；与结算交错时最多让
-    副本在一个周期内少扣一笔（下个周期纠正）。开户、冻结、调账、授信变化也由它带到网关。
+    对有团队或点数的组织，结算推进版本后丢弃在此前读取的快照，等待下次同步。
+    其余组织在同步与结算交错时可能暂时少扣一笔，下个周期纠正。
 
 sweep（每 hold_sweep_interval_s 秒）：处理已到期的预扣（回调超时未到）
     - PG 已结算（Valkey 退差那一步失败了）：按已入账金额补做退差
@@ -34,6 +34,7 @@ from gw_contracts.billing_state import DUE_KEY, AccountState, BillingState, Hold
 from gw_contracts.events import (
     USAGE_STREAM,
     PrincipalKind,
+    Reservation,
     UsageEvent,
     is_metered_call,
     normalize_usage,
@@ -209,6 +210,8 @@ class BillingSync:
             done = [h for h in open_holds.get(org, []) if h in settled]
             q = quotas.get(org, _OrgQuota())
             points = point_rules.get(org)
+            customer = customers.get(org)
+            guarded = bool(points) or (customer is not None and "members" in customer)
             synced = await self.state.resync(
                 org,
                 state,
@@ -217,9 +220,9 @@ class BillingSync:
                 plan_usage=q.plan_usage,
                 token_limits=q.token_limits,
                 token_spend=q.token_spend,
-                customer=customers.get(org),
+                customer=customer,
                 points=points,
-                generation=stamps.get(org) if points else None,
+                generation=stamps.get(org) if guarded else None,
             )
             if synced and points:
                 await record_holds(self.engine, self.state, org, points["revision"], now)
@@ -324,6 +327,17 @@ def _event_from_logs(hold: Hold, logs: list[dict[str, Any]]) -> UsageEvent | Non
             usage=tokens,
             response_cost=float(spend) if isinstance(spend, int | float) else None,
             price_version=hold.price_version,
+            reservation=Reservation(
+                tier=hold.tier,
+                created_ms=hold.created_ms,
+                budget_team_id=hold.budget_team_id,
+                billing_tags=hold.billing_tags,
+                plan_bucket_id=hold.plan_bucket_id,
+                plan_field=hold.plan_field,
+                point_holds=hold.point_holds,
+                addon_first=hold.addon_first,
+                bundle=hold.bundle,
+            ),
             succeeded=log.get("status") != "failure",
             occurred_at=_parse_time(log.get("endTime")),
             hold_id=hold.hold_id,

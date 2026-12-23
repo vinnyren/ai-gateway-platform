@@ -105,6 +105,12 @@ function tokens(row: Row): string {
 
 function cost(row: Row): string {
   if (row.plan_field) return '套餐抵扣'
+  const debit = row.wallet_debit
+  if (debit) {
+    if (debit.requests) return '套餐抵扣 ' + debit.requests + ' 次'
+    if (debit.tokens) return '套餐抵扣 ' + debit.tokens + ' Token'
+    return debit.points + ' 点'
+  }
   return formatMicros(row.bill_micros)
 }
 

@@ -533,3 +533,180 @@ async def test_balance_offer_atomic_replay_refund_and_no_sandbox_conversion(
         assert (await ledger.balances(db, org)).paid_micros == 5000000 - check.funds_micros
         await db.execute(text("DELETE FROM point_payment WHERE key LIKE 'wallet-refill:%'"))
         assert (await point_store.reconcile(db, org, datetime.now(UTC))).discrepancies
+
+
+async def test_product_scope_controls_marketplace_keys_and_package_orders(
+    client: httpx.AsyncClient, idp: FakeIdP, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    org = await _active_org(client, idp, sessionmaker, "scope-owner")
+    other = await _active_org(client, idp, sessionmaker, "other-owner")
+    customer = idp.customer_headers("scope-owner")
+    admin = idp.headers("admin", ["platform_admin"])
+    ops = idp.headers("ops", ["operations"])
+    book = _content()
+    book["models"]["rank"] = book["models"]["chat"]
+    await _publish(client, ops, idp.headers("finance", ["finance"]), book)
+    async with sessionmaker.begin() as session:
+        await session.execute(
+            text("INSERT INTO catalog_release(model,legacy) VALUES ('chat',true),('rank',true)")
+        )
+    root = f"/api/v1/customer-management/{org}"
+    base = f"/api/v1/customer-orgs/{org}"
+    url = f"{root}/products/{org}"
+    shelf = "/api/v1/point-offers"
+    offer = await client.post(
+        shelf,
+        headers=ops,
+        json={
+            "name": "共享双模型包",
+            "model": "chat",
+            "models": ["chat", "rank"],
+            "unit": "points",
+            "quantity": 300,
+            "price_micros": 30000,
+            "months": 1,
+            "trial_days": 1,
+            "trial_quantity": 100,
+        },
+    )
+    assert offer.is_success, offer.text
+    view = (await client.get(root, headers=admin)).json()
+    assert view["packs"] == [{"name": "共享双模型包", "models": ["chat", "rank"]}]
+    member = view["members"][0]["id"]
+    scope = {"models": ["chat"], "expected_version": 0, "note": "指定产品"}
+    for role in (customer, ops):
+        assert (await client.put(url, headers=role, json=scope)).status_code == 403
+    foreign = f"/api/v1/customer-management/{other}/products/{member}"
+    assert (await client.put(foreign, headers=admin, json=scope)).status_code == 404
+    for invalid in (["*"], ["exp/secret"], ["unknown"], ["chat", "chat"]):
+        r = await client.put(url, headers=admin, json={**scope, "models": invalid})
+        assert r.status_code == 422
+    assert (await client.put(url, headers=admin, json=scope)).is_success
+    assert (await client.put(url, headers=admin, json=scope)).status_code == 409
+    market = await client.get(base + "/marketplace", headers=customer)
+    assert [m["model"] for m in market.json()["models"]] == ["chat"]
+    order = {
+        "request_id": str(uuid.uuid4()),
+        "version": 1,
+        "offer": offer.json(),
+        "action": "trial",
+    }
+    subscribe = base + "/point-subscriptions"
+    assert (await client.post(subscribe, headers=customer, json=order)).status_code == 403
+    offers = (await client.get(shelf, params={"org_id": str(org)}, headers=customer)).json()
+    assert not offers["offers"][0]["authorized"] and not offers["subscriptions"]
+    assert (
+        await client.post(
+            base + "/tokens", headers=customer, json={"alias": "forbidden", "models": ["rank"]}
+        )
+    ).status_code == 403
+    assert (
+        await client.put(
+            url, headers=admin, json={**scope, "expected_version": 1, "models": ["chat", "rank"]}
+        )
+    ).is_success
+    trial = await client.post(subscribe, headers=customer, json=order)
+    assert trial.is_success, trial.text
+    assert (
+        await client.put(f"{root}/products/{member}", headers=admin, json={**scope, "models": []})
+    ).is_success
+    assert not (await client.get(base + "/marketplace", headers=customer)).json()["models"]
+    assert (
+        await client.post(base + "/tokens", headers=customer, json={"alias": "inherit"})
+    ).status_code == 403
+    assert (
+        await client.put(url, headers=admin, json={**scope, "expected_version": 2, "models": []})
+    ).is_success
+    assert (await client.post(subscribe, headers=customer, json=order)).json() == trial.json()
+    cancel = {
+        **order,
+        "action": "cancel",
+        "request_id": str(uuid.uuid4()),
+        "previous": trial.json(),
+    }
+    r = await client.post(subscribe, headers=customer, json=cancel)
+    assert r.is_success, r.text
+
+
+async def test_actual_wallet_debits_do_not_duplicate_multi_batch_usage(
+    client: httpx.AsyncClient, idp: FakeIdP, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    from zoneinfo import ZoneInfo
+
+    from gw_domain.points import PointPolicy
+    from portal_api.models import ApiToken, UsageRecord
+
+    org = await _active_org(client, idp, sessionmaker, "wallet-owner")
+    owner = idp.customer_headers("wallet-owner")
+    finance = idp.headers("finance", ["finance"])
+    await _publish(client, idp.headers("ops", ["operations"]), finance, _content())
+    member = (await client.get("/api/v1/me", headers=owner)).json()["member"]["id"]
+    now = datetime.now(UTC)
+    token = uuid.uuid4()
+    async with sessionmaker.begin() as session:
+        session.add(
+            ApiToken(
+                id=token,
+                customer_org_id=org,
+                member_id=uuid.UUID(member),
+                alias="points",
+                models=[],
+            )
+        )
+        await point_store.order(session, org, "gift", point_store.Order("gift", 1, 30), now)
+        await point_store.order(session, org, "paid", point_store.Order("paid", 1, 70), now)
+        for i in range(2):
+            if i:
+                await point_store.order(
+                    session, org, "pack", point_store.Order("plan", 1, 1, unit="requests"), now
+                )
+            key = f"usage:key{i}"
+            quote = PointPolicy.parse({}).convert(10000)
+            await point_store.consume(
+                session,
+                org,
+                key,
+                1,
+                quote,
+                "chat",
+                5,
+                now,
+                usage={"input_tokens": 5},
+                group="standard",
+                channel="chan-a",
+                succeeded=True,
+            )
+            session.add(
+                UsageRecord(
+                    settle_key=key,
+                    call_id=key,
+                    customer_org_id=org,
+                    token_id=str(token),
+                    model="chat",
+                    channel_id="chan-a",
+                    usage={"input_tokens": 5},
+                    usage_source="real",
+                    succeeded=True,
+                    price_version=1,
+                    price_tier="standard",
+                    point_quote={"wallet": True, "sale_micros": 10000, "charged": "1.00"},
+                    bill_micros=0,
+                    cost_micros=2000,
+                    occurred_at=now,
+                )
+            )
+    records = (await client.get(f"/api/v1/customer-orgs/{org}/usage-records", headers=owner)).json()
+    assert [r["wallet_debit"] for r in records] == [
+        {"points": "0.00", "requests": 1, "tokens": 0},
+        {"points": "1.00", "requests": 0, "tokens": 0},
+    ]
+    month = now.astimezone(ZoneInfo("Asia/Shanghai")).strftime("%Y-%m")
+    result = await client.get(
+        f"/api/v1/customer-management/{org}/usage",
+        headers=finance,
+        params={"month": month, "mode": "points"},
+    )
+    assert result.is_success, result.text
+    (row,) = result.json()
+    assert row["calls"] == 2 and row["budget_micros"] == 20000 and row["cost_micros"] == 4000
+    assert row["debited_points"] == "1.00" and row["debited_requests"] == 1

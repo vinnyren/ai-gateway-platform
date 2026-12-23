@@ -6,6 +6,8 @@ local point_key = 'gw:points:' .. ARGV[3]
 local lots_key = 'gw:lots:' .. ARGV[3]
 local point_config = redis.call('GET',point_key)
 local reserved, use_points, rpm_key = {}, false, nil
+-- 点点批次可拆分，次包和 Token 包只能整笔覆盖，同一预扣不会混用不同单位。
+local centipoints = 0
 if point_config then
   local cfg = cjson.decode(point_config)
   if cfg.frozen then return 'POINT_FROZEN' end
@@ -46,6 +48,7 @@ if point_config then
         if b.unit == 'points' and available > 0 then
           local units = math.min(left,available)
           reserved[b.id] = units
+          centipoints = centipoints + units
           left = left - units
         elseif b.unit ~= 'points' and left == need then
           local units = b.unit == 'tokens' and tonumber(ARGV[13]) or 1
@@ -77,17 +80,22 @@ if use_points then
     for _,f in ipairs({ARGV[10],ARGV[11],'all'}) do redis.call('HINCRBY',KEYS[7],f,ARGV[2]) end
   end
   save({'amount',ARGV[2],'gifted','0','paid','0','credit','0','td',ARGV[10],
-        'tm',ARGV[11],'point_holds',cjson.encode(reserved)})
-  return 'POINTS'
+        'tm',ARGV[11],'point_holds',cjson.encode(reserved),'centipoints',int(centipoints)})
+  return {'POINTS', team}
 end
 """
 
 POINT_SETTLE = """
+local charged_points = 0
 if h[15] then
+  local debits = cjson.decode(ARGV[5])
+  if tonumber(h[17]) and tonumber(h[17]) > 0 then
+    for _,v in pairs(debits) do charged_points = charged_points + v end
+  end
   local k = 'gw:lots:' .. h[4]
   if redis.call('EXISTS',k) == 1 then
     for id,v in pairs(cjson.decode(h[15])) do redis.call('HINCRBY',k,id,int(v)) end
-    for id,v in pairs(cjson.decode(ARGV[5])) do redis.call('HINCRBY',k,id,int(-v)) end
+    for id,v in pairs(debits) do redis.call('HINCRBY',k,id,int(-v)) end
   end
   redis.call('INCR','gw:pointsgen:' .. h[4])
   bill = tonumber(ARGV[6])

@@ -13,7 +13,7 @@ from gw_contracts import valkey
 from gw_contracts.customer_management import ISOLATION, PENDING, RECEIPTS, Isolation
 from gw_contracts.downstream import READY_KEY, CustomerDelivery
 from gw_contracts.litellm_admin import LiteLLMAdminError
-from portal_api import audit, customer, token_issue
+from portal_api import audit, catalog, customer, token_issue
 from portal_api.api.deps import ActorDep, LiteLLMDep, PrincipalDep, SessionDep, require
 from portal_api.auth import STAFF_REALM
 from portal_api.customer_management import (
@@ -33,6 +33,10 @@ from portal_api.customer_management import (
     ManagementNote,
     OrganizationCreate,
     OrganizationEdit,
+    ProductEdit,
+    ProductOption,
+    ProductPack,
+    ProductScope,
     SpendFilter,
     TeamFeed,
     customer_usage,
@@ -53,6 +57,7 @@ from portal_api.models import (
     MemberRole,
     MemberStatus,
     PlanSubscription,
+    ProductAccess,
     TokenStatus,
 )
 from portal_api.offboarding import revoke_all_tokens
@@ -223,7 +228,21 @@ async def details(session: SessionDep, org_id: UUID) -> ManagementDetail:
             {"org": org_id},
         )
     ).mappings()
+    products = await _products(session, org)
+    choices = {p.model for p in products}
+    packs = await session.execute(
+        text("""
+        SELECT name,model,models FROM point_offer
+        WHERE NOT retired AND model <> '*' ORDER BY name
+    """)
+    )
     return ManagementDetail(
+        products=products,
+        packs=[
+            ProductPack(name=r.name, models=r.models or [r.model])
+            for r in packs
+            if set(r.models or [r.model]) <= choices
+        ],
         feeds=[TeamFeed.model_validate(dict(f)) for f in feeds],
         follow_up=FollowUp.model_validate({**(follow.after or {}), "note": follow.note})
         if follow
@@ -238,6 +257,8 @@ async def details(session: SessionDep, org_id: UUID) -> ManagementDetail:
                 customer_team_id=m.customer_team_id,
                 attribution_alias=m.attribution_alias,
                 keys=keys.get(m.id, 0),
+                product_models=m.product_models,
+                product_version=m.product_version,
             )
             for m in members
         ],
@@ -515,6 +536,58 @@ async def disable_managed_member(
     await _record(session, actor, org.id, "disable", body.note, _snapshot(member), before)
 
 
+async def _products(session: SessionDep, org: CustomerOrg) -> list[ProductOption]:
+    market = await catalog.marketplace(session, org.price_tier, org.id)
+    return [
+        ProductOption(
+            model=p.model, name=p.display_name or p.model, kind=p.product_kind or "single"
+        )
+        for p in market.models
+    ]
+
+
+@router.put("/{org_id}/products/{subject_id}", dependencies=ADMIN)
+async def set_products(
+    org_id: UUID, subject_id: UUID, session: SessionDep, actor: ActorDep, body: ProductEdit
+) -> ProductScope:
+    org = await _lock(session, org_id)
+    target: ProductAccess = org
+    kind = "org"
+    if subject_id != org_id:
+        team = await session.get(CustomerTeam, subject_id)
+        if team is not None:
+            if team.customer_org_id != org_id:
+                raise HTTPException(404, "团队不属于本组织")
+            target, kind = team, "team"
+        else:
+            member = await get_member(session, org, subject_id)
+            if member.status != MemberStatus.ACTIVE:
+                raise HTTPException(409, "成员已停用")
+            target, kind = member, "member"
+    if target.product_version != body.expected_version:
+        raise HTTPException(409, "产品授权已变更，请刷新后重试")
+    if body.models:
+        if len(set(body.models)) != len(body.models):
+            raise HTTPException(422, "产品不能重复")
+        if set(body.models) - {p.model for p in await _products(session, org)}:
+            raise HTTPException(422, "只能选择已向该组织上架并定价的产品")
+    subject = {"subject_id": str(subject_id), "scope": kind}
+    before = ProductScope.model_validate(target, from_attributes=True)
+    target.product_models = sorted(body.models) if body.models is not None else None
+    target.product_version += 1
+    result = ProductScope.model_validate(target, from_attributes=True)
+    await _record(
+        session,
+        actor,
+        org_id,
+        "products",
+        body.note,
+        subject | result.model_dump(),
+        subject | before.model_dump(),
+    )
+    return result
+
+
 @router.put("/{org_id}/budgets/{subject_id}", dependencies=BUDGET)
 async def budget_revision(
     org_id: UUID,
@@ -524,15 +597,22 @@ async def budget_revision(
     body: BudgetEdit,
 ) -> BudgetRevision:
     org = await _lock(session, org_id)
+    is_team = False
     if body.tag:
         target = uuid5(org_id, "billing-tag:" + body.tag)
         if subject_id not in {org_id, target}:
             raise HTTPException(422, "标签预算主体不匹配")
         subject_id = target
     elif subject_id != org_id:
-        member = await get_member(session, org, subject_id)
-        if member.status != MemberStatus.ACTIVE:
-            raise HTTPException(409, "成员已停用")
+        team = await session.get(CustomerTeam, subject_id)
+        if team is not None:
+            if team.customer_org_id != org_id:
+                raise HTTPException(404, "团队不属于本组织")
+            is_team = True
+        else:
+            member = await get_member(session, org, subject_id)
+            if member.status != MemberStatus.ACTIVE:
+                raise HTTPException(409, "成员已停用")
     versions = select(CustomerBudgetVersion).where(
         CustomerBudgetVersion.customer_org_id == org_id,
         CustomerBudgetVersion.subject_id == subject_id,
@@ -541,6 +621,9 @@ async def budget_revision(
         versions.where(CustomerBudgetVersion.operation_id == body.operation_id)
     )
     params = body.model_dump(include={"tag", "cap_micros", "period", "rpm", "tpm", "webhook"})
+    params["is_team"] = is_team
+    if "cap_centipoints" in body.model_fields_set:
+        params["cap_centipoints"] = body.cap_centipoints
     if old:
         if (
             old.version != body.expected_version + 1
@@ -554,6 +637,8 @@ async def budget_revision(
         raise HTTPException(409, "预算版本已变化，请刷新后重试")
     if body.reset and (not last or any(getattr(last, field) != v for field, v in params.items())):
         raise HTTPException(422, "重置仅允许沿用当前预算设置")
+    # 旧版客户端调整金额时保留点数限制。只有显式提交 null 才撤销该上限。
+    params.setdefault("cap_centipoints", last.cap_centipoints if last else None)
     if body.webhook and not body.cap_micros:
         raise HTTPException(422, "请先设置预算金额")
     now = datetime.now(UTC)

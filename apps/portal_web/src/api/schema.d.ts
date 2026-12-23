@@ -760,6 +760,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/customer-management/{org_id}/products/{subject_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set Products */
+        put: operations["set_products_api_v1_customer_management__org_id__products__subject_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/customer-management/{org_id}/teams": {
         parameters: {
             query?: never;
@@ -6720,6 +6737,8 @@ export interface components {
         };
         /** BudgetEdit */
         BudgetEdit: {
+            /** Cap Centipoints */
+            cap_centipoints?: number | null;
             /** Cap Micros */
             cap_micros: number | null;
             /** Expected Version */
@@ -6785,6 +6804,8 @@ export interface components {
         };
         /** BudgetRevision */
         BudgetRevision: {
+            /** Cap Centipoints */
+            cap_centipoints: number | null;
             /** Cap Micros */
             cap_micros: number | null;
             /**
@@ -6792,6 +6813,11 @@ export interface components {
              * Format: date-time
              */
             effective_at: string;
+            /**
+             * Is Team
+             * @default false
+             */
+            is_team: boolean;
             /**
              * Period
              * @enum {string}
@@ -8421,6 +8447,12 @@ export interface components {
             channel: string;
             /** Cost Micros */
             cost_micros: number | null;
+            /** Debited Points */
+            debited_points: string | null;
+            /** Debited Requests */
+            debited_requests: number | null;
+            /** Debited Tokens */
+            debited_tokens: number | null;
             /** Member Id */
             member_id: string | null;
             /** Member Version */
@@ -8450,6 +8482,12 @@ export interface components {
             tag_version: number | null;
             /** Tags */
             tags: string;
+            /** Team Id */
+            team_id: string | null;
+            /** Team Name */
+            team_name: string | null;
+            /** Team Version */
+            team_version: number;
             /** Token */
             token: string;
             /** Tokens */
@@ -11686,6 +11724,10 @@ export interface components {
             incident_feed: boolean;
             /** Name */
             name: string;
+            /** Product Models */
+            product_models: string[] | null;
+            /** Product Version */
+            product_version: number;
             /** Quality Feed */
             quality_feed: boolean;
         };
@@ -11704,6 +11746,10 @@ export interface components {
             id: string;
             /** Keys */
             keys: number;
+            /** Product Models */
+            product_models: string[] | null;
+            /** Product Version */
+            product_version: number;
             role: components["schemas"]["MemberRole"];
             status: components["schemas"]["MemberStatus"];
         };
@@ -11752,6 +11798,10 @@ export interface components {
             local_traces_only: boolean;
             /** Name */
             name: string;
+            /** Product Models */
+            product_models: string[] | null;
+            /** Product Version */
+            product_version: number;
             /** Require Attribution */
             require_attribution: boolean;
             /** Sample Until */
@@ -11786,6 +11836,10 @@ export interface components {
             /** Members */
             members: components["schemas"]["ManagedMember"][];
             org: components["schemas"]["ManagedOrganization"];
+            /** Packs */
+            packs: components["schemas"]["ProductPack"][];
+            /** Products */
+            products: components["schemas"]["ProductOption"][];
             /** Teams */
             teams: components["schemas"]["ManagedGroup"][];
             /** Versions */
@@ -12497,6 +12551,11 @@ export interface components {
              * @default false
              */
             addon_first: boolean;
+            /**
+             * Authorized
+             * @default true
+             */
+            authorized: boolean;
             /**
              * Concurrency
              * @default 0
@@ -13642,6 +13701,15 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** ProductEdit */
+        ProductEdit: {
+            /** Expected Version */
+            expected_version: number;
+            /** Models */
+            models: string[] | null;
+            /** Note */
+            note: string;
+        };
         /** ProductLine */
         ProductLine: {
             /** Author */
@@ -13687,6 +13755,29 @@ export interface components {
             status: string;
             /** Updated At */
             updated_at?: string | null;
+        };
+        /** ProductOption */
+        ProductOption: {
+            /** Kind */
+            kind: string;
+            /** Model */
+            model: string;
+            /** Name */
+            name: string;
+        };
+        /** ProductPack */
+        ProductPack: {
+            /** Models */
+            models: string[];
+            /** Name */
+            name: string;
+        };
+        /** ProductScope */
+        ProductScope: {
+            /** Product Models */
+            product_models: string[] | null;
+            /** Product Version */
+            product_version: number;
         };
         /** ProductSpec */
         ProductSpec: {
@@ -16793,6 +16884,15 @@ export interface components {
              */
             reasoning_tokens: number;
         };
+        /** UsageDebit */
+        UsageDebit: {
+            /** Points */
+            points: string;
+            /** Requests */
+            requests: number;
+            /** Tokens */
+            tokens: number;
+        };
         /** UsageEstimate */
         UsageEstimate: {
             /** Actual Micros */
@@ -16864,6 +16964,7 @@ export interface components {
             };
             /** Usage Source */
             usage_source: string;
+            wallet_debit?: components["schemas"]["UsageDebit"] | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -18651,6 +18752,42 @@ export interface operations {
             };
         };
     };
+    set_products_api_v1_customer_management__org_id__products__subject_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+                subject_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProductEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductScope"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     save_group_api_v1_customer_management__org_id__teams_post: {
         parameters: {
             query?: {
@@ -18755,6 +18892,7 @@ export interface operations {
     usage_api_v1_customer_management__org_id__usage_get: {
         parameters: {
             query: {
+                team?: string | null;
                 month: string;
                 tag?: string | null;
                 token?: string | null;
@@ -18797,6 +18935,7 @@ export interface operations {
     export_customer_usage_api_v1_customer_management__org_id__usage_csv_get: {
         parameters: {
             query: {
+                team?: string | null;
                 month: string;
                 tag?: string | null;
                 token?: string | null;

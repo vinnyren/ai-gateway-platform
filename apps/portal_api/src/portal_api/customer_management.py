@@ -68,13 +68,35 @@ class BudgetEdit(ManagementNote):
     expected_version: int = Field(ge=0)
     period: Period
     cap_micros: int | None = Field(gt=0, le=9_000_000_000_000_000)
+    cap_centipoints: int | None = Field(default=None, gt=0, le=9_000_000_000_000_000, strict=True)
     rpm: int | None = Field(gt=0, le=1_000_000_000)
     tpm: int | None = Field(gt=0, le=1_000_000_000)
     webhook: bool
     reset: bool = False
 
 
-class ManagedOrganization(BaseModel):
+class ProductEdit(ManagementNote):
+    expected_version: int = Field(ge=0)
+    models: list[Annotated[str, Field(min_length=1, max_length=200)]] | None = Field(max_length=500)
+
+
+class ProductScope(BaseModel):
+    product_models: list[str] | None
+    product_version: int
+
+
+class ProductOption(BaseModel):
+    model: str
+    name: str
+    kind: str
+
+
+class ProductPack(BaseModel):
+    name: str
+    models: list[str]
+
+
+class ManagedOrganization(ProductScope):
     content_sample_percent: int
     sample_until: datetime | None
     local_traces_only: bool
@@ -87,7 +109,7 @@ class ManagedOrganization(BaseModel):
     litellm_team_id: str | None
 
 
-class ManagedMember(BaseModel):
+class ManagedMember(ProductScope):
     id: UUID
     display_name: str
     attribution_alias: str | None
@@ -97,7 +119,7 @@ class ManagedMember(BaseModel):
     keys: int
 
 
-class ManagedGroup(BaseModel):
+class ManagedGroup(ProductScope):
     quality_feed: bool
     incident_feed: bool
     id: UUID
@@ -106,11 +128,13 @@ class ManagedGroup(BaseModel):
 
 
 class BudgetRevision(BaseModel):
+    is_team: bool = False
     tag: str | None = None
     subject_id: UUID
     version: int
     period: Period
     cap_micros: int | None
+    cap_centipoints: int | None
     rpm: int | None
     tpm: int | None
     webhook: bool
@@ -135,6 +159,8 @@ class TeamFeed(BaseModel):
 
 
 class ManagementDetail(BaseModel):
+    products: list[ProductOption]
+    packs: list[ProductPack]
     follow_up: FollowUp | None = None
     feeds: list[TeamFeed] = []
     org: ManagedOrganization
@@ -172,9 +198,16 @@ class CustomerUsageLine(BaseModel):
     mode: Literal["cash", "points", "plan"]
     budget_micros: int
     tag_version: int | None
+    debited_points: str | None
+    debited_requests: int | None
+    debited_tokens: int | None
+    team_id: UUID | None
+    team_name: str | None
+    team_version: int
 
 
 class SpendFilter(BaseModel, extra="forbid"):
+    team: UUID | None = None
     month: str = Field(pattern=r"^[0-9]{4}-[0-9]{2}$")
     tag: str | None = Field(default=None, pattern=r"^[a-zA-Z0-9_.-]{1,64}$")
     token: str | None = Field(default=None, min_length=1, max_length=64)
@@ -212,7 +245,7 @@ def revision(row: CustomerBudgetVersion) -> BudgetRevision:
     return BudgetRevision.model_validate(row, from_attributes=True)
 
 
-# 按原预扣时刻关联两级预算版本。迟到回调、重置以及成员名变更不会移动计费边界。
+# 按原预扣团队和时刻关联三级预算版本。迟到回调、重置以及成员名变更不会移动计费边界。
 _USAGE = text("""
     SELECT k.member_id, coalesce(m.display_name, '未匹配成员') AS name, u.model,
         coalesce(o.version, 0) AS org_version, coalesce(b.version, 0) AS member_version,
@@ -227,12 +260,18 @@ _USAGE = text("""
         u.channel_id AS channel,u.token_id AS token,u.succeeded,pay.mode,
         sum(CASE WHEN pay.mode='points' THEN (u.point_quote->>'sale_micros')::bigint
             ELSE u.bill_micros END) budget_micros,
-        tag.version AS tag_version
+        tag.version AS tag_version,
+        cast(sum(debit.points) AS text) AS debited_points,
+        sum(debit.requests) AS debited_requests, sum(debit.tokens) AS debited_tokens,
+        u.budget_team_id AS team_id,
+        t.name AS team_name, coalesce(tb.version, 0) AS team_version
     FROM usage_record u
     CROSS JOIN LATERAL (
         SELECT CASE WHEN u.plan_bucket_id IS NOT NULL THEN 'plan'
             WHEN u.point_quote->>'wallet'='true' THEN 'points' ELSE 'cash' END AS mode
     ) pay
+    LEFT JOIN point_usage_debit debit ON pay.mode='points' AND debit.org=:org
+        AND debit.org=u.customer_org_id AND debit.key=u.settle_key
     LEFT JOIN LATERAL (
         SELECT version FROM customer_budget_version
         WHERE customer_org_id=u.customer_org_id AND tag=CAST(:tag AS text)
@@ -253,7 +292,15 @@ _USAGE = text("""
           AND effective_at <= coalesce(u.budget_at, u.occurred_at)
         ORDER BY version DESC LIMIT 1
     ) b ON true
+    LEFT JOIN customer_team t ON t.id=u.budget_team_id AND t.customer_org_id=u.customer_org_id
+    LEFT JOIN LATERAL (
+        SELECT version FROM customer_budget_version
+        WHERE customer_org_id=u.customer_org_id AND is_team AND subject_id=u.budget_team_id
+          AND effective_at <= coalesce(u.budget_at, u.occurred_at)
+        ORDER BY version DESC LIMIT 1
+    ) tb ON true
     WHERE u.customer_org_id=:org
+      AND (CAST(:team AS uuid) IS NULL OR u.budget_team_id=:team)
       AND (CAST(:model AS text) IS NULL OR u.model=:model)
       AND (CAST(:member AS uuid) IS NULL OR k.member_id=:member)
       AND (CAST(:channel AS text) IS NULL OR u.channel_id=:channel)
@@ -263,8 +310,10 @@ _USAGE = text("""
       AND (CAST(:tag AS text) IS NULL OR CAST(:tag AS text) = ANY(u.billing_tags))
       AND coalesce(u.budget_at, u.occurred_at) >= CAST(:start AS date) AT TIME ZONE 'Asia/Shanghai'
       AND coalesce(u.budget_at, u.occurred_at) < CAST(:stop AS date) AT TIME ZONE 'Asia/Shanghai'
-    GROUP BY 1,2,3,4,5,6,12,u.channel_id,u.token_id,u.succeeded,pay.mode,tag.version
-    ORDER BY 2,1,3,4,5,6,12,u.channel_id,u.token_id,u.succeeded,pay.mode,tag.version
+    GROUP BY 1,2,3,4,5,6,12,u.channel_id,u.token_id,u.succeeded,pay.mode,tag.version,
+             u.budget_team_id,t.name,tb.version
+    ORDER BY 2,1,3,4,5,6,12,u.channel_id,u.token_id,u.succeeded,pay.mode,tag.version,
+             u.budget_team_id,t.name,tb.version
 """)
 
 
@@ -317,6 +366,12 @@ def usage_csv(rows: list[CustomerUsageLine]) -> str:
             "扣费方式",
             "预算用量（微元）",
             "所选标签预算版本",
+            "点账实扣（点）",
+            "点账实扣（次）",
+            "点账实扣（Token）",
+            "预扣团队 ID",
+            "团队名称",
+            "团队预算版本",
         ]
     )
     for row in rows:

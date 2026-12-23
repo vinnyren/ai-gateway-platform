@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test'
-import { button, download as downloadFile, login, nav, open, row, runId, submit, test } from './staff-helpers'
+import { button, download as downloadFile, login, nav, open, row, runId, seed, submit, test } from './staff-helpers'
 
 const path = '/admin/customer-management'
 test('门户组织、成员、团队、财务预算和版本审计', async ({ page, colleague }) => {
@@ -49,12 +49,22 @@ test('门户组织、成员、团队、财务预算和版本审计', async ({ pa
   await button(page, '刷新').click()
   await expect(row(page, '负责人助理 · 轮值')).toContainText('客户服务组')
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+  const memberRow = row(page, '负责人助理')
+  const restrict = await open(memberRow, '产品授权', '产品授权 · 负责人助理 · 轮值')
+  await restrict.getByLabel('授权方式').selectOption('block')
+  await submit(restrict, '暂停个人产品使用')
+  await expect(memberRow).toContainText('全部暂停')
+  const inherit = await open(memberRow, '产品授权', '产品授权 · 负责人助理 · 轮值')
+  await inherit.getByLabel('授权方式').selectOption('inherit')
+  await submit(inherit, '恢复上级产品范围')
+  await expect(memberRow).toContainText('产品 · 继承')
   const finance = await colleague('finance', path)
   await expect(button(finance, '新建组织')).toHaveCount(0)
   await button(row(finance, name), '查看详情').click()
   const assistant = row(finance, '负责人助理')
   await expect(assistant).toContainText('负责人助理 · 轮值')
   await expect(button(assistant, '编辑成员')).toHaveCount(0)
+  await expect(button(assistant, '产品授权')).toHaveCount(0)
   await expect(button(finance, '新建成员')).toHaveCount(0)
   const budget = await open(assistant, '分配预算')
   await budget.getByLabel('预算上限').fill('50')
@@ -63,7 +73,22 @@ test('门户组织、成员、团队、财务预算和版本审计', async ({ pa
   await submit(budget, '分配月度金额')
   await expect(assistant).toContainText('50.00')
   await submit(await open(assistant, '期中重置'), '测试期中重置')
+  await button(finance, '团队').click()
+  const service = row(finance, '客户服务组')
+  await expect(button(service, '编辑团队')).toHaveCount(0)
+  const shared = await open(service, '分配预算')
+  await shared.getByLabel('预算上限').fill('120')
+  await shared.getByLabel('每分钟请求数').fill('30')
+  await shared.getByLabel('点点上限').fill('12.35')
+  await submit(shared, '团队所有令牌共享上限')
+  await expect(service).toContainText('120.00')
+  await expect(service).toContainText('30 RPM')
+  await expect(service).toContainText('12.35 点')
+  await button(finance, '成员').click()
+  await expect(assistant).toContainText('120.00')
+  await expect(assistant).toContainText('50.00')
   await button(finance, '预算版本').click()
+  await expect(row(finance, '团队 · 客户服务组')).toContainText('120.00')
   await expect(row(finance, 'V2')).toContainText('已开启')
   const tagPanel = finance.getByRole('region', {name:'标签预算'})
   await tagPanel.getByRole('combobox',{name:'计费标签',exact:true}).fill('support')
@@ -103,4 +128,61 @@ test('门户组织、成员、团队、财务预算和版本审计', async ({ pa
   await button(page, '隔离与通知').click()
   await button(page,'刷新记录').click()
   await expect(page.getByText('预算 Webhook', { exact: true })).toBeVisible()
+})
+
+test('自助签发的新旧令牌均继承成员的团队预算，调额后按原团队出账', async ({page, request, colleague}) => {
+  const {tag} = await seed(request, 'statement')
+  await page.goto('/admin/my/tokens')
+  await button(page, '登录 / 注册').click()
+  await page.getByLabel('用户名').fill('customer-' + tag)
+  await button(page, '登录').click()
+
+  async function issue(label: string) {
+    await page.getByLabel('名称').fill(label)
+    await button(page, '签发').click()
+    const dialog = page.getByRole('dialog', {name: '令牌已签发'})
+    const token = (await dialog.locator('code').innerText()).trim()
+    await dialog.press('Escape')
+    await expect(dialog).toBeHidden()
+    return token
+  }
+  const oldKey = await issue('入组前')
+  const admin = await colleague('admin', path)
+  await button(admin, '示例-' + tag).click()
+  await button(admin, '团队').click()
+  const team = await open(admin, '新建团队')
+  await team.getByLabel('团队名称').fill('研发组')
+  await team.getByLabel('团队编号').fill('rd-' + tag)
+  await submit(team, '团队预算验收')
+  await button(admin, '成员').click()
+  const member = await open(row(admin, tag), '编辑成员')
+  await member.getByLabel('成员标识').fill('developer-' + tag)
+  await member.getByLabel('所属团队').selectOption({label: '研发组'})
+  await submit(member, '加入研发组')
+  const finance = await colleague('finance', path)
+  await button(finance, '示例-' + tag).click()
+  await button(finance, '团队').click()
+  async function setLimit(amount: string) {
+    const budget = await open(row(finance, '研发组'), '分配预算')
+    await budget.getByLabel('预算上限').fill(amount)
+    await submit(budget, '调整研发组月预算')
+  }
+  async function call(token: string) {
+    const response = await request.post('/e2e/call', { data: {
+      api_key: token, model: 'e2e-chat', prompt_tokens: 1200, completion_tokens: 300
+    }})
+    return response.ok() ? 'ok' : (await response.json()).error.type
+  }
+  await setLimit('0.001')
+  await expect.poll(() => call(oldKey)).toBe('customer_budget_exceeded')
+  const newKey = await issue('入组后')
+  expect(await call(newKey)).toBe('customer_budget_exceeded')
+  await setLimit('1')
+  await expect.poll(() => call(newKey)).toBe('ok')
+  await button(finance, '用量与成本').click()
+  await expect(async () => {
+    await button(finance, '成员').click()
+    await button(finance, '用量与成本').click()
+    await expect(row(finance, '研发组').filter({hasText:'V0 / V2 / V0'})).toBeVisible({timeout:1500})
+  }).toPass({timeout:20000})
 })

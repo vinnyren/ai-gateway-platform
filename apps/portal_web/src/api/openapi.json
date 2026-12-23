@@ -2256,6 +2256,19 @@
       "BudgetEdit": {
         "additionalProperties": false,
         "properties": {
+          "cap_centipoints": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 9000000000000000.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cap Centipoints"
+          },
           "cap_micros": {
             "anyOf": [
               {
@@ -2440,6 +2453,17 @@
       },
       "BudgetRevision": {
         "properties": {
+          "cap_centipoints": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cap Centipoints"
+          },
           "cap_micros": {
             "anyOf": [
               {
@@ -2455,6 +2479,11 @@
             "format": "date-time",
             "title": "Effective At",
             "type": "string"
+          },
+          "is_team": {
+            "default": false,
+            "title": "Is Team",
+            "type": "boolean"
           },
           "period": {
             "enum": [
@@ -2528,6 +2557,7 @@
           "version",
           "period",
           "cap_micros",
+          "cap_centipoints",
           "rpm",
           "tpm",
           "webhook",
@@ -7468,6 +7498,39 @@
             ],
             "title": "Cost Micros"
           },
+          "debited_points": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Debited Points"
+          },
+          "debited_requests": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Debited Requests"
+          },
+          "debited_tokens": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Debited Tokens"
+          },
           "member_id": {
             "anyOf": [
               {
@@ -7554,6 +7617,33 @@
             "title": "Tags",
             "type": "string"
           },
+          "team_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Team Id"
+          },
+          "team_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Team Name"
+          },
+          "team_version": {
+            "title": "Team Version",
+            "type": "integer"
+          },
           "token": {
             "title": "Token",
             "type": "string"
@@ -7583,7 +7673,13 @@
           "succeeded",
           "mode",
           "budget_micros",
-          "tag_version"
+          "tag_version",
+          "debited_points",
+          "debited_requests",
+          "debited_tokens",
+          "team_id",
+          "team_name",
+          "team_version"
         ],
         "title": "CustomerUsageLine",
         "type": "object"
@@ -15914,12 +16010,32 @@
             "title": "Name",
             "type": "string"
           },
+          "product_models": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Models"
+          },
+          "product_version": {
+            "title": "Product Version",
+            "type": "integer"
+          },
           "quality_feed": {
             "title": "Quality Feed",
             "type": "boolean"
           }
         },
         "required": [
+          "product_models",
+          "product_version",
           "quality_feed",
           "incident_feed",
           "id",
@@ -15967,6 +16083,24 @@
             "title": "Keys",
             "type": "integer"
           },
+          "product_models": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Models"
+          },
+          "product_version": {
+            "title": "Product Version",
+            "type": "integer"
+          },
           "role": {
             "$ref": "#/components/schemas/MemberRole"
           },
@@ -15975,6 +16109,8 @@
           }
         },
         "required": [
+          "product_models",
+          "product_version",
           "id",
           "display_name",
           "attribution_alias",
@@ -16130,6 +16266,24 @@
             "title": "Name",
             "type": "string"
           },
+          "product_models": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Models"
+          },
+          "product_version": {
+            "title": "Product Version",
+            "type": "integer"
+          },
           "require_attribution": {
             "title": "Require Attribution",
             "type": "boolean"
@@ -16152,6 +16306,8 @@
           }
         },
         "required": [
+          "product_models",
+          "product_version",
           "content_sample_percent",
           "sample_until",
           "local_traces_only",
@@ -16239,6 +16395,20 @@
           "org": {
             "$ref": "#/components/schemas/ManagedOrganization"
           },
+          "packs": {
+            "items": {
+              "$ref": "#/components/schemas/ProductPack"
+            },
+            "title": "Packs",
+            "type": "array"
+          },
+          "products": {
+            "items": {
+              "$ref": "#/components/schemas/ProductOption"
+            },
+            "title": "Products",
+            "type": "array"
+          },
           "teams": {
             "items": {
               "$ref": "#/components/schemas/ManagedGroup"
@@ -16255,6 +16425,8 @@
           }
         },
         "required": [
+          "products",
+          "packs",
           "org",
           "members",
           "teams",
@@ -18337,6 +18509,11 @@
           "addon_first": {
             "default": false,
             "title": "Addon First",
+            "type": "boolean"
+          },
+          "authorized": {
+            "default": true,
+            "title": "Authorized",
             "type": "boolean"
           },
           "concurrency": {
@@ -21334,6 +21511,46 @@
         "title": "ProductDesk",
         "type": "object"
       },
+      "ProductEdit": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "minimum": 0.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "models": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 500,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Models"
+          },
+          "note": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Note",
+            "type": "string"
+          }
+        },
+        "required": [
+          "note",
+          "expected_version",
+          "models"
+        ],
+        "title": "ProductEdit",
+        "type": "object"
+      },
       "ProductLine": {
         "properties": {
           "author": {
@@ -21506,6 +21723,78 @@
           "price_fill"
         ],
         "title": "ProductLine",
+        "type": "object"
+      },
+      "ProductOption": {
+        "properties": {
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model",
+          "name",
+          "kind"
+        ],
+        "title": "ProductOption",
+        "type": "object"
+      },
+      "ProductPack": {
+        "properties": {
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "models"
+        ],
+        "title": "ProductPack",
+        "type": "object"
+      },
+      "ProductScope": {
+        "properties": {
+          "product_models": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Product Models"
+          },
+          "product_version": {
+            "title": "Product Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "product_models",
+          "product_version"
+        ],
+        "title": "ProductScope",
         "type": "object"
       },
       "ProductSpec": {
@@ -30235,6 +30524,29 @@
         "title": "Usage",
         "type": "object"
       },
+      "UsageDebit": {
+        "properties": {
+          "points": {
+            "title": "Points",
+            "type": "string"
+          },
+          "requests": {
+            "title": "Requests",
+            "type": "integer"
+          },
+          "tokens": {
+            "title": "Tokens",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "points",
+          "requests",
+          "tokens"
+        ],
+        "title": "UsageDebit",
+        "type": "object"
+      },
       "UsageEstimate": {
         "properties": {
           "actual_micros": {
@@ -30384,6 +30696,16 @@
           "usage_source": {
             "title": "Usage Source",
             "type": "string"
+          },
+          "wallet_debit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UsageDebit"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -33089,6 +33411,66 @@
         "summary": "Disable Managed Member"
       }
     },
+    "/api/v1/customer-management/{org_id}/products/{subject_id}": {
+      "put": {
+        "operationId": "set_products_api_v1_customer_management__org_id__products__subject_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Org Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "subject_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Subject Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductScope"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Set Products"
+      }
+    },
     "/api/v1/customer-management/{org_id}/teams": {
       "post": {
         "operationId": "save_group_api_v1_customer_management__org_id__teams_post",
@@ -33262,6 +33644,23 @@
               "format": "uuid",
               "title": "Org Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "team",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Team"
             }
           },
           {
@@ -33475,6 +33874,23 @@
               "format": "uuid",
               "title": "Org Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "team",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Team"
             }
           },
           {

@@ -133,7 +133,7 @@ if raw then
         count_rates()
         save({'amount', '0', 'gifted', '0', 'paid', '0', 'credit', '0',
           'plan', b.id, 'pfield', fields[1], 'punits', int(units)})
-        return 'PLAN'
+        return {'PLAN', team}
       end
     end
   end
@@ -174,7 +174,7 @@ end
 -- 预扣未结算时可能启用限额，重建和退差都按原计费日、月处理。
 save({'amount', ARGV[2], 'gifted', int(t[1]), 'paid', int(t[2]), 'credit', int(t[3]),
   'td', ARGV[10], 'tm', ARGV[11]})
-return 'OK'
+return {'OK', team}
 """
 )
 
@@ -184,7 +184,8 @@ _SETTLE = (
     + """
 -- ARGV: hold_id bill org plan_units
 local h = redis.call('HMGET', KEYS[2], 'gifted', 'paid', 'credit', 'org', 'amount',
-  'plan', 'pfield', 'punits', 'token', 'td', 'tm', 'member', 'at', 'tags', 'point_holds')
+  'plan', 'pfield', 'punits', 'token', 'td', 'tm', 'member', 'at', 'tags',
+    'point_holds', 'budget_team', 'centipoints')
 if not h[1] then return 0 end
 if h[4] ~= ARGV[3] then return 0 end  -- 预扣属于别的组织：不动
 redis.call('DEL', KEYS[2])
@@ -233,7 +234,8 @@ end
 local holds = {}
 for _, id in ipairs(redis.call('SMEMBERS', KEYS[2])) do
   local h = redis.call('HMGET', ARGV[1] .. id, 'gifted', 'paid', 'credit', 'plan', 'pfield',
-    'punits', 'token', 'td', 'tm', 'amount', 'at', 'member', 'org', 'tags', 'point_holds')
+    'punits', 'token', 'td', 'tm', 'amount', 'at', 'member', 'org', 'tags',
+    'point_holds', 'budget_team', 'centipoints')
   -- 旧网关在无限额时没有保存 td/tm。修改任何键之前让调用方按预扣时间计算缺失字段。
   if h[1] and not h[4] and extra.limits[h[7]] and (not h[8] or not h[9]) then
     local hour = int(math.floor(tonumber(h[11]) / 3600000))
@@ -302,10 +304,12 @@ class ReserveResult(StrEnum):
     INACTIVE = "INACTIVE"  # 未开户、冻结、逾期停用、已关闭
     INSUFFICIENT = "INSUFFICIENT"
     TOKEN_LIMIT = "TOKEN_LIMIT"  # 超出令牌限额
+    PRODUCT_DENIED = "PRODUCT_DENIED"
     CUSTOMER_BUDGET = "CUSTOMER_BUDGET"
     CUSTOMER_RATE = "CUSTOMER_RATE"
     UNATTRIBUTED = "UNATTRIBUTED"
     POINTS = "POINTS"
+    POINT_BUDGET = "POINT_BUDGET"
     POINT_LIMIT = "POINT_LIMIT"
     POINT_FROZEN = "POINT_FROZEN"
     POINT_UNAVAILABLE = "POINT_UNAVAILABLE"
@@ -354,6 +358,7 @@ class Hold:
     addon_first: bool = False
     bundle: BundleEvidence | None = None
     billing_tags: tuple[str, ...] = ()
+    budget_team_id: str | None = None
     spend_day_field: str | None = None  # 余额预扣的计费日（套餐或未补齐的旧预扣为空）
 
 
@@ -393,6 +398,13 @@ class BillingState:
         ]
 
     async def reserve(self, req: HoldRequest, now_ms: int | None = None) -> ReserveResult:
+        result, _ = await self.reserve_with_team(req, now_ms)
+        return result
+
+    async def reserve_with_team(
+        self, req: HoldRequest, now_ms: int | None = None
+    ) -> tuple[ReserveResult, str | None]:
+        """同一条原子指令返回预扣结果和团队快照，供迟到事件恢复原归属。"""
         now = _now_ms() if now_ms is None else now_ms
         day, month, _ = spend_fields(from_ms(now))
         result = await self._reserve(
@@ -422,7 +434,9 @@ class BillingState:
                 req.point_units,
             ],
         )
-        return ReserveResult(_s(result))
+        if isinstance(result, list):
+            return ReserveResult(_s(result[0])), _s(result[1]) or None
+        return ReserveResult(_s(result)), None
 
     async def settle(
         self,
@@ -548,6 +562,7 @@ class BillingState:
             point_holds=json.loads(h["point_holds"]) if "point_holds" in h else None,
             addon_first=h.get("addon_first") == "1",
             spend_day_field=h.get("td"),
+            budget_team_id=h.get("budget_team"),
         )
 
     async def attach_bundle(self, hold_id: str, evidence: BundleEvidence) -> None:

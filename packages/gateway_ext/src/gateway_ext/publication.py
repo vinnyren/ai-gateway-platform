@@ -1,5 +1,6 @@
 """Apply the same published catalog to authenticated model discovery and billing."""
 
+import json
 from collections.abc import Awaitable, Callable
 from functools import wraps
 from typing import Any
@@ -9,6 +10,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.routing import APIRoute
 
 from gateway_ext.publisher import _shared_client
+from gw_contracts.billing_state import ACCOUNT_PREFIX
 from gw_contracts.events import CUSTOMER_ORG_FIELD
 from gw_contracts.publication import CATALOG, PUBLICATION_KEY, Publication
 
@@ -19,6 +21,22 @@ async def published(client: Any) -> dict[str, Publication]:
     if raw is None:
         raise ValueError("上架快照未就绪")
     return CATALOG.validate_json(raw)
+
+
+async def member_products(client: Any, org: str, member: str) -> set[str] | None:
+    # 一次性读取同一代的启用标志和成员范围。映射缺失时不显示产品。
+    raw = await client.eval(
+        """
+        if redis.call('HEXISTS', KEYS[1], 'check_products') == 0 then return 'true' end
+        return redis.call('HGET', KEYS[2], ARGV[1]) or '{}'
+        """,
+        2,
+        ACCOUNT_PREFIX + org,
+        "gw:cm:products:" + org,
+        member,
+    )
+    allowed = json.loads(raw)
+    return None if allowed is True else set(allowed)
 
 
 def filter_discovery(original: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[Any]]:
@@ -32,12 +50,18 @@ def filter_discovery(original: Callable[..., Awaitable[Any]]) -> Callable[..., A
         if not org:
             raise HTTPException(403, "令牌未绑定客户组织")
         try:
-            releases = await published(_shared_client())
+            client = _shared_client()
+            releases = await published(client)
+            scope = await member_products(client, org, str(meta.get("member_id") or ""))
         except Exception as exc:
             raise HTTPException(503, "模型发布快照暂不可用") from exc
 
         def visible(name: str) -> bool:
-            return name in releases and releases[name].allows(name, org)
+            return (
+                (scope is None or name in scope)
+                and name in releases
+                and releases[name].allows(name, org)
+            )
 
         if "model_id" in kwargs:
             if not visible(kwargs["model_id"]):

@@ -809,7 +809,14 @@ class MarketplaceOut(BaseModel):
     models: list[MarketplaceModelOut]
 
 
+class UsageDebit(BaseModel):
+    points: str
+    requests: int
+    tokens: int
+
+
 class UsageRecordOut(_Out):
+    wallet_debit: UsageDebit | None = None
     environment: str | None = None
     model_kind: ModelKind | None = None
     id: int

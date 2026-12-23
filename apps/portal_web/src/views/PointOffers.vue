@@ -147,12 +147,13 @@ async function subscribe(o:Offer, action:Order['action']) {
         <p>{{ o.funded?'实付余额结算':'模拟收付' }}</p>
         <h3>{{ o.name }} <span v-if="o.retired"> · 已下架</span></h3>
         <b>{{ formatMicros(o.price_micros) }} / {{ o.months }} 个月</b>
-        <p>{{ o.model==='*'?'全部模型':(o.models?.join('、')||o.model) }} · {{ display(o.unit,o.quantity) }}</p>
+        <p>{{ o.model==='*'?'全部已授权模型':(o.models?.join('、')||o.model) }} · {{ display(o.unit,o.quantity) }}</p>
         <p>并发 {{ o.concurrency || '不限' }} · 每分钟 {{ o.rpm || '不限' }}</p>
         <p>{{ o.addon_first?'加量包 → 套餐':'套餐 → 加量包' }} → {{fallbacks[o.fallback]}}。同时遵守组织限制。</p>
         <p v-if="o.trial_days">试用 {{ o.trial_days }} 天 · {{ display(o.unit,o.trial_quantity) }}</p>
         <template v-if="orgId && shelf.data.value?.version">
-          <div v-if="!active && !o.retired && next?.offer!==o.id" class="buttons">
+          <p v-if="o.authorized === false" class="warning">组织未获套餐所需的产品授权，暂不可订购或续订。</p>
+          <div v-if="o.authorized !== false && !active && !o.retired && next?.offer!==o.id" class="buttons">
             <ActionDialog v-if="o.trial_days && !shelf.data.value.tried.includes(o.id)" label="开始试用" :field="null"
               :description="'立即开通 '+o.trial_days+' 天试用，到期不自动续费。'" :action="()=>subscribe(o,'trial')" />
             <ActionDialog :label="o.funded?'余额订阅':'模拟订阅'" :field="null" :description="(o.funded?'立即从组织实付余额扣除 ':'即日起在试运行账本登记 ')+formatMicros(o.price_micros)" :action="()=>subscribe(o,'purchase')" />
@@ -164,16 +165,16 @@ async function subscribe(o:Offer, action:Order['action']) {
             <p>{{ active.action==='trial'?'试用中':'生效中' }} · 剩余 {{ display(o.unit,active.remaining) }} · 至 {{ formatTime(active.expires) }}</p>
             <p v-if="!next && Date.parse(active.expires)-Date.now()<=604800000" class="warning">七天内到期。{{o.retired?'该套餐已下架，请查看其他套餐。':active.action==='trial'?'可转为正式订阅。':'可提前安排续订。'}}未确认不会自动扣款。</p>
             <div class="buttons">
-              <ActionDialog v-if="active.action==='trial' && !o.retired" label="转正式订阅" :field="null"
+              <ActionDialog v-if="o.authorized !== false && active.action==='trial' && !o.retired" label="转正式订阅" :field="null"
                 :description="(o.funded?'结束试用，从实付余额扣除 ':'结束试用，按 ')+formatMicros(o.price_micros)+' 重新计算正式周期。'" :action="()=>subscribe(o,'upgrade')" />
-              <ActionDialog v-if="!next && !o.retired && active.action!=='trial'" label="续订一期" :field="null"
+              <ActionDialog v-if="o.authorized !== false && !next && !o.retired && active.action!=='trial'" label="续订一期" :field="null"
                 :description="(o.funded?'立即从实付余额扣除 ':'按 ')+formatMicros(o.price_micros)+' 续订，当前周期到期后生效。'" :action="()=>subscribe(o,'renew')" />
               <ActionDialog v-if="active.remaining" :label="o.funded?'退订余额套餐':'退订试运行套餐'" color="destructive" :field="null"
                 :description="'立即终止当前批次，按未用额度比例退回'+(o.funded?'实付余额 ':'模拟金额 ')+formatMicros(active.cancel_micros)+'。已安排的下一期保持不变。'"
                 :action="()=>subscribe(o,'cancel')" />
             </div>
           </template>
-          <template v-else-if="active && active.funded===o.funded && !next && !o.retired">
+          <template v-else-if="o.authorized !== false && active && active.funded===o.funded && !next && !o.retired">
             <p v-if="o.price_micros>active.price_micros">升级可抵 {{formatMicros(active.credit_micros)}}，预估补差 {{formatMicros(o.price_micros-active.credit_micros)}}。</p>
             <ActionDialog v-if="o.price_micros > active.price_micros" label="立即升级" :field="null"
               :description="(o.funded?'立即使用组织实付余额。':'')+'剩余周期与未用额度取较低值抵扣，预计补差 '+formatMicros(o.price_micros-active.credit_micros)+'，以确认时刻为准。'"

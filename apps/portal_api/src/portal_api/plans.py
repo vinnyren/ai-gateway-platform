@@ -32,6 +32,7 @@ from portal_api.models import (
     Plan,
     PlanSubscription,
 )
+from portal_api.product_access import covers_package
 
 
 class PlanPublish(BaseModel):
@@ -180,6 +181,8 @@ async def purchase(
     plan = await by_code(session, code)
     if plan is None or plan.status != "active":
         raise HTTPException(status.HTTP_404_NOT_FOUND, "plan not found or retired")
+    if not all(covers_package(org.product_models, b["models"]) for b in plan.buckets):
+        raise HTTPException(403, "套餐包含组织未获授权的产品")
     sub = PlanSubscription(
         id=uuid.uuid4(),
         customer_org_id=org_id,

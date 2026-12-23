@@ -17,6 +17,7 @@ from portal_api.api.deps import ActorDep, PrincipalDep, SessionDep, require, req
 from portal_api.api.point_routes import _enabled
 from portal_api.models import CustomerOrgStatus
 from portal_api.price_book import latest
+from portal_api.product_access import covers_package, effective_models
 
 router = APIRouter()
 
@@ -56,6 +57,7 @@ class OfferIn(BaseModel):
 
 
 class OfferOut(OfferIn):
+    authorized: bool = True
     id: uuid.UUID
     retired: bool
 
@@ -222,13 +224,19 @@ async def offers(
     """),
         {"sandbox": simulation_allowed},
     )
+    scope = await effective_models(session, org_id, None) if org_id else None
     return Shelf(
         enabled=True,
         simulation_allowed=simulation_allowed,
         metrics=metrics,
         pending_change=blocked,
         version=current_book.version if current_book else None,
-        offers=[OfferOut.model_validate(r) for r in rows.mappings()],
+        offers=[
+            OfferOut.model_validate(
+                dict(r) | {"authorized": covers_package(scope, r.models or [r.model])}
+            )
+            for r in rows.mappings()
+        ],
         subscriptions=subscriptions,
         tried=tried,
     )
@@ -350,6 +358,10 @@ async def subscribe(
     ).first()
     if not sku or (sku.retired and body.action != "cancel"):
         raise HTTPException(409, "套餐已下架")
+    if body.action != "cancel" and not covers_package(
+        org.product_models, sku.models or [sku.model]
+    ):
+        raise HTTPException(403, "套餐包含组织未获授权的产品")
     if sku.funded != body.use_balance or (body.previous and not body.previous.startswith(prefix)):
         raise HTTPException(409, "套餐结算方式不匹配，请重新确认")
     current = await latest(session, org_id)

@@ -335,11 +335,11 @@ class Settler:
                 " token_id, model, channel_id, usage, usage_source, succeeded, price_version,"
                 " price_tier, unpriced, bill_micros, cost_micros, response_cost_micros,"
                 " ledger_txn_id, plan_bucket_id, plan_field, plan_units, spend_day,"
-                " occurred_at, budget_at, billing_tags, point_quote)"
+                " occurred_at, budget_at, budget_team_id, billing_tags, point_quote)"
                 " VALUES (:key, :call, :hold, :org, :token, :model, :channel,"
                 " CAST(:usage AS jsonb), :source, :ok, :version, :tier, :unpriced, :bill, :cost,"
                 " :response_cost, :txn, :bucket, :field, :units, :day, :at,"
-                " :budget_at, :tags, CAST(:points AS jsonb))"
+                " :budget_at, :budget_team, :tags, CAST(:points AS jsonb))"
             ),
             {
                 "key": key,
@@ -364,6 +364,9 @@ class Settler:
                 "units": plan_units,
                 "day": spend_day,
                 "budget_at": budget_at,
+                "budget_team": uuid.UUID(basis.budget_team_id)
+                if basis and basis.budget_team_id
+                else None,
                 "tags": list(basis.billing_tags) if basis else [],
                 "points": json.dumps(snapshot) if snapshot else None,
                 "at": event.occurred_at,
