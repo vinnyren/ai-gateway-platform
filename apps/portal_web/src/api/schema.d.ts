@@ -4840,6 +4840,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/price-books/impact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Draft Impact
+         * @description 对当前价目草稿按组织回放，不生成审批、价目版本或账本记录。
+         */
+        post: operations["draft_impact_api_v1_price_books_impact_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/price-books/publish-requests": {
         parameters: {
             query?: never;
@@ -7359,7 +7379,7 @@ export interface components {
              * State
              * @enum {string}
              */
-            state: "open" | "half_open" | "probing" | "closed";
+            state: "open" | "manual" | "half_open" | "probing" | "closed";
         };
         /** ClosingRow */
         ClosingRow: {
@@ -13373,6 +13393,14 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** PriceBookPublish */
+        PriceBookPublish: {
+            /** Content */
+            content: {
+                [key: string]: unknown;
+            };
+            release?: components["schemas"]["PriceWindow"] | null;
+        };
         /** PriceBookRequestIn */
         PriceBookRequestIn: {
             /**
@@ -14341,6 +14369,10 @@ export interface components {
         };
         /** Replay */
         Replay: {
+            /** Affected Calls */
+            affected_calls: number;
+            /** Affected Customers */
+            affected_customers: number;
             /** Charged */
             charged: string;
             comparison?: components["schemas"]["TimeComparison"] | null;
@@ -14364,10 +14396,14 @@ export interface components {
             /** Original Micros */
             original_micros: number;
             policy: components["schemas"]["PointPolicy"];
+            /** Projected Micros */
+            projected_micros: number;
             /** Replay Micros */
             replay_micros: number;
             /** Residue */
             residue: string;
+            /** Sampled Customers */
+            sampled_customers: number;
             /**
              * Start
              * Format: date-time
@@ -27038,6 +27074,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PriceBookVersionOut"][];
+                };
+            };
+        };
+    };
+    draft_impact_api_v1_price_books_impact_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PriceBookPublish"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Replay"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

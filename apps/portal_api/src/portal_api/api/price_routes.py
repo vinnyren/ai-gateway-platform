@@ -24,9 +24,26 @@ from portal_api.api.schemas import (
     QuoteOut,
 )
 from portal_api.models import Approval, PriceBookVersion
-from portal_api.price_book import PRICE_BOOK_PUBLISH, TARGET_ID, latest
+from portal_api.price_book import PRICE_BOOK_PUBLISH, TARGET_ID, PriceBookPublish, latest
 
 router = APIRouter(prefix="/api/v1")
+
+
+@router.post("/price-books/impact")
+async def draft_impact(
+    body: PriceBookPublish, request: Request, session: SessionDep, principal: PrincipalDep
+) -> point_replay.Replay:
+    """对当前价目草稿按组织回放，不生成审批、价目版本或账本记录。"""
+    await require(request, session, principal, None, *PRICE_BOOK_PUBLISH.submit_permission)
+    await require(request, session, principal, None, "ledger", "read")
+    current = await latest(session)
+    if not current or not body.release or body.release.base != current.version:
+        raise HTTPException(409, "价目底稿已变化，请刷新后重新试算")
+    if body.release.orgs:
+        await require(request, session, principal, None, "customer_org", "read")
+    return await point_replay.replay(
+        session, current, draft=PriceBook.parse(body.content), orgs=tuple(body.release.orgs)
+    )
 
 
 @router.post(

@@ -132,7 +132,7 @@ const columns = [
       >
         <p class="text-sm">底稿版本 {{ latest ? 'v'+latest : '首版' }}。将发布 {{ draft.models.length }} 个模型、{{ draft.channels.length }} 条渠道成本、{{ draft.exclusive.length }} 条专属价。</p>
         <PriceBookFields v-model="draft" />
-        <PriceWindowFields v-if="latest" v-model="scope"/>
+        <PriceWindowFields v-if="latest" v-model="scope" :base="latest" :content="draftProblem?null:toBook(draft)"/>
         <span v-if="windowIssue" class="text-xs text-destructive">{{windowIssue}}</span>
         <span v-if="draftProblem" class="text-xs text-destructive">{{ draftProblem }}</span>
       </ActionDialog>
@@ -147,7 +147,7 @@ const columns = [
           @open="rate=currentRate;scope=blankWindow()" :action="reason=>publish(proposedRate,reason)">
           <label class="text-sm">新汇率（点/元）<input v-model.number="rate" class="ml-2 p-2 rounded bg-muted" type="number" min="1" max="1000000" required/></label>
           <span class="text-sm">按 ¥10.00 标准售价，调整前 {{currentRate*10}} 点，调整后 {{rate*10}} 点。最终扣点还会应用条件倍率。</span>
-          <PriceWindowFields v-model="scope"/>
+          <PriceWindowFields v-model="scope" :base="latest" :content="rate>0?proposedRate:null"/>
           <p v-if="windowIssue" class="text-destructive text-sm">{{windowIssue}}</p>
         </ActionDialog>
       </div>

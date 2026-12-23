@@ -2,9 +2,10 @@
 
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal, localcontext
+from uuid import UUID
 
 from pydantic import BaseModel
-from sqlalchemy import column, func, select, table
+from sqlalchemy import column, func, select, table, true
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -73,14 +74,24 @@ class Replay(BaseModel):
     ledger_mismatch: int
     original_micros: int
     replay_micros: int
+    projected_micros: int
+    affected_customers: int
+    affected_calls: int
+    sampled_customers: int
     charged: str
     residue: str
 
 
-async def replay(session: AsyncSession, row: PriceBookVersion) -> Replay:
+async def replay(
+    session: AsyncSession,
+    row: PriceBookVersion,
+    *,
+    draft: PriceBook | None = None,
+    orgs: tuple[UUID, ...] = (),
+) -> Replay:
     end = datetime.now(UTC)
     start = end - timedelta(days=30)
-    book = PriceBook.parse(row.content)
+    book = draft or PriceBook.parse(row.content)
     debit = (
         select(func.sum(LedgerEntry.amount_micros))
         .join(LedgerTxn, LedgerTxn.id == LedgerEntry.txn_id)
@@ -99,11 +110,15 @@ async def replay(session: AsyncSession, row: PriceBookVersion) -> Replay:
             select(UsageRecord, debit, bundles.c.stages)
             .outerjoin(bundles, bundles.c.settle_key == UsageRecord.settle_key)
             .where(UsageRecord.occurred_at >= start, UsageRecord.occurred_at < end)
+            .where(UsageRecord.customer_org_id.in_(orgs) if orgs else true())
             .order_by(UsageRecord.occurred_at.desc(), UsageRecord.id.desc())
             .limit(SAMPLE_LIMIT + 1)
         )
     ).all()
     matched = plan = missing = mismatch = original = forecast = 0
+    projected = affected_calls = 0
+    affected: set[UUID] = set()
+    sampled: set[UUID] = set()
     comparison: TimeComparison | None = None
     amount = residue = Decimal(0)
     with localcontext() as ctx:
@@ -151,7 +166,16 @@ async def replay(session: AsyncSession, row: PriceBookVersion) -> Replay:
                 selected_time = item.budget_at or item.occurred_at
             matched += 1
             snapshot = item.point_quote or {}
-            original += int(snapshot["micros"]) if snapshot.get("wallet") else item.bill_micros
+            # 现金调用仍按现金计价，只有实际扣点的记录才纳入折算和舍入差额。
+            paid_points = snapshot.get("wallet")
+            before = int(snapshot["micros"]) if paid_points else item.bill_micros
+            after = quote.micros if paid_points else sell
+            original += before
+            projected += after
+            sampled.add(item.customer_org_id)
+            if before != after:
+                affected.add(item.customer_org_id)
+                affected_calls += 1
             forecast += quote.micros
             amount += Decimal(quote.charged)
             residue += Decimal(quote.residue)
@@ -180,6 +204,10 @@ async def replay(session: AsyncSession, row: PriceBookVersion) -> Replay:
         ledger_mismatch=mismatch,
         original_micros=original,
         replay_micros=forecast,
+        projected_micros=projected,
+        affected_customers=len(affected),
+        affected_calls=affected_calls,
+        sampled_customers=len(sampled),
         charged=format(amount, ".2f"),
         residue=format(residue, "f"),
     )

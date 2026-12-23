@@ -4347,6 +4347,7 @@
           "state": {
             "enum": [
               "open",
+              "manual",
               "half_open",
               "probing",
               "closed"
@@ -20550,6 +20551,30 @@
         "title": "PriceBookOut",
         "type": "object"
       },
+      "PriceBookPublish": {
+        "properties": {
+          "content": {
+            "additionalProperties": true,
+            "title": "Content",
+            "type": "object"
+          },
+          "release": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PriceWindow"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "content"
+        ],
+        "title": "PriceBookPublish",
+        "type": "object"
+      },
       "PriceBookRequestIn": {
         "properties": {
           "content": {
@@ -23323,6 +23348,14 @@
       },
       "Replay": {
         "properties": {
+          "affected_calls": {
+            "title": "Affected Calls",
+            "type": "integer"
+          },
+          "affected_customers": {
+            "title": "Affected Customers",
+            "type": "integer"
+          },
           "charged": {
             "title": "Charged",
             "type": "string"
@@ -23373,6 +23406,10 @@
           "policy": {
             "$ref": "#/components/schemas/PointPolicy"
           },
+          "projected_micros": {
+            "title": "Projected Micros",
+            "type": "integer"
+          },
           "replay_micros": {
             "title": "Replay Micros",
             "type": "integer"
@@ -23380,6 +23417,10 @@
           "residue": {
             "title": "Residue",
             "type": "string"
+          },
+          "sampled_customers": {
+            "title": "Sampled Customers",
+            "type": "integer"
           },
           "start": {
             "format": "date-time",
@@ -23404,6 +23445,10 @@
           "ledger_mismatch",
           "original_micros",
           "replay_micros",
+          "projected_micros",
+          "affected_customers",
+          "affected_calls",
+          "sampled_customers",
           "charged",
           "residue"
         ],
@@ -45556,6 +45601,45 @@
           }
         },
         "summary": "List Versions"
+      }
+    },
+    "/api/v1/price-books/impact": {
+      "post": {
+        "description": "对当前价目草稿按组织回放，不生成审批、价目版本或账本记录。",
+        "operationId": "draft_impact_api_v1_price_books_impact_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PriceBookPublish"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Replay"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Draft Impact"
       }
     },
     "/api/v1/price-books/publish-requests": {

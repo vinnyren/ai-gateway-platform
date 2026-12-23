@@ -334,6 +334,18 @@ async def test_point_replay_prices_produced_members_and_ignores_final_alias_toke
     report = result.json()
     assert report["original_micros"] == report["replay_micros"] == 5_000
     assert report["ledger_mismatch"] == 0 and report["matched"] == 1
+    price["models"]["chat"]["base_cost"]["per_request"] = 20_000
+    preview = "/api/v1/price-books/impact"
+    draft = {"content": price, "release": {"base": 1, "orgs": [str(org)]}}
+    assert (await client.post(preview, headers=fin, json=draft)).status_code == 403
+    impact = (await client.post(preview, headers=ops, json=draft)).json()
+    assert impact["affected_calls"] == impact["affected_customers"] == 1
+    assert impact["original_micros"] == 5_000 and impact["projected_micros"] == 10_000
+    excluded = draft | {"release": {"base": 1, "orgs": [str(uuid.uuid4())]}}
+    outside = (await client.post(preview, headers=ops, json=excluded)).json()
+    assert outside["examined"] == outside["affected_customers"] == 0
+    assert len((await client.get("/api/v1/price-books", headers=ops)).json()) == 1
     await _publish(client, ops, fin, _content())
+    assert (await client.post(preview, headers=ops, json=draft)).status_code == 409
     missing = await client.get("/api/v1/price-books/2/points-replay", headers=fin)
     assert missing.json()["missing_price"] == 1
