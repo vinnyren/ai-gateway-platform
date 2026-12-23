@@ -151,6 +151,14 @@ async function bind() {
     await action('分配并绑定渠道')
     console.log('PASS pool and binding')
   }
+  if (stage === 'rotate') {
+    const secret = (await readFile(process.env.TEST_PROXY_KEY_FILE, 'utf8')).trim()
+    if (!secret) throw Error('missing replacement credential')
+    await d.getByLabel('新密钥', { exact: true }).fill(secret)
+    const res = await action('轮换共享密钥')
+    if ((await res.text()).includes(secret)) throw Error('credential leaked')
+    console.log('PASS rotate shared credential')
+  }
   if (stage === 'sync') await action('重新下发')
   await expect(d).toContainText('回读一致')
   const version = await d.getByLabel('候选上游版本').inputValue()
@@ -543,6 +551,7 @@ async function run() {
     approve,
     bind,
     rebind: bind,
+    rotate: bind,
     sync: bind,
     trial: bind,
     check

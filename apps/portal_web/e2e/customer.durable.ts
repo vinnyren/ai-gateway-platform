@@ -28,7 +28,15 @@ test("客户添加成员，临时令牌限定模型，停用后真实网关拒�
     const id = await member.locator("main code").innerText();
     await page.getByLabel("账号 ID").fill(id);
     await page.getByLabel("称呼").fill(display);
+    // 先确认写入，再独立检查成员查询刷新，区分慢提交和列表未更新。
+    const created = page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        /\/api\/v1\/customer-orgs\/[^/]+\/members$/.test(response.url()),
+      { timeout: 30000 },
+    );
     await button(page, "添加").click();
+    expect((await created).status()).toBe(201);
     const target = row(page, display);
     await expect(target).toContainText("成员");
     await member.reload();
