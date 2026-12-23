@@ -126,6 +126,7 @@ const visible = computed(() => board.data.value?.receipts.filter(r => !selected.
           </select>
         </div>
         <p class="help">本地接收表示已写入值班箱。SMTP 接收表示邮件服务器已受理，核验由值班人员手动完成。电话、IM 和 Webhook 仅在本地演练。</p>
+        <p class="help">团队预算按路由设置的阈值提醒，达到 85% 的提醒升至 P2，达到 95% 升至 P1 并通知备班。值班人员可按审计号交接，获授权的部门管理员可在团队预算通知中核对金额。</p>
         <p v-if="!visible.length">暂无匹配记录。可通过演练核对主备收件人。</p>
         <div>
           <article v-for="r in visible" :key="r.id">

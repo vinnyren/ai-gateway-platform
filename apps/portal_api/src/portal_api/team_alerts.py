@@ -73,7 +73,7 @@ async def deliver(factory: async_sessionmaker[AsyncSession], url: str) -> None:
                 ident = "team-budget-" + key
                 if await session.scalar(select(AuditLog.id).where(AuditLog.request_id == ident)):
                     continue
-                await audit.append(
+                entry = await audit.append(
                     session,
                     audit.Actor("system:budget", "system", request_id=ident),
                     "budget." + event.kind,
@@ -81,6 +81,17 @@ async def deliver(factory: async_sessionmaker[AsyncSession], url: str) -> None:
                     str(event.team),
                     after=event.model_dump(mode="json"),
                 )
+                if event.kind == "threshold":
+                    # 值班箱跨部门可见。只送达阈值和审计号，金额、主体与路由留在授权页面。
+                    level = "P1" if event.percent >= 95 else "P2" if event.percent >= 85 else "P3"
+                    await session.execute(
+                        text("SELECT dispatch_duty('team_budget',:event,:level,:summary)"),
+                        {
+                            "event": ident,
+                            "level": level,
+                            "summary": f"团队预算已达 {event.percent}% · 审计 #{entry.id}",
+                        },
+                    )
         if events:
             await cache.xdel(TEAM_SIGNALS, *(key for key, _ in events))
 

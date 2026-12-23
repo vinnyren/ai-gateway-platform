@@ -51,6 +51,11 @@ test("团队预算分级站内通知、自动转低价、拒绝、调额恢复�
   await close(issued);
   const ops = await browser.newPage({ baseURL });
   const review = await browser.newPage({ baseURL });
+  const onCall = process.env.TEST_TEAM_DUTY === "1" ? await browser.newPage({ baseURL }) : null;
+  const desk = onCall?.locator("details").filter({
+    has: onCall.locator("summary").filter({ hasText: "值班与回执" }),
+  });
+  let shift = false;
   const call = async (base = "") =>
     page.request.post(base + "/v1/chat/completions", {
       headers: { Authorization: "Bearer " + key },
@@ -113,6 +118,17 @@ test("团队预算分级站内通知、自动转低价、拒绝、调额恢复�
     return at;
   }
   try {
+    if (onCall && desk) {
+      await login(onCall, "admin", "/admin/runtime");
+      await desk.locator("summary").click();
+      await expect(desk.locator("summary")).toContainText("公共值班箱");
+      const slot = await open(desk, "安排值班");
+      await slot.getByLabel("主班姓名").fill("当班甲");
+      await slot.getByLabel("备班姓名").fill("备班乙");
+      await slot.getByLabel("向登记邮箱投递告警和演练邮件").check();
+      await submit(slot, "预算试验接收限本机邮箱");
+      shift = true;
+    }
     await login(ops, "admin", "/admin/routing");
     await login(review, "admin2", "/admin/routing");
     await configure(amounts.initial, true);
@@ -164,6 +180,27 @@ test("团队预算分级站内通知、自动转低价、拒绝、调额恢复�
     await expect(inbox).toContainText("恢复常规选路", { timeout: 16000 });
     await expect(inbox.locator("li").first()).toContainText(channel);
     await expect(inbox.locator("li")).toHaveCount(5);
+    if (desk) {
+      for (const n of [70, 85, 95]) {
+        const line = await inbox.locator("li").filter({ hasText: "已达 " + n + "%" }).innerText();
+        const audit = line.match(/审计 #\d+/)?.[0];
+        expect(audit).toBeTruthy();
+        const item = desk.getByRole("article").filter({ hasText: "团队预算已达 " + n + "% · " + audit })
+          .filter({ hasText: " · 邮件" });
+        await expect.poll(async () => {
+          await button(desk, "刷新回执").click();
+          return item.filter({ hasText: "SMTP 已接收" }).count();
+        }, { timeout: 16000 }).toBe(n === 95 ? 2 : 1);
+        await expect(item).toHaveCount(n === 95 ? 2 : 1);
+        await expect(item.filter({ hasText: "当班甲" })).toHaveCount(1);
+        if (n === 95) {
+          const backup = item.filter({ hasText: "备班乙" });
+          await submit(await open(backup, "核验回执"), "备班已收到预算告警");
+          await expect(backup).toContainText("已核验");
+        }
+      }
+      console.log("DUTY SMTP 70/85/95 received 1+1+2, backup confirmed");
+    }
     // 让一个正常流先获得剩余额度，再从另一副本申请同等上限。
     await configure(amounts.stream);
     const headers = {
@@ -241,6 +278,11 @@ test("团队预算分级站内通知、自动转低价、拒绝、调额恢复�
   } finally {
     await review.close();
     await ops.close();
-    await popup(row(page, alias), "吊销", "吊销后该令牌立即失效，不可恢复。");
+    try {
+      await popup(row(page, alias), "吊销", "吊销后该令牌立即失效，不可恢复。");
+    } finally {
+      if (shift && desk) await submit(await open(desk, "取消班次"), "预算试验结束");
+      await onCall?.close();
+    }
   }
 });

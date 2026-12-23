@@ -337,5 +337,12 @@ async def test_budget_retry_after_lost_ack_has_one_notice(
                 async with sessionmaker() as db:
                     [notice] = await team_alerts.recent(db, UUID(team))
                     assert (notice.kind, notice.percent, notice.spent) == ("threshold", 70, 70)
+                resp = await client.get(DUTY, headers=idp.headers("review", ["auditor"]))
+                [receipt] = [
+                    item for item in resp.json()["receipts"] if item["source"] == "team_budget"
+                ]
+                assert receipt["level"] == "P3"
+                assert receipt["label"] == "团队预算"
+                assert receipt["summary"] == f"团队预算已达 70% · 审计 #{notice.id}"
         finally:
             await cache.delete(stream)

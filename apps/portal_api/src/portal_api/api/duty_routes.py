@@ -81,6 +81,7 @@ def _visible(request: Request) -> dict[str, str]:
         "drill": "值班演练",
         "token": "令牌处置",
         "supply": "渠道处置",
+        "team_budget": "团队预算",
     }
 
 

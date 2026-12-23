@@ -54,7 +54,7 @@ async def deliver(
             retry = None
             sent = None
             attempts = row.attempts
-            visible = row.source in {"drill", "supply"} or run_center.visible(
+            visible = row.source in {"drill", "supply", "team_budget"} or run_center.visible(
                 row.source, settings.internal_control_enabled
             )
             if not mailer or not email or not visible:
