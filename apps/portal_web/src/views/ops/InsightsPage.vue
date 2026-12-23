@@ -56,7 +56,7 @@ let scopeInitialized = false
 watch(config, value => {
   if (!value || scopeInitialized) return
   scopeInitialized = true
-  if (!pageRoute.query.channel && !day && pageRoute.query.scope !== 'all') {
+  if (!pageRoute.query.channel && !day && pageRoute.query.scope === 'personal') {
     draft.value.personal = true
     draft.value.start = shift(draft.value.last, -13)
     applied.value = { ...draft.value }

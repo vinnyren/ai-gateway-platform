@@ -53,6 +53,10 @@ class ChannelProfit(BaseModel):
     margin: int | None
     allocated_micros: int = 0
     contribution_micros: int | None = None
+    invoiced_calls: int = 0
+    invoiced_micros: int = 0
+    discrepancies: int = 0
+    verified_margin: int | None = None
 
 
 class BusinessSummary(BaseModel):
@@ -123,6 +127,13 @@ def allocate(rows: list[ChannelProfit], expense: Expense | None) -> int:
         used = target
         if row.margin is not None:
             row.contribution_micros = row.margin - row.share_micros - row.allocated_micros
+            if expense and row.invoiced_calls == row.calls and not row.discrepancies:
+                row.verified_margin = (
+                    row.revenue_micros
+                    - row.invoiced_micros
+                    - row.share_micros
+                    - row.allocated_micros
+                )
     return total - used
 
 
@@ -131,6 +142,7 @@ def allocate(rows: list[ChannelProfit], expense: Expense | None) -> int:
 _PROFIT = text("""
     WITH usage AS (
         SELECT u.id,u.channel_id AS channel,u.model,u.cost_micros,u.bill_micros,u.unpriced,
+            p.amount AS invoice_cost,
             CASE WHEN u.plan_bucket_id IS NOT NULL THEN '套餐'
                  WHEN u.point_quote->>'wallet'='true' THEN '点点' ELSE '按量' END AS mode,
             CASE WHEN u.point_quote->>'wallet'='true'
@@ -138,6 +150,10 @@ _PROFIT = text("""
             CASE WHEN u.succeeded AND u.plan_units>0 THEN b.subscription_id END AS sub,
             a.id AS partner, a.bps
         FROM usage_record u
+        LEFT JOIN LATERAL (
+            SELECT amount FROM supplier_charge WHERE reference=u.settle_key
+            AND channel=u.channel_id ORDER BY revision DESC LIMIT 1
+        ) p ON true
         LEFT JOIN entitlement_bucket b ON b.id=u.plan_bucket_id
              AND b.customer_org_id=u.customer_org_id
         LEFT JOIN LATERAL (
@@ -163,6 +179,9 @@ _PROFIT = text("""
         FROM usage u LEFT JOIN earned e ON e.id=u.sub
     ), grouped AS (
         SELECT channel,model,mode,count(*) calls,count(*) FILTER(WHERE unpriced) unpriced,
+            count(invoice_cost) invoiced_calls,coalesce(sum(invoice_cost),0) invoiced_micros,
+            count(*) FILTER(WHERE invoice_cost IS NOT NULL
+              AND invoice_cost IS DISTINCT FROM cost_micros) discrepancies,
             sum(bill_micros) billed,count(*) FILTER(WHERE cost_micros IS NULL) missing,
             coalesce(sum(cost_micros),0) known_cost,sum(nominal) nominal_points_micros,
             sum(floor(portion*seq/uses)-floor(portion*(seq-1)/uses)) amortized_micros,
@@ -175,7 +194,7 @@ _PROFIT = text("""
         (SELECT coalesce(sum(portion),0) FROM earned) total_plan
     FROM grouped
     UNION ALL
-    SELECT NULL,NULL,NULL,0,0,0,0,0,0,0,0,0,NULL,coalesce(sum(portion),0) FROM earned
+    SELECT NULL,NULL,NULL,0,0,0,0,0,0,0,0,0,0,0,0,NULL,coalesce(sum(portion),0) FROM earned
     ORDER BY billed DESC,channel,model,mode
 """)
 

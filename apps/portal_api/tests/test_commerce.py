@@ -62,6 +62,54 @@ async def test_monthly_invoice_reconciles_red_receipt_and_prevents_duplicate(
     assert (await client.post(ref, headers=fin, json=red)).status_code == 200
     [reversed_] = (await client.get(query, headers=own)).json()["invoices"]
     assert reversed_["net_micros"] == 0 and reversed_["red_receipt"] == "RED"
+    assert reversed_["statement_id"] == bill["id"]
+    from io import BytesIO
+
+    import openpyxl
+
+    from portal_api.api.digest_routes import deliver
+
+    base = f"/api/v1/customer-orgs/{org}"
+    await client.put(base + "/billing-digest", headers=own, json={"frequency": "monthly"})
+    await deliver(sessionmaker, period.end + timedelta(hours=5))
+    async with sessionmaker() as db:
+        assert (
+            await db.scalar(
+                text(
+                    "SELECT count(*) FROM customer_notification WHERE kind='billing_digest' "
+                    "AND body LIKE :term"
+                ),
+                {"term": "%" + bill["id"] + "%"},
+            )
+            == 1
+        )
+    change = {
+        "account": "gifted",
+        "delta_micros": 45000,
+        "memo": "争议补偿",
+        "reason": "内部复核",
+        "statement_id": bill["id"],
+        "statement_revision": 1,
+    }
+    path = base + "/ledger-adjustments"
+    assert (
+        await client.post(path, json=change | {"statement_id": str(uuid.uuid4())}, headers=fin)
+    ).status_code == 404
+    req = await client.post(path, json=change, headers=fin)
+    assert req.status_code == 201, req.text
+    url2 = f"/api/v1/approvals/{req.json()['id']}/approve"
+    assert (await client.post(url2, json={}, headers=fin)).status_code == 403
+    approved = await client.post(url2, json={}, headers=idp.headers("checker", ["platform_admin"]))
+    assert approved.status_code == 200, approved.text
+    assert (await client.post(path, json=change, headers=fin)).status_code == 409
+    [changed] = (await client.get(base + "/statements", headers=own)).json()
+    assert changed["revision"] == 2 and changed["gift_adjustment"] == 45000
+    assert changed["amount_due_micros"] == bill["amount_due_micros"]
+    file = await client.get(f"/api/v1/statements/{bill['id']}/export", headers=own)
+    workbook = openpyxl.load_workbook(BytesIO(file.content))
+    assert workbook["修订差异"]["D2"].value == 0.045
+    assert workbook["修订差异"]["F2"].value == "争议补偿"
+    assert "内部复核" not in str(list(workbook["修订差异"].values))
     assert (await client.post(url, headers=own, json=data)).status_code == 200
 
 

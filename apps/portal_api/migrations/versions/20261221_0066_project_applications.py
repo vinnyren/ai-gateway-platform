@@ -17,7 +17,8 @@ def upgrade() -> None:
     """)
     op.execute("""
         ALTER TABLE api_token ADD COLUMN application_id uuid,
-        ADD CONSTRAINT application_requires_project CHECK (application_id IS NULL OR project_id IS NOT NULL),
+        ADD CONSTRAINT application_requires_project
+          CHECK (application_id IS NULL OR project_id IS NOT NULL),
         ADD CONSTRAINT token_project_application FOREIGN KEY(project_id, application_id)
         REFERENCES project_application(project_id, id)
     """)

@@ -256,3 +256,20 @@ def test_shared_fee_tail(basis: str, weights: dict[str, int], expected: list[str
             g.distribute(fee, rows[1:])
     with pytest.raises(ValidationError):
         g.SharedFee.model_validate(dict(amount="1", voucher="op", basis="fixed", bps={"d1": 9999}))
+
+
+def test_only_department_preview_accepts_unassigned_project() -> None:
+    fee = g.SharedFee.model_validate(dict(amount="1", voucher="op", basis="equal"))
+    preview = g.FeePreview.model_validate(dict(amount="1", basis="equal", revision="a" * 64))
+    known = _row(5).model_copy(update={"project_id": "", "issue": "未标记项目"})
+    assert len(g.distribute(preview, [known])) == 1
+    with pytest.raises(HTTPException):
+        g.distribute(fee, [known])
+    for changes in (
+        {"issue": "部门不存在"},
+        {"issue": "项目不存在或跨部门"},
+        {"missing_calls": 1},
+        {"unknown_calls": 1},
+    ):
+        with pytest.raises(HTTPException):
+            g.distribute(preview, [known.model_copy(update=changes)])

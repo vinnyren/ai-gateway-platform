@@ -44,7 +44,10 @@ async def recent(session: AsyncSession, team: UUID) -> list[Notice]:
         .order_by(AuditLog.id.desc())
         .limit(30)
     )
-    return [Notice(at=row.occurred_at, id=row.id, **(row.after or {})) for row in rows]
+    return [
+        Notice.model_validate({**(row.after or {}), "at": row.occurred_at, "id": row.id})
+        for row in rows
+    ]
 
 
 async def deliver(factory: async_sessionmaker[AsyncSession], url: str) -> None:
@@ -54,7 +57,8 @@ async def deliver(factory: async_sessionmaker[AsyncSession], url: str) -> None:
         async with factory() as session, session.begin():
             if not await session.scalar(text("SELECT pg_try_advisory_xact_lock(902121832)")):
                 return
-            events = await cache.xrange(TEAM_SIGNALS, count=100)
+            entries = await cache.xrange(TEAM_SIGNALS, count=100)
+            events = [(key, fields) for key, fields in entries or [] if isinstance(key, str)]
             for key, fields in events:
                 try:
                     event = Signal.model_validate(fields)

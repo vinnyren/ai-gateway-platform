@@ -160,7 +160,7 @@ async def test_budget_flow_shared_accounting(monkeypatch: pytest.MonkeyPatch) ->
         assert await raised.remaining() == 50
         await raised.reserve(dep)
         await raised.transition("chat", "high", "r3", 50, None)
-        data = [row for _, row in await cache.xrange(stream)]
+        data = [row for _, row in (await cache.xrange(stream) or []) if row]
         assert [x["percent"] for x in data[:3]] == ["70", "85", "95"]
         assert [x["kind"] for x in data[3:]] == ["downgraded", "restored"]
         assert data[-1]["request"] == "r3"

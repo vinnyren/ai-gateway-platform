@@ -535,3 +535,26 @@ async def test_supplier_overbilling_closes_with_distinct_correction(
     assert report["absolute_delta"] == report["exceptions"] == 0
     assert report["rows"][0]["ticket_id"] == ok.json()["ticket_id"]
     assert report["rows"][0]["supplier_cost"] == 1200
+    from portal_api import audit, business
+
+    async with sessionmaker() as db:
+        await business.register(
+            db,
+            audit.Actor("finance", "staff"),
+            business.ExpenseInput(
+                period=previous.strftime("%Y-%m"),
+                revision=0,
+                amount_micros=123,
+                basis="calls",
+                note="复核分摊",
+            ),
+        )
+        board = await business.summary(
+            db,
+            previous - timedelta(seconds=1),
+            previous + timedelta(seconds=1),
+            previous - timedelta(days=31),
+        )
+        [row] = board.channels
+        assert row.invoiced_calls == 1 and row.invoiced_micros == 1200 and not row.discrepancies
+        assert row.verified_margin == 1700 - 1200 - 123

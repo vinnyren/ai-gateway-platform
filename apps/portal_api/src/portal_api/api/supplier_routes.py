@@ -144,6 +144,8 @@ async def change_supplier(
         if body.action == "save":
             if not body.policy:
                 raise HTTPException(422, "请填写完整调速策略")
+            if body.policy.auto_propose != data.policy.auto_propose:
+                await require(request, session, principal, None, "price_book", "request")
             data.policy = body.policy
         if body.sample and (
             session.info.get("real_gateway")
@@ -152,7 +154,10 @@ async def change_supplier(
             or await service_endpoints.bound(session, c.id, "supplier")
         ):
             raise HTTPException(403, "仅隔离环境支持本地采集样本")
+        if body.sample and data.policy.auto_propose:
+            await require(request, session, principal, None, "price_book", "request")
         await supplier.sync(session, c, data, settings, body.sample)
+        await supplier.propose_if_changed(session, c, data, actor)
     await audit.append(
         session,
         actor,

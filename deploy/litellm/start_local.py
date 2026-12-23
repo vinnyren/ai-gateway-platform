@@ -24,12 +24,29 @@ def wait_ready(url: str, seconds: int) -> None:
     raise RuntimeError(f"本机服务未就绪 {url}")
 
 
+def vector_binary(state: Path, source: Path) -> Path:
+    """句向量与重排共用同一文件。已登记的版本在重启时只做校验。"""
+    binary = state / "zh-embedding"
+    pin = state / "media" / "rerank.sha256"
+    if binary.is_symlink() or pin.is_symlink():
+        raise RuntimeError("向量程序及其核验记录不能使用符号链接")
+    if pin.exists():
+        if not binary.is_file() or not os.access(binary, os.X_OK):
+            raise RuntimeError("已登记的向量程序缺失或不可执行，请重新核验")
+        with binary.open("rb") as stream:
+            if hashlib.file_digest(stream, "sha256").hexdigest() != pin.read_text().strip():
+                raise RuntimeError("向量程序与重排核验记录不符，请重新核验")
+    else:
+        subprocess.run(["swiftc", str(source), "-o", str(binary)], check=True)
+    return binary
+
+
 def vectors(state: Path, port: int) -> None:
     if not 1024 <= port <= 65535:
         raise ValueError("句向量服务端口无效")
     service = Path(__file__).with_name("local_vectors.py").resolve()
     source = service.with_name("sentence_embedding.swift")
-    binary = state / "zh-embedding"
+    binary = vector_binary(state, source)
     keyfile = state / "vector.key"
     if not keyfile.exists():
         with keyfile.open("x") as stream:
@@ -48,7 +65,6 @@ def vectors(state: Path, port: int) -> None:
     try:
         httpx.get(url + "/health", timeout=5, trust_env=False).raise_for_status()
     except httpx.ConnectError:
-        subprocess.run(["swiftc", str(source), "-o", str(binary)], check=True)
         with (state / "vector.log").open("ab") as log:
             child = subprocess.Popen(
                 [sys.executable, str(service)],

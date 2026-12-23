@@ -1759,11 +1759,28 @@
               }
             ],
             "title": "Ready At"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          },
+          "statement_id": {
+            "format": "uuid",
+            "title": "Statement Id",
+            "type": "string"
           }
         },
         "required": [
           "id",
           "period",
+          "statement_id",
           "created_at",
           "ready_at",
           "expires_at",
@@ -3950,6 +3967,21 @@
             ],
             "title": "Contribution Micros"
           },
+          "discrepancies": {
+            "default": 0,
+            "title": "Discrepancies",
+            "type": "integer"
+          },
+          "invoiced_calls": {
+            "default": 0,
+            "title": "Invoiced Calls",
+            "type": "integer"
+          },
+          "invoiced_micros": {
+            "default": 0,
+            "title": "Invoiced Micros",
+            "type": "integer"
+          },
           "known_cost": {
             "title": "Known Cost",
             "type": "integer"
@@ -3992,6 +4024,17 @@
           "unpriced": {
             "title": "Unpriced",
             "type": "integer"
+          },
+          "verified_margin": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Verified Margin"
           }
         },
         "required": [
@@ -13683,6 +13726,30 @@
             "minLength": 1,
             "title": "Reason",
             "type": "string"
+          },
+          "statement_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Statement Id"
+          },
+          "statement_revision": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Statement Revision"
           }
         },
         "required": [
@@ -27796,6 +27863,11 @@
             "title": "Due Date",
             "type": "string"
           },
+          "gift_adjustment": {
+            "default": 0,
+            "title": "Gift Adjustment",
+            "type": "integer"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -27810,6 +27882,11 @@
             "default": false,
             "title": "Overdue",
             "type": "boolean"
+          },
+          "paid_adjustment": {
+            "default": 0,
+            "title": "Paid Adjustment",
+            "type": "integer"
           },
           "paid_micros": {
             "title": "Paid Micros",
@@ -27828,6 +27905,11 @@
             "format": "date-time",
             "title": "Period Start",
             "type": "string"
+          },
+          "revision": {
+            "default": 1,
+            "title": "Revision",
+            "type": "integer"
           },
           "settled_at": {
             "anyOf": [
@@ -28429,6 +28511,11 @@
           "adaptive": {
             "default": false,
             "title": "Adaptive",
+            "type": "boolean"
+          },
+          "auto_propose": {
+            "default": false,
+            "title": "Auto Propose",
             "type": "boolean"
           },
           "borrow": {

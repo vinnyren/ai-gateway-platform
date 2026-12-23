@@ -317,6 +317,11 @@ const firstError = computed(() =>
       <STable :columns="statementColumns" :data="statements.data.value ?? []" :row-key="(row: Statement) => row.id" :multiple="false">
         <template #due_date="{ row }">{{row.due_date}}<div v-if="row.collection_stage" class="text-sm font-medium">{{collectionLabel(row.collection_stage)}}</div></template>
         <template #charges_micros="{ value }"><span class="tabular-nums">{{ formatMicros(Number(value)) }}</span></template>
+        <template #period="{ row }">
+          {{ row.period }} · 第 {{row.revision}} 版
+          <small class="block text-muted-foreground" :title="row.id">账单 {{row.id.slice(-8)}}</small>
+          <p v-if="row.revision>1" class="text-xs">实付余额变动 {{formatMicros(row.paid_adjustment)}} · 赠送 {{formatMicros(row.gift_adjustment)}}。导出含修订差异。</p>
+        </template>
         <template #amount_due_micros="{ value }"><span class="tabular-nums">{{ formatMicros(Number(value)) }}</span></template>
         <template #paid_micros="{ value }"><span class="tabular-nums">{{ formatMicros(Number(value)) }}</span></template>
         <template #status="{ value }">{{ statusLabel(String(value)) }}</template>

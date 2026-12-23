@@ -576,6 +576,9 @@ class CreditSetIn(ReasonIn):
 
 
 class StatementOut(_Out):
+    revision: int = 1
+    paid_adjustment: int = 0
+    gift_adjustment: int = 0
     collection_stage: str = ""
     customer_org_name: str = ""
     overdue: bool = False
@@ -693,6 +696,8 @@ class LedgerEntryOut(BaseModel):
 
 
 class LedgerAdjustIn(BaseModel):
+    statement_id: uuid.UUID | None = None
+    statement_revision: int | None = Field(default=None, ge=1)
     account: Literal["paid", "gifted"]
     delta_micros: int = Field(description="客户视角，正数为增加余额")
     memo: str = Field(min_length=1, max_length=500, description="调账原因，记入分录")

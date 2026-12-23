@@ -736,14 +736,29 @@ def local_secret(root: Path | None, filename: str) -> bytes:
     return value
 
 
+def storage_id(root: Path) -> str:
+    return hashlib.sha256(str(root.resolve()).encode()).hexdigest()
+
+
 async def prepare_cache(valkey: redis.Redis, root: Path | None) -> None:
     """只清空隔离回归库。持久实例包含受理中的预扣和幂等记录，不能清理。"""
+    owner_key = "gw:harness:durable-owner"
     if root is not None:
+        owner = storage_id(root).encode()
+        if not await valkey.set(owner_key, owner, nx=True) and await valkey.get(owner_key) != owner:
+            raise RuntimeError("此 Valkey 库已绑定其他持久实例，请分配独立库")
         return
-    # 所有消费者启动前执行。异步回收旧键，不等待旧的用量流释放内存。
+    # WATCH 防止检查和清理之间另一实例新建持久标记。冲突时终止，避免误清。
+
     for attempt in range(3):
         try:
-            await valkey.flushdb(asynchronous=True)
+            async with valkey.pipeline() as pipe:
+                await pipe.watch(owner_key)
+                if await pipe.exists(owner_key):
+                    raise RuntimeError("拒绝重置持久实例的 Valkey 库，请更换测试库")
+                pipe.multi()  # type: ignore[no-untyped-call]  # redis-py 的 MULTI 缺少返回标注
+                pipe.flushdb(asynchronous=True)
+                await pipe.execute()
             return
         except (RedisTimeout, redis.ConnectionError):
             if attempt == 2:
@@ -780,7 +795,7 @@ async def main() -> int:
         if root.is_symlink() or root.stat().st_uid != os.getuid() or root.stat().st_mode & 0o077:
             raise PermissionError("演示数据库目录须为当前用户私有")
         kek = local_secret(root, "encryption.key")
-        store = hashlib.sha256(str(root.resolve()).encode()).hexdigest()[:12]
+        store = storage_id(root)[:12]
     if override := os.getenv("E2E_CLOSE_AS_OF"):
         from portal_api import billing_clock
 

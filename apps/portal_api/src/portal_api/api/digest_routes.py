@@ -54,8 +54,10 @@ class UsageEstimate(BaseModel):
 
 
 class BillJob(BaseModel):
+    revision: int | None = None
     id: uuid.UUID
     period: str
+    statement_id: uuid.UUID
     created_at: datetime
     ready_at: datetime | None
     expires_at: datetime | None
@@ -156,7 +158,9 @@ async def read_digest(
     cap, used, reset, estimates = await outlook(session, org_id, datetime.now(UTC))
     rows = await session.execute(
         text("""
-        SELECT j.id,m.period,j.created_at,j.ready_at,j.expires_at,j.failed FROM billing_export j
+        SELECT j.id,j.revision,m.id statement_id,m.period,
+            j.created_at,j.ready_at,j.expires_at,j.failed
+        FROM billing_export j
         JOIN monthly_statement m ON (j.statement_id,j.org)=(m.id,m.customer_org_id)
         WHERE j.org=:org AND (j.expires_at IS NULL OR j.expires_at>now())
         ORDER BY j.created_at DESC LIMIT 30
@@ -316,6 +320,15 @@ async def deliver(factory: async_sessionmaker[AsyncSession], now: datetime) -> N
                 None,
                 pref.by_email,
                 pref.by_webhook,
+                await session.scalar(
+                    text(
+                        "SELECT id FROM monthly_statement WHERE customer_org_id=:org "
+                        "AND period=:period"
+                    ),
+                    {"org": org, "period": start.strftime("%Y-%m")},
+                )
+                if pref.frequency == "monthly"
+                else None,
             )
             await session.execute(
                 text("""
@@ -344,23 +357,34 @@ async def prepare(factory: async_sessionmaker[AsyncSession], job: uuid.UUID) -> 
             ).first()
             if not row:
                 return
-            statement = await session.get(MonthlyStatement, row.statement_id)
+            statement = await session.get(
+                MonthlyStatement, row.statement_id, with_for_update={"read": True}
+            )
             if not statement or statement.customer_org_id != row.org:
                 raise ValueError("导出对象不匹配")
+            version = await session.scalar(
+                text("""
+                SELECT coalesce(max(revision),1) FROM statement_revision WHERE statement_id=:id
+            """),
+                {"id": statement.id},
+            )
             excel = await statement_file(session, statement)
             await session.execute(
                 text("""
-                UPDATE billing_export SET data=:data,ready_at=now(),
+                UPDATE billing_export SET data=:data,ready_at=now(),revision=:version,
                     expires_at=now()+interval '7 days' WHERE id=:id
             """),
-                {"data": bytes(excel.body), "id": job},
+                {"data": bytes(excel.body), "id": job, "version": version},
             )
             session.add(
                 CustomerNotification(
                     customer_org_id=row.org,
                     kind="export_ready",
                     title="账单导出完成",
-                    body=f"{statement.period} 月结账单已生成，请在七天内前往充值与账单下载。",
+                    body=(
+                        f"{statement.period} 月结账单 {statement.id} 已生成，"
+                        "请在七天内前往充值与账单下载。"
+                    ),
                 )
             )
     except Exception:

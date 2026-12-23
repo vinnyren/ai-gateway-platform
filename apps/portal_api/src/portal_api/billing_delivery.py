@@ -22,6 +22,7 @@ async def enqueue(
     threshold: int | None,
     by_email: bool,
     by_webhook: bool,
+    statement_id: uuid.UUID | None = None,
 ) -> None:
     identity = uuid.uuid5(uuid.NAMESPACE_URL, f"billing-delivery:{org}:{kind}:{period}")
     if await session.get(CustomerNotification, identity):
@@ -34,6 +35,8 @@ async def enqueue(
         if threshold is None
         else f"本期预算已用 {amount}，达到 {threshold}% 提醒线，请前往充值与账单核对预计耗尽日。"
     )
+    if statement_id:
+        body += f"关联月结账单 {statement_id}，可在充值与账单下载或申请开票。"
     session.add(
         CustomerNotification(id=identity, customer_org_id=org, kind=kind, title=title, body=body)
     )

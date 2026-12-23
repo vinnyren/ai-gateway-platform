@@ -87,6 +87,18 @@ async def test_half_open_probe_competes_and_stale_success_cannot_reset(
         row = (await circuit.status([channel]))[channel]
         assert row["state"] == "closed" and row["samples"] == 0
         assert row["opened"] and row["probed"] and row["recovered"]
+        assert not await client.hexists(key, "relapsed")
+        for _ in range(2):
+            await first.start(channel)
+            await first.finish(True)
+        assert await second.available([channel, "other"]) == {"other"}
+        opened = (await circuit.status([channel]))[channel]["opened"]
+        assert int(await client.hget(key, "relapsed") or 0) == opened
+        await client.hset(key, "until", "1")
+        await second.start(channel)
+        await second.finish(False)
+        assert (await circuit.status([channel]))[channel]["state"] == "closed"
+        assert int(await client.hget(key, "relapsed") or 0) == opened
     finally:
         await client.delete(key)
         await client.aclose()

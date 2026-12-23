@@ -219,6 +219,8 @@ async def test_shared_recovery_and_gateway_region_change() -> None:
             assert await supply_guard.circuits(url, [str(token)]) == {str(token): t}
             await cache.hset(circuit, mapping={"until": 0})
             assert not await supply_guard.circuits(url, [str(token)])
+            await cache.hset(circuit, mapping={"recovered": t + 2, "relapsed": t})
+            assert await supply_guard.circuits(url, [str(token)]) == {str(token): t}
             await cache.zadd(region, {"CN": t, "Other": t - 3601, "SG": t - 59})
             settings = Settings(gateway_valkey_url=url)
             assert (await risk_alerts._regions(settings, [token], NOW)) == {token: 2}

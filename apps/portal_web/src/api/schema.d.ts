@@ -6534,6 +6534,13 @@ export interface components {
             period: string;
             /** Ready At */
             ready_at: string | null;
+            /** Revision */
+            revision?: number | null;
+            /**
+             * Statement Id
+             * Format: uuid
+             */
+            statement_id: string;
         };
         /** BillingDelivery */
         BillingDelivery: {
@@ -7231,6 +7238,21 @@ export interface components {
             channel: string;
             /** Contribution Micros */
             contribution_micros?: number | null;
+            /**
+             * Discrepancies
+             * @default 0
+             */
+            discrepancies: number;
+            /**
+             * Invoiced Calls
+             * @default 0
+             */
+            invoiced_calls: number;
+            /**
+             * Invoiced Micros
+             * @default 0
+             */
+            invoiced_micros: number;
             /** Known Cost */
             known_cost: number;
             /** Margin */
@@ -7249,6 +7271,8 @@ export interface components {
             share_micros: number;
             /** Unpriced */
             unpriced: number;
+            /** Verified Margin */
+            verified_margin?: number | null;
         };
         /** ChannelSecretIn */
         ChannelSecretIn: {
@@ -10889,6 +10913,10 @@ export interface components {
              * @description 审批说明
              */
             reason: string;
+            /** Statement Id */
+            statement_id?: string | null;
+            /** Statement Revision */
+            statement_revision?: number | null;
         };
         /**
          * LedgerEntryOut
@@ -15912,6 +15940,11 @@ export interface components {
              */
             due_date: string;
             /**
+             * Gift Adjustment
+             * @default 0
+             */
+            gift_adjustment: number;
+            /**
              * Id
              * Format: uuid
              */
@@ -15926,6 +15959,11 @@ export interface components {
              * @default false
              */
             overdue: boolean;
+            /**
+             * Paid Adjustment
+             * @default 0
+             */
+            paid_adjustment: number;
             /** Paid Micros */
             paid_micros: number;
             /** Period */
@@ -15940,6 +15978,11 @@ export interface components {
              * Format: date-time
              */
             period_start: string;
+            /**
+             * Revision
+             * @default 1
+             */
+            revision: number;
             /** Settled At */
             settled_at: string | null;
             /** Status */
@@ -16159,6 +16202,11 @@ export interface components {
              * @default false
              */
             adaptive: boolean;
+            /**
+             * Auto Propose
+             * @default false
+             */
+            auto_propose: boolean;
             /**
              * Borrow
              * @default false

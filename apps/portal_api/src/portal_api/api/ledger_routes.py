@@ -106,8 +106,17 @@ async def request_adjustment(
     await require(request, session, principal, None, *ledger.LEDGER_ADJUST.submit_permission)
     try:
         payload = approvals.parse_payload(
-            ledger.LEDGER_ADJUST, body.model_dump(include={"account", "delta_micros", "memo"})
+            ledger.LEDGER_ADJUST,
+            body.model_dump(
+                include={"account", "delta_micros", "memo", "statement_id", "statement_revision"},
+                exclude_none=True,
+            ),
         )
+        if body.statement_id or body.statement_revision is not None:
+            await require(request, session, principal, None, "statement", "read")
+            await ledger.check_statement(
+                session, org_id, ledger.LedgerAdjust.model_validate(body.model_dump())
+            )
         approval = await approvals.submit(
             session, actor, ledger.LEDGER_ADJUST, str(org_id), payload, body.reason
         )

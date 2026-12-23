@@ -37,7 +37,7 @@ const metrics=computed(()=>{
 const filter=ref('')
 const warnings=ref(false)
 const rows=computed(()=>(board.value?.channels??[]).filter(r=>
-  (!warnings.value||r.margin==null||r.margin<0||(r.contribution_micros??0)<0) &&
+  (!warnings.value||r.discrepancies||r.invoiced_calls!==r.calls||r.margin==null||r.margin<0||(r.contribution_micros??0)<0) &&
   [r.model,r.channel,r.mode].some(n=>n.toLowerCase().includes(filter.value.trim().toLowerCase()))))
 const amount=ref(0)
 const basis=ref<Schemas['ExpenseInput']['basis']>('calls')
@@ -99,14 +99,17 @@ const label={calls:'按调用次数',revenue:'按收入占比'}
           <input v-model="filter" type="search" aria-label="筛选经营明细" placeholder="渠道、模型或扣费方式" />
           <label><input type="checkbox" v-model="warnings"/>只看亏损或计费缺口</label>
         </header>
-        <p>筛选仅作用于下表。可横向滚动查看分摊明细。</p>
+        <p>采购凭证采用日对账的最新更正版本，按调用发生月归集。凭证齐全、金额一致且已登记费用后，核实损益等于收入扣除采购、合作分成和运营分摊。跨月迟到的凭证请按结算键核对。</p>
         <div v-if="rows.length" class="scroll">
           <table>
-            <thead><tr><th>渠道 / 模型</th><th>扣费方式</th><th>次数</th><th>按量收入</th><th>套餐摊销</th><th>点点参考价值</th><th>已知成本</th><th>缺价 / 缺成本</th><th>估算毛利</th><th>合作分成</th><th>运营分摊</th><th>分摊后损益</th></tr></thead>
+            <thead><tr><th>渠道 / 模型</th><th>扣费方式</th><th>次数</th><th>按量收入</th><th>套餐摊销</th><th>点点参考价值</th><th>已知成本</th><th>采购凭证 / 调用</th><th>采购实额</th><th>核实损益</th><th>缺价 / 缺成本</th><th>估算毛利</th><th>合作分成</th><th>运营分摊</th><th>分摊后损益</th></tr></thead>
             <tbody><tr v-for="(r,i) in rows" :key="i">
               <td>{{r.channel}} / {{r.model}}</td><td>{{r.mode}}</td><td>{{r.calls}}</td>
               <td>{{value(r.billed)}}</td><td>{{value(r.amortized_micros)}}</td><td>{{value(r.nominal_points_micros)}}</td>
-              <td>{{value(r.known_cost)}}</td><td>{{r.unpriced}} / {{r.missing}}</td>
+              <td>{{value(r.known_cost)}}</td>
+              <td>{{r.invoiced_calls}} / {{r.calls}}<span v-if="r.discrepancies" class="loss"> · {{r.discrepancies}} 笔差异</span></td>
+              <td>{{r.invoiced_calls?value(r.invoiced_micros??0):'待登记'}}</td>
+              <td :class="{loss:(r.verified_margin??0)<0}">{{r.verified_margin==null?'待核实':value(r.verified_margin)}}</td><td>{{r.unpriced}} / {{r.missing}}</td>
               <td :class="{loss:(r.margin??0)<0}">{{value(r.margin)}}</td>
               <td>{{value(r.share_micros)}}</td><td>{{expense?value(r.allocated_micros):'未登记'}}</td>
               <td :class="{loss:expense&&(r.contribution_micros??0)<0}">{{expense?value(r.contribution_micros):'待登记'}}</td>

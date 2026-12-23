@@ -62,7 +62,7 @@ async function currentUsage() {
 }
 async function file(job:Schemas['BillJob']) {
   try {
-    await download('/api/v1/customer-orgs/'+props.orgId+'/billing-digest/exports/'+job.id,'billing-'+job.period+'.xlsx')
+    await download('/api/v1/customer-orgs/'+props.orgId+'/billing-digest/exports/'+job.id,'billing-'+job.period+'-v'+(job.revision ?? 'history')+'.xlsx')
   } catch(e) {error.value=errorText(e)}
 }
 </script>
@@ -123,7 +123,7 @@ async function file(job:Schemas['BillJob']) {
       </div>
       <p v-if="notice" role="status">{{ notice }}</p>
       <div v-for="job in board.jobs" :key="job.id">
-        <span>{{job.period}} · {{ formatTime(job.created_at) }}</span>
+        <span>{{job.period}} · 账单 {{job.statement_id.slice(-8)}} · {{job.revision?'第 '+job.revision+' 版':job.ready_at?'历史文件':'待生成'}} · {{ formatTime(job.created_at) }}</span>
         <template v-if="job.ready_at">
           <span>七天内有效，{{ formatTime(job.expires_at) }} 到期</span>
           <SButton size="sm" variant="outline" @click="file(job)">下载导出文件</SButton>

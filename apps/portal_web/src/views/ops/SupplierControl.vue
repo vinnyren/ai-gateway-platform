@@ -18,7 +18,7 @@ const query=useQuery({
 const board=query.data
 const state=computed(()=>board.value?.control)
 const sample=computed(()=>state.value?.sample)
-const policy=reactive<Schemas['SupplierPolicy']>({provider_scope:false,share:100,adaptive:false,borrow:false,reserve:10,queue_limit:10,quote_minutes:1440})
+const policy=reactive<Schemas['SupplierPolicy']>({auto_propose:false,provider_scope:false,share:100,adaptive:false,borrow:false,reserve:10,queue_limit:10,quote_minutes:1440})
 const expiresAt=computed(()=>state.value?.synchronized_at
   ? new Date(Date.parse(state.value.synchronized_at) + (state.value.policy?.quote_minutes ?? 1440)*60000)
   : undefined)
@@ -89,6 +89,8 @@ async function change(action:Schemas['SupplierAction']['action'],note:string,upl
             <label>排队预警数<input type="number" min="1" required v-model.number="policy.queue_limit"/></label>
             <label>基准份额（%）<input type="number" min="1" max="100" required v-model.number="policy.share"/></label>
             <label class="wide"><input type="checkbox" v-model="policy.provider_scope"/>汇总同供应商、同合规等级下所有渠道的日成本</label>
+            <label class="wide"><input type="checkbox" v-model="policy.auto_propose" :disabled="!can('price_book:request')"/>报价变化自动提交采购调价审批</label>
+            <p class="wide help">仅对有效且可比较的输入、输出单价生成提案。待审期间继续使用原价，撤回或驳回后同一报价须手动重提。</p>
             <label class="wide"><input type="checkbox" v-model="policy.adaptive"/>按余量和排队状态自动调速</label>
             <label class="wide"><input type="checkbox" :disabled="!policy.adaptive" v-model="policy.borrow"/>无预警时借用剩余份额至原上限</label>
             <p class="wide">启用调速后，触及预警线时按基准份额的一半投影权重与 RPM，上游额度耗尽则摘除。同步恢复后再回切。</p>

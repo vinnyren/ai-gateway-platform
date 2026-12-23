@@ -45,7 +45,7 @@ async function preview() {
 
 <template>
   <section aria-label="平台费试算" aria-live="polite">
-    <p>按当期已汇总用量试算，仅供核对。无需录入凭证，不产生账单和分录。</p>
+    <p>按部门试算，含部门明确但未标记项目的用量。正式分摊前需补齐项目。试算无需凭证，不产生账单和分录。</p>
     <SButton type="button" variant="outline" :disabled="!valid || !revision" :loading="busy" @click="preview">试算平台费</SButton>
     <p v-if="error" role="alert">{{ error }}</p>
     <table v-if="rows.length">

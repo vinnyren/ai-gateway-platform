@@ -101,7 +101,12 @@ const columns = [
     <SAlert v-if="exportError" color="destructive" :description="exportError" />
     <STable :columns="columns" :data="rows" :row-key="(row: Statement) => row.id" :multiple="false">
       <template #customer_org_id="{ value, row }"><p>{{ row.customer_org_name }}</p><code class="text-xs">{{ value }}</code></template>
-      <template #amount_due_micros="{ row }">{{ formatMicros(row.amount_due_micros) }}<div v-if="row.total_micros > row.amount_due_micros" class="text-xs text-muted-foreground">结转 {{formatMicros(row.total_micros - row.amount_due_micros)}}</div></template>
+      <template #period="{ row }">
+          {{ row.period }} · 第 {{row.revision}} 版
+          <small class="block text-muted-foreground" :title="row.id">账单 {{row.id.slice(-8)}}</small>
+          <p v-if="row.revision>1" class="text-xs">实付余额变动 {{formatMicros(row.paid_adjustment)}} · 赠送 {{formatMicros(row.gift_adjustment)}}。导出含修订差异。</p>
+        </template>
+        <template #amount_due_micros="{ row }">{{ formatMicros(row.amount_due_micros) }}<div v-if="row.total_micros > row.amount_due_micros" class="text-xs text-muted-foreground">结转 {{formatMicros(row.total_micros - row.amount_due_micros)}}</div></template>
       <template #paid_micros="{ value }">{{ formatMicros(Number(value)) }}</template>
       <template #due_date="{ row }">
         {{ row.due_date }}<div v-if="row.collection_stage" class="text-sm font-medium">{{collectionLabel(row.collection_stage)}}</div>

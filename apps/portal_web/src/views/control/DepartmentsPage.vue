@@ -20,9 +20,11 @@ const { can, me } = useStaff()
 const departments = useQuery({ queryKey: ['departments'], queryFn: () => unwrap(api.GET('/api/v1/departments')) })
 const tree = computed(() => flattenTree(departments.data.value ?? []))
 const route = useRoute()
-const selected = ref<string | null>(typeof route.query.department==='string'?route.query.department:null)
-watch(tree, t => {
-  if (!selected.value || !t.some(n => n.dept.id === selected.value)) selected.value = t[0]?.dept.id ?? null
+const selected = ref<string | null>(null)
+watch([tree, () => route.query.department], ([items, target], [, previous]) => {
+  if (!departments.data.value) return
+  const requested = (!selected.value || target !== previous) && typeof target === 'string' ? target : selected.value
+  selected.value = items.find(n => n.dept.id === requested)?.dept.id ?? items[0]?.dept.id ?? null
 }, { immediate: true })
 const current = computed(() => departments.data.value?.find(d => d.id === selected.value) ?? null)
 

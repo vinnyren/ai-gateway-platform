@@ -104,7 +104,18 @@ class FeeShare(BaseModel):
 
 def distribute(fee: FeeBasis, rows: list[AllocationRow]) -> list[FeeShare]:
     names = {r.department_id: r.department for r in rows}
-    if not names or any(r.issue or r.cost_micros < 0 for r in rows):
+    # 部门已核实但未挂项目的调用只参与部门级预览，正式分摊仍须完整归属。
+    preview = isinstance(fee, FeePreview)
+    if not names or any(
+        r.cost_micros < 0
+        or r.missing_calls
+        or r.unknown_calls
+        or (
+            r.issue
+            and not (preview and r.department_id and not r.project_id and r.issue == "未标记项目")
+        )
+        for r in rows
+    ):
         raise HTTPException(409, "请先核对部门归属与成本")
     if fee.basis == "fixed" and names.keys() != fee.bps.keys():
         raise HTTPException(409, "按本月全部用量部门填写分摊比例")

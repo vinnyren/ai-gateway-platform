@@ -1,6 +1,7 @@
 """Persistent demo must use the same inference proxy as its management plane."""
 
 import hashlib
+import runpy
 from pathlib import Path
 
 import demo_gateway
@@ -11,6 +12,25 @@ from pydantic import SecretStr
 
 from portal_api import channels
 from portal_api.settings import Settings
+
+
+def test_pinned_reranker_restart_never_replaces_approved_program(tmp_path: Path) -> None:
+    script = Path(__file__).resolve().parents[3] / "deploy/litellm/start_local.py"
+    resolve = runpy.run_path(str(script))["vector_binary"]
+    binary = tmp_path / "zh-embedding"
+    source = tmp_path / "absent.swift"
+    binary.write_bytes(b"reviewed")
+    binary.chmod(0o700)
+    pin = tmp_path / "media/rerank.sha256"
+    pin.parent.mkdir()
+    pin.write_text(hashlib.sha256(binary.read_bytes()).hexdigest())
+    assert resolve(tmp_path, source) == binary
+    binary.write_bytes(b"changed")
+    with pytest.raises(RuntimeError, match="记录不符"):
+        resolve(tmp_path, source)
+    binary.unlink()
+    with pytest.raises(RuntimeError, match="缺失"):
+        resolve(tmp_path, source)
 
 
 def test_bootstrap_is_private_and_loopback_only(tmp_path: Path) -> None:
@@ -270,13 +290,31 @@ async def test_test_cache_is_isolated_and_readiness_retry_bounded(
     client = AsyncMock()
     monkeypatch.setattr(harness, "asyncio", SimpleNamespace(sleep=AsyncMock()))
     await harness.prepare_cache(client, tmp_path)
-    client.flushdb.assert_not_awaited()
-    client.flushdb.side_effect = [RedisTimeout(), True]
+    from unittest.mock import MagicMock
+
+    owner = client.set.await_args.args[1]
+    client.set.return_value = None
+    client.get.return_value = owner
+    await harness.prepare_cache(client, tmp_path)
+    with pytest.raises(RuntimeError, match="其他持久实例"):
+        await harness.prepare_cache(client, tmp_path / "another")
+    client.pipeline.assert_not_called()
+    pipe = MagicMock()
+    pipe.__aenter__.return_value = pipe
+    client.pipeline = MagicMock(return_value=pipe)
+    pipe.watch = AsyncMock()
+    pipe.exists = AsyncMock(return_value=True)
+    pipe.execute = AsyncMock()
+    with pytest.raises(RuntimeError, match="拒绝重置"):
+        await harness.prepare_cache(client, None)
+    pipe.flushdb.assert_not_called()
+    pipe.exists.return_value = False
+    pipe.execute.side_effect = [RedisTimeout(), True]
     await harness.prepare_cache(client, None)
-    client.flushdb.assert_awaited_with(asynchronous=True)
-    assert client.flushdb.await_count == 2
-    client.flushdb.reset_mock()
-    client.flushdb.side_effect = RedisTimeout()
+    pipe.flushdb.assert_called_with(asynchronous=True)
+    assert pipe.execute.await_count == 2
+    pipe.execute.reset_mock()
+    pipe.execute.side_effect = RedisTimeout()
     with pytest.raises(RedisTimeout):
         await harness.prepare_cache(client, None)
-    assert client.flushdb.await_count == 3
+    assert pipe.execute.await_count == 3

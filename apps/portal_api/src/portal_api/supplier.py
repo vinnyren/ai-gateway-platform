@@ -68,6 +68,7 @@ async def check_track(
 
 class SupplierPolicy(BaseModel, extra="forbid"):
     daily_micros: int | None = Field(default=None, gt=0, le=10**15)
+    auto_propose: bool = False
     quote_minutes: int = Field(default=1440, ge=1, le=10080)
     provider_scope: bool = False
     reserve: int = Field(default=10, ge=1, le=95)
@@ -656,6 +657,27 @@ async def submit(
     return approval.id
 
 
+async def propose_if_changed(
+    session: AsyncSession, c: Channel, data: SupplierControl, actor: audit.Actor
+) -> None:
+    """审批按原价目版本创建。拒绝/撤回后，相同报价不得由定时巡检反复提交。"""
+    if not data.policy.auto_propose or not data.suggestion or data.error:
+        return
+    if data.approval_id:
+        prior = await session.scalar(
+            text("SELECT payload FROM approval WHERE id=:id"), {"id": data.approval_id}
+        )
+        if prior and matches(data.sample, prior["content"]["channels"][c.name]["cost"]):
+            return
+    try:
+        async with session.begin_nested():
+            await submit(session, c, data, actor, "上游报价变动 · " + c.name)
+    except HTTPException as exc:
+        # 审批冲突不能撤销已生效的额度预警和降权。
+        data.error = f"未自动送审，请复核待审提案及价目版本（{exc.status_code}）"
+        await store(session, c.id, data)
+
+
 async def scheduled(sessions: async_sessionmaker[AsyncSession], settings: Settings) -> None:
     async with sessions() as session:
         keys = list(
@@ -674,4 +696,6 @@ async def scheduled(sessions: async_sessionmaker[AsyncSession], settings: Settin
         async with sessions.begin() as s:
             channel = await s.get(Channel, key, with_for_update=True)
             if channel and channel.status == ChannelStatus.ACTIVE:
-                await sync(s, channel, await load(s, key), settings)
+                data = await load(s, key)
+                await sync(s, channel, data, settings)
+                await propose_if_changed(s, channel, data, audit.Actor("system:supplier", "system"))

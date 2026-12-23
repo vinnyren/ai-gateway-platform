@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from gw_contracts import ledger_store
@@ -157,6 +157,8 @@ async def reconcile(session: AsyncSession) -> LedgerCheck:
 class LedgerAdjust(BaseModel):
     """把客户组织的实付或赠送余额增减 delta_micros（客户视角，正数为增加）。"""
 
+    statement_id: uuid.UUID | None = None
+    statement_revision: int | None = None
     account: Literal["paid", "gifted"]
     delta_micros: int
     memo: str = Field(min_length=1, max_length=500)
@@ -188,6 +190,30 @@ async def _snapshot(session: AsyncSession, target_id: str) -> dict[str, Any]:
     return balances_state(await balances(session, org.id))
 
 
+async def check_statement(session: AsyncSession, org: uuid.UUID, payload: LedgerAdjust) -> int:
+    if not payload.statement_id:
+        if payload.statement_revision is not None:
+            raise ApprovalError(422, "请指定要修订的账单")
+        return 0
+    key = {"id": payload.statement_id, "org": org}
+    bill = await session.scalar(
+        text("SELECT id FROM monthly_statement WHERE id=:id AND customer_org_id=:org FOR UPDATE"),
+        key,
+    )
+    if not bill:
+        raise ApprovalError(404, "未找到该组织的月结账单")
+    current = int(
+        await session.scalar(
+            text("SELECT coalesce(max(revision),1) FROM statement_revision WHERE statement_id=:id"),
+            key,
+        )
+        or 1
+    )
+    if payload.statement_revision != current:
+        raise ApprovalError(409, "账单版本已变化，请重新核对差异")
+    return current
+
+
 async def _apply(
     session: AsyncSession, approval: Approval, payload: BaseModel
 ) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -195,6 +221,7 @@ async def _apply(
     org = await _org(session, approval.target_id)
     if org.status is CustomerOrgStatus.CLOSED:
         raise ApprovalError(409, "customer org is closed")
+    version = await check_statement(session, org.id, payload)
     before = await balances(session, org.id, lock=True)
     posted = await post(
         session,
@@ -208,6 +235,23 @@ async def _apply(
     )
     await session.flush()
     # 调账保留原分录。只向客户公布账户、金额和可核对流水号，不带内部复核意见。
+    if version:
+        await session.execute(
+            text("""
+            INSERT INTO statement_revision(
+                statement_id,revision,txn_id,approval_id,account,delta_micros,memo)
+            VALUES(:bill,:rev,:txn,:approval,:account,:delta,:memo)
+        """),
+            {
+                "bill": payload.statement_id,
+                "rev": version + 1,
+                "txn": posted.txn_id,
+                "approval": approval.id,
+                "account": payload.account,
+                "delta": payload.delta_micros,
+                "memo": payload.memo,
+            },
+        )
     delta = payload.delta_micros
     yuan, fraction = divmod(abs(delta), 1_000_000)
     await notifications.notify(
@@ -215,7 +259,12 @@ async def _apply(
         org,
         "ledger_adjusted",
         {
-            "entry": str(posted.txn_id),
+            "entry": str(posted.txn_id)
+            + (
+                f"，关联账单 {payload.statement_id} 已更新至第 {version + 1} 版，导出可查看修订差异"
+                if version
+                else ""
+            ),
             "account": "实付" if payload.account == "paid" else "赠送",
             "change": f"{'+' if delta >= 0 else '-'}{yuan}.{fraction:06d}",
         },

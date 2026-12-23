@@ -107,12 +107,14 @@ async function requestCredit(reason: string) {
 const adjAccount = ref<'paid' | 'gifted'>('gifted')
 const adjAmount = ref('')
 const adjMemo = ref('')
+const adjBill = ref('')
+const chosenBill = computed(() => statements.data.value?.find(s=>s.id===adjBill.value))
 const adjMicros = computed(() => parseAmount(adjAmount.value, { allowNegative: true }))
 async function requestAdjust(reason: string) {
   await unwrap(
     api.POST('/api/v1/customer-orgs/{org_id}/ledger-adjustments', {
       ...path.value,
-      body: { account: adjAccount.value, delta_micros: adjMicros.value as number, memo: adjMemo.value.trim(), reason }
+      body: { statement_id: chosenBill.value?.id, statement_revision: chosenBill.value?.revision, account: adjAccount.value, delta_micros: adjMicros.value as number, memo: adjMemo.value.trim(), reason }
     })
   )
 }
@@ -222,10 +224,18 @@ const money = (v: unknown) => (v == null ? '不限' : formatMicros(Number(v)))
           v-if="can('ledger:adjust_request')"
           label="申请调账"
           description="正数加款、负数扣款；需审批后入账。"
-          :ready="adjMicros != null && adjMemo.trim() !== ''"
+          :ready="adjMicros != null && adjMemo.trim() !== '' && (!adjBill || !!chosenBill)"
           :action="requestAdjust"
-          @open="adjAmount = ''; adjMemo = ''"
+          @open="adjAmount = ''; adjMemo = ''; adjBill = ''; statements.refetch()"
         >
+          <label class="grid gap-1 text-sm">关联争议账单
+            <select class="rounded-md border p-2" v-model="adjBill">
+              <option value="">独立余额调整</option>
+              <option v-for="b in statements.data.value" :key="b.id" :value="b.id">{{b.period}} · 第 {{b.revision}} 版 · 应付 {{formatMicros(b.amount_due_micros)}}</option>
+            </select>
+          </label>
+          <p v-if="chosenBill" class="text-xs text-muted-foreground">复核后向余额入账，在原账单上追加修订差异并通知客户。发票、应付和核销记录保持不变。</p>
+          <SAlert v-if="statements.isError.value" color="destructive" description="账单加载失败，请关闭重试。" />
           <SSelect v-model="adjAccount" :items="[{ label: '赠送余额', value: 'gifted' }, { label: '充值余额', value: 'paid' }]" aria-label="科目" />
           <label class="flex flex-col gap-1 text-sm">金额（元，可为负）<SInput v-model="adjAmount" /></label>
           <label class="flex flex-col gap-1 text-sm">账本摘要（客户可见）<SInput v-model="adjMemo" :maxlength="200" /></label>
