@@ -2,9 +2,12 @@
 
 import asyncio
 import json
+import os
+import re
 from datetime import datetime, timedelta
 from pathlib import Path
-from uuid import UUID
+from typing import Any
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
@@ -13,8 +16,9 @@ from portal_fakes import FakeIdP, FakeLiteLLM
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from test_probes import ROOT, _create, _sample
 
+from gw_contracts.litellm_admin import LiteLLMAdmin
 from gw_domain.plans import BILLING_TZ
-from portal_api import audit, supplier
+from portal_api import audit, channels, supplier
 from portal_api.models import Channel
 from portal_api.probe_schedule import schedule
 from portal_api.probes import collector
@@ -23,6 +27,7 @@ from portal_api.settings import Settings
 
 async def test_tls_collectors(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
     client: httpx.AsyncClient,
     idp: FakeIdP,
     litellm: FakeLiteLLM,
@@ -31,7 +36,8 @@ async def test_tls_collectors(
     ca = tmp_path / "ca.pem"
     context, _ = tls_pair(tmp_path, ca)
     headers = idp.headers("admin", ["platform_admin"])
-    target = await _create(client, headers, "inspected")
+    name = "inspected-" + uuid4().hex[:12]
+    target = await _create(client, headers, name)
     key = UUID(target)
     direct = await _create(client, headers, "direct", provider="deepseek")
     small = await _create(client, headers, "small", version="small-v1")
@@ -100,8 +106,8 @@ async def test_tls_collectors(
         settings = Settings(
             env="prod",
             adapter_ca_file=str(ca),
-            supplier_sources={"inspected": root + "/metrics"},
-            probe_collectors={"inspected": root + "/sample"},
+            supplier_sources={name: root + "/metrics"},
+            probe_collectors={name: root + "/sample"},
         )
         with pytest.raises(httpx.ConnectError):
             await supplier.fetch(root + "/metrics")
@@ -113,7 +119,7 @@ async def test_tls_collectors(
             await supplier.sync(db, channel, data, settings)
             assert data.sample and (data.sample.concurrent, data.sample.queued) == (4, 12)
             assert data.adjustment.factor == 50
-            settings.supplier_sources["inspected"] = root + "/quote"
+            settings.supplier_sources[name] = root + "/quote"
             await supplier.sync(db, channel, data, settings)
             assert (
                 data.adjustment.factor == 0 and data.sample.model_dump(exclude_none=True) == quote
@@ -159,18 +165,29 @@ async def test_tls_collectors(
             guard, headers=headers, json={"revision": 0, "verify_hold": True, "note": "抽检摘除"}
         )
         assert enable.status_code == 200, enable.text
-        admin = litellm.admin()
+        # 可选的专用回环网关只接收本次随机部署，不向外部厂商发送题目。
+        endpoint = os.getenv("TEST_PROBE_LITELLM_URL")
+        faulted = litellm.admin()
+        admin = faulted
+        if endpoint:
+            if not re.fullmatch(r"http://127\.0\.0\.1:[1-9]\d{4}", endpoint):
+                raise ValueError("仅允许本机隔离端口")
+            admin = LiteLLMAdmin.create(endpoint, os.environ["LITELLM_CONTRACT_KEY"])
         try:
-            assert "inspected" in litellm.deployments
+            if endpoint:
+                transport: Any = client._transport
+                monkeypatch.setattr(transport.app.state, "litellm", admin)
+                assert await channels.project(sessionmaker, admin, None, key) is None
+            assert await admin.deployment(name) is not None
             # 指纹不符后，模拟首次下发失败。重跑只重试摘除，不能重复抽样或建单。
             due = monday + timedelta(days=2)
             litellm.fail_next["/model/delete"] = 503
-            assert await schedule(sessionmaker, due, settings, admin=admin) == 1
+            assert await schedule(sessionmaker, due, settings, admin=faulted) == 1
             board = (await client.get(path, headers=headers)).json()
             assert board["admission"] == "hold"
-            assert "inspected" in litellm.deployments
+            assert await admin.deployment(name) is not None
             assert await schedule(sessionmaker, due, settings, admin=admin) == 0
-            assert "inspected" not in litellm.deployments
+            assert await admin.deployment(name) is None
             assert len(jobs) == 4
             detail = (await client.get(guard, headers=headers)).json()
             assert detail["status"]["state"] == "held"
@@ -199,9 +216,14 @@ async def test_tls_collectors(
                 },
             )
             assert retest.status_code == 201, retest.text
-            assert "inspected" not in litellm.deployments
+            assert await admin.deployment(name) is None
             recovered = await client.post(guard + "/resume", headers=headers, json=resume)
             assert recovered.status_code == 200, recovered.text
-            assert "inspected" in litellm.deployments
+            assert await admin.deployment(name) is not None
         finally:
-            await admin.aclose()
+            await faulted.aclose()
+            if endpoint:
+                try:
+                    await admin.delete_deployment(name)
+                finally:
+                    await admin.aclose()
