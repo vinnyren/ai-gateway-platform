@@ -1,0 +1,2 @@
+{"request_id":"4384768d48a442b8a7e31db2e9b0bd71","call_id":"1c683e07-95a0-4e0b-95d0-e3260ae28341","model":"local-ranker","channel":"cpu-ranker","stages":["attempt","request"],"success":true}
+{"request_id":"d82691fa03a94e3fbc70c2ec1c07c096","call_id":"5812a66f-52d9-4992-a4e3-409243843891","model":"local-asr","channel":"cpu-asr","stages":["attempt","request"],"success":true}

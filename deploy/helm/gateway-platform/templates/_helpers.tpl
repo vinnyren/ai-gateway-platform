@@ -341,11 +341,17 @@ app.kubernetes.io/component: {{ index . 1 }}
   value: {{ include "gw.portalDatabaseUrl" . | quote }}
 - name: PORTAL_VALKEY_URL
   value: {{ include "gw.valkeyUrl" (list . 1) | quote }}
+- name: PORTAL_GATEWAY_VALKEY_URL
+  value: {{ include "gw.valkeyUrl" (list . 0) | quote }}
+- name: PORTAL_GATEWAY_TARGETS
+  value: {{ .Values.gatewayTargets | toJson | quote }}
 - name: PORTAL_LITELLM_BASE_URL
   value: {{ printf "http://%s-litellm:%v" (include "gw.fullname" .) .Values.litellm.port | quote }}
 - name: PORTAL_LITELLM_MASTER_KEY
   valueFrom:
     secretKeyRef: { name: {{ .Values.secrets.litellm.name }}, key: {{ .Values.secrets.litellm.masterKeyKey }} }
+- name: PORTAL_OIDC_REQUIRE_STAFF_MFA
+  value: {{ .Values.portal.oidc.requireStaffMfa | quote }}
 - name: PORTAL_OIDC_ISSUER
   value: {{ include "gw.oidcIssuer" . | quote }}
 - name: PORTAL_PUBLIC_GATEWAY_URL
@@ -388,8 +394,17 @@ app.kubernetes.io/component: {{ index . 1 }}
 - name: PORTAL_CHANNEL_KEK
   valueFrom:
     secretKeyRef: { name: {{ .Values.secrets.channelKek.name }}, key: {{ .Values.secrets.channelKek.key }} }
+{{- with .Values.secrets.channelKek.transitDecryptUrl }}
+- name: PORTAL_CHANNEL_TRANSIT_DECRYPT_URL
+  value: {{ . | quote }}
+- name: PORTAL_CHANNEL_TRANSIT_TOKEN
+  valueFrom:
+    secretKeyRef: { name: {{ $.Values.secrets.channelKek.name }}, key: {{ $.Values.secrets.channelKek.tokenKey }} }
+{{- end }}
 - name: PORTAL_CONTENT_RETENTION_MONTHS
   value: {{ .Values.portal.contentRetentionMonths | quote }}
+- name: PORTAL_USAGE_ARCHIVE_BUCKET
+  value: {{ .Values.contentStore.usageArchiveBucket | quote }}
 - name: PORTAL_USAGE_RECORD_RETENTION_DAYS
   value: {{ .Values.portal.retention.usageRecordDays | quote }}
 - name: PORTAL_MODERATION_RETENTION_MONTHS
@@ -586,3 +601,22 @@ spec:
     matchLabels: {{- include "gw.selector" (list $ctx $component) | nindent 6 }}
 {{- end }}
 {{- end -}}
+
+{{- define "gw.lensEnv" -}}
+{{- if .Values.lens.models }}
+{{- if not (hasPrefix "https://" .Values.lens.gatewayUrl) }}
+{{- fail "lens.gatewayUrl must use HTTPS for online evaluations" }}
+{{- end }}
+- name: PORTAL_LENS_GATEWAY_URL
+  value: {{ .Values.lens.gatewayUrl | quote }}
+- name: PORTAL_LENS_MODELS
+  value: {{ join "," .Values.lens.models | quote }}
+- name: PORTAL_LENS_DAILY_CALLS
+  value: {{ .Values.lens.dailyCalls | quote }}
+- name: PORTAL_LENS_GATEWAY_KEY
+  valueFrom:
+    secretKeyRef:
+      name: {{ required "set lens.keySecretName to a budget-limited virtual key secret" .Values.lens.keySecretName }}
+      key: {{ .Values.lens.keySecretKey | quote }}
+{{- end }}
+{{- end }}

@@ -3,13 +3,15 @@ import { defineConfig } from 'vitest/config'
 import Vue from '@vitejs/plugin-vue'
 import UnoCSS from 'unocss/vite'
 import Components from 'unplugin-vue-components/vite'
-import UiResolver from './src/ui/resolver'
+import { buttonCoverage } from './scripts/buttonCoverage.ts'
+import UiResolver from './src/ui/resolver/index.ts'
 
 export default defineConfig({
   resolve: {
     tsconfigPaths: true
   },
   plugins: [
+    process.env.PORTAL_BUTTON_COVERAGE === '1' && buttonCoverage(),
     Vue(),
     UnoCSS(),
     Components({

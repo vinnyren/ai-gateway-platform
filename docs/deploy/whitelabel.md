@@ -57,7 +57,7 @@ helm upgrade --install brand-a deploy/helm/gateway-platform -n brand-a \
 ## 3. 关闭内控后的样子
 
 - 门户的部门、员工、项目、部门令牌、部门预算、内容留存开关与调阅、成本分摊接口返回 404；前端不显示「内控后台」。
-- 不部署 `budget-guard`、`shred-content`、`sync-staff` 定时任务（`portal.idpSync.enabled` 也应保持关闭）。
+- 不部署 `budget-guard`、`sync-staff` 定时任务（`portal.idpSync.enabled` 也应保持关闭）。保留 `shred-content` 以处理客户内容和历史存量。
 - `staff` realm 保留，只给品牌方运营人员用：在 Keycloak 里建账号并分配 `operations`、`finance`、`compliance`、`platform_admin`、`auditor` 等角色，登录强制 2FA。
 - 价目表、开户、授信、内容安全处置、渠道管理、对账等运营能力照常可用，在运营后台（`/ops`）操作；员工首次登录后出现在「系统管理 → 员工账号」，可在「角色」页用自定义角色细分权限（ADR-0022）；合规确认单（方案 13.2）须由品牌方合规人员签齐后才能打开开户。
 
@@ -135,7 +135,7 @@ kubectl -n brand-a create secret generic brand-sms --from-file=suppliers.json=./
 | 项 | 方法 |
 | --- | --- |
 | 品牌 | 打开门户首页：标题、Logo、主色、页脚（版权、ICP、链接、客服）均为品牌值；登录页显示品牌名 |
-| 内控关闭 | `curl -s https://<portalHost>/api/v1/web-config` 中 `internal_control_enabled` 为 `false`；`/control` 跳回模型广场；`kubectl get cronjob` 中无 `budget-guard`、`shred-content`、`sync-staff` |
+| 内控关闭 | `curl -s https://<portalHost>/api/v1/web-config` 中 `internal_control_enabled` 为 `false`；`/control` 跳回模型广场；`kubectl get cronjob` 中无 `budget-guard`、`sync-staff`，仍有 `shred-content` |
 | 短信 | 第 4.3 节 |
 | 支付 | 用品牌商户号走一遍支付四件套（方案 7.3） |
 | 合规 | 合规确认单签齐后开户开关才能打开 |

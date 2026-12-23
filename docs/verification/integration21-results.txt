@@ -1,0 +1,118 @@
+枢衡 v1.9 · 2026-12-20 · 本机独立验证输出节选
+已排除环境变量、令牌、完整请求、堆栈与用户路径。分组输出不可累加为唯一测试总数。
+
+[Python 主回归]
+SKIPPED [1] packages/contracts/tests/test_clickhouse_migrate.py:112: 需要 CLICKHOUSE_TEST_REPLICA_URLS（两个副本）与 CLICKHOUSE_TEST_CLUSTER
+SKIPPED [1] packages/contracts/tests/test_clickhouse_migrate.py:145: 需要 CLICKHOUSE_TEST_REPLICA_URLS（两个副本）与 CLICKHOUSE_TEST_CLUSTER
+SKIPPED [1] packages/contracts/tests/test_clickhouse_migrate.py:171: 需要 CLICKHOUSE_TEST_REPLICA_URLS（两个副本）与 CLICKHOUSE_TEST_CLUSTER
+SKIPPED [1] packages/contracts/tests/test_litellm_admin_contract.py:22: LITELLM_CONTRACT_URL 未设置
+SKIPPED [1] packages/contracts/tests/test_litellm_admin_contract.py:58: LITELLM_CONTRACT_URL 未设置
+SKIPPED [1] packages/contracts/tests/test_valkey.py:79: 需要 VALKEY_TEST_SENTINEL_URL 指向一套 Sentinel
+992 passed, 6 skipped, 23 warnings in 234.12s (0:03:54)
+
+[ClickHouse 副本及 Valkey Sentinel]
+4 passed in 11.78s
+
+[真实 LiteLLM · 本机代理与合成上游]
+ok
+== 3. Admin API 契约
+2 passed in 1.93s
+ok
+== 4. 结算事件与 Langfuse 元数据
+usage_events=2 otlp_exports=3 token_metadata=yes
+ok
+== 5. 内容留存入队与部门开关
+ok
+== 6. 部门硬预算超限返回 429
+状态码： 200 429
+ok
+== 7. 部门配额停用与恢复（门户 budget-guard 使用的 /team/block）
+ok
+== 8. 内部实验模型隔离
+实验模型隔离：gw-public 拒绝、插件拒绝客户、部门放行
+ok
+== 9. 网关指标
+ok
+== 10. 令牌来源 IP 白名单
+ok
+== 11. 令牌有效期
+ok
+
+[双 SDK · 本机上游]
+OpenAI models OK
+OpenAI embeddings OK
+OpenAI response_format & usage OK
+OpenAI tool_choice OK
+OpenAI JSON stream & usage OK
+Anthropic messages & usage OK
+Anthropic tool_choice OK
+Anthropic stream tool_use 7 4 ['message_start', 'content_block_start', 'content_block_delta', 'input_json', 'content_block_delta', 'input_json', 'content_block_stop', 'message_delta', 'message_stop']
+Anthropic tool stream & usage OK
+
+[公开商品及测试账本]
+trial 2 条向量，均为 640 维，输入 2 Token 6
+catalog -> embeddings -> usage_events -> ledger -> ClickHouse {'input_tokens': 2, 'bill_micros': 6, 'cost_micros': 4, 'price_version': 1, 'channel_id': 'src-local-vector-zh-c57b75'}
+1 passed in 1.95s
+
+[渠道和工具复测]
+46 passed in 10.85s
+
+[下游客户管理]
+入口权限、自动登记、三层用量与硬预算通过
+模板、提额审核、旧版用户和三级删除通过
+
+[OpenBao]
+OpenBao TLS / Transit v1 → v2 · 旧凭证回读、新凭证写入及回读通过
+
+[前端单测]
+Test Files  16 passed (16)
+Tests  41 passed (41)
+
+[mypy]
+Success: no issues found in 526 source files
+
+[导入边界]
+Contracts: 4 kept, 0 broken.
+
+[许可声明]
+第三方许可声明是最新的
+
+[Chrome 分组 1]
+24 passed (2.0m)
+
+[Chrome 分组 2]
+18 passed (2.0m)
+
+[Chrome 分组 3]
+22 passed (1.4m)
+
+[Chrome 分组 4]
+22 passed (2.7m)
+
+[Chrome 分组 5]
+19 passed (1.8m)
+
+[Chrome 白牌]
+1 passed (11.5s)
+
+[Chrome 应急]
+1 passed (24.4s)
+
+[Chrome 二次认证]
+1 passed (8.1s)
+
+[本机回执与追踪]
+all receipt rows 12
+receipts 1440 1440
+receipts 390 390
+lens 390 390
+lens 1440 1440
+deep links 12 bad 0 []
+
+[说明与直达链接]
+说明直达 164 / 164
+已展示 164 / 164
+
+[浏览器汇总]
+共 581 个业务模板位置，实际触发 581 个。
+OpenAPI 共 367 个操作，367 个在本机测试中观察到 2xx。共 108 条 Playwright 跟踪记录，含 2413 次已完成的点击。

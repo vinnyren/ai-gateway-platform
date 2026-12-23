@@ -1,0 +1,8 @@
+PASS role isolation
+PASS department scope and channel procurement
+PASS deepseek-v4-1-flash-1214 182 26 260
+PASS glm-5.3 161 127 542
+PASS ernie-5.5-flash-preview 175 54 337
+PASS ernie-light-dt-1.0 159 38 273
+PASS metered calls in platform and scoped reports 17
+PASS 17 receipts, 34 trace views, 17 metered, amount micros 6253

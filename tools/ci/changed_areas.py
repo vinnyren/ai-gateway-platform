@@ -21,7 +21,7 @@ _BACKEND = (
 )
 
 AREAS: dict[str, tuple[str, ...]] = {
-    "python": (*_BACKEND, r"^tools/(e2e|license_gate|loadtest|supply_chain|ci)/"),
+    "python": (*_BACKEND, r"^tools/(e2e|license_gate|loadtest|model_probe|supply_chain|ci)/"),
     "web": (r"^apps/portal_web/",),
     "web_e2e": (*_BACKEND, r"^apps/portal_web/", r"^tools/e2e/"),
     "helm": (r"^deploy/", r"^tools/license_gate/"),

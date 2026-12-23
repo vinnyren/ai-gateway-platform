@@ -15,7 +15,7 @@ from typing import Any
 
 from fastapi import HTTPException, status
 from pydantic import BaseModel, field_validator
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from gw_contracts import ledger_store
@@ -32,6 +32,7 @@ from portal_api.models import (
     Plan,
     PlanSubscription,
 )
+from portal_api.product_access import covers_package
 
 
 class PlanPublish(BaseModel):
@@ -153,20 +154,40 @@ async def purchase(
     org_id: uuid.UUID,
     code: str,
     *,
+    purchase_key: str | None = None,
     now: datetime | None = None,
 ) -> tuple[PlanSubscription, Plan]:
     """购买套餐。调用方提交。余额不足 402，组织未开户 409，套餐不存在或已下架 404。"""
     now = now or datetime.now(UTC)
     org = await load_org(session, org_id, lock=True)
+    # 组织锁串行化同号并发请求。已提交的购买即使停售、余额耗尽也可安全重放。
+    if purchase_key is not None:
+        previous = (
+            await session.execute(
+                select(PlanSubscription, Plan)
+                .join(Plan, Plan.id == PlanSubscription.plan_id)
+                .where(
+                    PlanSubscription.customer_org_id == org_id,
+                    PlanSubscription.purchase_key == purchase_key,
+                )
+            )
+        ).one_or_none()
+        if previous is not None:
+            if previous.Plan.code != code:
+                raise HTTPException(status.HTTP_409_CONFLICT, "purchase key used for another plan")
+            return previous.PlanSubscription, previous.Plan
     if org.status != CustomerOrgStatus.ACTIVE:
         raise HTTPException(status.HTTP_409_CONFLICT, f"customer org is {org.status}")
     plan = await by_code(session, code)
     if plan is None or plan.status != "active":
         raise HTTPException(status.HTTP_404_NOT_FOUND, "plan not found or retired")
+    if not all(covers_package(org.product_models, b["models"]) for b in plan.buckets):
+        raise HTTPException(403, "套餐包含组织未获授权的产品")
     sub = PlanSubscription(
         id=uuid.uuid4(),
         customer_org_id=org_id,
         plan_id=plan.id,
+        purchase_key=purchase_key,
         price_micros=plan.price_micros,
         starts_at=now,
         expires_at=now + timedelta(days=plan.duration_days),
@@ -234,6 +255,12 @@ async def set_token_limits(
     token = await session.get(ApiToken, token_id, with_for_update=True, populate_existing=True)
     if token is None or token.customer_org_id != org_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "token not found in org")
+    ceiling = await session.scalar(
+        text("SELECT cap FROM partner_app WHERE token=:token AND stage='active'"),
+        {"token": token_id},
+    )
+    if ceiling is not None and (limits.monthly is None or limits.monthly > ceiling):
+        raise HTTPException(409, "应用合作期间不可提高至已核准额度以上，请先结束合作")
     before = token_limits_state(token)
     token.limit_daily_micros = limits.daily
     token.limit_monthly_micros = limits.monthly

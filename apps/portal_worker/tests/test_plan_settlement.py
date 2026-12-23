@@ -63,6 +63,35 @@ async def _reserve(state: BillingState, org: str, token: str, amount: int) -> tu
     return hold_id, (await state.reserve(request)).value
 
 
+async def test_new_token_limit_covers_balance_hold_until_settlement(
+    portal_db: AsyncEngine, valkey: "redis.Redis"
+) -> None:
+    await _publish_book(portal_db, 1, 1_000_000, T0)
+    org = await _org(portal_db, paid=10_000)
+    token = await _token(portal_db, org)
+    sync = BillingSync(portal_db, valkey, None)
+    await sync.resync_all()
+    hold, result = await _reserve(sync.state, org, token, 3_000)
+    assert result == ReserveResult.OK.value
+    async with portal_db.begin() as conn:
+        await conn.execute(
+            text("UPDATE api_token SET limit_total_micros = 3500 WHERE id = :t"),
+            {"t": uuid.UUID(token)},
+        )
+    await sync.resync_all()
+    _, result = await _reserve(sync.state, org, token, 1_500)
+    assert result == ReserveResult.TOKEN_LIMIT.value
+    # 实际花费 2,000，退差后可再预扣 1,500。再次从 PG 重建应与热计数一致。
+    await Settler(portal_db, valkey).settle(_event(org, hold, token_id=token))
+    second, result = await _reserve(sync.state, org, token, 1_500)
+    assert result == ReserveResult.OK.value
+    await sync.resync_all()
+    key = TOKEN_SPEND_PREFIX + token
+    assert int(await valkey.hget(key, "all") or 0) == 3_500
+    assert await sync.state.release(org, second)
+    assert int(await valkey.hget(key, "all") or 0) == 2_000
+
+
 async def test_plan_calls_settle_without_charge_and_counters_rebuild(
     portal_db: AsyncEngine, valkey: "redis.Redis"
 ) -> None:
@@ -130,3 +159,40 @@ async def test_plan_calls_settle_without_charge_and_counters_rebuild(
     assert int(await valkey.hget(spend_key, month) or 0) == 2_000
     _, result = await _reserve(sync.state, org, token, 3_000)
     assert result == ReserveResult.OK.value  # 套餐今天的次数仍是用完的
+
+
+async def test_late_plan_usage_is_never_billed_as_cash(
+    portal_db: AsyncEngine, valkey: "redis.Redis"
+) -> None:
+    now = datetime.now(UTC)
+    await _publish_book(portal_db, 1, 1_000_000, T0)
+    org = await _org(portal_db, paid=10_000)
+    token = await _token(portal_db, org)
+    bucket = await _subscribe(portal_db, org, now)
+    sync = BillingSync(portal_db, valkey, None)
+    await sync.resync_all()
+    hold_id, result = await _reserve(sync.state, org, token, 3_000)
+    assert result == ReserveResult.PLAN.value
+    original = await sync.state.hold(hold_id)
+    assert original and original.plan_field
+    await sync.state.release(org, hold_id)
+    event = _event(
+        org,
+        hold_id,
+        token_id=token,
+        price_version=1,
+        occurred_at=now,
+        reservation={
+            "tier": "standard",
+            "created_ms": original.created_ms,
+            "plan_bucket_id": bucket,
+            "plan_field": original.plan_field,
+        },
+    )
+    worker = Settler(portal_db, valkey)
+    for _ in range(2):
+        settled = await worker.settle(event)
+        assert settled and (settled.bill_micros, settled.plan_units) == (0, 1)
+    assert await _paid(portal_db, org) == 10_000
+    await sync.resync_all()
+    assert int(await valkey.hget(PLAN_USAGE_PREFIX + bucket, original.plan_field) or 0) == 1

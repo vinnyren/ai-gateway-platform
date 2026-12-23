@@ -9,7 +9,7 @@ import type { User } from 'oidc-client-ts'
 
 import type { components } from './api/schema'
 
-export type Realm = 'staff' | 'customer'
+export type Realm = 'staff' | 'customer' | 'recovery'
 
 export type WebConfig = components['schemas']['WebConfigOut']
 
@@ -37,7 +37,7 @@ async function manager(realm: Realm): Promise<UserManager> {
   const existing = managers.get(realm)
   if (existing) return existing
   const cfg = await webConfig()
-  const authority = realm === 'staff' ? cfg.staff_issuer : cfg.customer_issuer
+  const authority = realm === 'recovery' ? cfg.recovery_issuer : realm === 'staff' ? cfg.staff_issuer : cfg.customer_issuer
   if (!authority) throw new Error('客户登录未开放')
   const origin = window.location.origin
   const created = new UserManager({
@@ -68,7 +68,7 @@ async function manager(realm: Realm): Promise<UserManager> {
 export async function restore(): Promise<void> {
   const realm = window.sessionStorage.getItem(REALM_KEY) as Realm | null
   try {
-    if (realm === 'staff' || realm === 'customer') {
+    if (realm === 'staff' || realm === 'customer' || realm === 'recovery') {
       const user = await (await manager(realm)).getUser()
       if (user && !user.expired) {
         session.realm = realm
@@ -80,15 +80,15 @@ export async function restore(): Promise<void> {
   }
 }
 
-export async function login(realm: Realm, returnTo: string): Promise<void> {
+export async function login(realm: Realm, returnTo: string, reauthenticate = false): Promise<void> {
   window.sessionStorage.setItem(REALM_KEY, realm)
-  await (await manager(realm)).signinRedirect({ state: { returnTo } })
+  await (await manager(realm)).signinRedirect({ state: { returnTo }, prompt: reauthenticate ? 'login' : undefined })
 }
 
 /** /auth/callback：用授权码换令牌，返回登录前所在的页面。 */
 export async function completeLogin(): Promise<string> {
   const realm = window.sessionStorage.getItem(REALM_KEY) as Realm | null
-  if (realm !== 'staff' && realm !== 'customer') throw new Error('登录状态已失效，请重新登录')
+  if (realm !== 'staff' && realm !== 'customer' && realm !== 'recovery') throw new Error('登录状态已失效，请重新登录')
   const user = await (await manager(realm)).signinRedirectCallback()
   session.realm = realm
   session.user = user
@@ -96,6 +96,18 @@ export async function completeLogin(): Promise<string> {
   // 只接受站内路径，防止开放重定向
   const target = state?.returnTo
   return target && target.startsWith('/') && !target.startsWith('//') ? target : '/'
+}
+
+// In-flight requests from an older login must never invalidate a newer session.
+export async function rejectSession(authorization: string | null): Promise<void> {
+  const { realm, user } = session
+  if (!realm || !user || authorization !== 'Bearer ' + user.access_token) return
+  const oidc = await manager(realm)
+  if (session.user !== user || session.realm !== realm) return
+  session.user = null
+  session.realm = null
+  window.sessionStorage.removeItem(REALM_KEY)
+  await oidc.removeUser()
 }
 
 export async function logout(): Promise<void> {

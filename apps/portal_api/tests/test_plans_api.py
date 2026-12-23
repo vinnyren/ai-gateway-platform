@@ -1,5 +1,6 @@
 """套餐：发布审批、下架、购买入账、订阅与额度桶、令牌限额。"""
 
+import asyncio
 import uuid
 from typing import Any
 
@@ -182,3 +183,48 @@ async def test_token_limits(
     assert r.status_code == 404
     r = await client.put(url, json=body, headers=idp.customer_headers("gus"))
     assert r.status_code == 403
+
+
+async def test_purchase_key_is_atomic_scoped_and_optional(
+    client: httpx.AsyncClient, idp: FakeIdP, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    assert (await _publish(client, idp, PLAN)).status_code == 200
+    key = {"Idempotency-Key": str(uuid.uuid4())}
+    body = {"plan_code": PLAN["code"]}
+    org = await _active_org(client, idp, sessionmaker, "retry", gifted=120_000_000)
+    customer = idp.customer_headers("retry")
+    path = f"/api/v1/customer-orgs/{org}/plan-subscriptions"
+
+    async def buy() -> httpx.Response:
+        return await client.post(path, json=body, headers=customer | key)
+
+    first, racing = await asyncio.gather(buy(), buy())
+    assert first.status_code == racing.status_code == 201
+    assert first.json() == racing.json() == (await buy()).json()
+    balance = await client.get(f"/api/v1/customer-orgs/{org}/balance", headers=customer)
+    assert balance.json()["gifted_micros"] == 90_000_000
+    assert (await client.get(path, headers=customer)).json() == [first.json()]
+    mismatch = await client.post(path, json={"plan_code": "different"}, headers=customer | key)
+    assert mismatch.status_code == 409
+    for invalid in ["", "a b", "k" * 129]:
+        bad = await client.post(path, json=body, headers=customer | {"Idempotency-Key": invalid})
+        assert bad.status_code == 422
+
+    other = await _active_org(client, idp, sessionmaker, "another", gifted=30_000_000)
+    second = await client.post(
+        f"/api/v1/customer-orgs/{other}/plan-subscriptions",
+        json=body,
+        headers=idp.customer_headers("another") | key,
+    )
+    assert second.status_code == 201 and second.json()["id"] != first.json()["id"]
+    # 新号主动再买和两次无号旧客户端购买，分别扣款。
+    for headers in (customer | {"Idempotency-Key": "new"}, customer, customer):
+        assert (await client.post(path, json=body, headers=headers)).status_code == 201
+    assert len((await client.get(path, headers=customer)).json()) == 4
+    assert (await buy()).json() == first.json()
+    await client.post(
+        "/api/v1/plans/pro-month/retire",
+        json={"note": "停售"},
+        headers=idp.headers("ops", ["operations"]),
+    )
+    assert (await buy()).json() == first.json()

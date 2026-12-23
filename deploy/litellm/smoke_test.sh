@@ -161,7 +161,8 @@ curl -sf localhost:4000/team/block "${admin[@]}" -d '{"team_id":"dept-smoke-bloc
 curl -sf localhost:4000/team/update "${admin[@]}" \
   -d '{"team_id":"dept-smoke-block","team_alias":"smoke","metadata":{},"max_budget":null,"budget_duration":null}' >/dev/null
 code=$(call_blocked_team)
-[ "$code" = 401 ] && grep -q "is blocked" /tmp/block.json \
+# 停用部门仍须拒绝访问。对外契约隐藏代理内部的部门标识和异常原文。
+[ "$code" = 401 ] && grep -q '"code":"authentication_error"' /tmp/block.json && ! grep -q 'dept-smoke-block' /tmp/block.json \
   || { cat /tmp/block.json; echo; echo "封禁后调用未被拒绝（$code）"; exit 1; }
 curl -sf localhost:4000/team/unblock "${admin[@]}" -d '{"team_id":"dept-smoke-block"}' >/dev/null
 [ "$(call_blocked_team)" = 200 ] || { cat /tmp/block.json; echo "解封后调用失败"; exit 1; }

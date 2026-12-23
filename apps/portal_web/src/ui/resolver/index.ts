@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { cwd } from 'node:process';
 import type { ComponentResolver } from 'unplugin-vue-components';
 import { keysOf, kebabCase, pascalCase } from '@vean/aria/shared';
-import { components } from '../constants/components';
+import { components } from '../constants/components.ts';
 
 function createResolver() {
   const map = new Map<string, string>();

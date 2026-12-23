@@ -9,11 +9,11 @@ from datetime import timedelta
 import redis.asyncio as redis
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
-from worker_billing import T0, _event, _hold, _org, _paid, _publish_book, _records, _sync
+from worker_billing import T0, _book, _event, _hold, _org, _paid, _publish_book, _records, _sync
 
 from gw_contracts.billing_state import BillingState
 from gw_contracts.clickhouse import ClickHouse
-from gw_contracts.events import PrincipalKind
+from gw_contracts.events import PrincipalKind, UsageTokens
 from portal_worker.settlement import Settler
 from portal_worker.usage_sink import UsageSink
 
@@ -71,6 +71,33 @@ async def test_redelivery_does_not_charge_twice(
     assert await _paid(portal_db, org) == 8_000
     account = await state.account(org)
     assert account is not None and account["paid"] == 8_000
+
+
+async def test_reused_call_id_keeps_both_charges_and_replay_uses_original_identity(
+    portal_db: AsyncEngine, valkey: "redis.Redis", ch: ClickHouse, stream: str
+) -> None:
+    await _publish_book(portal_db, 1, 1_000_000, T0)
+    state = BillingState(valkey)
+    org = await _org(portal_db, paid=10_000)
+    await _sync(portal_db, state, org)
+    holds = [await _hold(state, org, 5_000, 1, "standard") for _ in range(2)]
+    events = [_event(org, hold, call_id="shared") for hold in holds]
+    sink = UsageSink(
+        valkey, ch, settler=Settler(portal_db, valkey), group="g", consumer="c", stream=stream
+    )
+    await sink.write(events)
+    # 兜底查单与回调到达时间可能不同，按首次结算的调用号与入账日期写入同一排序键。
+    replay = _event(org, holds[0], call_id="recovered", occurred_at=T0 + timedelta(days=40))
+    await sink.write([events[1], replay])
+    rows = await ch.query("SELECT call_id, hold_id, bill_micros FROM usage_event FINAL")
+    assert sorted((r["hold_id"], r["call_id"], r["bill_micros"]) for r in rows) == [
+        (hold, "shared", 2_000) for hold in sorted(holds)
+    ]
+    assert len(await _records(portal_db, org)) == 2
+    assert await _paid(portal_db, org) == 6_000
+    other = await _org(portal_db, paid=10_000)
+    assert await Settler(portal_db, valkey).settle(_event(other, holds[0])) is None
+    assert await _records(portal_db, other) == []
 
 
 async def test_hold_tier_and_version_win_over_current_ones(
@@ -162,3 +189,81 @@ async def test_department_events_are_not_settled(
         f"SELECT bill_micros, cost_micros FROM usage_event FINAL WHERE call_id = '{event.call_id}'"
     )
     assert [(r["bill_micros"], r["cost_micros"]) for r in rows] == [(None, 2_000)]
+
+
+async def test_department_rerank_uses_frozen_version_and_never_touches_customer_funds(
+    portal_db: AsyncEngine, valkey: "redis.Redis", ch: ClickHouse, stream: str
+) -> None:
+    for version, price in ((1, 123), (2, 456)):
+        book = _book(1_000_000)
+        book["channels"]["chan-1"]["cost"]["per_request"] = price
+        await _publish_book(
+            portal_db, version, 1_000_000, T0 + timedelta(hours=version), content=book
+        )
+    state = BillingState(valkey)
+    org = await _org(portal_db, paid=10_000)
+    await _sync(portal_db, state, org)
+    hold = await _hold(state, org, 2_000, 1, "standard")
+    sink = UsageSink(
+        valkey, ch, settler=Settler(portal_db, valkey), group="g", consumer="c", stream=stream
+    )
+    event = _event(
+        org,
+        None,
+        principal_kind=PrincipalKind.DEPARTMENT,
+        call_id="rerank",
+        usage=UsageTokens(),
+        response_cost=0,
+        price_version=1,
+    )
+    events = [
+        event,
+        event.model_copy(update={"call_id": "fallback", "price_version": None}),
+        event.model_copy(update={"call_id": "unknown", "price_version": 12}),
+        event.model_copy(
+            update={"call_id": "unpriced", "channel_id": "unknown", "response_cost": None}
+        ),
+    ]
+    await sink.write(events)
+    await sink.write(events)
+    rows = await ch.query(
+        "SELECT call_id, price_version, cost_micros, cost_reported, bill_micros"
+        " FROM usage_event FINAL ORDER BY call_id"
+    )
+    assert [
+        (r["call_id"], r["price_version"], r["cost_micros"], r["cost_reported"], r["bill_micros"])
+        for r in rows
+    ] == [
+        ("fallback", 2, 456, True, None),
+        ("rerank", 1, 123, True, None),
+        ("unknown", 12, 0, False, None),
+        ("unpriced", 1, 0, False, None),
+    ]
+    assert await _records(portal_db, org) == []
+    assert await _paid(portal_db, org) == 10_000
+    assert await state.hold(hold) is not None
+    customer = _event(org, hold, usage=UsageTokens(), response_cost=None)
+    await sink.write([customer])
+    [record] = await _records(portal_db, org)
+    assert record.cost_micros == 123
+
+
+async def test_late_settlement_honours_quote_after_price_and_tier_change(
+    portal_db: AsyncEngine, valkey: "redis.Redis"
+) -> None:
+    await _publish_book(portal_db, 1, 1_000_000, T0)
+    await _publish_book(portal_db, 2, 3_000_000, T0 + timedelta(hours=1))
+    org = await _org(portal_db, paid=10_000, tier="standard")
+    event = _event(
+        org,
+        "released",
+        price_version=1,
+        reservation={"tier": "vip", "created_ms": int(T0.timestamp() * 1000)},
+    )
+    worker = Settler(portal_db, valkey)
+    for _ in range(2):
+        settled = await worker.settle(event)
+        assert settled and (settled.price_version, settled.bill_micros) == (1, 1000)
+    assert await _paid(portal_db, org) == 9000
+    [record] = await _records(portal_db, org)
+    assert record.price_tier == "vip"

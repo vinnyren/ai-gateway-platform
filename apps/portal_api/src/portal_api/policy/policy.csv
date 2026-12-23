@@ -131,6 +131,7 @@ p, compliance, moderation, read
 p, platform_admin, moderation, read
 p, auditor, moderation, read
 p, org_admin, moderation, read_own
+p, org_admin, moderation, appeal
 p, operations, moderation, manage_terms
 p, operations, moderation, configure
 p, operations, moderation, freeze
@@ -139,7 +140,6 @@ p, compliance, moderation, unfreeze_approve
 p, platform_admin, moderation, unfreeze_approve
 p, platform_admin, catalog, read
 p, operations, catalog, read
-p, finance, catalog, read
 p, auditor, catalog, read
 p, platform_admin, catalog, manage
 p, operations, catalog, manage
@@ -157,7 +157,6 @@ p, operations, kyc, read_own
 p, auditor, kyc, read_own
 p, platform_admin, channel, read
 p, operations, channel, read
-p, finance, channel, read
 p, auditor, channel, read
 p, platform_admin, channel, manage
 p, operations, channel, manage
@@ -179,3 +178,20 @@ p, auditor, staff_account, read
 p, platform_admin, staff_role, read
 p, platform_admin, staff_role, manage
 p, auditor, staff_role, read
+p, platform_admin, maintenance, read
+p, platform_admin, maintenance, retry
+p, operations, maintenance, read
+p, auditor, maintenance, read
+p, platform_admin, observability, read
+p, operations, observability, read
+p, auditor, observability, read
+p, platform_admin, integration, read
+p, operations, integration, read
+p, auditor, integration, read
+p, platform_admin, governance, read
+p, finance, governance, read
+p, auditor, governance, read
+p, compliance, governance, read
+p, platform_admin, governance, manage
+p, finance, governance, manage
+p, platform_admin, integration, manage

@@ -26,7 +26,10 @@ OUTPUT = REPO / "apps" / "portal_web" / "public" / "third-party-licenses.json"
 LICENSE_FILES = ("LICENSE", "LICENCE", "COPYING", "NOTICE")
 OWN_IMAGES = {"gateway-litellm", "gateway-portal", "gateway-portal-web"}
 # 按平台分发的原生绑定包（pnpm 只装本机平台那一个）：收录会让结果随生成机器变化
-PLATFORM_BINDING = re.compile(r"-(linux|darwin|win32|android|freebsd|openbsd|sunos|wasm32)-")
+# fsevents 是 Vite 的 macOS 专用可选文件监听器，不进入浏览器产物。
+PLATFORM_BINDING = re.compile(
+    r"^fsevents$|-(linux|darwin|win32|android|freebsd|openbsd|sunos|wasm32)-"
+)
 
 
 def _text_id(texts: dict[str, str], text: str) -> str | None:

@@ -157,6 +157,15 @@ async def test_changed_retention_config_blocks_onboarding(
     """签字后部署把留存期限改了：签字不再有效，开关打不开。"""
     _, client = app_client
     await sign_checklist(client, staff["compliance"])
+    assert (
+        await client.put(
+            "/api/v1/onboarding",
+            json={"enabled": True, "note": "原配置已启用"},
+            headers=staff["compliance"],
+        )
+    ).status_code == 200
+    org_id = await _signup(client, idp, "alice")
+    assert (await _submit(client, idp, "alice", org_id)).is_success
     app = create_app(
         kyc_settings(content_retention_months=3),
         sessionmaker=sessionmaker,
@@ -169,6 +178,11 @@ async def test_changed_retention_config_blocks_onboarding(
     ) as other:
         checklist = (await other.get("/api/v1/compliance/checklist", headers=staff["ops"])).json()
         assert checklist["retention_mismatch"] and not checklist["ready"]
+        assert not checklist["onboarding_enabled"]
+        assert not (await other.get("/api/v1/onboarding", headers=staff["ops"])).json()["enabled"]
+        rejected = await other.post(f"/api/v1/customer-orgs/{org_id}/open", headers=staff["ops"])
+        assert rejected.status_code == 409 and "onboarding" in rejected.text
+        assert not litellm.teams
         r = await other.put(
             "/api/v1/onboarding",
             json={"enabled": True, "note": "x"},
@@ -415,3 +429,51 @@ def test_sandbox_verifier_is_refused_in_prod() -> None:
     with pytest.raises(ValueError, match="prod"):
         kyc.build_verifier(kyc_settings(env="prod"))
     assert kyc.build_verifier(kyc_settings(kyc_provider="manual", env="prod")) is None
+
+
+async def test_expiry_rechecks_before_every_open(
+    app_client: tuple[Any, httpx.AsyncClient],
+    staff: dict[str, dict[str, str]],
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    from sqlalchemy import text
+
+    from portal_api import customer
+
+    _, client = app_client
+    path = "/api/v1/compliance/checklist"
+    headers = staff["compliance"]
+    data = {"note": "联调", "reference": "DOC"}
+    assert (
+        await client.put(
+            path + "/icp_license",
+            json=dict(**data, expires_at="2000-01-01T00:00:00Z"),
+            headers=headers,
+        )
+    ).status_code == 422
+    items = (await client.get(path, headers=headers)).json()["items"]
+    for item in items:
+        r = await client.put(
+            path + "/" + item["key"],
+            headers=headers,
+            json=dict(
+                **data, value=6 if item["numeric"] else None, expires_at="2098-01-01T00:00:00Z"
+            ),
+        )
+        assert r.status_code == 200
+    assert (
+        await client.put(
+            "/api/v1/onboarding", json={"enabled": True, "note": "检查"}, headers=headers
+        )
+    ).status_code == 200
+    async with sessionmaker.begin() as session:
+        assert await customer.onboarding_enabled(session, 6)
+        await session.execute(
+            text(
+                "UPDATE compliance_signoff SET expires_at = now() - interval '1 day' "
+                "WHERE item='icp_license'"
+            )
+        )
+    async with sessionmaker.begin() as session:
+        assert not await customer.onboarding_enabled(session, 6)
+    assert (await client.get(path, headers=headers)).json()["missing"] == ["icp_license"]

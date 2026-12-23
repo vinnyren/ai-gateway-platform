@@ -1,14 +1,18 @@
 import os
 import uuid
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 import redis.asyncio as redis
 
 from gateway_ext import publisher
-from gateway_ext.publisher import UsagePublisher
+from gateway_ext.hooks import GatewayHooks
+from gateway_ext.publisher import StreamPublisher, UsagePublisher
+from gateway_ext.trace import TracePublisher
 from gw_contracts.events import PrincipalKind, UsageEvent, UsageTokens
+from gw_contracts.request_trace import RequestTrace
 
 VALKEY_URL = os.environ.get("WORKER_TEST_VALKEY_URL", "redis://localhost:6379/15")
 
@@ -80,14 +84,45 @@ async def test_publish_retries_when_master_refuses_without_replicas(
     """主库 min-replicas-to-write 拒写（NOREPLICAS）时重发，而不是直接丢弃事件。"""
     monkeypatch.setattr(publisher, "REPLICATION_RETRY_DELAYS_S", (0.0,))
     monkeypatch.setattr(publisher, "WAIT_TIMEOUT_MS", 10)
-    client = await _client()
+    # 拒写策略作用于整台服务器。只使用独立启动的故障实例，测试永远不改 CONFIG。
+    url = os.environ.get("VALKEY_FAULT_TEST_URL")
+    if not url:
+        pytest.skip("需要配置无副本且 min-replicas-to-write=1 的独立 Valkey")
+    client = redis.from_url(url)
     stream = f"test_pub_{uuid.uuid4().hex[:8]}"
-    await client.config_set("min-replicas-to-write", 1)
     try:
+        config = await client.config_get("min-replicas-to-write")
+        assert config["min-replicas-to-write"] == "1"
+        with pytest.raises(redis.ResponseError, match="NOREPLICAS"):
+            await client.set(stream, "isolated", ex=5)
         assert await UsagePublisher(client, stream, min_replicas=1).publish(_event()) is False
         assert await client.xlen(stream) == 0
         assert "0/1 replicas acknowledged" in caplog.text
     finally:
-        await client.config_set("min-replicas-to-write", 0)
+        await client.aclose()
+
+
+async def test_unmetered_failure_reaches_valkey_before_shutdown() -> None:
+    client = await _client()
+    stream = f"test_trace_{uuid.uuid4().hex}"
+    try:
+        hooks = GatewayHooks(trace_publisher=TracePublisher(StreamPublisher(stream, 100, client)))
+        auth = SimpleNamespace(
+            metadata={"token_id": "token", "department_id": "dept", "kind": "internal"}
+        )
+        data = {"model": "sample", "litellm_call_id": "call"}
+        await hooks.async_pre_call_hook(auth, None, data, "acompletion")
+        await hooks.async_pre_call_deployment_hook({"model_info": {"id": "chan"}}, None)
+        error = TimeoutError("sensitive")
+        await hooks.async_post_call_failure_deployment_hook({}, error, None)
+        await hooks.async_post_call_failure_hook(data, error, auth)
+        await hooks.async_close_proxy()
+        entries: Any = await client.xrange(stream)
+        events = [RequestTrace.model_validate_json(fields[b"event"]) for _, fields in entries]
+        assert sorted(e.kind for e in events) == ["attempt", "request"]
+        assert {e.error_code for e in events} == {"timeout"}
+        assert {e.channel_id for e in events} == {"chan"}
+        assert len({e.request_id for e in events}) == 1
+    finally:
         await client.delete(stream)
         await client.aclose()

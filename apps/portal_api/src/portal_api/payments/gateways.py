@@ -3,6 +3,7 @@
 from gw_domain.payments import Channel
 from portal_api.payments.alipay import AlipayGateway
 from portal_api.payments.base import PaymentGateway
+from portal_api.payments.local import LocalGateway
 from portal_api.payments.sandbox import SandboxGateway
 from portal_api.payments.wechat import WechatPayGateway
 from portal_api.settings import Settings
@@ -15,6 +16,14 @@ def notify_url(settings: Settings, channel: Channel) -> str:
 
 def build_gateways(settings: Settings) -> dict[Channel, PaymentGateway]:
     gateways: dict[Channel, PaymentGateway] = {}
+    if settings.local_clearing_socket:
+        if settings.env != "e2e" or settings.alipay_app_id or settings.wechat_mchid:
+            raise ValueError("local settlement requires the isolated e2e environment")
+        return {
+            Channel.SANDBOX: LocalGateway(
+                settings.payment_sandbox_secret.get_secret_value(), settings.local_clearing_socket
+            )
+        }
     if settings.alipay_app_id:
         gateways[Channel.ALIPAY] = AlipayGateway(
             app_id=settings.alipay_app_id,

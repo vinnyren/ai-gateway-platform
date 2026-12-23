@@ -60,7 +60,15 @@ async def project_department(admin: LiteLLMAdmin, department: Department) -> Non
         team_id_for(department.id),
         department.name,
         models=team_groups(experiment=department.experiment_access),
-        metadata={"department_id": str(department.id), "retain_content": department.retain_content},
+        metadata={
+            "department_id": str(department.id),
+            "retain_content": department.retain_content,
+            **(
+                {"content_sample_percent": department.content_sample_percent}
+                if department.content_sample_percent != 100
+                else {}
+            ),
+        },
         budget=team_budget(department),
     )
 
@@ -75,6 +83,15 @@ async def project_customer_org(admin: LiteLLMAdmin, org: CustomerOrg) -> None:
             CUSTOMER_ORG_FIELD: str(org.id),
             "kind": "customer",
             "price_tier": org.price_tier,
+            "gw_local_traces_only": org.local_traces_only,
+            **(
+                {
+                    "gw_sample_percent": org.content_sample_percent,
+                    "gw_sample_until": org.sample_until.isoformat(),
+                }
+                if org.sample_until and org.content_sample_percent < 100
+                else {}
+            ),
         },
     )
 
@@ -94,6 +111,9 @@ def token_snapshot(token: ApiToken) -> dict[str, object]:
     """审计用快照：不含任何密钥材料。"""
     if token.customer_org_id is not None:
         return {
+            "environment": token.environment,
+            "group_name": token.group_name,
+            "temporary": token.temporary,
             "customer_org_id": token.customer_org_id,
             "member_id": token.member_id,
             "alias": token.alias,
@@ -103,9 +123,13 @@ def token_snapshot(token: ApiToken) -> dict[str, object]:
             "status": token.status,
         }
     return {
+        "environment": token.environment,
+        "group_name": token.group_name,
+        "temporary": token.temporary,
         "department_id": token.department_id,
         "employee_id": token.employee_id,
         "project_id": token.project_id,
+        "application_id": token.application_id,
         "alias": token.alias,
         "models": list(token.models),
         "allowed_cidrs": list(token.allowed_cidrs),
@@ -127,16 +151,25 @@ def key_metadata(token: ApiToken) -> dict[str, Any]:
         meta = {
             "token_id": str(token.id),
             "department_id": str(token.department_id),
-            "employee_id": str(token.employee_id),
+            "employee_id": str(token.employee_id) if token.employee_id else "",
             "project_id": str(token.project_id) if token.project_id else None,
+            "application_id": str(token.application_id) if token.application_id else None,
             "kind": "internal",
         }
+    if token.department_id and not token.employee_id and token.project_id:
+        meta["service_account_id"] = str(token.id)
+    if token.portal_policy:
+        meta["portal_policy"] = token.portal_policy
     meta[ALLOWED_CIDRS_FIELD] = list(token.allowed_cidrs)
     return meta
 
 
 async def issue_key(
-    admin: LiteLLMAdmin, token: ApiToken, *, daily_fuse_micros: int | None = None
+    admin: LiteLLMAdmin,
+    token: ApiToken,
+    *,
+    daily_fuse_micros: int | None = None,
+    limits: dict[str, int] | None = None,
 ) -> IssuedKey:
     if token.customer_org_id is not None:
         # 客户组织靠预扣控额（ADR-0009）；key 上只设宽松的日熔断上限，防预扣失效时无限透支
@@ -151,6 +184,7 @@ async def issue_key(
                 else None
             ),
             expires_in_s=_expires_in_s(token),
+            limits=limits,
         )
     assert token.department_id is not None
     return await admin.generate_key(
@@ -159,6 +193,7 @@ async def issue_key(
         models=list(token.models),
         metadata=key_metadata(token),
         expires_in_s=_expires_in_s(token),
+        limits=limits,
     )
 
 

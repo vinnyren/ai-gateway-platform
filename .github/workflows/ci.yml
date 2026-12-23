@@ -77,12 +77,15 @@ jobs:
       PORTAL_TEST_ADMIN_URL: postgresql://postgres:pw@localhost:5432/postgres
       PORTAL_REQUIRE_DB: "1"
       WORKER_TEST_VALKEY_URL: redis://localhost:6379/15
+      VALKEY_FAULT_TEST_URL: redis://localhost:6381/0
       WORKER_TEST_CLICKHOUSE_URL: http://localhost:8123
       WORKER_REQUIRE_SERVICES: "1"
       TEST_S3_URL: http://localhost:8333
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # 服务容器不能传启动参数，SeaweedFS 需要 server -s3，所以手动起；与 uv sync 并行就绪
+      - name: 启动独立拒写测试实例
+        run: docker run -d --name fault-cache -p 127.0.0.1:6381:6379 valkey/valkey:8 valkey-server --min-replicas-to-write 1
       - name: 启动 SeaweedFS（S3 兼容对象存储，测试用）
         run: |
           cat > "$RUNNER_TEMP/s3.json" <<'JSON'
@@ -103,6 +106,10 @@ jobs:
           uv run ruff format --check .
       - name: mypy
         run: uv run mypy packages apps tools/e2e tools/supply_chain tools/ci
+      - name: 核对功能编号、优先级和演示入口
+        run: |
+          uv run python tools/e2e/feature_report.py
+          git diff --exit-code -- docs/verification/shuheng-items.md docs/verification/shuheng-items.html
       - name: 分层与依赖约束
         run: uv run lint-imports
       - name: 等待 SeaweedFS
@@ -192,6 +199,18 @@ jobs:
       - run: pnpm build
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm e2e
+      - name: 白牌前端与内控开关
+        run: pnpm e2e
+        env:
+          E2E_WHITE_LABEL: "1"
+          E2E_PORT: "8791"
+          E2E_VALKEY_URL: redis://localhost:6379/8
+      - name: 隔离双人应急登录和远程下线
+        run: pnpm e2e
+        env:
+          E2E_RECOVERY: "1"
+          E2E_PORT: "8792"
+          E2E_VALKEY_URL: redis://localhost:6379/9
       - name: 失败时保留报告与录像
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -351,7 +370,9 @@ jobs:
           # 关闭内控：门户收到开关，内控定时任务不部署；自营实例照常部署
           grep -A1 PORTAL_INTERNAL_CONTROL_ENABLED rendered-whitelabel.yaml | grep -q '"false"'
           grep -A1 PORTAL_INTERNAL_CONTROL_ENABLED rendered-external.yaml | grep -q '"true"'
-          for job in budget-guard shred-content sync-staff; do
+          grep -q 'name: gw-gateway-platform-shred-content$' rendered-whitelabel.yaml
+          grep -q 'name: gw-gateway-platform-shred-content$' rendered-external.yaml
+          for job in budget-guard sync-staff; do
             if grep -q "name: gw-gateway-platform-$job\$" rendered-whitelabel.yaml; then
               echo "白牌实例部署了内控任务 $job"; exit 1
             fi

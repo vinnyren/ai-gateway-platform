@@ -1,15 +1,22 @@
 <script setup lang="ts">
+import FieldReview from '../../staff/FieldReview.vue'
 /** 审计日志检索与哈希链校验（方案 5.11）。 */
 import { computed, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { useMutation, useQuery } from '@tanstack/vue-query'
 
+import AccessReview from '../AccessReview.vue'
 import { api, errorText, unwrap } from '../../api/client'
 import type { Schemas } from '../../api/client'
+import { useStaff } from '../../staff/perms'
 import { formatTime } from '../../format'
+
+const { can } = useStaff()
 
 type Event = Schemas['AuditEventOut']
 
-const filters = reactive({ actor: '', action: '', resource_type: '', resource_id: '', start: '', end: '' })
+const initialAction = useRoute().query.action === 'governance.' ? 'governance.' : ''
+const filters = reactive({ actor: '', action: initialAction, resource_type: '', resource_id: '', start: '', end: '' })
 const applied = ref({ ...filters })
 // 游标分页：栈里存每一页的 before_id，第一页为 undefined
 const cursors = ref<(number | undefined)[]>([undefined])
@@ -53,7 +60,7 @@ function prev() {
 const verify = useMutation({ mutationFn: () => unwrap(api.GET('/api/v1/audit/verify')) })
 
 const detail = ref<Event | null>(null)
-const pretty = (v: unknown) => (v == null ? '—' : JSON.stringify(v, null, 2))
+
 
 const columns = [
   { accessorKey: 'occurred_at', header: '时间' },
@@ -72,6 +79,7 @@ const columns = [
         <h1 class="text-xl font-semibold">审计日志</h1>
         <p class="text-sm text-muted-foreground">所有写操作都记入哈希链审计日志，任何一条被改动都能被校验发现。</p>
       </div>
+      <AccessReview v-if="can('staff_account:read')" />
       <SButton variant="outline" :loading="verify.isPending.value" @click="verify.mutate()">校验哈希链</SButton>
     </div>
     <SAlert v-if="verify.isError.value" color="destructive" :description="errorText(verify.error.value)" />
@@ -87,6 +95,7 @@ const columns = [
       "
     />
 
+    <p class="text-xs text-muted-foreground">筛选条件同时生效。动作可填完整名称，或以点结尾匹配一类操作。对象类型及 ID 用于定位同一资源。时间包含起点，不包含终点。校验会检查审计记录是否连续且内容完整。</p>
     <form class="flex flex-wrap items-end gap-2" @submit.prevent="search">
       <SInput v-model="filters.actor" placeholder="操作人（账号 ID）" class="w-56" aria-label="操作人" />
       <SInput v-model="filters.action" placeholder="动作，如 staff_role.grant" class="w-56" aria-label="动作" />
@@ -136,11 +145,11 @@ const columns = [
         <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
           <div>
             <div class="mb-1 text-muted-foreground">变更前</div>
-            <pre class="overflow-auto rounded bg-muted p-2 text-xs">{{ pretty(detail.before) }}</pre>
+            <FieldReview :value="detail.before" />
           </div>
           <div>
             <div class="mb-1 text-muted-foreground">变更后</div>
-            <pre class="overflow-auto rounded bg-muted p-2 text-xs">{{ pretty(detail.after) }}</pre>
+            <FieldReview :value="detail.after" />
           </div>
         </div>
       </div>

@@ -1,0 +1,95 @@
+{
+  "branch": "codex/shuheng-v19",
+  "verified_code": "f67e3de",
+  "date": "2026-12-24",
+  "timezone": "Asia/Shanghai",
+  "backend": [
+    "19 passed in 5.58s",
+    "1087 passed, 23 warnings in 236.29s (0:03:56)"
+  ],
+  "static": [
+    "All checks passed!",
+    "924 files already formatted",
+    "Success: no issues found in 573 source files",
+    "Contracts: 4 kept, 0 broken."
+  ],
+  "web": [
+    "Test Files  20 passed (20)",
+    "Tests  54 passed (54)",
+    "✓ built in 994ms"
+  ],
+  "iam": [
+    "会话信任、撤销、跨设备下线、客户独立身份通过",
+    "LDAP 用户口令和二次认证、绑定主体及无平台角色通过",
+    "Keycloak 目录读取、SCIM HTTPS 预览冲突、建档、离职撤销令牌和会话、失败提示通过",
+    "Keycloak 强制注销后门户拒绝原令牌，其他员工仍可访问",
+    "独立备用身份源双人 MFA、拒绝自批、仅限申请会话、主动终止与复核人退出撤权通过"
+  ],
+  "internal_readback_no_spend": [
+    "PASS role isolation",
+    "PASS PUT /api/v1/routing/internal, read-back matched original settings",
+    "PASS metered calls in platform and scoped reports 28",
+    "PASS 28 receipts, 56 trace views, 28 metered, amount micros 10134",
+    "PASS missing index response → sync and refetch"
+  ],
+  "first_call": [
+    "TASK KEY 3 4",
+    "TASK PAY 3 3",
+    "TASK APPEAL 3 3",
+    "TASK REVIEW 3 3",
+    "TASK EXPORT 2 2",
+    "TASK ACCESS 2 2",
+    "TASK FIRST 6 6 elapsedMs 446"
+  ],
+  "budget": [
+    [
+      "STOP 31 402 project_budget_exceeded",
+      "PEER stop 402",
+      "TEAM budget warnings 70/85/95; recovery ms 910",
+      "BUDGET_STREAM_MS { firstMs: 65, peerMs: 104, finishMs: 2782, status: 402 }",
+      "STREAM peer 402 while admitted, natural finish, total tokens 1082"
+    ],
+    [
+      "STOP 31 402 project_budget_exceeded",
+      "PEER stop 402",
+      "TEAM budget warnings 70/85/95; recovery ms 299",
+      "BUDGET_STREAM_MS { firstMs: 82, peerMs: 137, finishMs: 3150, status: 402 }",
+      "STREAM peer 402 while admitted, natural finish, total tokens 1083"
+    ]
+  ],
+  "keys": [
+    "INFLIGHT 1, NODES 2, DENY ms 363",
+    "REVOKED 2 replicas ms 2032",
+    "NATURAL 60s, 2 nodes, old rejected after ms 15"
+  ],
+  "breaker": {
+    "outcomes": [
+      "200",
+      "200",
+      "200",
+      "200",
+      "200",
+      "200",
+      "200",
+      "200",
+      "200",
+      "200"
+    ],
+    "removed": [
+      "REMOVED 1 224 ms",
+      "REMOVED 2 209 ms"
+    ],
+    "relapse_at": "00:50:42",
+    "opened_at": "00:52:33.806145",
+    "closed_at": "00:52:34.846151"
+  },
+  "demo": {
+    "schema": "0068",
+    "internal_connections": 4,
+    "deepseek_1214": 1,
+    "healthz": "ok",
+    "admin": 200,
+    "insights": 200,
+    "demo": 200
+  }
+}

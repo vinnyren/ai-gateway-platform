@@ -6,6 +6,7 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { api, errorText, unwrap } from '../../api/client'
 import type { Schemas } from '../../api/client'
 import { statusLabel } from '../../format'
+import DirectorySync from './DirectorySync.vue'
 import ActionDialog from '../../staff/ActionDialog.vue'
 import { flattenTree } from '../../staff/departments'
 import { useStaff } from '../../staff/perms'
@@ -13,7 +14,7 @@ import { useStaff } from '../../staff/perms'
 type Row = Schemas['EmployeeRowOut']
 
 const queryClient = useQueryClient()
-const { me } = useStaff()
+const { me, can } = useStaff()
 const departments = useQuery({ queryKey: ['departments'], queryFn: () => unwrap(api.GET('/api/v1/departments')) })
 const deptItems = computed(() => flattenTree(departments.data.value ?? []).map(n => ({ label: `${'　'.repeat(n.depth)}${n.dept.name}`, value: n.dept.id })))
 
@@ -79,6 +80,7 @@ const columns = [
       <h1 class="text-xl font-semibold">员工</h1>
       <p class="text-sm text-muted-foreground">调岗前须先吊销其有效令牌（令牌按部门计费）。离职员工由身份系统同步自动停用。</p>
     </div>
+    <DirectorySync v-if="can('staff_account:manage')" :departments="deptItems" @applied="refresh" />
     <div class="flex flex-wrap items-center gap-2">
       <SInput v-model="q" placeholder="姓名或账号 ID" class="w-56" aria-label="搜索" clearable />
       <SSelect v-model="departmentId" :items="[{ label: '全部部门', value: 'all' }, ...deptItems]" class="w-52" aria-label="部门" />
@@ -95,7 +97,7 @@ const columns = [
       <template #display_name="{ row }">
         <div class="flex flex-col">
           <span>{{ row.display_name }}<STag v-if="isSelf(row)" class="ml-1" size="xs" variant="soft" content="我" /></span>
-          <span class="font-mono text-xs text-muted-foreground">{{ row.idp_subject }}</span>
+          <span class="font-mono text-xs text-muted-foreground">{{ row.idp_subject }}</span><span v-if="row.directory_source" class="text-xs text-muted-foreground">{{ row.directory_source }} · 第 {{ row.directory_version }} 次变更</span>
         </div>
       </template>
       <template #status="{ value }">
@@ -108,7 +110,7 @@ const columns = [
             variant="ghost"
             :field="null"
             confirm-text="保存"
-            :description="row.active_tokens > 0 ? `该员工有 ${row.active_tokens} 个有效令牌，调岗前须先吊销。` : undefined"
+            :description="row.active_tokens > 0 ? `该员工有 ${row.active_tokens} 个有效令牌，调岗前须先吊销。` : '姓名用于展示。调岗会更改员工的部门权限和新令牌的费用归属。'"
             :ready="name.trim() !== '' && (name.trim() !== row.display_name || target !== row.department_id)"
             :action="() => edit(row)"
             @open="name = row.display_name; target = row.department_id"
@@ -124,7 +126,7 @@ const columns = [
             description="停用会同时吊销该员工的全部令牌。"
             :action="(r: string) => setDisabled(row, true, r)"
           />
-          <ActionDialog v-else label="启用" variant="ghost" :action="(r: string) => setDisabled(row, false, r)" />
+          <ActionDialog v-else label="启用" description="恢复员工的部门成员身份，已吊销令牌不会恢复。若后台账号也被停用，还需单独复核并启用账号。" variant="ghost" :action="(r: string) => setDisabled(row, false, r)" />
         </div>
       </template>
     </STable>

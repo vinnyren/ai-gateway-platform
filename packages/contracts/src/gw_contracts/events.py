@@ -9,6 +9,8 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from gw_contracts.bundles import BundleEvidence
+
 
 class PrincipalKind(StrEnum):
     """令牌归属的主体类型。"""
@@ -29,6 +31,11 @@ ALLOWED_CIDRS_FIELD = "allowed_cidrs"
 
 USAGE_STREAM = "usage_events"
 """结算事件所在的 Valkey Stream（ADR-0012）。"""
+
+
+def hold_settle_key(hold_id: str) -> str:
+    """客户调用的账本、结算记录及留存核验共用网关预扣号。"""
+    return f"usage:{hold_id}"
 
 
 class UsageSource(StrEnum):
@@ -57,6 +64,14 @@ def normalize_usage(usage: dict[str, Any]) -> UsageTokens:
 
     prompt_tokens 含缓存读写，completion_tokens 含推理 token（见 gw_domain.pricing.Usage）。
     """
+    # Anthropic Messages 原生回报的 input_tokens 不包含缓存读写，不能再减一次。
+    if "prompt_tokens" not in usage and "input_tokens" in usage:
+        return UsageTokens(
+            input_tokens=_positive_int(usage.get("input_tokens")),
+            cache_read_tokens=_positive_int(usage.get("cache_read_input_tokens")),
+            cache_write_tokens=_positive_int(usage.get("cache_creation_input_tokens")),
+            output_tokens=_positive_int(usage.get("output_tokens")),
+        )
     prompt_details = usage.get("prompt_tokens_details") or {}
     completion_details = usage.get("completion_tokens_details") or {}
     cache_read = _positive_int(prompt_details.get("cached_tokens")) or _positive_int(
@@ -79,13 +94,35 @@ def has_usage(tokens: UsageTokens) -> bool:
     return any(tokens.model_dump().values())
 
 
+def is_metered_call(tokens: UsageTokens, call_type: object, *, succeeded: bool) -> bool:
+    """有用量即计量。按次收费的向量化与重排只有明确成功时才接受零 token。"""
+    return has_usage(tokens) or (
+        succeeded and call_type in ("embedding", "aembedding", "rerank", "arerank")
+    )
+
+
+class Reservation(BaseModel):
+    """预扣时固化的计价上下文。仅由网关创建，不能带入可用余额或支付凭据。"""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    tier: str = Field(min_length=1)
+    created_ms: int = Field(ge=0)
+    billing_tags: tuple[str, ...] = Field(default=(), max_length=23)
+    budget_team_id: str | None = None
+    plan_bucket_id: str | None = None
+    plan_field: str | None = None
+    point_holds: dict[str, int] | None = None
+    addon_first: bool = False
+    bundle: BundleEvidence | None = None
+
+
 class UsageEvent(BaseModel):
     """一次调用结束（成功、失败或被内容安全截断）后产生的结算事件。"""
 
     model_config = ConfigDict(frozen=True)
 
     schema_version: int = 1
-    call_id: str = Field(min_length=1, description="litellm_call_id，结算幂等键")
+    call_id: str = Field(min_length=1, description="litellm_call_id，跟踪调用用，可能重复")
     principal_kind: PrincipalKind
     principal_id: str
     token_id: str
@@ -96,9 +133,14 @@ class UsageEvent(BaseModel):
     response_cost: float | None = Field(
         default=None, description="LiteLLM 计算的成本，仅用于对账（ADR-0008）"
     )
+    reservation: Reservation | None = None
     price_version: int | None = Field(default=None, description="预扣时使用的价目表版本")
     succeeded: bool
     occurred_at: datetime
+    duration_ms: int | None = Field(default=None, ge=0, le=2**32 - 1, description="调用耗时")
+    first_byte_ms: int | None = Field(
+        default=None, ge=0, le=2**32 - 1, description="流式响应首包耗时，未采集时为空"
+    )
     usage_source: UsageSource = UsageSource.UPSTREAM
     employee_id: str | None = Field(default=None, description="部门令牌的持有员工")
     hold_id: str | None = Field(

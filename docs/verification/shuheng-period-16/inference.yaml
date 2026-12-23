@@ -1,0 +1,56 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shuheng-inference
+spec:
+  replicas: 2
+  selector: {matchLabels: {app: shuheng-inference}}
+  template:
+    metadata:
+      labels: {app: shuheng-inference}
+    spec:
+      automountServiceAccountToken: false
+      topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: DoNotSchedule
+        labelSelector: {matchLabels: {app: shuheng-inference}}
+      volumes:
+      - name: config
+        configMap: {name: inference-ingress}
+      containers:
+      - name: gateway
+        volumeMounts:
+        - {name: config, mountPath: /etc/nginx/conf.d}
+        image: shz64-gate:lab
+        imagePullPolicy: Never
+        resources:
+          requests: {cpu: 5m, memory: 16Mi}
+          limits: {cpu: 200m, memory: 96Mi}
+        readinessProbe:
+          httpGet: {path: /health/liveliness, port: 8080}
+          periodSeconds: 2
+---
+apiVersion: v1
+kind: Service
+metadata: {name: shuheng-inference}
+spec:
+  selector: {app: shuheng-inference}
+  type: NodePort
+  ports: [{port: 80, targetPort: 8080, nodePort: 30080}]
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: {name: shuheng-inference}
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: shuheng-inference}
+  minReplicas: 2
+  maxReplicas: 4
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 25
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target: {type: Utilization, averageUtilization: 55}

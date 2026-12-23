@@ -1,0 +1,1 @@
+../../deploy/litellm/sentence_embedding.swift

@@ -65,3 +65,50 @@ def test_customer_record() -> None:
         _kwargs(key_meta={"kind": "customer", "token_id": "t", "gw_customer_org_id": "org-1"})
     )
     assert record is not None and record.principal_kind == PrincipalKind.CUSTOMER_ORG
+
+
+def test_authenticated_sampling_ignores_client_override(monkeypatch: Any) -> None:
+    from types import SimpleNamespace
+
+    from gateway_ext.content import mark_retention, opted_out
+
+    for index in [0, 24, 25, 99]:
+        monkeypatch.setattr("gateway_ext.content.secrets.randbelow", lambda _, i=index: i)
+        for percent in [0, 25, 100, 150, False]:
+            key = SimpleNamespace(
+                metadata=INTERNAL_KEY,
+                team_metadata={"retain_content": True, "content_sample_percent": percent},
+            )
+            data: dict[str, Any] = {
+                "metadata": {"content_sample_percent": 100, "gw_content_opt_out": "bad"}
+            }
+            mark_retention(key, data)
+            assert opted_out({"litellm_params": data}) is (
+                not (percent in [25, 100] and index < percent)
+            )
+
+
+def test_org_sampling_is_bound_and_expires(monkeypatch: Any) -> None:
+    from types import SimpleNamespace
+
+    from gateway_ext.content import OPT_OUT_FIELD, mark_retention
+
+    monkeypatch.setattr("gateway_ext.content.secrets.randbelow", lambda _: 85)
+    key = {"kind": "customer", "token_id": "t", "gw_customer_org_id": "org-A"}
+    team = key | {"gw_sample_percent": 20, "gw_sample_until": "2090-01-01T00:00:00+00:00"}
+    data: dict[str, Any] = {"metadata": {OPT_OUT_FIELD: "forged"}}
+    auth = SimpleNamespace(metadata=key, team_metadata=team)
+    mark_retention(auth, data)
+    payload = _kwargs(key) | {"litellm_params": data}
+    assert build_content_record(payload) is None
+    assert build_content_record(
+        _kwargs(key | {"gw_customer_org_id": "org-B"}) | {"litellm_params": data}
+    )
+    for patch in (
+        {"gw_sample_until": "2020-01-01T00:00:00+00:00"},
+        {"gw_sample_percent": 0},
+        {"gw_customer_org_id": "org-B"},
+    ):
+        auth.team_metadata = team | patch
+        mark_retention(auth, data)
+        assert build_content_record(payload)

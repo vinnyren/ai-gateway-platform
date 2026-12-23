@@ -28,12 +28,13 @@
 """
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from gw_domain.catalog import EXPERIMENT_PREFIX, is_experiment_model
 from gw_domain.money import ceil_div
-from gw_domain.pricing import PriceRule, Tier, TokenPrices
+from gw_domain.points import PointPolicy
+from gw_domain.pricing import BillingPolicy, PriceRule, Tier, TokenPrices
 
 PPM = 1_000_000
 CNY = "CNY"
@@ -181,11 +182,21 @@ class PriceBook:
     models: Mapping[str, ModelEntry]
     channels: Mapping[str, ChannelEntry]
     exclusive: Mapping[str, Mapping[str, PriceRule]]
+    points: PointPolicy = field(default_factory=PointPolicy)
+    billing: BillingPolicy = field(default_factory=BillingPolicy)
 
     @classmethod
     def parse(cls, content: Any) -> "PriceBook":
         top = _mapping(content, "price book")
-        extra = set(top) - {"fx_rates", "tiers", "models", "channels", "exclusive"}
+        extra = set(top) - {
+            "fx_rates",
+            "tiers",
+            "models",
+            "channels",
+            "exclusive",
+            "points",
+            "billing",
+        }
         if extra:
             raise PriceBookError(f"unknown top-level fields {sorted(extra)}")
         fx = {
@@ -251,7 +262,20 @@ class PriceBook:
                     raise PriceBookError(f"{where}: exclusive prices must be in CNY")
                 rules[model] = parsed.rule
             exclusive[org] = rules
-        return cls(fx_rates=fx, tiers=tiers, models=models, channels=channels, exclusive=exclusive)
+        try:
+            points = PointPolicy.parse(top.get("points", {}))
+            billing = BillingPolicy(**_mapping(top.get("billing", {}), "billing"))
+        except (ValueError, TypeError) as exc:
+            raise PriceBookError(str(exc)) from exc
+        return cls(
+            fx_rates=fx,
+            tiers=tiers,
+            models=models,
+            channels=channels,
+            exclusive=exclusive,
+            points=points,
+            billing=billing,
+        )
 
     def _fx(self, currency: str) -> int:
         return PPM if currency == CNY else self.fx_rates[currency]

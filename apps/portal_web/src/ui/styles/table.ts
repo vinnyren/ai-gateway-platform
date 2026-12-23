@@ -4,7 +4,7 @@ import type { VariantProps } from '@soybeanjs/cva';
 
 export const tableVariants = scv({
   slots: {
-    root: 'relative overflow-hidden supports-[overflow:clip]:overflow-clip rounded-[--rounded]',
+    root: 'work-table relative overflow-hidden supports-[overflow:clip]:overflow-clip rounded-[--rounded]',
     scroll: 'h-full overflow-auto',
     content: 'min-w-full w-max border-spacing-0',
     header: 'sticky top-0 start-0 z-10 [&>tr:last-child]:border-b-0',

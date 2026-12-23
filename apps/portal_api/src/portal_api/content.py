@@ -15,7 +15,7 @@ from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -29,10 +29,11 @@ from gw_contracts.content_archive import (
 )
 from gw_contracts.events import ContentRecord, PrincipalKind
 from gw_contracts.litellm_admin import LiteLLMAdmin
+from gw_contracts.retention_hold import protected
 from portal_api import audit
 from portal_api.approvals import ApprovalError, ApprovalKind, register
-from portal_api.models import Approval, ApprovalStatus, Department
-from portal_api.projection import project_department
+from portal_api.models import Approval, ApprovalStatus, CustomerOrg, CustomerOrgStatus, Department
+from portal_api.projection import project_customer_org, project_department
 
 logger = logging.getLogger("portal_api.content")
 
@@ -56,6 +57,14 @@ class ContentArchive:
 
 class RetentionChange(BaseModel):
     retain: bool
+    sample_percent: int | None = Field(None, ge=1, le=100, strict=True)
+
+
+def _retention_values(department: Department) -> dict[str, Any]:
+    values: dict[str, Any] = {"retain_content": department.retain_content}
+    if department.content_sample_percent != 100:
+        values["content_sample_percent"] = department.content_sample_percent
+    return values
 
 
 async def _load_department(
@@ -70,7 +79,7 @@ async def _load_department(
 
 
 async def _retention_snapshot(session: AsyncSession, target_id: str) -> dict[str, Any]:
-    return {"retain_content": (await _load_department(session, target_id)).retain_content}
+    return _retention_values(await _load_department(session, target_id))
 
 
 async def _retention_apply(
@@ -79,9 +88,11 @@ async def _retention_apply(
     target_id = approval.target_id
     assert isinstance(payload, RetentionChange)
     department = await _load_department(session, target_id, lock=True)
-    before = {"retain_content": department.retain_content}
+    before = _retention_values(department)
     department.retain_content = payload.retain
-    return before, {"retain_content": department.retain_content}
+    if payload.retain and payload.sample_percent is not None:
+        department.content_sample_percent = payload.sample_percent
+    return before, _retention_values(department)
 
 
 async def _retention_project(session: AsyncSession, litellm: LiteLLMAdmin, target_id: str) -> None:
@@ -117,6 +128,7 @@ class AccessPurpose(StrEnum):
 
 class AccessRequest(BaseModel):
     purpose: AccessPurpose
+    allow_export: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -239,6 +251,13 @@ async def read_granted(
     if blob is None:
         raise ContentAccessError(404, "content object not found")
     record = unseal(dek, ref.object_key, blob)
+    if (
+        record.principal_kind != PrincipalKind.DEPARTMENT
+        or record.principal_id != str(ref.department_id)
+        or record.call_id != ref.call_id
+        or approval.department_id != ref.department_id
+    ):
+        raise ContentAccessError(403, "归档对象与授权范围不符")
 
     await audit.append(
         session,
@@ -274,6 +293,8 @@ class ShredReport:
     destroyed: int
     purged_objects: int
     purged_days: int
+    purge_failures: int = 0
+    held_days: int = 0
 
 
 async def shred_expired(
@@ -292,6 +313,9 @@ async def shred_expired(
     两步都幂等：删除对象失败的日期 purged_at 仍为空，下次运行继续删除；
     销毁后 REPURGE_WINDOW 内的日期每次运行都复查，清掉销毁前后迟到写入的对象。
     """
+    if months < 1:
+        raise ValueError("内容留存期限须为正")
+    scope = principal_id
     cutoff = retention_cutoff(today or datetime.now(UTC).date(), months)
     async with sessionmaker() as session:
         expired = (
@@ -306,7 +330,7 @@ async def shred_expired(
             )
         ).all()
 
-    destroyed = 0
+    destroyed = held = failures = 0
     for kind, principal_id, day in expired:
         where = (
             (content_key.c.principal_kind == kind)
@@ -314,6 +338,9 @@ async def shred_expired(
             & (content_key.c.day == day)
         )
         async with sessionmaker() as session, session.begin():
+            if await protected(session, kind, principal_id, day):
+                held += 1
+                continue
             row = (
                 await session.execute(
                     select(content_key.c.destroyed_at).where(where).with_for_update()
@@ -351,6 +378,7 @@ async def shred_expired(
                 )
                 .where(
                     content_key.c.destroyed_at.is_not(None),
+                    *([content_key.c.principal_id == scope] if scope else []),
                     content_key.c.purged_at.is_(None)
                     | (content_key.c.destroyed_at > revisit_since),
                 )
@@ -361,14 +389,26 @@ async def shred_expired(
     purged_objects = purged_days = 0
     for kind, principal_id, day, purged_at in unpurged:
         prefix = day_prefix(kind, principal_id, day)
-        try:
-            count = await objects.delete_prefix(prefix)
-        except Exception:
-            logger.exception("failed to purge %s; will retry next run", prefix)
-            continue
-        if purged_at is not None and count == 0:
-            continue  # 复查无残留，不重复记审计
         async with sessionmaker() as session, session.begin():
+            if await protected(session, kind, principal_id, day):
+                held += 1
+                continue
+            try:
+                count = await objects.delete_prefix(prefix)
+            except Exception:
+                logger.exception("failed to purge %s; will retry next run", prefix)
+                await audit.append(
+                    session,
+                    SYSTEM_ACTOR,
+                    "content_key.purge_failed",
+                    "content_key",
+                    prefix.rstrip("/"),
+                    after={"retry": True},
+                )
+                failures += 1
+                continue
+            if purged_at is not None and count == 0:
+                continue
             await session.execute(
                 content_key.update()
                 .where(
@@ -389,4 +429,70 @@ async def shred_expired(
             )
         purged_objects += count
         purged_days += 1
-    return ShredReport(destroyed, purged_objects, purged_days)
+    return ShredReport(destroyed, purged_objects, purged_days, failures, held)
+
+
+class OrgSample(BaseModel, extra="forbid"):
+    percent: int = Field(ge=1, le=100, strict=True)
+    days: int = Field(ge=1, le=90, strict=True)
+    authorization: str = Field(min_length=1, max_length=120, pattern=r"\S")
+
+
+async def _customer(session: AsyncSession, target: str, lock: bool = False) -> CustomerOrg:
+    org = await session.get(
+        CustomerOrg, uuid.UUID(target), with_for_update=lock, populate_existing=lock
+    )
+    if org is None:
+        raise ApprovalError(404, "客户组织不存在")
+    return org
+
+
+def _sampling_state(org: CustomerOrg) -> dict[str, Any]:
+    return {
+        "name": org.name,
+        "percent": org.content_sample_percent,
+        "sample_until": org.sample_until.isoformat() if org.sample_until else None,
+    }
+
+
+async def _org_snapshot(session: AsyncSession, target: str) -> dict[str, Any]:
+    org = await _customer(session, target)
+    if org.status != CustomerOrgStatus.ACTIVE:
+        raise ApprovalError(409, "组织尚未开户或已经停用")
+    return _sampling_state(org)
+
+
+async def _sample_apply(
+    session: AsyncSession, approval: Approval, payload: BaseModel
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    assert isinstance(payload, OrgSample)
+    org = await _customer(session, approval.target_id, True)
+    before = _sampling_state(org)
+    if org.status != CustomerOrgStatus.ACTIVE or before != approval.current:
+        raise ApprovalError(409, "组织状态或策略已变化，请重新申请")
+    org.content_sample_percent = payload.percent
+    org.sample_until = (
+        datetime.now(UTC) + timedelta(days=payload.days) if payload.percent < 100 else None
+    )
+    return before, _sampling_state(org)
+
+
+async def _sample_project(session: AsyncSession, litellm: LiteLLMAdmin, target: str) -> None:
+    org = await _customer(session, target, True)
+    if org.status != CustomerOrgStatus.CLOSED:
+        await project_customer_org(litellm, org)
+
+
+ORG_SAMPLE = register(
+    ApprovalKind(
+        type="org_content_sample",
+        target_type="customer_org",
+        payload_model=OrgSample,
+        submit_permission=("content_retention", "request"),
+        decide_permission=("content", "approve_access"),
+        snapshot=_org_snapshot,
+        apply=_sample_apply,
+        project=_sample_project,
+        department_of=lambda _: None,
+    )
+)

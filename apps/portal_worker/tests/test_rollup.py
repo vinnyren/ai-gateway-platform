@@ -1,9 +1,11 @@
 from datetime import UTC, date, datetime
 from typing import Any
 
+import redis.asyncio as redis
+
 from gw_contracts.clickhouse import ClickHouse
 from gw_contracts.events import PrincipalKind, UsageEvent, UsageTokens
-from portal_worker.rollup import recent_window, rollup
+from portal_worker.rollup import UsageStream, recent_window, rollup
 from portal_worker.usage_sink import to_row
 
 TZ = "Asia/Shanghai"
@@ -108,3 +110,54 @@ async def test_rebuild_in_new_timezone_drops_obsolete_groups(ch: ClickHouse) -> 
     assert [(r["day"], r["calls"]) for r in await _daily(ch)] == [("2026-12-13", 1)]
     await rollup(ch, date(2026, 12, 12), date(2026, 12, 14), "UTC")
     assert [(r["day"], r["calls"]) for r in await _daily(ch)] == [("2026-12-12", 1)]
+
+
+async def test_rollup_distinguishes_free_from_missing_cost(ch: ClickHouse) -> None:
+    at = datetime(2026, 12, 12, 3, 0, tzinfo=UTC)
+    await _insert(
+        ch,
+        _event("free", at, response_cost=0.0),
+        _event("missing", at, response_cost=None),
+        _event("paid", at),
+    )
+    await rollup(ch, date(2026, 12, 12), date(2026, 12, 13), TZ)
+    assert await ch.query(
+        "SELECT calls, cost_micros, cost_missing_calls FROM usage_daily FINAL"
+    ) == [{"calls": 3, "cost_micros": 1000, "cost_missing_calls": 1}]
+
+
+async def test_empty_days_have_markers_only_after_successful_rollup(ch: ClickHouse) -> None:
+    since, until = date(2026, 12, 12), date(2026, 12, 14)
+    await rollup(ch, since, until, TZ)
+    await rollup(ch, since, until, TZ)
+    assert await ch.query("SELECT day, timezone FROM usage_rollup_day FINAL ORDER BY day") == [
+        {"day": "2026-12-12", "timezone": TZ},
+        {"day": "2026-12-13", "timezone": TZ},
+    ]
+    assert await _daily(ch) == []
+
+
+async def test_stream_lag_and_pending_prevent_confirmation(
+    ch: ClickHouse,
+    valkey: "redis.Redis",
+    stream: str,
+) -> None:
+    queue = UsageStream(valkey, "guard", stream)
+    since, until = date(2026, 12, 12), date(2026, 12, 13)
+
+    async def confirmed() -> bool:
+        await rollup(ch, since, until, TZ, stream=queue)
+        [row] = await ch.query("SELECT stream_synced FROM usage_rollup_day FINAL")
+        return bool(row["stream_synced"])
+
+    assert not await confirmed()
+    await valkey.xgroup_create(stream, "guard", id="0", mkstream=True)
+    assert await confirmed()
+    key = await valkey.xadd(stream, {"event": "test"})
+    assert not await confirmed()
+    await valkey.xreadgroup("guard", "consumer", {stream: ">"}, count=1)
+    assert not await confirmed()
+    await valkey.xack(stream, "guard", key)
+    assert await confirmed()
+    await valkey.xadd(stream + ":dead", {"event": "malformed"})
+    assert not await confirmed()

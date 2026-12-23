@@ -31,7 +31,14 @@ def _book(ratio_ppm: int) -> dict[str, Any]:
     }
 
 
-async def _publish_book(pg: AsyncEngine, version: int, ratio_ppm: int, at: datetime) -> None:
+async def _publish_book(
+    pg: AsyncEngine,
+    version: int,
+    ratio_ppm: int,
+    at: datetime,
+    *,
+    content: dict[str, Any] | None = None,
+) -> None:
     approval = uuid.uuid4()
     async with pg.begin() as conn:
         await conn.execute(
@@ -47,7 +54,7 @@ async def _publish_book(pg: AsyncEngine, version: int, ratio_ppm: int, at: datet
                 "INSERT INTO price_book (version, content, approval_id, maker, checker,"
                 " published_at) VALUES (:v, CAST(:c AS jsonb), :a, 'm', 'c', :at)"
             ),
-            {"v": version, "c": json.dumps(_book(ratio_ppm)), "a": approval, "at": at},
+            {"v": version, "c": json.dumps(content or _book(ratio_ppm)), "a": approval, "at": at},
         )
 
 

@@ -30,14 +30,15 @@ from gw_contracts import job_runs
 from gw_contracts import metrics as metrics_port
 from gw_contracts.clickhouse import ClickHouse
 from gw_contracts.clickhouse_migrate import migrate
-from gw_contracts.content_archive import ContentKeyStore, KeyRing, ObjectStore
+from gw_contracts.content_archive import ContentKeyStore, ObjectStore
 from gw_contracts.litellm_admin import LiteLLMAdmin
 from gw_contracts.valkey import connect
 from portal_worker import audit_mirror, billing_sync, metrics, moderation_sink, price_sync
 from portal_worker.content_sink import ContentSink
-from portal_worker.rollup import rollup, run_periodic
+from portal_worker.rollup import UsageStream, rollup, run_periodic
 from portal_worker.settings import WorkerSettings
 from portal_worker.settlement import Settler
+from portal_worker.trace_sink import TraceSink
 from portal_worker.usage_archive import archive_usage
 from portal_worker.usage_sink import UsageSink
 
@@ -79,7 +80,7 @@ async def run(settings: WorkerSettings, stop: asyncio.Event | None = None) -> No
     if litellm is None:
         logger.warning("WORKER_LITELLM_BASE_URL not set: expired holds are released, not recovered")
     try:
-        sinks: list[UsageSink | ContentSink | moderation_sink.ModerationSink] = [
+        sinks: list[UsageSink | TraceSink | ContentSink | moderation_sink.ModerationSink] = [
             UsageSink(
                 valkey,
                 ch,
@@ -87,11 +88,18 @@ async def run(settings: WorkerSettings, stop: asyncio.Event | None = None) -> No
                 batch_size=settings.batch_size,
                 **common,
             ),
+            TraceSink(valkey, ch, engine=engine, batch_size=settings.batch_size, **common),
             moderation_sink.ModerationSink(valkey, engine, **common),
         ]
         if settings.content_archive:
             # 主密钥缺失时启动即失败，不能静默地不留存
-            keyring = KeyRing.parse(settings.content_kek.get_secret_value())
+            keys = ContentKeyStore.configured(
+                engine,
+                settings.content_kek.get_secret_value(),
+                settings.content_transit_url,
+                settings.content_transit_token_file,
+                settings.content_transit_ca,
+            )
             objects = ObjectStore.create(
                 settings.s3_endpoint,
                 settings.s3_bucket,
@@ -103,7 +111,7 @@ async def run(settings: WorkerSettings, stop: asyncio.Event | None = None) -> No
             sinks.append(
                 ContentSink(
                     valkey,
-                    ContentKeyStore(engine, keyring),
+                    keys,
                     objects,
                     batch_size=settings.content_batch_size,
                     **common,
@@ -136,6 +144,7 @@ async def run(settings: WorkerSettings, stop: asyncio.Event | None = None) -> No
                     tz=settings.report_timezone,
                     days=settings.rollup_days,
                     interval=settings.rollup_interval_s,
+                    stream=UsageStream(valkey, settings.consumer_group),
                 )
             )
             group.create_task(
@@ -181,10 +190,18 @@ async def migrate_clickhouse(settings: WorkerSettings) -> list[str]:
 
 async def rollup_usage(settings: WorkerSettings, since: date, until: date | None) -> None:
     ch = _clickhouse(settings)
+    valkey = connect(settings.valkey_url)
     try:
         end = until or (datetime.now(ZoneInfo(settings.report_timezone)).date() + timedelta(days=1))
-        await rollup(ch, since, end, settings.report_timezone)
+        await rollup(
+            ch,
+            since,
+            end,
+            settings.report_timezone,
+            stream=UsageStream(valkey, settings.consumer_group),
+        )
     finally:
+        await valkey.aclose()
         await ch.aclose()
     logger.info("usage rollup recomputed %s..%s (%s)", since, end, settings.report_timezone)
 
@@ -198,12 +215,16 @@ async def archive_usage_task(settings: WorkerSettings) -> int:
         settings.s3_secret_key.get_secret_value(),
         settings.s3_region,
     )
+    engine = create_async_engine(settings.database_url, pool_size=1)
     try:
         report = await archive_usage(
-            ch, objects, tz=settings.report_timezone, months=settings.usage_detail_months
+            ch, objects, db=engine, tz=settings.report_timezone, months=settings.usage_detail_months
         )
     finally:
+        await engine.dispose()
         await ch.aclose()
+    if report.held:
+        logger.warning("archive-usage: retention hold paused archiving at %s", report.held)
     logger.info("archive-usage: months %s, %d rows", report.archived or "none", report.rows)
     if report.late:
         # 已归档月份又出现的迟到明细：已归档，但没有计入日汇总，需人工核对

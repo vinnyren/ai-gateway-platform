@@ -1,0 +1,401 @@
+{
+  "kind": "HorizontalPodAutoscaler",
+  "apiVersion": "autoscaling/v2",
+  "spec": {
+    "behavior": {
+      "scaleDown": {
+        "policies": [
+          {
+            "periodSeconds": 15,
+            "type": "Percent",
+            "value": 100
+          }
+        ],
+        "selectPolicy": "Max",
+        "stabilizationWindowSeconds": 25
+      },
+      "scaleUp": {
+        "policies": [
+          {
+            "periodSeconds": 15,
+            "type": "Pods",
+            "value": 4
+          },
+          {
+            "periodSeconds": 15,
+            "type": "Percent",
+            "value": 100
+          }
+        ],
+        "selectPolicy": "Max",
+        "stabilizationWindowSeconds": 0
+      }
+    },
+    "maxReplicas": 4,
+    "metrics": [
+      {
+        "resource": {
+          "name": "cpu",
+          "target": {
+            "averageUtilization": 55,
+            "type": "Utilization"
+          }
+        },
+        "type": "Resource"
+      }
+    ],
+    "minReplicas": 2,
+    "scaleTargetRef": {
+      "apiVersion": "apps/v1",
+      "kind": "Deployment",
+      "name": "shuheng-web"
+    }
+  },
+  "status": {
+    "conditions": [
+      {
+        "lastTransitionTime": "2026-12-20T17:13:59Z",
+        "message": "recommended size matches current size",
+        "reason": "ReadyForNewScale",
+        "status": "True",
+        "type": "AbleToScale"
+      },
+      {
+        "lastTransitionTime": "2026-12-20T17:13:59Z",
+        "message": "the HPA was able to successfully calculate a replica count from cpu resource utilization (percentage of request)",
+        "reason": "ValidMetricFound",
+        "status": "True",
+        "type": "ScalingActive"
+      },
+      {
+        "lastTransitionTime": "2026-12-20T17:16:04Z",
+        "message": "the desired replica count is less than the minimum replica count",
+        "reason": "TooFewReplicas",
+        "status": "True",
+        "type": "ScalingLimited"
+      }
+    ],
+    "currentMetrics": [
+      {
+        "resource": {
+          "current": {
+            "averageUtilization": 10,
+            "averageValue": "1m"
+          },
+          "name": "cpu"
+        },
+        "type": "Resource"
+      }
+    ],
+    "currentReplicas": 2,
+    "desiredReplicas": 2,
+    "lastScaleTime": "2026-12-20T17:16:04Z"
+  },
+  "observed_at": "2026-12-20T17:16:20.547301+00:00",
+  "metadata": {
+    "name": "shuheng-web"
+  },
+  "drill": {
+    "workload": "shuheng-web",
+    "started_at": "2026-12-20T17:14:34.885823+00:00",
+    "completed_at": "2026-12-20T17:16:20.547330+00:00",
+    "before": {
+      "shuheng-web-6d7664d9bf-jjwqk": "hub",
+      "shuheng-web-6d7664d9bf-s6fxf": "edge"
+    },
+    "after": {
+      "shuheng-web-6d7664d9bf-fqz76": "edge",
+      "shuheng-web-6d7664d9bf-jjwqk": "hub"
+    },
+    "removed": "shuheng-web-6d7664d9bf-s6fxf",
+    "restore_ms": 1612,
+    "requests": [
+      16,
+      4,
+      16
+    ],
+    "responders": [
+      [
+        "shuheng-web-6d7664d9bf-jjwqk",
+        "shuheng-web-6d7664d9bf-s6fxf"
+      ],
+      [
+        "shuheng-web-6d7664d9bf-jjwqk"
+      ],
+      [
+        "shuheng-web-6d7664d9bf-fqz76",
+        "shuheng-web-6d7664d9bf-jjwqk"
+      ]
+    ],
+    "samples": [
+      {
+        "at": "2026-12-20T17:14:36.957790+00:00",
+        "cpu": 10,
+        "phase": "baseline",
+        "desired": 2,
+        "current": 2,
+        "ready": 2
+      },
+      {
+        "at": "2026-12-20T17:14:40.158633+00:00",
+        "cpu": 10,
+        "phase": "load",
+        "desired": 2,
+        "current": 2,
+        "ready": 2
+      },
+      {
+        "at": "2026-12-20T17:14:43.356735+00:00",
+        "cpu": 10,
+        "phase": "load",
+        "desired": 2,
+        "current": 2,
+        "ready": 2
+      },
+      {
+        "at": "2026-12-20T17:14:46.569038+00:00",
+        "cpu": 10,
+        "phase": "load",
+        "desired": 2,
+        "current": 2,
+        "ready": 2
+      },
+      {
+        "at": "2026-12-20T17:14:49.789202+00:00",
+        "cpu": 10,
+        "phase": "load",
+        "desired": 2,
+        "current": 2,
+        "ready": 2
+      },
+      {
+        "at": "2026-12-20T17:14:52.968338+00:00",
+        "cpu": 10,
+        "phase": "load",
+        "desired": 2,
+        "current": 2,
+        "ready": 2
+      },
+      {
+        "at": "2026-12-20T17:14:56.182974+00:00",
+        "cpu": 10,
+        "phase": "load",
+        "desired": 2,
+        "current": 2,
+        "ready": 2
+      },
+      {
+        "at": "2026-12-20T17:14:59.419986+00:00",
+        "cpu": 10,
+        "phase": "load",
+        "desired": 2,
+        "current": 2,
+        "ready": 2
+      },
+      {
+        "at": "2026-12-20T17:15:02.625854+00:00",
+        "cpu": 10,
+        "phase": "load",
+        "desired": 2,
+        "current": 2,
+        "ready": 2
+      },
+      {
+        "at": "2026-12-20T17:15:05.809021+00:00",
+        "cpu": 580,
+        "phase": "load",
+        "desired": 4,
+        "current": 2,
+        "ready": 4
+      },
+      {
+        "at": "2026-12-20T17:15:12.102301+00:00",
+        "cpu": 580,
+        "phase": "cooldown",
+        "desired": 4,
+        "current": 2,
+        "ready": 4
+      },
+      {
+        "at": "2026-12-20T17:15:15.320879+00:00",
+        "cpu": 580,
+        "phase": "cooldown",
+        "desired": 4,
+        "current": 2,
+        "ready": 4
+      },
+      {
+        "at": "2026-12-20T17:15:18.576420+00:00",
+        "cpu": 580,
+        "phase": "cooldown",
+        "desired": 4,
+        "current": 2,
+        "ready": 4
+      },
+      {
+        "at": "2026-12-20T17:15:21.814529+00:00",
+        "cpu": 170,
+        "phase": "cooldown",
+        "desired": 4,
+        "current": 4,
+        "ready": 4
+      },
+      {
+        "at": "2026-12-20T17:15:25.025793+00:00",
+        "cpu": 170,
+        "phase": "cooldown",
+        "desired": 4,
+        "current": 4,
+        "ready": 4
+      },
+      {
+        "at": "2026-12-20T17:15:28.211456+00:00",
+        "cpu": 170,
+        "phase": "cooldown",
+        "desired": 4,
+        "current": 4,
+        "ready": 4
+      },
+      {
+        "at": "2026-12-20T17:15:31.423308+00:00",
+        "cpu": 170,
+        "phase": "cooldown",
+        "desired": 4,
+        "current": 4,
+        "ready": 4
+      },
+      {
+        "at": "2026-12-20T17:15:34.612266+00:00",
+        "cpu": 116,
+        "phase": "cooldown",
+        "desired": 4,
+        "current": 4,
+        "ready": 4
+      },
+      {
+        "at": "2026-12-20T17:15:37.794585+00:00",
+        "cpu": 116,
+        "phase": "cooldown",
+        "desired": 4,
+        "current": 4,
+        "ready": 4
+      },
+      {
+        "at": "2026-12-20T17:15:40.975302+00:00",
+        "cpu": 116,
+        "phase": "cooldown",
+        "desired": 4,
+        "current": 4,
+        "ready": 4
+      },
+      {
+        "at": "2026-12-20T17:15:44.179522+00:00",
+        "cpu": 116,
+        "phase": "cooldown",
+        "desired": 4,
+        "current": 4,
+        "ready": 4
+      },
+      {
+        "at": "2026-12-20T17:15:47.474159+00:00",
+        "cpu": 116,
+        "phase": "cooldown",
+        "desired": 4,
+        "current": 4,
+        "ready": 4
+      },
+      {
+        "at": "2026-12-20T17:15:50.703440+00:00",
+        "cpu": 10,
+        "phase": "cooldown",
+        "desired": 4,
+        "current": 4,
+        "ready": 4
+      },
+      {
+        "at": "2026-12-20T17:15:53.953752+00:00",
+        "cpu": 10,
+        "phase": "cooldown",
+        "desired": 4,
+        "current": 4,
+        "ready": 4
+      },
+      {
+        "at": "2026-12-20T17:15:57.250252+00:00",
+        "cpu": 10,
+        "phase": "cooldown",
+        "desired": 4,
+        "current": 4,
+        "ready": 4
+      },
+      {
+        "at": "2026-12-20T17:16:00.695055+00:00",
+        "cpu": 10,
+        "phase": "cooldown",
+        "desired": 4,
+        "current": 4,
+        "ready": 4
+      },
+      {
+        "at": "2026-12-20T17:16:04.149432+00:00",
+        "cpu": 10,
+        "phase": "cooldown",
+        "desired": 4,
+        "current": 4,
+        "ready": 4
+      },
+      {
+        "at": "2026-12-20T17:16:07.395611+00:00",
+        "cpu": 10,
+        "phase": "cooldown",
+        "desired": 2,
+        "current": 4,
+        "ready": 2
+      },
+      {
+        "at": "2026-12-20T17:16:10.637989+00:00",
+        "cpu": 10,
+        "phase": "cooldown",
+        "desired": 2,
+        "current": 4,
+        "ready": 2
+      },
+      {
+        "at": "2026-12-20T17:16:13.874877+00:00",
+        "cpu": 10,
+        "phase": "cooldown",
+        "desired": 2,
+        "current": 4,
+        "ready": 2
+      },
+      {
+        "at": "2026-12-20T17:16:17.094463+00:00",
+        "cpu": 10,
+        "phase": "cooldown",
+        "desired": 2,
+        "current": 4,
+        "ready": 2
+      },
+      {
+        "at": "2026-12-20T17:16:20.317749+00:00",
+        "cpu": 10,
+        "phase": "cooldown",
+        "desired": 2,
+        "current": 2,
+        "ready": 2
+      }
+    ],
+    "events": [
+      {
+        "at": "2026-12-20T17:15:04Z",
+        "reason": "SuccessfulRescale",
+        "message": "New size: 4; reason: cpu resource utilization (percentage of request) above target"
+      },
+      {
+        "at": "2026-12-20T17:16:04Z",
+        "reason": "SuccessfulRescale",
+        "message": "New size: 2; reason: All metrics below target"
+      }
+    ]
+  }
+}

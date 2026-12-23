@@ -3,15 +3,18 @@
 授信设置、账单核销、逾期豁免都走通用审批（/api/v1/approvals/{id}/approve）。
 """
 
+import asyncio
 import io
 import uuid
-from datetime import UTC
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
 from openpyxl import Workbook
-from sqlalchemy import select
+from sqlalchemy import select, text
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from portal_api import approvals
+from gw_domain.statements import Period, is_overdue
+from portal_api import approvals, credit
 from portal_api.api.deps import ActorDep, PrincipalDep, SessionDep, require, require_org
 from portal_api.api.schemas import (
     ApprovalOut,
@@ -29,6 +32,7 @@ from portal_api.credit import (
     grace_days,
     load_statement,
     set_grace_days,
+    today_bj,
     usage_by_model,
 )
 from portal_api.customer import load_org
@@ -88,13 +92,45 @@ async def request_credit(
     )
 
 
+async def _statements(
+    session: AsyncSession, rows: list[tuple[MonthlyStatement, str]], grace: int
+) -> list[StatementOut]:
+    today = today_bj()
+    versions = {
+        v.statement_id: v
+        for v in await session.execute(
+            text("""
+      SELECT statement_id,max(revision) revision,
+        sum(delta_micros) FILTER(WHERE account='paid') paid,
+        sum(delta_micros) FILTER(WHERE account='gifted') gift
+      FROM statement_revision WHERE statement_id=ANY(CAST(:ids AS uuid[])) GROUP BY statement_id
+    """),
+            {"ids": [s.id for s, _ in rows]},
+        )
+    }
+    return [
+        StatementOut.model_validate(bill).model_copy(
+            update={
+                "customer_org_name": name,
+                "revision": versions[bill.id].revision if bill.id in versions else 1,
+                "paid_adjustment": int(versions[bill.id].paid or 0) if bill.id in versions else 0,
+                "gift_adjustment": int(versions[bill.id].gift or 0) if bill.id in versions else 0,
+                "collection_stage": credit.collection_stage(bill, today, grace),
+                "overdue": bill.status == "issued"
+                and is_overdue(bill.due_date, today, grace, bill.waived_until),
+            }
+        )
+        for bill, name in rows
+    ]
+
+
 @router.get("/customer-orgs/{org_id}/statements", response_model=list[StatementOut])
 async def list_org_statements(
     org_id: uuid.UUID, request: Request, session: SessionDep, principal: PrincipalDep
-) -> list[MonthlyStatement]:
-    await load_org(session, org_id)
+) -> list[StatementOut]:
+    org = await load_org(session, org_id)
     await require_org(request, session, principal, org_id, "statement", "read")
-    return list(
+    bills = list(
         await session.scalars(
             select(MonthlyStatement)
             .where(MonthlyStatement.customer_org_id == org_id)
@@ -102,20 +138,27 @@ async def list_org_statements(
         )
     )
 
+    return await _statements(session, [(b, org.name) for b in bills], await grace_days(session))
+
 
 @router.get("/statements", response_model=list[StatementOut])
 async def list_statements(
     request: Request, session: SessionDep, principal: PrincipalDep
-) -> list[MonthlyStatement]:
+) -> list[StatementOut]:
     await require(request, session, principal, None, "statement", "read")
-    query = select(MonthlyStatement).order_by(
-        MonthlyStatement.period.desc(), MonthlyStatement.due_date
+    query = (
+        select(MonthlyStatement, CustomerOrg.name)
+        .join(CustomerOrg, CustomerOrg.id == MonthlyStatement.customer_org_id)
+        .order_by(MonthlyStatement.period.desc(), MonthlyStatement.due_date)
     )
     for name in ("status", "period"):
         wanted = request.query_params.get(name)
         if wanted:
             query = query.where(getattr(MonthlyStatement, name) == wanted)
-    return list(await session.scalars(query.limit(1000)))
+    rows = await session.execute(query.limit(1000))
+    return await _statements(
+        session, [(bill, name) for bill, name in rows], await grace_days(session)
+    )
 
 
 @router.get("/statements/{statement_id}/export")
@@ -125,6 +168,10 @@ async def export_statement(
     """账单 Excel：账单信息、按模型的调用汇总、核销记录。开票线下人工处理。"""
     statement = await load_statement(session, statement_id)
     await require_org(request, session, principal, statement.customer_org_id, "statement", "read")
+    return await statement_file(session, statement)
+
+
+async def statement_file(session: AsyncSession, statement: MonthlyStatement) -> Response:
     org = await session.get(CustomerOrg, statement.customer_org_id)
     assert org is not None
     usage = statement.usage_summary
@@ -157,6 +204,17 @@ async def export_statement(
         ("状态", "已结清" if statement.status == "settled" else "未结清"),
     ):
         sheet.append(row)
+    revisions = (
+        await session.execute(
+            text("""
+      SELECT revision,txn_id,created_at,account,delta_micros,memo FROM statement_revision
+      WHERE statement_id=:bill ORDER BY revision
+    """),
+            {"bill": statement.id},
+        )
+    ).all()
+    sheet.append(("账单编号", str(statement.id)))
+    sheet.append(("修订版本", len(revisions) + 1))
     detail = book.create_sheet("调用汇总")
     detail.append(("模型", "调用次数", "消费金额（元，含余额与套餐支付部分）"))
     for line in usage:
@@ -171,13 +229,77 @@ async def export_statement(
                 payment.bank_reference,
             )
         )
+    if revisions:
+        changes = book.create_sheet("修订差异")
+        changes.append(("版本", "变更时间", "账户", "余额差额（元）", "流水号", "原因"))
+        for rev in revisions:
+            changes.append(
+                (
+                    rev.revision,
+                    rev.created_at.isoformat(),
+                    "实付" if rev.account == "paid" else "赠送",
+                    yuan(rev.delta_micros),
+                    str(rev.txn_id),
+                    rev.memo,
+                )
+            )
+            changes.cell(changes.max_row, 6).data_type = "s"
+        for kind, label in (("paid", "实付"), ("gifted", "赠送")):
+            sheet.append(
+                (
+                    label + "账户累计调整（元）",
+                    yuan(sum(v.delta_micros for v in revisions if v.account == kind)),
+                )
+            )
+        sheet.append(("说明", "余额调整另行入账，原应付、已核销及发票金额保持不变。"))
+    return await workbook_response(
+        book, f"statement-{statement.period}-{statement.customer_org_id}.xlsx"
+    )
+
+
+@router.get("/customer-orgs/{org_id}/statements/current/export")
+async def export_current(
+    org_id: uuid.UUID, request: Request, session: SessionDep, principal: PrincipalDep
+) -> Response:
+    """生成本月已入账用量快照，无关授信模式，不生成应收或更改结算状态。"""
+    org = await load_org(session, org_id)
+    await require_org(request, session, principal, org_id, "statement", "read")
+    now = datetime.now(UTC)
+    period = Period.of(today_bj(now))
+    usage = await usage_by_model(session, org_id, period.start, now)
+    book = Workbook()
+    sheet = book.active
+    assert sheet is not None
+    sheet.title = "本月用量"
+    sheet.append(("客户组织", org.name))
+    sheet.append(("账期（北京时间）", str(period)))
+    sheet.append(("统计截止（不含）", now.astimezone(period.start.tzinfo).isoformat()))
+    sheet.append(("仅供核对已入账用量，不作为应收凭证",))
+    sheet.append(("模型", "调用次数", "消费金额（元，含余额与套餐支付部分）"))
+    for line in usage:
+        sheet.append((line["model"], int(line["calls"]), int(line["bill_micros"]) / 1_000_000))
+    for col, width in (("A", 42), ("B", 39), ("C", 46)):
+        sheet.column_dimensions[col].width = width
+    sheet.freeze_panes = "A6"
+    return await workbook_response(book, f"current-{period}.xlsx")
+
+
+async def workbook_response(book: Workbook, name: str) -> Response:
     buffer = io.BytesIO()
-    book.save(buffer)
-    name = f"statement-{statement.period}-{statement.customer_org_id}.xlsx"
+    # 组织名、模型与核销凭据都来自外部输入，写为文本，避免打开账单时执行公式。
+    for tab in book.worksheets:
+        for cells in tab.iter_rows():
+            for cell in cells:
+                if cell.data_type == "f":
+                    cell.data_type = "s"
+    await asyncio.to_thread(book.save, buffer)
     return Response(
         buffer.getvalue(),
         media_type=XLSX,
-        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+        headers={
+            "Cache-Control": "private, no-store",
+            "Content-Disposition": f'attachment; filename="{name}"',
+        },
     )
 
 

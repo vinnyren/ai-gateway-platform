@@ -367,3 +367,111 @@ async def test_scoped_role_sees_department_approvals(
     assert theirs.status_code == 201, theirs.text
     listed = {x["id"] for x in (await client.get("/api/v1/approvals", headers=req_h)).json()}
     assert listed == {mine.json()["id"]}
+
+
+async def test_workspace_unified_menu_and_identity(client: httpx.AsyncClient, idp: FakeIdP) -> None:
+    async def paths(headers: dict[str, str]) -> set[str]:
+        tree = (await client.get("/api/v1/console/menus", headers=headers)).json()
+        assert len(tree) == 1 and tree[0]["path"] == "/admin"
+        items = [n["path"] for n in _flatten(tree[0]) if not n["children"]]
+        assert len(items) == len(set(items))
+        assert all(path.startswith("/admin/") for path in items)
+        return set(items)
+
+    admin = await paths(_admin(idp))
+    assert {
+        "/admin/approvals",
+        "/admin/departments",
+        "/admin/channels",
+        "/admin/governance",
+        "/admin/insights",
+    } <= admin
+    assert not any("/my/" in path for path in admin)
+    ops = await paths(idp.headers("o", ["operations"]))
+    assert "/admin/insights" in ops and "/admin/governance" not in ops
+    customer = idp.customer_headers(ADMIN)
+    assert (await client.get("/api/v1/console/menus", headers=customer)).json() == []
+    registered = await client.post(
+        "/api/v1/customer-orgs",
+        headers=customer,
+        json={"org_name": "示例云", "display_name": "示例"},
+    )
+    assert registered.status_code == 201
+    account = await paths(customer)
+    assert len(account) == 8 and "/admin/my/billing" in account and admin.isdisjoint(account)
+    assert (await client.get("/api/v1/approvals", headers=customer)).status_code == 403
+
+
+async def test_unified_global_grants_require_all_scope(
+    client: httpx.AsyncClient, idp: FakeIdP
+) -> None:
+    body = {
+        "code": "fin_observer",
+        "name": "复核",
+        "permissions": ["governance:read"],
+        "data_scope": "department",
+    }
+    assert (
+        await client.post("/api/v1/staff/roles", json=body, headers=_admin(idp))
+    ).status_code == 422
+    body["data_scope"] = "all"
+    result = await client.post("/api/v1/staff/roles", json=body, headers=_admin(idp))
+    assert result.status_code == 201
+    path = "/api/v1/staff/roles/" + result.json()["id"]
+    assert (
+        await client.patch(path, headers=_admin(idp), json={"data_scope": "department_tree"})
+    ).status_code == 422
+
+
+async def test_scoped_apps_and_transfer(client: httpx.AsyncClient, idp: FakeIdP) -> None:
+    h = _admin(idp)
+    a, b, c = await _tree(client, h)
+    home, team, other = [f"/api/v1/departments/{d}" for d in (a, b, c)]
+    person = (
+        await client.post(
+            home + "/employees", json={"idp_subject": "move", "display_name": "move"}, headers=h
+        )
+    ).json()
+    member = idp.headers("move")
+    assign = {"employee_id": person["id"], "role": "dept_admin"}
+    assert (await client.post(team + "/role-bindings", headers=h, json=assign)).status_code == 201
+    workspace = (await client.get(home + "/workspace", headers=member)).json()
+    assert "project:manage" not in workspace["permissions"]
+    assert (
+        "project:manage"
+        in (await client.get(team + "/workspace", headers=member)).json()["permissions"]
+    )
+    assert (await client.get(other + "/workspace", headers=member)).status_code == 403
+    first, second = [
+        (await client.post(team + "/projects", json={"name": name}, headers=member)).json()["id"]
+        for name in ("one", "two")
+    ]
+    payload = {"project_id": first, "name": " api "}
+    assert (
+        await client.post(home + "/applications", json=payload, headers=member)
+    ).status_code == 403
+    assert (await client.post(home + "/applications", json=payload, headers=h)).status_code == 404
+    created = (await client.post(team + "/applications", json=payload, headers=member)).json()
+    assert created["name"] == "api"
+    assert (await client.post(team + "/applications", json=payload, headers=h)).status_code == 409
+    employee = (
+        await client.post(
+            team + "/employees", json={"idp_subject": "receiver", "display_name": "R"}, headers=h
+        )
+    ).json()
+    token = {"employee_id": employee["id"], "alias": "app1", "application_id": created["id"]}
+    for project_id in (None, second):
+        assert (
+            await client.post(team + "/tokens", json=token | {"project_id": project_id}, headers=h)
+        ).status_code == 404
+    ok = await client.post(team + "/tokens", json=token | {"project_id": first}, headers=h)
+    assert ok.status_code == 201 and ok.json()["application_id"] == created["id"]
+    path = "/api/v1/employees/" + person["id"]
+    assert (await client.patch(path, headers=h, json={"department_id": c})).status_code == 200
+    for route in (home, team):
+        assert (await client.get(route + "/workspace", headers=member)).status_code == 403
+    assert (await client.get(other + "/workspace", headers=member)).status_code == 200
+    assert (
+        await client.post(path + "/disable", headers=h, json={"reason": "离职"})
+    ).status_code == 200
+    assert (await client.post(team + "/role-bindings", headers=h, json=assign)).status_code == 404

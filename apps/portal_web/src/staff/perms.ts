@@ -11,7 +11,7 @@ export function useStaff() {
   const me = useQuery({
     queryKey: ['me'],
     queryFn: () => unwrap(api.GET('/api/v1/me')),
-    enabled: computed(() => session.user !== null && session.realm === 'staff')
+    enabled: computed(() => session.user !== null && (session.realm === 'staff' || session.realm === 'recovery'))
   })
   const granted = computed(() => new Set(me.data.value?.permissions ?? []))
   /** 持有任一功能点（obj:act）。 */
@@ -21,9 +21,9 @@ export function useStaff() {
 
 export function useMenus() {
   return useQuery({
-    queryKey: ['console-menus'],
+    queryKey: ['console-menus', computed(() => session.realm), computed(() => session.user?.profile.sub)],
     queryFn: () => unwrap(api.GET('/api/v1/console/menus')),
-    enabled: computed(() => session.user !== null && session.realm === 'staff')
+    enabled: computed(() => session.user !== null)
   })
 }
 
@@ -34,13 +34,13 @@ export function useLatestPriceBook(enabled: () => boolean = () => true) {
     queryFn: () => unwrap(api.GET('/api/v1/price-books')),
     enabled: computed(enabled)
   })
-  const latest = computed(() => versions.data.value?.reduce<number | null>((m, v) => (m === null || v.version > m ? v.version : m), null) ?? null)
+  const latest = computed(() => versions.data.value?.find(row=>row.active)?.version ?? versions.data.value?.reduce<number | null>((m, v) => (m === null || v.version > m ? v.version : m), null) ?? null)
   const book = useQuery({
     queryKey: ['price-book', latest],
     queryFn: () => unwrap(api.GET('/api/v1/price-books/{version}', { params: { path: { version: String(latest.value) } } })),
-    enabled: computed(() => latest.value !== null)
+    enabled: computed(() => enabled() && latest.value !== null)
   })
-  const content = computed(() => (book.data.value?.content ?? null) as { tiers?: Record<string, number>; models?: Record<string, unknown> } | null)
+  const content = computed(() => (book.data.value?.content ?? null) as { tiers?: Record<string, number>; models?: Record<string, unknown>; channels?: Record<string, { model: string }> } | null)
   const tiers = computed(() => Object.keys(content.value?.tiers ?? {}))
   return { versions, latest, book, content, tiers }
 }

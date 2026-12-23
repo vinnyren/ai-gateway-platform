@@ -1,0 +1,121 @@
+{
+  "bundle": [
+    {
+      "model": "joint-chat",
+      "sale": 10000,
+      "cost": 283,
+      "stages": [
+        {
+          "model": "north-chat",
+          "usage": {
+            "input_tokens": 7,
+            "output_tokens": 6,
+            "reasoning_tokens": 0,
+            "cache_read_tokens": 24,
+            "cache_write_tokens": 0
+          },
+          "channel": "alpha-north",
+          "produced": true,
+          "cost_micros": 55
+        },
+        {
+          "model": "south-chat",
+          "usage": {
+            "input_tokens": 27,
+            "output_tokens": 17,
+            "reasoning_tokens": 0,
+            "cache_read_tokens": 24,
+            "cache_write_tokens": 0
+          },
+          "channel": "bravo-south",
+          "produced": true,
+          "cost_micros": 119
+        },
+        {
+          "model": "joint-chat",
+          "usage": {
+            "input_tokens": 48,
+            "output_tokens": 8,
+            "reasoning_tokens": 0,
+            "cache_read_tokens": 29,
+            "cache_write_tokens": 0
+          },
+          "channel": "charlie-joint",
+          "produced": true,
+          "cost_micros": 109
+        }
+      ]
+    }
+  ],
+  "points_only": 1,
+  "cache_window": [
+    {
+      "usage": {
+        "input_tokens": 9,
+        "output_tokens": 8,
+        "reasoning_tokens": 0,
+        "cache_read_tokens": 24,
+        "cache_write_tokens": 0
+      },
+      "bill": 130,
+      "cost": 65
+    },
+    {
+      "usage": {
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "reasoning_tokens": 0,
+        "cache_read_tokens": 14,
+        "cache_write_tokens": 0
+      },
+      "bill": 28,
+      "cost": 14
+    },
+    {
+      "usage": {
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "reasoning_tokens": 0,
+        "cache_read_tokens": 14,
+        "cache_write_tokens": 0
+      },
+      "bill": 28,
+      "cost": 14
+    },
+    {
+      "usage": {
+        "input_tokens": 8,
+        "output_tokens": 8,
+        "reasoning_tokens": 0,
+        "cache_read_tokens": 24,
+        "cache_write_tokens": 0
+      },
+      "bill": 128,
+      "cost": 64
+    },
+    {
+      "usage": {
+        "input_tokens": 9,
+        "output_tokens": 8,
+        "reasoning_tokens": 0,
+        "cache_read_tokens": 24,
+        "cache_write_tokens": 0
+      },
+      "bill": 130,
+      "cost": 65
+    },
+    {
+      "usage": {
+        "input_tokens": 1,
+        "output_tokens": 8,
+        "reasoning_tokens": 0,
+        "cache_read_tokens": 32,
+        "cache_write_tokens": 0
+      },
+      "bill": 130,
+      "cost": 65
+    }
+  ],
+  "posted": 95,
+  "failed_balance": 0
+}

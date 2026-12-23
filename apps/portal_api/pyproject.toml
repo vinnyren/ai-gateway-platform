@@ -16,6 +16,10 @@ dependencies = [
     "pyjwt[crypto]>=2.9",
     "casbin>=1.36",
     "openpyxl>=3.1",
+    "opentelemetry-proto>=1.30",
+    "grpcio>=1.68,<2",
+    "protobuf>=5",
+    "pyzipper>=0.3.6,<0.5",
 ]
 
 [build-system]

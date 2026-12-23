@@ -1,9 +1,12 @@
 <script setup lang="ts">
+import { collectionLabel } from '../../format'
 /** 月结账单：核销与逾期宽限均须审批；逾期宽限天数为全局设置。 */
 import { computed, ref } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 
 import { api, download, errorText, unwrap } from '../../api/client'
+import DailyClosing from './DailyClosing.vue'
+import StatementPrint from '../../StatementPrint.vue'
 import type { Schemas } from '../../api/client'
 import { formatMicros, formatTime, statusLabel } from '../../format'
 import ActionDialog from '../../staff/ActionDialog.vue'
@@ -24,7 +27,7 @@ const grace = useQuery({
 
 const status = ref('issued')
 const rows = computed(() => (statements.data.value ?? []).filter(s => status.value === 'all' || s.status === status.value))
-const overdue = (s: Statement) => s.status === 'issued' && new Date(s.due_date) < new Date()
+const overdue = (s: Statement) => s.overdue
 
 const received = ref('')
 const reference = ref('')
@@ -59,7 +62,7 @@ async function exportStatement(s: Statement) {
 const columns = [
   { accessorKey: 'customer_org_id', header: '客户组织' },
   { accessorKey: 'period', header: '账期' },
-  { accessorKey: 'total_micros', header: '应付' },
+  { accessorKey: 'amount_due_micros', header: '应付' },
   { accessorKey: 'paid_micros', header: '已付' },
   { accessorKey: 'due_date', header: '到期日' },
   { accessorKey: 'status', header: '状态' },
@@ -87,6 +90,7 @@ const columns = [
         <label class="flex flex-col gap-1 text-sm">逾期宽限（天）<SInputNumber v-model="days" :min="0" :max="90" /></label>
       </ActionDialog>
     </div>
+    <DailyClosing v-if="can('statement:read') && can('ledger:read')" />
     <SSelect
       v-model="status"
       :items="[{ label: '未结清', value: 'issued' }, { label: '已结清', value: 'settled' }, { label: '全部', value: 'all' }]"
@@ -96,11 +100,16 @@ const columns = [
     <SAlert v-if="statements.isError.value" color="destructive" :description="errorText(statements.error.value)" />
     <SAlert v-if="exportError" color="destructive" :description="exportError" />
     <STable :columns="columns" :data="rows" :row-key="(row: Statement) => row.id" :multiple="false">
-      <template #customer_org_id="{ value }"><code class="text-xs">{{ value }}</code></template>
-      <template #total_micros="{ value }">{{ formatMicros(Number(value)) }}</template>
+      <template #customer_org_id="{ value, row }"><p>{{ row.customer_org_name }}</p><code class="text-xs">{{ value }}</code></template>
+      <template #period="{ row }">
+          {{ row.period }} · 第 {{row.revision}} 版
+          <small class="block text-muted-foreground" :title="row.id">账单 {{row.id.slice(-8)}}</small>
+          <p v-if="row.revision>1" class="text-xs">实付余额变动 {{formatMicros(row.paid_adjustment)}} · 赠送 {{formatMicros(row.gift_adjustment)}}。导出含修订差异。</p>
+        </template>
+        <template #amount_due_micros="{ row }">{{ formatMicros(row.amount_due_micros) }}<div v-if="row.total_micros > row.amount_due_micros" class="text-xs text-muted-foreground">结转 {{formatMicros(row.total_micros - row.amount_due_micros)}}</div></template>
       <template #paid_micros="{ value }">{{ formatMicros(Number(value)) }}</template>
       <template #due_date="{ row }">
-        {{ row.due_date }}
+        {{ row.due_date }}<div v-if="row.collection_stage" class="text-sm font-medium">{{collectionLabel(row.collection_stage)}}</div>
         <STag v-if="overdue(row)" size="xs" color="destructive" variant="soft" content="逾期" />
         <div v-if="row.waived_until" class="text-xs text-muted-foreground">宽限至 {{ row.waived_until }}</div>
       </template>
@@ -111,14 +120,15 @@ const columns = [
       <template #id="{ row }">
         <div class="flex gap-1">
           <SButton size="sm" variant="ghost" @click="exportStatement(row)">导出</SButton>
+          <StatementPrint :bill="row" />
           <template v-if="row.status === 'issued'">
             <ActionDialog
               v-if="can('statement:settle_request')"
               label="申请核销"
               variant="ghost"
-              :ready="receivedMicros != null && reference.trim() !== ''"
+              :ready="receivedMicros != null && receivedMicros <= row.amount_due_micros - row.paid_micros && reference.trim() !== ''"
               :action="(r: string) => settle(row, r)"
-              @open="received = toYuanInput(row.amount_due_micros); reference = ''"
+              @open="received = toYuanInput(row.amount_due_micros - row.paid_micros); reference = ''"
             >
               <label class="flex flex-col gap-1 text-sm">本次收款（元）<SInput v-model="received" /></label>
               <label class="flex flex-col gap-1 text-sm">银行流水号<SInput v-model="reference" :maxlength="100" /></label>

@@ -91,6 +91,38 @@ async def _approve(
     )
 
 
+async def test_automatic_close_ignores_period_before_onboarding(
+    client: httpx.AsyncClient, idp: FakeIdP, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    org_id = await _org(client, idp, sessionmaker, "new-contract", 10_000_000)
+    await _consume(sessionmaker, org_id, 1_000_000)
+    period = Period.of(credit.today_bj())
+    after = period.end + timedelta(hours=1)
+    run = await credit.issue_statements(sessionmaker, period, after, scheduled=True)
+    assert run.issued == [org_id]
+    automatic = await credit.issue_statements(sessionmaker, period.previous, after, scheduled=True)
+    assert not automatic.skipped and not automatic.issued
+    manual = await credit.issue_statements(sessionmaker, period.previous, after)
+    assert [s["customer_org_id"] for s in manual.skipped] == [org_id]
+
+
+async def test_imported_receivables_predating_org_are_still_billed(
+    client: httpx.AsyncClient, idp: FakeIdP, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
+    org_id = await _org(client, idp, sessionmaker, "imported", 10_000_000)
+    await _consume(sessionmaker, org_id, 2_000_000)
+    period = Period.of(credit.today_bj())
+    async with sessionmaker() as session, session.begin():
+        await session.execute(
+            text("UPDATE customer_org SET created_at=:stamp WHERE id=:id"),
+            {"stamp": period.end, "id": uuid.UUID(org_id)},
+        )
+    run = await credit.issue_statements(
+        sessionmaker, period, period.end + timedelta(hours=1), scheduled=True
+    )
+    assert run.issued == [org_id] and not run.skipped
+
+
 async def test_statement_settlement_and_overdue_suspension(
     client: httpx.AsyncClient, idp: FakeIdP, sessionmaker: async_sessionmaker[AsyncSession]
 ) -> None:
@@ -169,6 +201,14 @@ async def test_statement_settlement_and_overdue_suspension(
     book = load_workbook(io.BytesIO(r.content))
     assert list(book["调用汇总"].iter_rows(values_only=True)) == summary
     stranger = idp.customer_headers("someone-else")
+    preview = f"/api/v1/customer-orgs/{org_id}/statements/current/export"
+    assert (await client.get(preview, headers=stranger)).status_code == 403
+    current = await client.get(preview, headers=gus)
+    assert current.status_code == 200 and "no-store" in current.headers["cache-control"]
+    workbook = load_workbook(io.BytesIO(current.content))
+    assert workbook.sheetnames == ["本月用量"]
+    assert workbook.active["B2"].value == str(Period.of(credit.today_bj()))
+    assert workbook.active.max_row == 5
     r = await client.get(f"/api/v1/statements/{statement['id']}/export", headers=stranger)
     assert r.status_code == 403
 
@@ -181,6 +221,44 @@ async def test_statement_settlement_and_overdue_suspension(
     assert r.json() == {"days": 5}
     guard = await credit.overdue_guard(sessionmaker)
     assert guard.suspended == []  # 还没到期
+    # 时钟只推进账期，不更改凭据有效期。相同日期反复巡检只产生一条提醒。
+    from portal_api import billing_clock
+
+    due = datetime.fromisoformat(statement["due_date"]).replace(tzinfo=BILLING_TZ)
+    for days, phase in ((-2, "notice"), (0, "notice"), (1, "limited"), (5, "limited")):
+        when = due + timedelta(days=days)
+        override = billing_clock.as_of.set(when)
+        try:
+            for _ in range(2):
+                assert not (await credit.overdue_guard(sessionmaker, when)).suspended
+            rows = (
+                await client.get(f"/api/v1/customer-orgs/{org_id}/statements", headers=gus)
+            ).json()
+            assert rows[0]["collection_stage"] == phase
+            async with sessionmaker() as db:
+                assert await credit.restrict_new_access(db, uuid.UUID(org_id)) is (days > 0)
+            if days == 1:
+                blocked = await client.post(
+                    f"/api/v1/customer-orgs/{org_id}/tokens",
+                    headers=gus,
+                    json={"alias": "late-key", "models": []},
+                )
+                assert blocked.status_code == 409 and "暂停新签" in blocked.text
+        finally:
+            billing_clock.as_of.reset(override)
+    async with sessionmaker() as db:
+        counts = await db.execute(
+            text("""
+            SELECT kind,count(*) FROM customer_notification
+            WHERE customer_org_id=:org AND kind IN ('statement_notice','statement_limited')
+            GROUP BY kind
+        """),
+            {"org": uuid.UUID(org_id)},
+        )
+        assert {kind: total for kind, total in counts} == {
+            "statement_notice": 1,
+            "statement_limited": 1,
+        }
     await _make_overdue(sessionmaker, org_id)
     guard = await credit.overdue_guard(sessionmaker)
     assert guard.suspended == [org_id]

@@ -46,3 +46,7 @@ def test_workflow_or_this_script_runs_all() -> None:
 
 def test_blank_lines_are_ignored() -> None:
     assert changed_areas(["", "  \n"]) == NONE
+
+
+def test_model_probe_runs_offline_tests() -> None:
+    assert changed_areas(["tools/model_probe/bridge.py"]) == {**NONE, "python": True}

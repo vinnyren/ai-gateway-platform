@@ -28,8 +28,10 @@ OLD = NOW - timedelta(days=91)
 def _record(
     org: uuid.UUID, token: str, call: str, at: datetime, bill: int, **kw: object
 ) -> UsageRecord:
+    hold = kw.pop("hold_id", f"h-{call}")
     return UsageRecord(
-        settle_key=f"usage:{call}",
+        settle_key=f"usage:{hold}" if hold else f"usage:call:{call}",
+        hold_id=hold,
         call_id=call,
         customer_org_id=org,
         token_id=token,
@@ -52,6 +54,7 @@ async def _archive(ch: ClickHouse, org: uuid.UUID, token: str, *calls: str) -> N
         [
             {
                 "call_id": call,
+                "hold_id": f"h-{call}",
                 "occurred_at": OLD.strftime("%Y-%m-%d %H:%M:%S.000"),
                 "principal_kind": "customer_org",
                 "principal_id": str(org),
@@ -154,11 +157,21 @@ async def test_prune_usage_records(
             ]
         )
     await _archive(ch, org.id, tid, "old-1", "old-2", "old-live-plan", "old-ended-plan", "recent")
-    await ch.insert("usage_archive_call", [{"call_id": "old-cold", "month": 202503}])
+    await ch.insert(
+        "usage_archive_call",
+        [
+            {
+                "call_id": "old-cold",
+                "principal_id": str(org.id),
+                "hold_id": "h-old-cold",
+                "month": 202503,
+            }
+        ],
+    )
 
     report = await prune_usage_records(sessionmaker, ch, now=NOW, batch=2)
     assert report.deleted == 4
-    assert report.missing == ["old-missing"]
+    assert report.missing == ["usage:h-old-missing"]
 
     async with sessionmaker() as session:
         left = set(await session.scalars(select(UsageRecord.call_id)))
@@ -179,6 +192,76 @@ async def test_prune_usage_records(
     async with sessionmaker() as session:
         saved = await session.get(ApiToken, token.id)
         assert saved is not None and saved.pruned_spend_micros == 525
+
+
+@pytest.mark.parametrize("cold", [False, True])
+async def test_prune_matches_only_the_settled_event(
+    sessionmaker: async_sessionmaker[AsyncSession], ch: ClickHouse, cold: bool
+) -> None:
+    async with sessionmaker() as session, session.begin():
+        a, b = CustomerOrg(name="a"), CustomerOrg(name="b")
+        session.add_all([a, b])
+        await session.flush()
+        inconsistent = _record(a.id, "ta", "shared", OLD, 1, hold_id="h-shared")
+        inconsistent.settle_key = "usage:h-other"
+        session.add_all(
+            [
+                _record(a.id, "ta", "shared", OLD, 1),
+                _record(a.id, "ta", "shared", OLD, 1, hold_id="h-same-org"),
+                _record(b.id, "tb", "shared", OLD, 1, hold_id="h-different-org"),
+                _record(b.id, "tb", "shared", OLD, 1, hold_id="h-wrong-owner"),
+                _record(a.id, "ta", "shared", OLD, 1, hold_id=None),
+                inconsistent,
+                _record(a.id, "ta", "legacy", OLD, 1),
+            ]
+        )
+    # 两张表的旧行都只有调用号，不能据此清理 PG。
+    await ch.insert("usage_archive_call", [{"call_id": "legacy", "month": 202703}])
+    base = {"principal_id": str(a.id), "principal_kind": "customer_org", "bill_micros": 1}
+    await ch.insert(
+        "usage_event",
+        [
+            {**base, "call_id": "legacy"},
+            {**base, "call_id": "shared", "hold_id": "h-same-org", "bill_micros": None},
+            {**base, "call_id": "shared", "hold_id": "h-wrong-owner"},
+            {
+                **base,
+                "call_id": "shared",
+                "hold_id": "h-different-org",
+                "principal_kind": "department",
+                "principal_id": str(b.id),
+            },
+        ],
+    )
+    if cold:
+        await ch.insert(
+            "usage_archive_call",
+            [
+                {
+                    "call_id": "shared",
+                    "principal_id": str(a.id),
+                    "hold_id": "h-shared",
+                    "month": 202703,
+                }
+            ],
+        )
+    else:
+        await _archive(ch, a.id, "ta", "shared")
+
+    report = await prune_usage_records(sessionmaker, ch, now=NOW, batch=2)
+    assert report.deleted == 1
+    kept = {
+        "usage:h-same-org",
+        "usage:h-different-org",
+        "usage:h-wrong-owner",
+        "usage:call:shared",
+        "usage:h-other",
+        "usage:h-legacy",
+    }
+    assert report.missing_count == len(kept)
+    assert len(report.missing) == 5 and set(report.missing) <= kept
+    async with sessionmaker() as session:
+        assert set(await session.scalars(select(UsageRecord.settle_key))) == kept
 
 
 async def test_prune_moderation_events(sessionmaker: async_sessionmaker[AsyncSession]) -> None:
@@ -207,3 +290,50 @@ async def test_prune_moderation_events(sessionmaker: async_sessionmaker[AsyncSes
     assert report.deleted == 1
     async with sessionmaker() as session:
         assert set(await session.scalars(select(ModerationEvent.event_id))) == {"e1", "e2"}
+
+
+async def test_held_customer_records_survive_both_cleanup_paths(
+    sessionmaker: async_sessionmaker[AsyncSession],
+    ch: ClickHouse,
+) -> None:
+    from gw_contracts.retention_hold import holds
+    from portal_api import audit
+
+    day = datetime(2026, 11, 5, tzinfo=UTC)
+    async with sessionmaker.begin() as session:
+        org = CustomerOrg(name="held")
+        session.add(org)
+        await session.flush()
+        event = await audit.append(
+            session, audit.Actor("tester", "staff"), "governance.hold_create", "hold", "test"
+        )
+        await session.execute(
+            holds.insert().values(
+                id=event.id,
+                kind="customer_org",
+                principal_id=org.id,
+                since=day.date(),
+                until=day.date(),
+            )
+        )
+        for call, when in [("frozen", day), ("other", day + timedelta(days=1))]:
+            session.add(_record(org.id, "token", call, when, 0))
+            session.add(
+                ModerationEvent(
+                    event_id=call,
+                    call_id=call,
+                    customer_org_id=org.id,
+                    token_id="token",
+                    model="m",
+                    stage="input",
+                    labels=["x"],
+                    provider="keyword",
+                    occurred_at=when,
+                )
+            )
+    await _archive(ch, org.id, "token", "frozen", "other")
+    assert (await prune_usage_records(sessionmaker, ch, now=NOW, batch=1)).deleted == 1
+    assert (await prune_moderation_events(sessionmaker, now=NOW, batch=1)).deleted == 1
+    async with sessionmaker() as session:
+        assert list(await session.scalars(select(UsageRecord.call_id))) == ["frozen"]
+        assert list(await session.scalars(select(ModerationEvent.call_id))) == ["frozen"]

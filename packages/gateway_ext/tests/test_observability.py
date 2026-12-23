@@ -77,6 +77,37 @@ async def test_parent_receives_only_stripped_content(monkeypatch: Any) -> None:
     assert kwargs["messages"][0]["content"] == SECRET  # 其他回调仍能拿到原文
 
 
+async def test_team_log_routing_is_independent_of_accounting(monkeypatch: Any) -> None:
+    def unexpected(*args: Any, **kwargs: Any) -> None:
+        raise AssertionError("退出的客户不能向 Langfuse 发送追踪")
+
+    for name in (
+        "log_success_event",
+        "log_failure_event",
+        "async_log_success_event",
+        "async_log_failure_event",
+    ):
+        monkeypatch.setattr(LangfuseOtelLogger, name, unexpected)
+    kwargs = _kwargs()
+    kwargs["standard_logging_object"]["metadata"]["user_api_key_auth_metadata"][
+        "gw_customer_org_id"
+    ] = "example"
+    assert observability.local_only(kwargs)
+    metadata = kwargs["litellm_params"]["metadata"]
+    team = {"gw_customer_org_id": "wrong", "gw_local_traces_only": False}
+    metadata["user_api_key_team_metadata"] = team
+    assert observability.local_only(kwargs)
+    team["gw_customer_org_id"] = "example"
+    assert not observability.local_only(kwargs)
+    team["gw_local_traces_only"] = True
+    logger = observability.langfuse_logger
+    for method in (logger.async_log_success_event, logger.async_log_failure_event):
+        await method(kwargs, _response(), None, None)
+    for callback in (logger.log_success_event, logger.log_failure_event):
+        callback(kwargs, _response(), None, None)
+    assert kwargs["standard_logging_object"]["response_cost"] == 0.1
+
+
 def test_refuses_to_load_without_self_hosted_endpoint(monkeypatch: Any) -> None:
     import importlib
 

@@ -3,7 +3,7 @@
 import uuid
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, Header, HTTPException, Request, status
 from sqlalchemy import select
 
 from gw_domain.plans import PlanError, TokenLimits
@@ -107,10 +107,16 @@ async def purchase_plan(
     session: SessionDep,
     principal: PrincipalDep,
     actor: ActorDep,
+    idempotency_key: str | None = Header(
+        default=None, alias="Idempotency-Key", min_length=1, max_length=128, pattern=r"^[!-~]+$"
+    ),
 ) -> PlanSubscriptionOut:
+    """同组织同操作号重放返回原订阅，改用其他套餐返回 409；旧客户端省略时每次独立购买。"""
     await customer.load_org(session, org_id)
     await require_org(request, session, principal, org_id, "plan", "purchase")
-    sub, plan = await plans.purchase(session, actor, org_id, body.plan_code)
+    sub, plan = await plans.purchase(
+        session, actor, org_id, body.plan_code, purchase_key=idempotency_key
+    )
     out = await _subscription_out(session, sub, plan)
     await session.commit()
     return out

@@ -47,28 +47,62 @@ def strip_content(kwargs: dict[str, Any], response_obj: Any) -> tuple[dict[str, 
     )
 
 
+def local_only(kwargs: dict[str, Any]) -> bool:
+    """只根据代理的认证字段选路。客户流量拿不到 Team 策略时仅保留站内计量。"""
+    customers: set[str] = set()
+    enabled: set[str] = set()
+    for field in ("standard_logging_object", "litellm_params"):
+        info = kwargs.get(field)
+        if not isinstance(info, dict):
+            continue
+        for key in ("metadata", "litellm_metadata"):
+            meta = info.get(key)
+            if not isinstance(meta, dict):
+                continue
+            auth = meta.get("user_api_key_auth_metadata")
+            team = meta.get("user_api_key_team_metadata")
+            if isinstance(auth, dict) and auth.get("gw_customer_org_id"):
+                customers.add(str(auth["gw_customer_org_id"]))
+            if isinstance(team, dict):
+                if team.get("gw_local_traces_only") is True:
+                    return True
+                if team.get("gw_customer_org_id"):
+                    customers.add(str(team["gw_customer_org_id"]))
+                    if team.get("gw_local_traces_only") is False:
+                        enabled.add(str(team["gw_customer_org_id"]))
+    return len(customers) > 1 or bool(customers - enabled)
+
+
 class ContentFreeLangfuseLogger(LangfuseOtelLogger):
     def log_success_event(
         self, kwargs: dict[str, Any], response_obj: Any, start_time: Any, end_time: Any
     ) -> None:
+        if local_only(kwargs):
+            return
         k, r = strip_content(kwargs, response_obj)
         super().log_success_event(k, r, start_time, end_time)
 
     def log_failure_event(
         self, kwargs: dict[str, Any], response_obj: Any, start_time: Any, end_time: Any
     ) -> None:
+        if local_only(kwargs):
+            return
         k, r = strip_content(kwargs, response_obj)
         super().log_failure_event(k, r, start_time, end_time)
 
     async def async_log_success_event(
         self, kwargs: dict[str, Any], response_obj: Any, start_time: Any, end_time: Any
     ) -> None:
+        if local_only(kwargs):
+            return
         k, r = strip_content(kwargs, response_obj)
         await super().async_log_success_event(k, r, start_time, end_time)
 
     async def async_log_failure_event(
         self, kwargs: dict[str, Any], response_obj: Any, start_time: Any, end_time: Any
     ) -> None:
+        if local_only(kwargs):
+            return
         k, r = strip_content(kwargs, response_obj)
         await super().async_log_failure_event(k, r, start_time, end_time)
 

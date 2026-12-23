@@ -41,12 +41,28 @@ from portal_api.settings import Settings
 
 logger = logging.getLogger("portal_api.notifications")
 
-# 通知类别 → (标题, 正文)。变量与短信模板同名（sms.TEMPLATES），org 由 notify 填入
+# 调账流水及授信阶段仅在已认证的门户内展示，即使调用方使用默认值也不外发。
+INBOX_ONLY = frozenset({"ledger_adjusted", "statement_notice", "statement_limited"})
+
+# 通知类别 → (标题, 正文)。多渠道变量与短信模板同名，org 由 notify 填入
 TEMPLATES: dict[str, tuple[str, str]] = {
+    "ledger_adjusted": (
+        "余额调账已复核",
+        "{org} 的{account}账户变动 {change} 元。请在账单中核对流水 {entry}。",
+    ),
     "statement_issued": (
         "{period} 月结账单已出",
         "{org}：{period} 月结账单已出，应付 ¥{amount}，请在 {due_date} 前付款。"
         "可在控制台「充值与账单」查看账单明细并付款。",
+    ),
+    "statement_notice": (
+        "{period} 账单即将到期",
+        "{org} 的 {period} 账单请在 {due_date} 前结清，逾期将限制签发新令牌和提高授信。",
+    ),
+    "statement_limited": (
+        "{period} 账单超过付款期限",
+        "{org} 的 {period} 账单已过 {due_date}。暂不能签发新令牌或提额，"
+        "宽限期后暂停授信。请联系财务核销。",
     ),
     "overdue_suspended": (
         "授信额度已暂停",
@@ -60,6 +76,7 @@ TEMPLATES: dict[str, tuple[str, str]] = {
         "充值 ¥{amount} 已到账",
         "{org}：充值 ¥{amount} 已到账，可在控制台「充值与账单」查看余额与流水。",
     ),
+    "usage_risk": ("{level} · {subject}", "{org}：{detail}"),
     "balance_low": (
         "余额不足 ¥{threshold}",
         "{org}：可用余额 ¥{balance}，已低于提醒阈值 ¥{threshold}。余额用尽后调用将被拒绝，"
@@ -102,24 +119,35 @@ def render(kind: str, values: dict[str, str]) -> tuple[str, str]:
 
 
 async def notify(
-    session: AsyncSession, org: CustomerOrg, kind: str, values: dict[str, str]
+    session: AsyncSession,
+    org: CustomerOrg,
+    kind: str,
+    values: dict[str, str],
+    *,
+    by_email: bool = True,
+    by_sms: bool = True,
 ) -> CustomerNotification:
     """在调用方的事务里写站内信、通知邮件与短信发件箱。"""
     title, body = render(kind, {"org": org.name, **values})
     notification = CustomerNotification(customer_org_id=org.id, kind=kind, title=title, body=body)
     session.add(notification)
     await session.flush()
-    session.add(
-        EmailMessage(
-            customer_org_id=org.id,
-            notification_id=notification.id,
-            kind=kind,
-            recipients_masked=[],
-            status=EmailStatus.PENDING.value,
-            attempts=0,
+    if kind in INBOX_ONLY:
+        return notification
+    if by_email:
+        session.add(
+            EmailMessage(
+                customer_org_id=org.id,
+                notification_id=notification.id,
+                kind=kind,
+                recipients_masked=[],
+                status=EmailStatus.PENDING.value,
+                attempts=0,
+            )
         )
-    )
-    await sms.notify(session, org, kind, values)
+    message = await sms.notify(session, org, kind, values) if by_sms else None
+    if message is not None:
+        message.notification_id = notification.id
     await session.flush()
     return notification
 
@@ -197,7 +225,7 @@ class SmtpMailer:
         message = MimeMessage()
         message["From"] = Address(display_name=s.brand_name, addr_spec=s.smtp_from)
         message["To"] = ", ".join(to)
-        message["Subject"] = subject
+        message["Subject"] = " ".join(subject.splitlines())
         message.set_content(body)
         return message
 
@@ -246,7 +274,13 @@ def compose(settings: Settings, notification: CustomerNotification) -> tuple[str
     subject = f"[{settings.brand_name}] {notification.title}"
     lines = [notification.body, ""]
     if settings.console_url:
-        lines.append(f"登录控制台查看：{settings.console_url.rstrip('/')}/console")
+        # 只使用固定的站内路径，接收人仍须登录并通过页面与接口授权。
+        target = {
+            "billing_digest": "/admin/my/billing",
+            "budget_threshold": "/admin/my/billing",
+            "usage_risk": "/admin/my/notifications",
+        }.get(notification.kind, "/console")
+        lines.append(f"登录控制台查看：{settings.console_url.rstrip('/')}{target}")
     lines.append(f"此邮件由 {settings.brand_name} 系统自动发送，请勿直接回复。")
     return subject, "\n".join(lines)
 

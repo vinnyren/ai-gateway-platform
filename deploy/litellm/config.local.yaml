@@ -1,0 +1,14 @@
+# Persistent local gateway. Portal deployments live in PostgreSQL.
+model_list: []
+router_settings:
+  enable_pre_call_checks: true
+litellm_settings:
+  use_chat_completions_url_for_anthropic_messages: true
+  budget_exceeded_status_code: 429
+  turn_off_message_logging: true
+  callbacks:
+    - gateway_ext.hooks.proxy_handler_instance
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY
+  database_url: os.environ/DATABASE_URL
+  store_model_in_db: true

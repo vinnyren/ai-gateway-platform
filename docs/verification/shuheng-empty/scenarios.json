@@ -1,0 +1,844 @@
+{
+  "regular": 110,
+  "fresh": 44,
+  "separate": 3,
+  "suites": {
+    "pw-1": [
+      {
+        "file": "alert-dispatch.e2e.ts",
+        "name": "值班主备按多渠道接收演练消息并核验回执"
+      },
+      {
+        "file": "alert-dispatch.e2e.ts",
+        "name": "客户分级提醒、钱包风险、测试回执、已读统计与单钥曲线"
+      },
+      {
+        "file": "alert-dispatch.e2e.ts",
+        "name": "渠道临期工单与超时自动摘除、人工恢复"
+      },
+      {
+        "file": "batch.e2e.ts",
+        "name": "客户批次上传、逐行用量、状态、下载和取消不经过门户凭据代理"
+      },
+      {
+        "file": "budget-checks.e2e.ts",
+        "name": "预算核查可刷新、取消、复查并保留未补齐的任务"
+      },
+      {
+        "file": "channel-models.e2e.ts",
+        "name": "按模型类型配置重排渠道、修改限制并查看调用示例"
+      },
+      {
+        "file": "channel-models.e2e.ts",
+        "name": "建立图片和音频渠道，核对计量上限和客户端示例后归档"
+      },
+      {
+        "file": "closing.e2e.ts",
+        "name": "财务按账日下钻并导出逐笔核对结果"
+      },
+      {
+        "file": "commerce.e2e.ts",
+        "name": "月结客户申请开票、登记原票与红票，工单分派及双人审核赠额"
+      },
+      {
+        "file": "commerce.e2e.ts",
+        "name": "点点套餐货架从限次试用、转正式到按剩余额度退订"
+      },
+      {
+        "file": "commerce.e2e.ts",
+        "name": "站内月账单订阅保存、预测与七日导出"
+      },
+      {
+        "file": "commerce.e2e.ts",
+        "name": "合作应用限额复核、结束分成和跨组织试用赠点"
+      },
+      {
+        "file": "commerce.e2e.ts",
+        "name": "财务驳回发票，客户收到驳回状态"
+      },
+      {
+        "file": "commerce.e2e.ts",
+        "name": "试运行套餐直接购买、按剩余价值升级、预订降级与同档续订"
+      },
+      {
+        "file": "commerce.e2e.ts",
+        "name": "经营总览按账期查看渠道损益，审核角色不能修改费用"
+      },
+      {
+        "file": "commerce.e2e.ts",
+        "name": "余额套餐在实付账本扣款、退回，自动补点须单独授权"
+      },
+      {
+        "file": "customer-console.e2e.ts",
+        "name": "概览复制账号、联系手机验证码失败重试与更换、组织模型搜索筛选和复制"
+      },
+      {
+        "file": "customer-console.e2e.ts",
+        "name": "注册及企业实名校验、沙箱驳回后重提、证件脱敏与未开户限制"
+      },
+      {
+        "file": "customer-console.e2e.ts",
+        "name": "未读通知与余额提醒开关、自定义非法金额和默认值恢复"
+      },
+      {
+        "file": "customer-console.e2e.ts",
+        "name": "调用列表空态、缓存及思考 token、套餐、截断、失败与第 51 条翻页"
+      },
+      {
+        "file": "customer-console.e2e.ts",
+        "name": "令牌签发、白名单格式与清空、三类限额保存与取消、调用和吊销"
+      },
+      {
+        "file": "customer-console.e2e.ts",
+        "name": "添加成员、重复拒绝、角色隔离、停用成员并吊销关联令牌"
+      },
+      {
+        "file": "customer-console.e2e.ts",
+        "name": "沙箱充值、回单格式与上传、超余额退款拒绝、原路与对公退款冻结"
+      },
+      {
+        "file": "customer-console.e2e.ts",
+        "name": "套餐余额不足、兑换码一次生效、响应丢失后刷新重试和主动再买"
+      },
+      {
+        "file": "customer-console.e2e.ts",
+        "name": "后付费组织核对授信、账单金额和 Excel 导出"
+      }
+    ],
+    "pw-2": [
+      {
+        "file": "customer-management.e2e.ts",
+        "name": "门户组织、成员、团队、财务预算和版本审计"
+      },
+      {
+        "file": "detail-controls.e2e.ts",
+        "name": "价格表单能增删等级、外币、阶梯、模型、采购、专属价与校准行"
+      },
+      {
+        "file": "detail-controls.e2e.ts",
+        "name": "组织管理员选择实际普通成员批量停用并检查结果"
+      },
+      {
+        "file": "downstream.e2e.ts",
+        "name": "下游客户三层管理、预算与提额、单令牌接入、旧版兼容和窄屏操作"
+      },
+      {
+        "file": "governance.e2e.ts",
+        "name": "治理 · 逐组对账、容差、复核、异议、过账和冲正"
+      },
+      {
+        "file": "governance.e2e.ts",
+        "name": "治理 · 历史日汇总缺报阻止分摊，审计员只读"
+      },
+      {
+        "file": "governance.e2e.ts",
+        "name": "治理 · 总额相同仍展示两条相反差异并阻止复核"
+      },
+      {
+        "file": "governance.e2e.ts",
+        "name": "治理 · 存储抽检、证据导出、按主体冻结与异人解除"
+      },
+      {
+        "file": "governance.e2e.ts",
+        "name": "六类留存计划双人退回再批及证据下载"
+      },
+      {
+        "file": "identity.e2e.ts",
+        "name": "签发策略仿真、七日用量、应急回执及复核导出"
+      },
+      {
+        "file": "identity.e2e.ts",
+        "name": "当前设备信任与撤销"
+      },
+      {
+        "file": "identity.e2e.ts",
+        "name": "测试分组的临时凭证须限定模型"
+      },
+      {
+        "file": "identity.e2e.ts",
+        "name": "首次绑定后重新验证登录，回到员工页并清空目录锁定资料"
+      },
+      {
+        "file": "incident.e2e.ts",
+        "name": "任务告警按角色认领、静默和恢复提醒"
+      },
+      {
+        "file": "incident.e2e.ts",
+        "name": "维护公告发布、公示与订阅，保留内部依据边界"
+      },
+      {
+        "file": "insights.e2e.ts",
+        "name": "部门令牌调用入库后可按模型、渠道下钻并安全导出"
+      },
+      {
+        "file": "intelligence.e2e.ts",
+        "name": "智能观测从追踪生成建议，双人审批并回滚，运营只读"
+      },
+      {
+        "file": "intelligence.e2e.ts",
+        "name": "按量计费异常可校验结算覆盖，在不改变价目的情况下撤回调价建议"
+      },
+      {
+        "file": "journey.e2e.ts",
+        "name": "客户从注册到调用计费的完整旅程"
+      }
+    ],
+    "pw-3": [
+      {
+        "file": "layout.e2e.ts",
+        "name": "逐一点击运营与内控菜单，核对激活项、页面标题与桌面和手机宽度"
+      },
+      {
+        "file": "layout.e2e.ts",
+        "name": "逐一点击客户管理员菜单，核对窄屏布局和令牌快捷方式"
+      },
+      {
+        "file": "lens.e2e.ts",
+        "name": "Lens 追踪导入、时间线、调查证据、发布回滚与评测门禁"
+      },
+      {
+        "file": "model-releases.e2e.ts",
+        "name": "连接轮换、试跑超时保护、各阶段下发回读与回退"
+      },
+      {
+        "file": "offline-lab.e2e.ts",
+        "name": "离线样本的配额、故障、拒绝、退役与记录取回"
+      },
+      {
+        "file": "plan-receipts.e2e.ts",
+        "name": "套餐回执按版本和任务核价，打开对应观测步骤"
+      },
+      {
+        "file": "platform.e2e.ts",
+        "name": "公开模型广场筛选、复制、费用试算、登录入口和第三方许可"
+      },
+      {
+        "file": "platform.e2e.ts",
+        "name": "运行中心按角色查看告警、服务、运行历史和安全重试"
+      },
+      {
+        "file": "platform.e2e.ts",
+        "name": "实验渠道仅导入本机报告，实际型号不同不得显示通过，创建表单无型号和凭证预填"
+      },
+      {
+        "file": "platform.e2e.ts",
+        "name": "手机导航可收合、切换功能和直达入口，页面不横向溢出"
+      },
+      {
+        "file": "platform.e2e.ts",
+        "name": "只读核对账本恢复报告"
+      },
+      {
+        "file": "playground.e2e.ts",
+        "name": "接入向导、临时凭据、文档示例与流式首调清单"
+      },
+      {
+        "file": "playground.e2e.ts",
+        "name": "同题对比、单侧限流、截断响应与错误脱敏"
+      },
+      {
+        "file": "playground.e2e.ts",
+        "name": "直达 Playground 后可停止生成，不标记为首调成功"
+      },
+      {
+        "file": "point-gateway.e2e.ts",
+        "name": "按组织启用预扣，令牌调用用完次数后拦截并核对点账"
+      },
+      {
+        "file": "point-gateway.e2e.ts",
+        "name": "组织灰度汇率由第二人复核并按全量基线回退"
+      },
+      {
+        "file": "point-wallet.e2e.ts",
+        "name": "点点试运行按套餐、加量、赠送扣减，按付费批次退款并由客户核对"
+      },
+      {
+        "file": "point-wallet.e2e.ts",
+        "name": "运营在审批草稿配置失败口径和条件倍率，不发布"
+      },
+      {
+        "file": "point-wallet.e2e.ts",
+        "name": "客户管理员设置试运行补点，保存检查、限额与停用"
+      },
+      {
+        "file": "probes.e2e.ts",
+        "name": "模型验真按渠道建档，演练五库异常和复测，导出脱敏证据"
+      },
+      {
+        "file": "probes.e2e.ts",
+        "name": "导入独立基准与授权采样，按任务提交，限额后复核并复测"
+      },
+      {
+        "file": "probes.e2e.ts",
+        "name": "演练链接直达异常档案，切换渠道时隔离记录"
+      }
+    ],
+    "pw-4": [
+      {
+        "file": "protocol.e2e.ts",
+        "name": "网关协议预检、工具和结构化输出、流量状态回读"
+      },
+      {
+        "file": "protocol.e2e.ts",
+        "name": "管理 API 探测和协议下载"
+      },
+      {
+        "file": "routing.e2e.ts",
+        "name": "网关配置仿真、双人审批、路由分组、降级、缓存和预算发布，移动端恢复，审计员只读"
+      },
+      {
+        "file": "sandbox-payments.e2e.ts",
+        "name": "沙箱回调丢失后主动补单、重复回调、双人审批原路退款与三方对账"
+      },
+      {
+        "file": "services.e2e.ts",
+        "name": "独立审核服务双向探测、按客户替换和拦截、事件回读"
+      },
+      {
+        "file": "services.e2e.ts",
+        "name": "客户管理员对指定记录申诉，合规复核后回读状态"
+      },
+      {
+        "file": "staff-control.e2e.ts",
+        "name": "内控建立部门树、调上级、管理员任免、项目与令牌、员工调岗停启"
+      },
+      {
+        "file": "staff-control.e2e.ts",
+        "name": "内控审批中心分离申请与审批，调整和取消预算，关停与恢复内容留存"
+      },
+      {
+        "file": "staff-control.e2e.ts",
+        "name": "成本分摊，月份、部门和七种分组，下载真实 CSV"
+      },
+      {
+        "file": "staff-control.e2e.ts",
+        "name": "内容调阅由第二名合规人员审批，申请人读取加密测试内容"
+      },
+      {
+        "file": "staff-control.e2e.ts",
+        "name": "目录增量预览、建档、调岗及离职"
+      },
+      {
+        "file": "staff-control.e2e.ts",
+        "name": "审批流程按业务配置并回读、还原"
+      },
+      {
+        "file": "staff-money.e2e.ts",
+        "name": "财务核对回单与实收，复核入账、拒绝重复转账和退款、登记对公退款"
+      },
+      {
+        "file": "staff-money.e2e.ts",
+        "name": "财务调整单日充值和退款上限，校验后恢复原值"
+      },
+      {
+        "file": "staff-money.e2e.ts",
+        "name": "月结账单导出、全局宽限、单笔宽限、审批核销和查询已结清"
+      },
+      {
+        "file": "staff-money.e2e.ts",
+        "name": "运营申请兑换码，财务复核，一次性 CSV 导出和取消"
+      },
+      {
+        "file": "staff-organizations.e2e.ts",
+        "name": "合规签核更新、撤销自动关停、补签和主动开关开户"
+      },
+      {
+        "file": "staff-organizations.e2e.ts",
+        "name": "实名查看与人工审核、运营开户、改价格等级、授信、冻结和审批解冻"
+      },
+      {
+        "file": "staff-organizations.e2e.ts",
+        "name": "客户详情各标签、成员停用、令牌限额、调账和余额核对"
+      },
+      {
+        "file": "staff-organizations.e2e.ts",
+        "name": "内容安全阈值、违规筛选、敏感词增删、短信黑名单和邮件记录"
+      },
+      {
+        "file": "staff-organizations.e2e.ts",
+        "name": "增强审核试样、发布与历史回退"
+      },
+      {
+        "file": "staff-organizations.e2e.ts",
+        "name": "运营按行为配置窗口和二次认证并恢复"
+      }
+    ],
+    "pw-5": [
+      {
+        "file": "staff-products.e2e.ts",
+        "name": "运营发布价目，财务审批后试算、上架模型、编辑与隐藏"
+      },
+      {
+        "file": "staff-products.e2e.ts",
+        "name": "套餐经撤回、驳回、发布后下架，显示已下架开关有效"
+      },
+      {
+        "file": "staff-products.e2e.ts",
+        "name": "渠道创建、筛选、编辑、写入凭证、健康、停启与归档"
+      },
+      {
+        "file": "staff-system.e2e.ts",
+        "name": "自定义角色创建、编辑、授权与回收、账号停启、只读审计员和角色删除"
+      },
+      {
+        "file": "staff-system.e2e.ts",
+        "name": "accounts 按账号搜索，首尾页、上下页和页码切换"
+      },
+      {
+        "file": "staff-system.e2e.ts",
+        "name": "employees 按账号搜索，首尾页、上下页和页码切换"
+      },
+      {
+        "file": "staff-system.e2e.ts",
+        "name": "审计日志按全字段检索、翻页、查详情和校验完整性"
+      },
+      {
+        "file": "staff-system.e2e.ts",
+        "name": "财务账号不能直达账号管理或员工管理，权限提示不触发受限查询，退出后需重新登录"
+      },
+      {
+        "file": "supply-control.e2e.ts",
+        "name": "供应商本地快照触发余量工单、调降权重与独立准入门禁"
+      },
+      {
+        "file": "supply-control.e2e.ts",
+        "name": "独立审题改变本月题集，重新建档并执行事件抽检"
+      },
+      {
+        "file": "supply-control.e2e.ts",
+        "name": "失败调用核查、合同单价测算、独立审批并向客户展示赠额流水"
+      },
+      {
+        "file": "supply-control.e2e.ts",
+        "name": "向量版本试跑后由另一人放行，核对上游报价后送审并撤回"
+      },
+      {
+        "file": "workspace.e2e.ts",
+        "name": "统一入口按角色展示菜单，旧书签重新验权"
+      },
+      {
+        "file": "workspace.e2e.ts",
+        "name": "集成管理仅管理员可改规则，刷新持久化，审计员只读"
+      },
+      {
+        "file": "workspace.e2e.ts",
+        "name": "概览刷新并按指标下钻，键盘搜索只跳到授权页面"
+      },
+      {
+        "file": "zz-gateway.e2e.ts",
+        "name": "网关目录和受控发布，护栏试检，工具、代理和透传"
+      },
+      {
+        "file": "zz-gateway.e2e.ts",
+        "name": "项目密钥和组织洞察，按证据发布信号护栏"
+      },
+      {
+        "file": "zzz-customer-directory.e2e.ts",
+        "name": "客户目录翻页、名称检索、实名后开户和团队日志策略"
+      },
+      {
+        "file": "zzzz-product.e2e.ts",
+        "name": "上架资料、成员、真实准入检查、撤回、驳回、双人发布与下架"
+      }
+    ],
+    "pw-brand": [
+      {
+        "file": "brand.white.ts",
+        "name": "白牌品牌色、链接、员工后台、内控关闭和留存状态"
+      }
+    ],
+    "pw-empty": [
+      {
+        "file": "bootstrap.empty.ts",
+        "name": "空库用两位管理员登记、撤回、驳回、批准及停用服务地址，发布首版价目"
+      }
+    ],
+    "pw-recovery": [
+      {
+        "file": "session.recovery.ts",
+        "name": "隔离身份源：管理员预登记、远程下线、应急双人申请、复核和收回"
+      }
+    ],
+    "confirmed": [
+      {
+        "file": "services.local.ts",
+        "name": "内部双人复核与本机节点实停、改绑、会话、冷却、停用和退役"
+      },
+      {
+        "file": "services.local.ts",
+        "name": "运行中心核对两个节点故障前后、指标失败与伸缩历史"
+      },
+      {
+        "file": "services.local.ts",
+        "name": "独立票据服务生成测试回执，红冲核对原票与净额"
+      }
+    ],
+    "pure": [
+      {
+        "file": "closing.e2e.ts",
+        "name": "财务按账日下钻并导出逐笔核对结果"
+      },
+      {
+        "file": "commerce.e2e.ts",
+        "name": "经营总览按账期查看渠道损益，审核角色不能修改费用"
+      },
+      {
+        "file": "customer-management.e2e.ts",
+        "name": "门户组织、成员、团队、财务预算和版本审计"
+      },
+      {
+        "file": "detail-controls.e2e.ts",
+        "name": "价格表单能增删等级、外币、阶梯、模型、采购、专属价与校准行"
+      },
+      {
+        "file": "governance.e2e.ts",
+        "name": "六类留存计划双人退回再批及证据下载"
+      },
+      {
+        "file": "identity.e2e.ts",
+        "name": "签发策略仿真、七日用量、应急回执及复核导出"
+      },
+      {
+        "file": "identity.e2e.ts",
+        "name": "当前设备信任与撤销"
+      },
+      {
+        "file": "incident.e2e.ts",
+        "name": "维护公告发布、公示与订阅，保留内部依据边界"
+      },
+      {
+        "file": "point-wallet.e2e.ts",
+        "name": "运营在审批草稿配置失败口径和条件倍率，不发布"
+      },
+      {
+        "file": "protocol.e2e.ts",
+        "name": "网关协议预检、工具和结构化输出、流量状态回读"
+      },
+      {
+        "file": "protocol.e2e.ts",
+        "name": "管理 API 探测和协议下载"
+      },
+      {
+        "file": "staff-control.e2e.ts",
+        "name": "内控建立部门树、调上级、管理员任免、项目与令牌、员工调岗停启"
+      },
+      {
+        "file": "staff-control.e2e.ts",
+        "name": "内控审批中心分离申请与审批，调整和取消预算，关停与恢复内容留存"
+      },
+      {
+        "file": "staff-control.e2e.ts",
+        "name": "目录增量预览、建档、调岗及离职"
+      },
+      {
+        "file": "staff-control.e2e.ts",
+        "name": "审批流程按业务配置并回读、还原"
+      },
+      {
+        "file": "staff-money.e2e.ts",
+        "name": "财务调整单日充值和退款上限，校验后恢复原值"
+      },
+      {
+        "file": "staff-money.e2e.ts",
+        "name": "运营申请兑换码，财务复核，一次性 CSV 导出和取消"
+      },
+      {
+        "file": "staff-products.e2e.ts",
+        "name": "套餐经撤回、驳回、发布后下架，显示已下架开关有效"
+      },
+      {
+        "file": "workspace.e2e.ts",
+        "name": "集成管理仅管理员可改规则，刷新持久化，审计员只读"
+      },
+      {
+        "file": "workspace.e2e.ts",
+        "name": "概览刷新并按指标下钻，键盘搜索只跳到授权页面"
+      }
+    ],
+    "admin": [
+      {
+        "file": "admin.durable.ts",
+        "name": "本机任务展示实际调度周期、上报历史与未调度边界"
+      },
+      {
+        "file": "admin.durable.ts",
+        "name": "客户网关拒绝匿名工具调用与个人套餐模型"
+      },
+      {
+        "file": "admin.durable.ts",
+        "name": "空库新员工首次登录、部门管理员任命、部门报表授权和取消订阅"
+      }
+    ],
+    "acctNext": [
+      {
+        "file": "probes.e2e.ts",
+        "name": "模型验真按渠道建档，演练五库异常和复测，导出脱敏证据"
+      },
+      {
+        "file": "staff-system.e2e.ts",
+        "name": "财务账号不能直达账号管理或员工管理，权限提示不触发受限查询，退出后需重新登录"
+      }
+    ],
+    "batch3": [
+      {
+        "file": "inference.durable.ts",
+        "name": "GW-13 · 真实同步与后台批次计量、跨刷新按原凭据取回、取消"
+      },
+      {
+        "file": "inference.durable.ts",
+        "name": "GW-15 · 通过实际网关执行 MCP、Agent、A2A，核对用量和输出"
+      }
+    ],
+    "ledger": [
+      {
+        "file": "receipts.ledger.ts",
+        "name": "空库建价与开户后，余额订阅、续期、退订、授权与撤销自动补点"
+      },
+      {
+        "file": "receipts.ledger.ts",
+        "name": "两个独立开户的组织从邀请到双方赠点"
+      },
+      {
+        "file": "receipts.ledger.ts",
+        "name": "空库渠道的独立回调、补单与部分原路退款"
+      }
+    ],
+    "labFinal": [
+      {
+        "file": "services.local.ts",
+        "name": "内部双人复核与本机节点实停、改绑、会话、冷却、停用和退役"
+      }
+    ],
+    "member": [
+      {
+        "file": "customer.durable.ts",
+        "name": "客户添加成员，临时令牌限定模型，停用后真实网关拒绝再次调用"
+      },
+      {
+        "file": "customer.durable.ts",
+        "name": "客户工单分派、双人试赔、重新打开及双方结案"
+      }
+    ],
+    "rt3": [
+      {
+        "file": "operations.durable.ts",
+        "name": "自建渠道策略仿真、审批、回读和真实受限令牌调用"
+      },
+      {
+        "file": "operations.durable.ts",
+        "name": "客户从实际站内回执进入通知、已读和阈值校验"
+      }
+    ],
+    "mediaConf": [
+      {
+        "file": "channel-models.e2e.ts",
+        "name": "按模型类型配置重排渠道、修改限制并查看调用示例"
+      },
+      {
+        "file": "channel-models.e2e.ts",
+        "name": "建立图片和音频渠道，核对计量上限和客户端示例后归档"
+      }
+    ],
+    "traceLab": [
+      {
+        "file": "intelligence.e2e.ts",
+        "name": "智能观测从追踪生成建议，双人审批并回滚，运营只读"
+      },
+      {
+        "file": "lens.e2e.ts",
+        "name": "Lens 追踪导入、时间线、调查证据、发布回滚与评测门禁"
+      }
+    ],
+    "compliance": [
+      {
+        "file": "staff-organizations.e2e.ts",
+        "name": "合规签核更新、撤销自动关停、补签和主动开关开户"
+      },
+      {
+        "file": "staff-system.e2e.ts",
+        "name": "自定义角色创建、编辑、授权与回收、账号停启、只读审计员和角色删除"
+      },
+      {
+        "file": "staff-system.e2e.ts",
+        "name": "财务账号不能直达账号管理或员工管理，权限提示不触发受限查询，退出后需重新登录"
+      }
+    ],
+    "keyproof": [
+      {
+        "file": "keys.durable.ts",
+        "name": "客户双钥重叠期都能调用，切换后仅保留替换令牌"
+      },
+      {
+        "file": "keys.durable.ts",
+        "name": "客户配置单钥风险阈值、站内通知、分时用量与账单订阅，不开启外发"
+      }
+    ]
+  },
+  "stages": {
+    "z/bind": {
+      "checks": [
+        "PASS register encrypted provider connection",
+        "PASS pool and binding",
+        "PASS live tool call with metering and artifact receipt 414"
+      ],
+      "clicks": 7
+    },
+    "z/capacity": {
+      "checks": [
+        "PASS metrics 并发 0 · 排队 0"
+      ],
+      "clicks": 5
+    },
+    "z/check": {
+      "checks": [
+        "PASS deployment listed"
+      ],
+      "clicks": 1
+    },
+    "z/create": {
+      "checks": [
+        "PASS create channel with discovered inference endpoint"
+      ],
+      "clicks": 5
+    },
+    "z/customer": {
+      "checks": [
+        "PASS registration and sandbox identity",
+        "PASS new organization and gateway team"
+      ],
+      "clicks": 8
+    },
+    "z/observe": {
+      "checks": [
+        "PASS virtual key issued",
+        "PASS discovery true",
+        "PASS actual stream [request-id]",
+        "PASS upstream usage 返回用量 · 输入 40 / 输出 2 Token",
+        "PASS Messages usage 11 2",
+        "PASS employee models unavailable 403",
+        "PASS OTel exporter, Lens timeline and token readback [request-id]",
+        "PASS test token revoked"
+      ],
+      "clicks": 6
+    },
+    "z/onboard": {
+      "checks": [
+        "PASS isolated onboarding controls 7"
+      ],
+      "clicks": 25
+    },
+    "z/pay": {
+      "checks": [
+        "PASS sandbox recharge credited"
+      ],
+      "clicks": 3
+    },
+    "z/play": {
+      "checks": [
+        "PASS virtual key issued",
+        "PASS discovery true",
+        "PASS actual stream [request-id]",
+        "PASS upstream usage 返回用量 · 输入 40 / 输出 2 Token",
+        "PASS Messages usage 11 2",
+        "PASS employee models unavailable 403",
+        "PASS test token revoked"
+      ],
+      "clicks": 5
+    },
+    "z/pricing": {
+      "checks": [
+        "PASS submit sale and cost",
+        "PASS independent pricing approval"
+      ],
+      "clicks": 10
+    },
+    "z/product": {
+      "checks": [
+        "PASS local-only listing submission",
+        "PASS listing approved by second operator"
+      ],
+      "clicks": 13
+    },
+    "z/recipient": {
+      "checks": [
+        "PASS registration and sandbox identity",
+        "PASS new organization and gateway team"
+      ],
+      "clicks": 8
+    },
+    "z/routing": {
+      "checks": [
+        "PASS verified weight and priority 3 0"
+      ],
+      "clicks": 6
+    },
+    "z/unlisted": {
+      "checks": [
+        "PASS virtual key issued",
+        "PASS discovery false",
+        "HTTP unpublished 404",
+        "PASS test token revoked"
+      ],
+      "clicks": 3
+    },
+    "ac/approval": {
+      "checks": [
+        "PASS independent approval"
+      ],
+      "clicks": 4
+    },
+    "ac/channels": {
+      "checks": [
+        "PASS connection 研发甲",
+        "PASS connection 研发乙",
+        "PASS add model unlisted/Chat-v1",
+        "PASS add model unlisted/Chat-v2",
+        "PASS add model unlisted/Chat-v3",
+        "PASS add model unlisted/Chat-v4",
+        "PASS immutable endpoint and credential rotation"
+      ],
+      "clicks": 15
+    },
+    "ac/pricing": {
+      "checks": [
+        "PASS request channel costs"
+      ],
+      "clicks": 5
+    },
+    "ac/publish": {
+      "checks": [
+        "PASS unverified model blocked unlisted/Chat-v1",
+        "PASS unverified model blocked unlisted/Chat-v2",
+        "PASS unverified model blocked unlisted/Chat-v3",
+        "PASS unverified model blocked unlisted/Chat-v4"
+      ],
+      "clicks": 6
+    },
+    "ac/round": {
+      "checks": [
+        "PASS role isolation",
+        "PASS department scope and channel procurement",
+        "Page request 403 /api/v1/personal-plans/run",
+        "PASS PUT /api/v1/routing/internal, read-back matched original settings",
+        "Page request 403 /api/v1/personal-plans/run",
+        "PASS metered calls in platform and scoped reports 24",
+        "PASS missing index response → sync and refetch",
+        "PASS 24 receipts, 48 trace views, 24 metered, amount micros 8903"
+      ],
+      "clicks": 24
+    },
+    "ac/scope": {
+      "checks": [
+        "PASS scoped employee test token"
+      ],
+      "clicks": 3
+    },
+    "ac/setup": {
+      "checks": [
+        "PASS grant by second administrator, manager cannot invoke",
+        "PASS department, owner and project"
+      ],
+      "clicks": 21
+    }
+  }
+}

@@ -31,7 +31,9 @@ class _Recorder(StreamPublisher):
 class _NoReserve(Reserver):
     """预扣另有 test_billing 覆盖；这里只验证留存与结算事件。"""
 
-    async def reserve(self, user_api_key_dict: Any, data: dict[str, Any]) -> None:
+    async def reserve(
+        self, user_api_key_dict: Any, data: dict[str, Any], *, input_only: bool = False
+    ) -> None:
         return None
 
     async def release_unused(self, kwargs: dict[str, Any]) -> None:

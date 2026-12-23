@@ -5,12 +5,12 @@
 """
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Literal
 
 import casbin
 from fastapi import APIRouter, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, Field
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -48,7 +48,7 @@ from portal_api.models import (
     RoleBinding,
     TokenStatus,
 )
-from portal_api.offboarding import revoke_all_tokens
+from portal_api.offboarding import offboard_employee, revoke_all_tokens
 from portal_api.projection import project_department
 
 router = APIRouter(prefix="/api/v1", tags=["organization"], dependencies=INTERNAL_CONTROL)
@@ -66,6 +66,8 @@ class EmployeePatch(BaseModel):
 
 
 class EmployeeRowOut(EmployeeOut):
+    directory_source: str | None
+    directory_version: int
     department_name: str
     active_tokens: int
 
@@ -268,6 +270,8 @@ async def search_employees(
             EmployeeRowOut(
                 **EmployeeOut.model_validate(e).model_dump(),
                 department_name=name,
+                directory_version=e.directory_version,
+                directory_source=e.directory_source,
                 active_tokens=tokens.get(e.id, 0),
             )
             for e, name in rows
@@ -306,6 +310,7 @@ async def update_employee(
     employee = await _locked_employee(session, employee_id)
     await require(request, session, principal, employee.department_id, "employee", "manage")
     before = _state(employee)
+    revoked: list[str] = []
     if body.department_id is not None and body.department_id != employee.department_id:
         await _department(session, body.department_id)
         await require(request, session, principal, body.department_id, "employee", "manage")
@@ -322,10 +327,18 @@ async def update_employee(
             raise HTTPException(
                 status.HTTP_409_CONFLICT, f"revoke the employee's {active} active tokens first"
             )
+        removed = await session.scalars(
+            delete(RoleBinding)
+            .where(RoleBinding.employee_id == employee.id)
+            .returning(RoleBinding.department_id)
+        )
+        revoked = sorted(str(d) for d in removed)
         employee.department_id = body.department_id
     if body.display_name is not None:
         employee.display_name = body.display_name
     after = _state(employee)
+    if revoked:
+        after = {**after, "removed_admin_departments": revoked}
     if after != before:
         await audit.append(
             session,
@@ -361,7 +374,12 @@ async def disable_employee(
     before = _state(employee)
     try:
         tokens = await revoke_all_tokens(
-            session, litellm, actor, ApiToken.employee_id == employee.id, note=body.reason
+            session,
+            litellm,
+            actor,
+            ApiToken.employee_id == employee.id,
+            note=body.reason,
+            settings=request.app.state.settings,
         )
     except LiteLLMAdminError as exc:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "gateway update failed") from exc
@@ -408,3 +426,282 @@ async def enable_employee(
     )
     await session.commit()
     return employee
+
+
+DIRECTORY_ID = r"^[A-Za-z0-9_@-][A-Za-z0-9_.@-]{0,254}$"
+
+
+class DirectoryChange(BaseModel):
+    directory_id: str | None = Field(default=None, pattern=DIRECTORY_ID)
+    source: Literal["SCIM", "LDAP"]
+    externalId: str = Field(min_length=1, max_length=255, pattern=r"^\S+$")
+    displayName: str = Field(min_length=1, max_length=100, pattern=r"\S")
+    active: bool
+    department_id: uuid.UUID
+    version: int = Field(gt=0, le=9007199254740991)
+    expected: str | None = None
+
+
+class DirectoryImpact(BaseModel):
+    action: str
+    revoked: int
+    removed_roles: int
+    stamp: str
+
+
+@router.post("/employees/directory/sync")
+async def apply_directory_change(
+    body: DirectoryChange,
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    actor: ActorDep,
+    litellm: LiteLLMDep,
+) -> DirectoryImpact:
+    """按目录变更序号逐人同步。调动与离职断开原部门授权。预览过期时须重新核对。"""
+    import hashlib
+
+    await require(request, session, principal, None, "staff_account", "manage")
+    if body.directory_id:
+        current = await _read_directory(body.source, body.directory_id, request, session, actor)
+        if (
+            current.subject != body.externalId
+            or current.active != body.active
+            or current.display_name != body.displayName
+            or (current.version is not None and current.version != body.version)
+        ):
+            raise HTTPException(409, "目录已变化，请重新读取并预览")
+    if body.externalId == principal.subject:
+        raise HTTPException(409, "无法变更本人账号")
+    await _department(session, body.department_id)
+    await require(request, session, principal, body.department_id, "employee", "manage")
+    e = await session.scalar(
+        select(Employee)
+        .where(Employee.idp_subject == body.externalId)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    before = _state(e) if e else None
+    if e:
+        await require(request, session, principal, e.department_id, "employee", "manage")
+        if e.directory_source and e.directory_source != body.source:
+            raise HTTPException(409, "目录来源与首次登记不符")
+        if body.version <= e.directory_version:
+            raise HTTPException(409, "目录序号已处理或已过期")
+        if body.active and e.status != EmployeeStatus.ACTIVE:
+            raise HTTPException(409, "请先单独复核员工和账号启用申请")
+        if not body.active and e.department_id != body.department_id:
+            raise HTTPException(409, "离职记录必须匹配原部门")
+    elif not body.active:
+        raise HTTPException(409, "未找到离职员工")
+    moved = bool(e and e.department_id != body.department_id)
+    action = "离职停用" if not body.active else "新建" if not e else "调岗" if moved else "更新"
+    ids: list[uuid.UUID] = []
+    roles: list[uuid.UUID] = []
+    if e and (moved or not body.active):
+        ids = list(
+            await session.scalars(
+                select(ApiToken.id)
+                .where(
+                    ApiToken.employee_id == e.id,
+                    ApiToken.status.in_([TokenStatus.ACTIVE, TokenStatus.PENDING]),
+                )
+                .order_by(ApiToken.id)
+                .with_for_update()
+            )
+        )
+        bindings = (
+            await session.scalars(
+                select(RoleBinding)
+                .where(RoleBinding.employee_id == e.id)
+                .order_by(RoleBinding.id)
+                .with_for_update()
+            )
+        ).all()
+        for binding in bindings:
+            await require(request, session, principal, binding.department_id, "employee", "manage")
+            roles.append(binding.id)
+    stamp = hashlib.sha256(
+        str(
+            (
+                body.model_dump(exclude={"expected"}),
+                before,
+                (e.id, e.directory_version) if e else None,
+                ids,
+                roles,
+            )
+        ).encode()
+    ).hexdigest()
+    impact = DirectoryImpact(action=action, revoked=len(ids), removed_roles=len(roles), stamp=stamp)
+    if body.expected is None:
+        return impact
+    if stamp != body.expected:
+        raise HTTPException(409, "影响范围已变化，请重新预览")
+    if e is None:
+        e = Employee(
+            department_id=body.department_id,
+            idp_subject=body.externalId,
+            display_name=body.displayName.strip(),
+        )
+        session.add(e)
+        try:
+            await session.flush()
+        except IntegrityError as exc:
+            raise HTTPException(409, "员工已登记，请重新预览") from exc
+    try:
+        if not body.active:
+            await offboard_employee(session, litellm, e.id, "directory", request.app.state.settings)
+        elif moved:
+            await revoke_all_tokens(
+                session,
+                litellm,
+                actor,
+                ApiToken.employee_id == e.id,
+                settings=request.app.state.settings,
+                note="目录调岗",
+            )
+    except LiteLLMAdminError as exc:
+        raise HTTPException(502, "网关暂未完成吊销，请重新预览后重试") from exc
+    if roles:
+        await session.execute(delete(RoleBinding).where(RoleBinding.id.in_(roles)))
+    e.display_name = body.displayName.strip()
+    e.department_id = body.department_id
+    e.directory_source = body.source
+    e.directory_version = body.version
+    await audit.append(
+        session,
+        actor,
+        "employee.directory_sync",
+        "employee",
+        str(e.id),
+        before=before,
+        after={
+            **_state(e),
+            "source": body.source,
+            "directory_id": body.directory_id,
+            "verified": bool(body.directory_id and request.app.state.settings.env != "e2e"),
+            "version": body.version,
+            "removed_roles": roles,
+            "revoked": ids,
+        },
+    )
+    await session.commit()
+    return impact
+
+
+class DirectoryRecord(BaseModel):
+    subject: str = Field(min_length=1, max_length=255, pattern=r"^\S+$")
+    display_name: str = Field(min_length=1, max_length=100)
+    active: bool
+    version: int | None = None
+    simulated: bool = False
+
+
+@router.get("/employees/directory/record")
+async def directory_record(
+    source: Literal["SCIM", "LDAP"],
+    subject: Annotated[str, Query(pattern=DIRECTORY_ID)],
+    session: SessionDep,
+    request: Request,
+    principal: PrincipalDep,
+    actor: ActorDep,
+) -> DirectoryRecord:
+    await require(request, session, principal, None, "staff_account", "manage")
+    result = await _read_directory(source, subject, request, session, actor)
+    await audit.append(
+        session,
+        actor,
+        "employee.directory_read",
+        "directory",
+        result.subject,
+        after={"source": source, "simulated": result.simulated},
+    )
+    await session.commit()
+    return result
+
+
+async def _read_directory(
+    source: Literal["SCIM", "LDAP"],
+    subject: str,
+    request: Request,
+    session: SessionDep,
+    actor: ActorDep,
+) -> DirectoryRecord:
+    import ssl
+
+    import httpx
+
+    from portal_api.offboarding import DirectoryError, KeycloakDirectory
+
+    cfg = request.app.state.settings
+    if cfg.env == "e2e":
+        result = DirectoryRecord(
+            subject=subject, display_name="演示目录成员", active=True, version=1, simulated=True
+        )
+    else:
+        try:
+            if source == "SCIM":
+                if not cfg.scim_url.startswith("https://") or not cfg.scim_token.get_secret_value():
+                    raise HTTPException(409, "请先为部署配置受信任的 SCIM 服务")
+                tls = ssl.create_default_context(cafile=cfg.scim_ca_file or None)
+                async with httpx.AsyncClient(timeout=5, trust_env=False, verify=tls) as client:
+                    r = await client.get(
+                        cfg.scim_url.rstrip("/") + "/Users/" + subject,
+                        headers={
+                            "Authorization": "Bearer " + cfg.scim_token.get_secret_value(),
+                            "Accept": "application/scim+json",
+                        },
+                    )
+                    r.raise_for_status()
+                    result = parse_scim(r.json(), subject)
+            else:
+                if not cfg.idp_sync_client_secret.get_secret_value():
+                    raise HTTPException(409, "请先在员工身份源配置 LDAP 联邦及只读目录服务")
+                directory = KeycloakDirectory.create(
+                    cfg.idp_admin_url,
+                    cfg.idp_realm,
+                    cfg.idp_sync_client_id,
+                    cfg.idp_sync_client_secret.get_secret_value(),
+                )
+                try:
+                    user = await directory.employee(subject)
+                finally:
+                    await directory.aclose()
+                result = DirectoryRecord(
+                    subject=subject, display_name=user["username"], active=user["enabled"]
+                )
+        except (DirectoryError, KeyError, ValueError, TypeError, OSError, httpx.HTTPError) as exc:
+            await audit.append(
+                session,
+                actor,
+                "employee.directory_read_failed",
+                "directory",
+                subject,
+                after={"source": source, "cause": type(exc).__name__},
+            )
+            await session.commit()
+            raise HTTPException(
+                502, "读取失败或身份状态不完整，请核实目录绑定，未更改账号"
+            ) from exc
+    return result
+
+
+def parse_scim(data: object, user_id: str) -> DirectoryRecord:
+    from datetime import datetime
+
+    if (
+        not isinstance(data, dict)
+        or data.get("id") != user_id
+        or type(data.get("active")) is not bool
+    ):
+        raise ValueError("不明确的目录状态")
+    raw = data["meta"]["lastModified"]
+    stamp = datetime.fromisoformat(raw)
+    if not stamp.tzinfo:
+        raise ValueError("时间缺少时区")
+    return DirectoryRecord(
+        subject=data["externalId"],
+        display_name=data["displayName"],
+        active=data["active"],
+        version=int(stamp.timestamp() * 1000),
+    )

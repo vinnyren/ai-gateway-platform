@@ -1,17 +1,20 @@
 """离职断权：IdP 中禁用或删除的员工 → 停用员工、吊销全部令牌（含签发中的）→ 审计。"""
 
+import os
 import uuid
 from typing import Any
 
 import httpx
 import pytest
 from portal_fakes import FakeIdP, FakeLiteLLM
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from gw_contracts import token_activity, valkey
 from portal_api.api import deps, routes
 from portal_api.models import ApiToken, AuditLog, Employee, EmployeeStatus, TokenStatus
 from portal_api.offboarding import DirectoryError, KeycloakDirectory, sync_staff
+from portal_api.settings import Settings
 
 ADMIN = "admin-sub"
 
@@ -256,3 +259,55 @@ async def test_offboarding_during_self_issue_does_not_leak_token(
         for k in litellm.keys.values()
         if k.get("metadata", {}).get("employee_id") == world["alice"]
     ]
+
+
+async def test_offboarding_links_running_stream_to_audit_and_duty(
+    client: httpx.AsyncClient,
+    idp: FakeIdP,
+    litellm: FakeLiteLLM,
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    url = os.environ.get("WORKER_TEST_VALKEY_URL")
+    if not url:
+        pytest.skip("requires isolated Valkey")
+    world = await _world(client, idp)
+    token = uuid.UUID(world["tokens"]["alice"][0]["id"])
+    async with valkey.connect(url) as cache:
+        try:
+            assert await token_activity.begin(cache, token, "stream")
+            result = await sync_staff(
+                sessionmaker,
+                litellm.admin(),
+                FakeDirectory({"alice": "disabled"}),
+                settings=Settings(gateway_valkey_url=url),
+            )
+            assert result.tokens_revoked == 2
+            assert not await token_activity.begin(cache, token, "later")
+            async with sessionmaker() as session:
+                after = await session.scalar(
+                    select(AuditLog.after).where(
+                        AuditLog.action == "token.revoke", AuditLog.resource_id == str(token)
+                    )
+                )
+                assert after and after["in_flight"] == 1
+                notice = (
+                    await session.execute(
+                        text(
+                            "SELECT level,summary FROM duty_receipt WHERE source='token' "
+                            "AND event_key=:key"
+                        ),
+                        {"key": f"人员与组织断权:{token}"},
+                    )
+                ).one()
+                assert notice.level == "P1" and "在途 1 次" in notice.summary
+            await token_activity.finish(cache, token, "stream")
+            assert await token_activity.observe(cache, token) == 0
+        finally:
+            await cache.delete(*token_activity.keys(token))
+
+
+async def test_finance_cannot_browse_ops_data(client: httpx.AsyncClient, idp: FakeIdP) -> None:
+    finance = idp.headers("settlement", ["finance"])
+    for path in ("channels", "catalog/products", "insights?start=2026-12-01&end=2026-12-02"):
+        assert (await client.get(f"/api/v1/{path}", headers=finance)).status_code == 403, path
+    assert (await client.get("/api/v1/approvals", headers=finance)).status_code == 200

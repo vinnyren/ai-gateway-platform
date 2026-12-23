@@ -20,7 +20,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from portal_api.auth import CUSTOMER_REALM, STAFF_REALM, Principal
-from portal_api.console_menu import DEPARTMENT_DOMAIN
+from portal_api.console_menu import DEPARTMENT_DOMAIN, GLOBAL_ONLY
 from portal_api.models import (
     DataScope,
     Department,
@@ -103,6 +103,8 @@ async def custom_grants(
     grants: set[str] = set()
     scoped: list[tuple[str, str]] = []
     for scope, permission in rows:
+        if permission in GLOBAL_ONLY and scope != DataScope.ALL.value:
+            continue
         if ignore_scope or scope == DataScope.ALL.value or permission not in DEPARTMENT_DOMAIN:
             grants.add(permission)
         else:

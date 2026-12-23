@@ -13,7 +13,7 @@ from pydantic import SecretStr
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from portal_api import notifications
+from portal_api import notifications, sms
 from portal_api.models import CustomerOrg, EmailMessage, Member
 from portal_api.settings import Settings
 
@@ -311,10 +311,47 @@ async def test_temporary_refusal_exhausts_retries(
 def test_render_requires_all_values() -> None:
     with pytest.raises(ValueError, match="period"):
         notifications.render("statement_issued", {"org": "x"})
-    # 每个通知类别都有同名短信模板（一次通知同时排短信）
-    from portal_api import sms
+    # 所有通知都必须指定投递范围，纯站内信不允许有外发模板
+    assert {"ledger_adjusted", "statement_notice", "statement_limited"} == notifications.INBOX_ONLY
+    assert notifications.INBOX_ONLY.isdisjoint(sms.TEMPLATES)
+    assert set(notifications.TEMPLATES) >= notifications.INBOX_ONLY
+    assert set(notifications.TEMPLATES) - notifications.INBOX_ONLY <= set(sms.TEMPLATES)
 
-    assert set(notifications.TEMPLATES) <= set(sms.TEMPLATES)
+
+async def test_internal_financial_notice_stays_inbox_only(
+    client: httpx.AsyncClient,
+    idp: FakeIdP,
+    sessionmaker: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def disallow_sms(*args: Any, **kwargs: Any) -> None:
+        pytest.fail("站内财务提醒不得发送短信")
+
+    monkeypatch.setattr(sms, "notify", disallow_sms)
+    org_id = await _signup(client, idp, "finance-notice")
+    async with sessionmaker() as session, session.begin():
+        org = await session.get(CustomerOrg, uuid.UUID(org_id))
+        assert org is not None
+        for kind in notifications.INBOX_ONLY:
+            note = await notifications.notify(
+                session,
+                org,
+                kind,
+                {
+                    "account": "实付",
+                    "change": "+1",
+                    "entry": "ref",
+                    "period": "2026-11",
+                    "due_date": "2026-12-20",
+                },
+            )
+            assert note.id and note.kind == kind
+            assert (
+                await session.scalar(
+                    select(EmailMessage).where(EmailMessage.notification_id == note.id)
+                )
+                is None
+            )
 
 
 class _FakeSmtp:

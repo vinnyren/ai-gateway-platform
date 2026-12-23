@@ -1,15 +1,16 @@
 """内控侧门户 API（P1 增量 1）。每个写操作与其审计记录在同一事务内提交。"""
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, HTTPException, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from gw_contracts.litellm_admin import LiteLLMAdminError
 from gw_domain.catalog import ChannelRuleError, check_token_models
-from portal_api import audit, notifications, staff, token_issue
+from portal_api import audit, notifications, staff, team_alerts, token_issue
+from portal_api.api import identity_routes, session_routes
 from portal_api.api.deps import (
     INTERNAL_CONTROL,
     ActorDep,
@@ -20,8 +21,11 @@ from portal_api.api.deps import (
     require_org,
 )
 from portal_api.api.schemas import (
+    ApplicationIn,
+    ApplicationOut,
     DepartmentIn,
     DepartmentOut,
+    DepartmentWorkspace,
     EmployeeIn,
     EmployeeOut,
     IssuedTokenOut,
@@ -36,24 +40,31 @@ from portal_api.api.schemas import (
     TokenOut,
 )
 from portal_api.authz import (
+    CUSTOM,
     all_permissions,
     allowed,
     departments_allowing,
     employee_of,
     member_of,
+    role_permissions,
 )
+from portal_api.console_menu import INTERNAL_POINTS
+from portal_api.issue_policy import check_issue_policy
 from portal_api.models import (
     ApiToken,
     Department,
     Employee,
     EmployeeStatus,
     Project,
+    ProjectApplication,
     RoleBinding,
     TokenStatus,
 )
 from portal_api.projection import key_metadata, project_department, team_id_for, token_snapshot
 
 router = APIRouter(prefix="/api/v1")
+router.include_router(identity_routes.router)
+router.include_router(session_routes.router)
 
 
 _upstream_error = token_issue.upstream_error
@@ -74,7 +85,7 @@ async def _department(session: SessionDep, department_id: uuid.UUID) -> Departme
 @router.get("/me", response_model=MeOut)
 async def me(request: Request, session: SessionDep, principal: PrincipalDep) -> MeOut:
     # 员工侧第一次调用即登记账号、刷新最近登录时间（ADR-0022）
-    account = await staff.register_login(session, principal)
+    account = None if principal.recovery else await staff.register_login(session, principal)
     await session.commit()
     employee = await employee_of(session, principal)
     member = await member_of(session, principal)
@@ -82,7 +93,19 @@ async def me(request: Request, session: SessionDep, principal: PrincipalDep) -> 
     if member is not None and notifications.sync_member_email(member, principal.email):
         await session.commit()
     permissions = await all_permissions(session, request.app.state.enforcer, principal)
+    global_permissions = await staff.global_permissions(
+        session, request.app.state.enforcer, principal
+    )
+    if not request.app.state.settings.internal_control_enabled:
+        permissions -= INTERNAL_POINTS
+        global_permissions -= INTERNAL_POINTS
+    if getattr(request.app.state, "personal_lock", None) is None:
+        permissions = {p for p in permissions if not p.startswith("personal_plan:")}
+        global_permissions = {p for p in global_permissions if not p.startswith("personal_plan:")}
+    elif {"channel:manage_experiment", "staff_role:manage"} <= global_permissions:
+        global_permissions.add("personal_plan:delegate")
     return MeOut(
+        global_permissions=sorted(global_permissions),
         subject=principal.subject,
         realm=principal.realm,
         platform_roles=sorted(principal.platform_roles),
@@ -247,6 +270,70 @@ async def create_project(
 # ---- 角色绑定 ----
 
 
+@router.get("/departments/{department_id}/workspace", dependencies=INTERNAL_CONTROL)
+async def department_workspace(
+    department_id: uuid.UUID, request: Request, session: SessionDep, principal: PrincipalDep
+) -> DepartmentWorkspace:
+    roles = await require(request, session, principal, department_id, "department", "read")
+    permissions: set[str] = set()
+    for role in roles:
+        if role.startswith(CUSTOM):
+            permissions.add(role.removeprefix(CUSTOM))
+        else:
+            permissions.update(role_permissions(request.app.state.enforcer, role))
+    rows = await session.scalars(
+        select(ProjectApplication)
+        .join(Project)
+        .where(Project.department_id == department_id)
+        .order_by(ProjectApplication.name)
+    )
+    return DepartmentWorkspace(
+        notices=await team_alerts.recent(session, department_id)
+        if "token:manage" in permissions or "budget:approve" in permissions
+        else [],
+        permissions=sorted(permissions),
+        applications=[ApplicationOut.model_validate(app) for app in rows],
+    )
+
+
+@router.post(
+    "/departments/{department_id}/applications",
+    dependencies=INTERNAL_CONTROL,
+    status_code=201,
+    response_model=ApplicationOut,
+)
+async def create_application(
+    department_id: uuid.UUID,
+    body: ApplicationIn,
+    request: Request,
+    session: SessionDep,
+    principal: PrincipalDep,
+    actor: ActorDep,
+) -> ProjectApplication:
+    await require(request, session, principal, department_id, "project", "manage")
+    project = await session.get(Project, body.project_id)
+    if project is None or project.department_id != department_id:
+        raise HTTPException(404, "项目不属于所选部门")
+    if not body.name.strip():
+        raise HTTPException(422, "应用名称不能为空")
+    app = ProjectApplication(project_id=project.id, name=body.name.strip())
+    session.add(app)
+    try:
+        await session.flush()
+    except IntegrityError as exc:
+        raise HTTPException(409, "该项目已登记同名应用") from exc
+    await audit.append(
+        session,
+        actor,
+        "application.create",
+        "project_application",
+        str(app.id),
+        after={"department_id": department_id, "project_id": project.id, "name": app.name},
+    )
+    await session.commit()
+    return app
+
+
 @router.post(
     "/departments/{department_id}/role-bindings",
     response_model=RoleBindingOut,
@@ -263,7 +350,10 @@ async def create_role_binding(
 ) -> RoleBinding:
     await _department(session, department_id)
     await require(request, session, principal, department_id, "role_binding", "manage")
-    if await session.get(Employee, body.employee_id) is None:
+    candidate = await session.get(
+        Employee, body.employee_id, with_for_update=True, populate_existing=True
+    )
+    if candidate is None or candidate.status != EmployeeStatus.ACTIVE:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "employee not found")
     me = await employee_of(session, principal)
     if me is not None and me.id == body.employee_id:
@@ -298,20 +388,25 @@ async def create_role_binding(
 async def issue_token(
     department_id: uuid.UUID,
     body: TokenIn,
+    response: Response,
     request: Request,
     session: SessionDep,
     principal: PrincipalDep,
     actor: ActorDep,
     litellm: LiteLLMDep,
 ) -> IssuedTokenOut:
-    department = await _department(session, department_id)
+    department = await session.get(Department, department_id, with_for_update={"read": True})
+    if department is None:
+        raise HTTPException(404, "department not found")
+    if department.status.value != "active":
+        raise HTTPException(409, "department not active")
     try:
         # 部门须已开通内部实验权限才能把 exp/ 模型写进白名单（ADR-0018）
         check_token_models(
             body.models, customer=False, experiment_access=department.experiment_access
         )
     except ChannelRuleError as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
     me = await employee_of(session, principal)
     for_self = body.employee_id is None or (me is not None and body.employee_id == me.id)
     if for_self:
@@ -329,6 +424,10 @@ async def issue_token(
         ):
             raise HTTPException(status.HTTP_404_NOT_FOUND, "employee not found in department")
         holder = holder_or_none
+    if body.application_id is not None:
+        app = await session.get(ProjectApplication, body.application_id)
+        if app is None or app.project_id != body.project_id:
+            raise HTTPException(404, "应用不属于所选项目")
     if body.project_id is not None:
         project = await session.get(Project, body.project_id)
         if project is None or project.department_id != department_id:
@@ -352,12 +451,17 @@ async def issue_token(
         department_id=department_id,
         employee_id=holder.id,
         project_id=body.project_id,
+        application_id=body.application_id,
         alias=body.alias,
         models=body.models,
         allowed_cidrs=body.allowed_cidrs,
-        expires_at=body.expires_at,
+        expires_at=datetime.now(UTC) + timedelta(minutes=body.ttl_minutes)
+        if body.ttl_minutes
+        else body.expires_at,
+        portal_policy=body.metadata(),
     )
     issued = await token_issue.issue(session, litellm, actor, token)
+    response.headers["Cache-Control"] = "no-store"
     return IssuedTokenOut(
         **TokenOut.model_validate(issued.token).model_dump(), key=issued.plaintext
     )
@@ -379,7 +483,9 @@ async def list_tokens(
         or allowed(request.app.state.enforcer, roles, "token", "manage")
     ):
         me = await employee_of(session, principal)
-        query = query.where(ApiToken.employee_id == (me.id if me else None))
+        if me is None:
+            return []
+        query = query.where(ApiToken.employee_id == me.id)
     return list((await session.scalars(query.order_by(ApiToken.created_at))).all())
 
 
@@ -391,6 +497,7 @@ async def revoke_token(
     principal: PrincipalDep,
     actor: ActorDep,
     litellm: LiteLLMDep,
+    emergency_suffix: str | None = None,
 ) -> ApiToken:
     token = await _lock_token(session, token_id)
     if token.customer_org_id is not None:
@@ -415,6 +522,8 @@ async def revoke_token(
             "token",
             "revoke_own" if own else "manage",
         )
+    if emergency_suffix is not None and emergency_suffix != str(token.id)[-4:]:
+        raise HTTPException(422, "令牌 ID 后四位不符")
     if token.status == TokenStatus.REVOKED:
         return token
     before = token_snapshot(token)
@@ -426,14 +535,23 @@ async def revoke_token(
             raise _upstream_error(exc) from exc
     token.status = TokenStatus.REVOKED
     token.revoked_at = datetime.now(UTC)
+    from portal_api import token_guard
+
+    active = await token_guard.contain(
+        session,
+        request.app.state.settings,
+        token.id,
+        "应急吊销" if emergency_suffix else "令牌撤销",
+        emergency=bool(emergency_suffix),
+    )
     await audit.append(
         session,
         actor,
-        "token.revoke",
+        "token.emergency_revoke" if emergency_suffix else "token.revoke",
         "api_token",
         str(token.id),
         before=before,
-        after=token_snapshot(token),
+        after={**token_snapshot(token), "in_flight": active},
     )
     await session.commit()
     return token
@@ -480,8 +598,11 @@ async def set_token_cidrs(
         raise HTTPException(status.HTTP_409_CONFLICT, "token is expired")
     if list(token.allowed_cidrs) == body.allowed_cidrs:
         return token
+    if (token.portal_policy or {}).get("pending"):
+        raise HTTPException(409, "上次策略修改正在核对，请稍后再试")
     before = token_snapshot(token)
     token.allowed_cidrs = body.allowed_cidrs
+    await check_issue_policy(session, token, actor)
     # 先改网关侧再提交：LiteLLM 失败时门户不显示新白名单（与吊销同序）
     try:
         await litellm.update_key_metadata(token.litellm_key_hash, key_metadata(token))

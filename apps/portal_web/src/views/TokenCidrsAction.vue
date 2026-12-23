@@ -26,7 +26,7 @@ async function save() {
   <ActionDialog
     label="IP 白名单"
     :title="`IP 白名单：${alias}`"
-    description="只允许这些来源 IP 或网段调用该令牌，保存后立即生效；留空表示不限来源。"
+    description="请填写应用访问网关时的出口地址，例如单个 IPv4 地址或 IPv6 网段。保存后立即替换原列表。留空将取消此项限制，部门策略仍可能要求指定来源。"
     :field="null"
     confirm-text="保存"
     variant="ghost"

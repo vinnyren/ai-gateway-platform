@@ -1,0 +1,88 @@
+{
+  "timezone": "Asia/Shanghai",
+  "history": 28,
+  "count": 28,
+  "amount_micros": 10134,
+  "latest": [
+    {
+      "model": "ernie-light-dt-1.0",
+      "http": 200,
+      "verified": true,
+      "priceVersion": 6,
+      "routeVersion": 2914,
+      "prompt": 159,
+      "completion": 40,
+      "amount": 279,
+      "callRef": "c5e50f374bd74e48",
+      "finish": "stop",
+      "meteredAt": 1797791951735577000,
+      "phases": [
+        "auth",
+        "route",
+        "client",
+        "supplier",
+        "meter"
+      ]
+    },
+    {
+      "model": "ernie-5.5-flash-preview",
+      "http": 200,
+      "verified": true,
+      "priceVersion": 6,
+      "routeVersion": 2914,
+      "prompt": 175,
+      "completion": 39,
+      "amount": 292,
+      "callRef": "352e087dcb39ee0e",
+      "finish": "stop",
+      "meteredAt": 1797791949321263000,
+      "phases": [
+        "auth",
+        "route",
+        "client",
+        "supplier",
+        "meter"
+      ]
+    },
+    {
+      "model": "glm-5.3",
+      "http": 200,
+      "verified": true,
+      "priceVersion": 6,
+      "routeVersion": 2914,
+      "prompt": 160,
+      "completion": 66,
+      "amount": 358,
+      "callRef": "fbceb06caa05e0d4",
+      "finish": "stop",
+      "meteredAt": 1797791947339724000,
+      "phases": [
+        "auth",
+        "route",
+        "client",
+        "supplier",
+        "meter"
+      ]
+    },
+    {
+      "model": "deepseek-v4-1-flash-1214",
+      "http": 200,
+      "verified": true,
+      "priceVersion": 6,
+      "routeVersion": 2914,
+      "prompt": 182,
+      "completion": 40,
+      "amount": 302,
+      "callRef": "e360abcf30baa76d",
+      "finish": "stop",
+      "meteredAt": 1797791943518882000,
+      "phases": [
+        "auth",
+        "route",
+        "client",
+        "supplier",
+        "meter"
+      ]
+    }
+  ]
+}

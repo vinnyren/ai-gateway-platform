@@ -3,7 +3,8 @@
     gw:acct:<客户组织>   hash  status, gifted, paid, credit（可用授信 = 授信额度 − 已透支）, limit,
                                 synced_at（可用金额已扣除未结预扣）
     gw:hold:<预扣 id>     hash  一笔预扣：org, call_id, token, v（价目版本）, tier, amount,
-                                gifted / paid / credit（从各来源扣了多少）, at, due（毫秒）
+                                gifted / paid / credit（从各来源扣了多少）, at, due（毫秒）,
+                                td, tm（余额预扣发生的计费日、月，套餐预扣没有）
     gw:holds:<客户组织>  set   该组织未结的预扣 id
     gw:holds:due          zset  预扣 id → 到期时间（毫秒），回调丢失时由 worker 兜底
     gw:plans:<客户组织>  string 有效的套餐额度桶 JSON（按到期先后）：
@@ -35,6 +36,16 @@ from typing import Any
 
 import redis.asyncio as redis
 
+from gw_contracts.bundles import BundleEvidence
+from gw_contracts.customer_management import (
+    BUDGET_CHARGE,
+    BUDGET_CHECK,
+    BUDGET_GUARD,
+    BUDGET_HELPERS,
+    BUDGET_SETTLE,
+    BUDGET_SYNC,
+)
+from gw_contracts.point_holds import POINT_CHARGE, POINT_CHECK, POINT_SETTLE, POINT_SYNC
 from gw_domain.plans import from_ms, spend_fields
 
 ACCOUNT_PREFIX = "gw:acct:"
@@ -64,6 +75,7 @@ local PQ, SPEND = 'gw:pq:', 'gw:tokspend:'
 
 _RESERVE = (
     _TAKE
+    + BUDGET_HELPERS
     + """
 -- KEYS: acct hold org_holds due plans toklim tokspend
 -- ARGV: hold_id amount org call token v tier now due day_field month_field model est_tokens
@@ -74,7 +86,7 @@ if not a[1] then return 'NO_ACCOUNT' end
 if a[1] ~= 'active' and a[1] ~= 'overdue_suspended' then return 'INACTIVE' end
 local amount, now = tonumber(ARGV[2]), tonumber(ARGV[8])
 local base = {'org', ARGV[3], 'call_id', ARGV[4], 'token', ARGV[5], 'v', ARGV[6],
-  'tier', ARGV[7], 'at', ARGV[8], 'due', ARGV[9]}
+  'tier', ARGV[7], 'member', ARGV[14], 'tags', ARGV[16], 'at', ARGV[8], 'due', ARGV[9]}
 local function save(extra)
   for _, x in ipairs(extra) do base[#base + 1] = x end
   redis.call('HSET', KEYS[2], unpack(base))
@@ -82,6 +94,9 @@ local function save(extra)
   redis.call('ZADD', KEYS[4], ARGV[9], ARGV[1])
 end
 
+"""
+    + BUDGET_GUARD
+    + """
 -- 1. 套餐桶：整笔调用落在第一个余量够的桶里
 local function slots(size, count, prefix)
   local s, out = math.floor(now / 1000 / size), {}
@@ -115,14 +130,18 @@ if raw then
       end
       if used + units <= tonumber(b.limit) then
         redis.call('HINCRBY', PQ .. b.id, fields[1], int(units))
+        count_rates()
         save({'amount', '0', 'gifted', '0', 'paid', '0', 'credit', '0',
           'plan', b.id, 'pfield', fields[1], 'punits', int(units)})
-        return 'PLAN'
+        return {'PLAN', team}
       end
     end
   end
 end
 
+"""
+    + BUDGET_CHECK
+    + """
 -- 2. 令牌限额（按余额上实际扣的金额）
 local lim = redis.call('HMGET', KEYS[6], 'daily', 'monthly', 'total')
 local counted = lim[1] or lim[2] or lim[3]
@@ -135,30 +154,38 @@ if counted then
   end
 end
 
+"""
+    + POINT_CHECK
+    + """
 -- 3. 余额：赠送 → 实付 → 授信
 local g, p, c = tonumber(a[2]), tonumber(a[3]), tonumber(a[4])
-if g + p + c < amount then return 'INSUFFICIENT' end
+if not use_points and g + p + c < amount then return 'INSUFFICIENT' end
+"""
+    + BUDGET_CHARGE
+    + POINT_CHARGE
+    + """
 local t = take(amount, {g, p, c})
 redis.call('HINCRBY', KEYS[1], 'gifted', int(-t[1]))
 redis.call('HINCRBY', KEYS[1], 'paid', int(-t[2]))
 redis.call('HINCRBY', KEYS[1], 'credit', int(-t[3]))
-local extra = {'amount', ARGV[2], 'gifted', int(t[1]), 'paid', int(t[2]), 'credit', int(t[3])}
 if counted then
   for _, f in ipairs({ARGV[10], ARGV[11], 'all'}) do redis.call('HINCRBY', KEYS[7], f, ARGV[2]) end
-  extra[#extra + 1] = 'td'; extra[#extra + 1] = ARGV[10]
-  extra[#extra + 1] = 'tm'; extra[#extra + 1] = ARGV[11]
 end
-save(extra)
-return 'OK'
+-- 预扣未结算时可能启用限额，重建和退差都按原计费日、月处理。
+save({'amount', ARGV[2], 'gifted', int(t[1]), 'paid', int(t[2]), 'credit', int(t[3]),
+  'td', ARGV[10], 'tm', ARGV[11]})
+return {'OK', team}
 """
 )
 
 _SETTLE = (
     _TAKE
+    + BUDGET_HELPERS
     + """
 -- ARGV: hold_id bill org plan_units
 local h = redis.call('HMGET', KEYS[2], 'gifted', 'paid', 'credit', 'org', 'amount',
-  'plan', 'pfield', 'punits', 'token', 'td', 'tm')
+  'plan', 'pfield', 'punits', 'token', 'td', 'tm', 'member', 'at', 'tags',
+    'point_holds', 'budget_team', 'centipoints')
 if not h[1] then return 0 end
 if h[4] ~= ARGV[3] then return 0 end  -- 预扣属于别的组织：不动
 redis.call('DEL', KEYS[2])
@@ -169,10 +196,15 @@ local bill = tonumber(ARGV[2])
 if h[6] and redis.call('EXISTS', PQ .. h[6]) == 1 then
   redis.call('HINCRBY', PQ .. h[6], h[7], int(tonumber(ARGV[4]) - tonumber(h[8])))
 end
+"""
+    + POINT_SETTLE
+    + BUDGET_SETTLE
+    + """
 if h[10] and redis.call('EXISTS', SPEND .. h[9]) == 1 then
   local delta = int(bill - tonumber(h[5]))
   for _, f in ipairs({h[10], h[11], 'all'}) do redis.call('HINCRBY', SPEND .. h[9], f, delta) end
 end
+if h[15] then return 1 end
 local a = redis.call('HMGET', KEYS[1], 'gifted', 'paid', 'credit', 'limit')
 if not a[1] then return 1 end  -- 副本不在：等 resync 从 PG 重建
 local g = tonumber(a[1]) + tonumber(h[1])
@@ -190,15 +222,35 @@ return 1
 
 _RESYNC = (
     _TAKE
+    + BUDGET_HELPERS
     + """
 -- KEYS: acct org_holds due plans counters
 -- ARGV: hold_prefix status gifted paid credit_room limit now plans_json counters_json settled...
-for i = 10, #ARGV do
+local extra = cjson.decode(ARGV[9])
+local generation = 'gw:pointsgen:' .. ARGV[10]
+if extra.generation and (redis.call('GET',generation) or '0') ~= extra.generation then
+  return 0
+end
+local holds = {}
+for _, id in ipairs(redis.call('SMEMBERS', KEYS[2])) do
+  local h = redis.call('HMGET', ARGV[1] .. id, 'gifted', 'paid', 'credit', 'plan', 'pfield',
+    'punits', 'token', 'td', 'tm', 'amount', 'at', 'member', 'org', 'tags',
+    'point_holds', 'budget_team', 'centipoints')
+  -- 旧网关在无限额时没有保存 td/tm。修改任何键之前让调用方按预扣时间计算缺失字段。
+  if h[1] and not h[4] and extra.limits[h[7]] and (not h[8] or not h[9]) then
+    local hour = int(math.floor(tonumber(h[11]) / 3600000))
+    if not extra.legacy[hour] then return hour end
+    h.legacy = extra.legacy[hour]
+  end
+  holds[id] = h
+end
+if extra.generation then redis.call('INCR',generation) end
+for i = 11, #ARGV do
+  holds[ARGV[i]] = nil
   redis.call('DEL', ARGV[1] .. ARGV[i])
   redis.call('SREM', KEYS[2], ARGV[i])
   redis.call('ZREM', KEYS[3], ARGV[i])
 end
-local extra = cjson.decode(ARGV[9])
 local managed = {}
 for k, _ in pairs(extra.counters) do managed[k] = true end
 for _, k in ipairs(redis.call('SMEMBERS', KEYS[5])) do redis.call('DEL', k) end
@@ -212,12 +264,14 @@ local function add(k, f, n)
   if managed[k] then redis.call('HINCRBY', k, f, n) end
 end
 local hg, hp, hc = 0, 0, 0
-for _, id in ipairs(redis.call('SMEMBERS', KEYS[2])) do
-  local h = redis.call('HMGET', ARGV[1] .. id, 'gifted', 'paid', 'credit', 'plan', 'pfield',
-    'punits', 'token', 'td', 'tm', 'amount')
+for id, h in pairs(holds) do
   if h[1] then
     hg = hg + tonumber(h[1]); hp = hp + tonumber(h[2]); hc = hc + tonumber(h[3])
     if h[4] then add(PQ .. h[4], h[5], h[6]) end
+    if h.legacy then
+      h[8], h[9] = h.legacy[1], h.legacy[2]
+      redis.call('HSET', ARGV[1] .. id, 'td', h[8], 'tm', h[9])
+    end
     if h[8] then
       for _, f in ipairs({h[8], h[9], 'all'}) do add(SPEND .. h[7], f, h[10]) end
     end
@@ -225,6 +279,10 @@ for _, id in ipairs(redis.call('SMEMBERS', KEYS[2])) do
     redis.call('SREM', KEYS[2], id)
   end
 end
+"""
+    + POINT_SYNC
+    + BUDGET_SYNC
+    + """
 for token, l in pairs(extra.limits) do
   local k = 'gw:toklim:' .. token
   redis.call('DEL', k)
@@ -246,6 +304,17 @@ class ReserveResult(StrEnum):
     INACTIVE = "INACTIVE"  # 未开户、冻结、逾期停用、已关闭
     INSUFFICIENT = "INSUFFICIENT"
     TOKEN_LIMIT = "TOKEN_LIMIT"  # 超出令牌限额
+    PRODUCT_DENIED = "PRODUCT_DENIED"
+    CUSTOMER_BUDGET = "CUSTOMER_BUDGET"
+    CUSTOMER_RATE = "CUSTOMER_RATE"
+    UNATTRIBUTED = "UNATTRIBUTED"
+    POINTS = "POINTS"
+    POINT_BUDGET = "POINT_BUDGET"
+    POINT_LIMIT = "POINT_LIMIT"
+    POINT_FROZEN = "POINT_FROZEN"
+    POINT_UNAVAILABLE = "POINT_UNAVAILABLE"
+    PLAN_BUSY = "PLAN_BUSY"
+    PLAN_RATE = "PLAN_RATE"
     PLAN = "PLAN"  # 记在套餐桶上，未动余额
     DUPLICATE = "DUPLICATE"  # 预扣 id 重复（不应发生）
 
@@ -262,6 +331,10 @@ class HoldRequest:
     timeout_s: int
     model: str = ""
     est_tokens: int = 0  # 按 token 计量的套餐桶用的估算（输入字节数＋输出上限）
+    member_id: str = ""
+    attributed: bool = False
+    point_units: int = -1
+    billing_tags: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -281,7 +354,12 @@ class Hold:
     plan_bucket_id: str | None = None
     plan_field: str | None = None
     plan_units: int = 0
-    spend_day_field: str | None = None  # 计入令牌限额时的当日字段（没有限额时为空）
+    point_holds: dict[str, int] | None = None
+    addon_first: bool = False
+    bundle: BundleEvidence | None = None
+    billing_tags: tuple[str, ...] = ()
+    budget_team_id: str | None = None
+    spend_day_field: str | None = None  # 余额预扣的计费日（套餐或未补齐的旧预扣为空）
 
 
 @dataclass(frozen=True, slots=True)
@@ -320,6 +398,13 @@ class BillingState:
         ]
 
     async def reserve(self, req: HoldRequest, now_ms: int | None = None) -> ReserveResult:
+        result, _ = await self.reserve_with_team(req, now_ms)
+        return result
+
+    async def reserve_with_team(
+        self, req: HoldRequest, now_ms: int | None = None
+    ) -> tuple[ReserveResult, str | None]:
+        """同一条原子指令返回预扣结果和团队快照，供迟到事件恢复原归属。"""
         now = _now_ms() if now_ms is None else now_ms
         day, month, _ = spend_fields(from_ms(now))
         result = await self._reserve(
@@ -343,19 +428,40 @@ class BillingState:
                 month,
                 req.model,
                 req.est_tokens,
+                req.member_id,
+                int(req.attributed),
+                json.dumps(sorted(set(req.billing_tags))),
+                req.point_units,
             ],
         )
-        return ReserveResult(_s(result))
+        if isinstance(result, list):
+            return ReserveResult(_s(result[0])), _s(result[1]) or None
+        return ReserveResult(_s(result)), None
 
     async def settle(
-        self, org_id: str, hold_id: str, bill_micros: int, plan_units: int = 0
+        self,
+        org_id: str,
+        hold_id: str,
+        bill_micros: int,
+        plan_units: int = 0,
+        *,
+        point_debits: dict[str, int] | None = None,
+        point_spend: int = 0,
     ) -> bool:
         """退回预扣并扣结算额（套餐桶按 plan_units 修正）。
 
         预扣已不在时返回 False（已结算过或已由 resync 收掉）。
         """
         result = await self._settle(
-            keys=self._keys(org_id, hold_id), args=[hold_id, bill_micros, org_id, plan_units]
+            keys=self._keys(org_id, hold_id),
+            args=[
+                hold_id,
+                bill_micros,
+                org_id,
+                plan_units,
+                json.dumps(point_debits or {}),
+                point_spend,
+            ],
         )
         return bool(result)
 
@@ -373,7 +479,10 @@ class BillingState:
         plan_usage: dict[str, dict[str, int]] | None = None,
         token_limits: dict[str, dict[str, int]] | None = None,
         token_spend: dict[str, dict[str, int]] | None = None,
-    ) -> None:
+        customer: dict[str, Any] | None = None,
+        points: dict[str, Any] | None = None,
+        generation: str | None = None,
+    ) -> bool:
         """用 PG 重建该组织的副本；settled_hold_ids 是 PG 已入账的预扣，一并收掉。
 
         plans：有效的额度桶 [{id, models, unit, limit, window, exp}]，按到期先后；
@@ -389,28 +498,43 @@ class BillingState:
             )
         for token in token_limits or {}:
             counters[TOKEN_SPEND_PREFIX + token] = dict((token_spend or {}).get(token, {}))
-        extra = {"counters": counters, "limits": token_limits or {}}
-        await self._resync(
-            keys=[
-                ACCOUNT_PREFIX + org_id,
-                ORG_HOLDS_PREFIX + org_id,
-                DUE_KEY,
-                PLANS_PREFIX + org_id,
-                COUNTERS_PREFIX + org_id,
-            ],
-            args=[
-                HOLD_PREFIX,
-                state.status,
-                state.gifted_micros,
-                state.paid_micros,
-                state.credit_room_micros,
-                state.credit_limit_micros,
-                _now_ms(),
-                json.dumps(plans, separators=(",", ":")) if plans else "",
-                json.dumps(extra, separators=(",", ":")),
-                *settled_hold_ids,
-            ],
-        )
+        legacy: dict[str, tuple[str, str]] = {}
+        extra = {
+            "counters": counters,
+            "limits": token_limits or {},
+            "legacy": legacy,
+            "customer": customer or {},
+            "points": points or {},
+            "generation": generation or False,
+        }
+        while True:
+            result = await self._resync(
+                keys=[
+                    ACCOUNT_PREFIX + org_id,
+                    ORG_HOLDS_PREFIX + org_id,
+                    DUE_KEY,
+                    PLANS_PREFIX + org_id,
+                    COUNTERS_PREFIX + org_id,
+                ],
+                args=[
+                    HOLD_PREFIX,
+                    state.status,
+                    state.gifted_micros,
+                    state.paid_micros,
+                    state.credit_room_micros,
+                    state.credit_limit_micros,
+                    _now_ms(),
+                    json.dumps(plans, separators=(",", ":")) if plans else "",
+                    json.dumps(extra, separators=(",", ":")),
+                    org_id,
+                    *settled_hold_ids,
+                ],
+            )
+            if result in (0, 1):
+                return bool(result)
+            # 北京时间为固定 UTC+8，同一 UTC 小时内的旧预扣共享计费日和月。
+            hour = _s(result)
+            legacy[hour] = spend_fields(from_ms(int(hour) * 3_600_000))[:2]
 
     async def hold(self, hold_id: str) -> Hold | None:
         raw = await self.valkey.hgetall(HOLD_PREFIX + hold_id)
@@ -429,12 +553,27 @@ class BillingState:
             paid_micros=int(h["paid"]),
             credit_micros=int(h["credit"]),
             created_ms=int(h["at"]),
+            billing_tags=tuple(json.loads(h.get("tags", "[]"))),
             due_ms=int(h["due"]),
             plan_bucket_id=h.get("plan"),
             plan_field=h.get("pfield"),
             plan_units=int(h.get("punits", 0)),
+            bundle=BundleEvidence.model_validate_json(h["bundle"]) if "bundle" in h else None,
+            point_holds=json.loads(h["point_holds"]) if "point_holds" in h else None,
+            addon_first=h.get("addon_first") == "1",
             spend_day_field=h.get("td"),
+            budget_team_id=h.get("budget_team"),
         )
+
+    async def attach_bundle(self, hold_id: str, evidence: BundleEvidence) -> None:
+        if not await self.valkey.eval(
+            "if redis.call('EXISTS',KEYS[1])==0 then return 0 end "
+            "redis.call('HSET',KEYS[1],'bundle',ARGV[1]);return 1",
+            1,
+            HOLD_PREFIX + hold_id,
+            evidence.model_dump_json(),
+        ):
+            raise ValueError("组合预扣已释放")
 
     async def open_holds(self, org_id: str) -> list[str]:
         members = await self.valkey.smembers(ORG_HOLDS_PREFIX + org_id)

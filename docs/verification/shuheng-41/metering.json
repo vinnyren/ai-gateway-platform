@@ -1,0 +1,157 @@
+{
+  "measured_on": "2026-12-20",
+  "latest_local_after_restart": [
+    {
+      "model": "local-inference",
+      "source": "upstream",
+      "usage": {
+        "input_tokens": 11,
+        "output_tokens": 2,
+        "reasoning_tokens": 0,
+        "cache_read_tokens": 24,
+        "cache_write_tokens": 0
+      },
+      "bill": 86,
+      "cost": 43,
+      "price": 4,
+      "posted": true,
+      "ok": true,
+      "protocol": "messages",
+      "id": "00f5cca0f8764d78841b29575da73332",
+      "observed": [
+        "upstream",
+        "complete"
+      ],
+      "trace_id": "35abf89aab4504adc0adcad997b39c97"
+    },
+    {
+      "model": "local-inference",
+      "source": "upstream",
+      "usage": {
+        "input_tokens": 16,
+        "output_tokens": 2,
+        "reasoning_tokens": 0,
+        "cache_read_tokens": 24,
+        "cache_write_tokens": 0
+      },
+      "bill": 96,
+      "cost": 48,
+      "price": 4,
+      "posted": true,
+      "ok": true,
+      "protocol": "openai-stream",
+      "id": "687907cc85c74315b514cabbe16b2179",
+      "observed": [
+        "complete",
+        "upstream"
+      ],
+      "trace_id": "e5bae4268d76b35bea1a0ef53e57999f"
+    }
+  ],
+  "internal_playground_this_round": {
+    "deepseek-v4-1-flash-1214": [
+      {
+        "input": 183,
+        "output": 39,
+        "cost_micros": 300
+      },
+      {
+        "input": 182,
+        "output": 127,
+        "cost_micros": 563
+      }
+    ],
+    "glm-5.3": [
+      {
+        "input": 162,
+        "output": 117,
+        "cost_micros": 513
+      }
+    ],
+    "ernie-5.5-flash-preview": [
+      {
+        "input": 174,
+        "output": 69,
+        "cost_micros": 381
+      },
+      {
+        "input": 174,
+        "output": 71,
+        "cost_micros": 387
+      }
+    ],
+    "ernie-light-dt-1.0": [
+      {
+        "input": 160,
+        "output": 41,
+        "cost_micros": 283
+      }
+    ]
+  },
+  "internal_aggregate_including_channel_trials": [
+    {
+      "model": "exp/ark-1214",
+      "channel_id": "volcano-ds",
+      "calls": 5,
+      "input": 916,
+      "output": 61,
+      "cost_micros": 1858
+    },
+    {
+      "model": "exp/ark-glm",
+      "channel_id": "volcano-glm",
+      "calls": 4,
+      "input": 647,
+      "output": 66,
+      "cost_micros": 1886
+    },
+    {
+      "model": "exp/ernie-light",
+      "channel_id": "baidu-light",
+      "calls": 4,
+      "input": 645,
+      "output": 56,
+      "cost_micros": 1164
+    },
+    {
+      "model": "exp/ernie-preview",
+      "channel_id": "baidu-preview",
+      "calls": 5,
+      "input": 879,
+      "output": 49,
+      "cost_micros": 2133
+    },
+    {
+      "model": "probe/ark-1214",
+      "channel_id": "volcano-ds",
+      "calls": 3,
+      "input": 550,
+      "output": 6,
+      "cost_micros": 793
+    },
+    {
+      "model": "probe/ark-glm",
+      "channel_id": "volcano-glm",
+      "calls": 1,
+      "input": 163,
+      "output": 3,
+      "cost_micros": 376
+    },
+    {
+      "model": "probe/ernie-light",
+      "channel_id": "baidu-light",
+      "calls": 1,
+      "input": 163,
+      "output": 3,
+      "cost_micros": 313
+    },
+    {
+      "model": "probe/ernie-preview",
+      "channel_id": "baidu-preview",
+      "calls": 1,
+      "input": 176,
+      "output": 2,
+      "cost_micros": 380
+    }
+  ]
+}

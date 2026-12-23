@@ -1,0 +1,89 @@
+[
+  {
+    "request_id": "66efd0b5207149ce893041097d202bca",
+    "call_id": "55e4e58f-3a63-418a-b4fa-fbad142710ff",
+    "model": "local-asr",
+    "channel": "cpu-asr",
+    "stages": [
+      "attempt",
+      "request"
+    ],
+    "success": true
+  },
+  {
+    "request_id": "a4cdd1dafb7a4debbf88db9f789221a2",
+    "call_id": "36a4a1b2-7f3b-4eae-bc28-17a07afcaf65",
+    "model": "local-diffusion",
+    "channel": "mp-diffusion",
+    "stages": [
+      "attempt",
+      "request"
+    ],
+    "success": true
+  },
+  {
+    "request_id": "ae7ce981fca8491db00b94ff08ad3417",
+    "call_id": "d5e6d3de-4dec-45bf-b5c3-3f2e6186d1f5",
+    "model": "local-ranker",
+    "channel": "cpu-ranker",
+    "stages": [
+      "attempt",
+      "request"
+    ],
+    "success": true
+  },
+  {
+    "request_id": "bc7875f859d94ba19b42ce7b1b496eb1",
+    "call_id": "33626758-d3f8-4c97-adbd-c688a8ba0510",
+    "model": "local-diffusion",
+    "channel": "mp-diffusion",
+    "stages": [
+      "attempt",
+      "request"
+    ],
+    "success": true
+  },
+  {
+    "request_id": "d45eae0e08194949b9d5488dfa11ea66",
+    "call_id": "71255982-63ce-4ef6-a085-9f42098c54c1",
+    "model": "local-diffusion",
+    "channel": "mp-diffusion",
+    "stages": [
+      "attempt",
+      "request"
+    ],
+    "success": true
+  },
+  {
+    "request_id": "dede3a520d4e4353aecb416f2a6206a5",
+    "call_id": "51f34981-41b9-4b60-87f1-d0433ca86b23",
+    "model": "local-diffusion",
+    "channel": "mp-diffusion",
+    "stages": [
+      "attempt",
+      "request"
+    ],
+    "success": true
+  },
+  {
+    "request_id": "e1847a0ee0fb4805ae1f9859be01ac85",
+    "call_id": "183aba1f-fef5-41da-86cd-cbd1c2e92e7a",
+    "model": "local-ranker",
+    "channel": "cpu-ranker",
+    "stages": [
+      "attempt"
+    ],
+    "success": true
+  },
+  {
+    "request_id": "ff56f0023b2c42b79bcacb8e3be8d334",
+    "call_id": "910a6fe5-11d9-4e47-b77f-70164bee8c85",
+    "model": "local-diffusion",
+    "channel": "mp-diffusion",
+    "stages": [
+      "attempt",
+      "request"
+    ],
+    "success": true
+  }
+]

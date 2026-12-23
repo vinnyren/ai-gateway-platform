@@ -1,0 +1,24 @@
+{
+  "分摊核对": {
+    "version": 6,
+    "stageCosts": [
+      55,
+      111,
+      107
+    ],
+    "sale": 10000,
+    "cost": 273,
+    "margin": 9727
+  },
+  "Playground 核对": {
+    "version": 6,
+    "stageCosts": [
+      55,
+      95,
+      115
+    ],
+    "sale": 10000,
+    "cost": 265,
+    "margin": 9735
+  }
+}

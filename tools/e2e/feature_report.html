@@ -1,0 +1,27 @@
+<!DOCTYPE html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>枢衡 · 功能核对</title>
+<style>
+*{box-sizing:border-box}body{background:#f4f7f9;color:#183047;font:14px/1.65 system-ui,sans-serif;margin:0}
+main{max-width:1400px;margin:auto;padding:3vw}header{display:flex;align-items:center;justify-content:space-between}
+h1{font-size:24px}p{color:#4e6477}section{overflow:auto;max-height:66vh;border-radius:10px;border:1px solid #dbe4ea}
+table{border-collapse:collapse;background:white;width:100%;min-width:900px}td,th{padding:12px;text-align:left;border-bottom:1px solid #dae4eb}
+th{background:#e7eff2;position:sticky;top:0}td:nth-child(5){width:41%}td:nth-child(1){white-space:nowrap}
+a,output{color:#006c68}output{font-size:18px;font-weight:600}nav{display:flex;gap:10px;flex-wrap:wrap;margin:16px 0}
+input,select{border:1px solid #c4d3db;padding:10px;border-radius:7px;font:inherit;background:white}input{flex:auto}tr:hover{background:#f0fbf9}
+</style><main><header><h1>枢衡 v1.9 逐项核对</h1><output></output></header>
+<p><a href="shuheng-19.md">19 项本机验收</a> · <a href="shuheng-41.md">41 项复查</a> · <a href="integration21.md">21 项联调报告</a> · _DOC_</p><nav><input type="search" aria-label="关键词" placeholder="编号、功能、入口或使用范围">
+<select id="priority" aria-label="优先级"><option value="">全部优先级</option><option>P0</option><option>P1</option><option>P2</option></select>
+<select id="role" aria-label="演示账号"><option value="">全部账号</option><option>admin</option><option>compliance</option><option>lead1</option><option>demo</option></select>
+<select id="state" aria-label="状态"><option value="">全部边界</option>_OPTIONS_</select></nav>
+<section><table><thead><tr><th>编号</th><th>功能</th><th>优先级</th><th>边界</th><th>操作及验证范围</th><th>本机入口</th><th>同域场景</th></tr></thead>
+<tbody>_ROWS_</tbody></table></section><p>_KEYS_</p></main>
+<script>
+const $=q=>document.querySelector(q),rows=Array.from(document.querySelectorAll('tbody tr'))
+function filter(){
+ const p=$('#priority').value,s=$('#state').value,t=$('input').value.trim().toLowerCase()
+ for(const r of rows)r.hidden=!!(($('#role').value&&r.dataset.user!==$('#role').value)||(p&&r.dataset.p!==p)||(s&&r.dataset.s!==s)||!r.textContent.toLowerCase().includes(t))
+ $('output').value=rows.filter(r=>!r.hidden).length+' / '+rows.length
+}
+document.addEventListener('input',filter)
+filter()
+</script></html>

@@ -3,7 +3,7 @@
  * 后台写操作的统一入口：按钮 → 对话框填写原因/备注 → 调 action。
  * 每个写操作都进审计，所以原因默认必填；额外字段放默认插槽，由 ready 控制能否提交。
  */
-import { ref } from 'vue'
+import { ref, useId } from 'vue'
 
 import { errorText } from '../api/client'
 
@@ -22,6 +22,7 @@ const props = withDefaults(
     size?: 'xs' | 'sm' | 'md' | 'lg'
     disabled?: boolean
     ready?: boolean
+    blockedReason?: string
     action: (text: string) => Promise<unknown>
   }>(),
   {
@@ -39,6 +40,7 @@ const props = withDefaults(
 )
 const emit = defineEmits<{ open: []; done: [result: unknown] }>()
 
+const hintId = useId()
 const open = ref(false)
 const text = ref('')
 const pending = ref(false)
@@ -52,6 +54,7 @@ function show() {
 }
 
 async function submit() {
+  if (!canSubmit() || !open.value) return
   pending.value = true
   error.value = null
   try {
@@ -65,7 +68,7 @@ async function submit() {
   }
 }
 
-const canSubmit = () => props.ready && (props.field === null || props.optional || text.value.trim().length > 0)
+const canSubmit = () => !pending.value && !props.disabled && props.ready && (props.field === null || props.optional || text.value.trim().length > 0)
 </script>
 
 <template>
@@ -78,9 +81,13 @@ const canSubmit = () => props.ready && (props.field === null || props.optional |
         <STextarea v-model="text" :maxlength="2000" :autosize="{ minRows: 2, maxRows: 6 }" />
       </label>
       <SAlert v-if="error" color="destructive" :description="error" />
+      <p v-if="!canSubmit()" :id="hintId" class="text-sm text-muted-foreground" role="status">
+        {{ pending ? '正在处理，请勿重复提交。' : disabled ? '操作条件已变化，请关闭并刷新当前记录。' :
+          !ready ? blockedReason || '请先完成上方必填项，并检查输入范围与确认项。' : '请填写' + field + '后再提交。' }}
+      </p>
       <div class="flex justify-end gap-2">
         <SButton type="button" variant="ghost" @click="open = false">取消</SButton>
-        <SButton type="submit" :color="color" :loading="pending" :disabled="!canSubmit()">{{ confirmText }}</SButton>
+        <SButton type="submit" :color="color" :loading="pending" :aria-describedby="!canSubmit() ? hintId : undefined" :disabled="!canSubmit()">{{ confirmText }}</SButton>
       </div>
     </form>
   </SDialog>

@@ -1,0 +1,32 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "gw.fullname" . | trunc 37 | trimSuffix "-" }}-probe-schedule
+  labels:
+    {{- include "gw.labels" . | nindent 4 }}
+    app.kubernetes.io/component: probe-schedule
+spec:
+  schedule: "15 0 * * *"
+  timeZone: "Etc/UTC"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        metadata:
+          labels: {{- include "gw.selector" (list . "probe-schedule") | nindent 12 }}
+        spec:
+          restartPolicy: Never
+          {{- with .Values.imagePullSecrets }}
+          imagePullSecrets: {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext: {{- include "gw.podSecurity" . | nindent 12 }}
+          containers:
+            - name: probe-schedule
+              image: {{ include "gw.image" (list .Values.images.portal .) }}
+              imagePullPolicy: {{ .Values.images.portal.pullPolicy }}
+              command: ["python", "-m", "portal_api.probe_schedule"]
+              env: {{- include "gw.portalEnv" . | nindent 16 }}
+              securityContext: {{- include "gw.containerSecurity" . | nindent 16 }}

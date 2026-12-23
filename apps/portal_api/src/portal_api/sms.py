@@ -62,6 +62,7 @@ TEMPLATES: dict[str, tuple[str, ...]] = {
     "overdue_suspended": ("org",),
     "frozen": ("org",),
     "top_up_credited": ("org", "amount"),
+    "usage_risk": ("org", "level", "subject"),
     "balance_low": ("org", "balance", "threshold"),
     "credit_near_limit": ("org", "used", "limit"),
     "plan_expiring": ("org", "plan", "expires_on"),
@@ -73,6 +74,7 @@ TEMPLATES: dict[str, tuple[str, ...]] = {
 OPTIONAL_TEMPLATES = frozenset(
     {
         "top_up_credited",
+        "usage_risk",
         "balance_low",
         "credit_near_limit",
         "plan_expiring",

@@ -42,6 +42,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from gw_contracts.content_transit import Transit
 from gw_contracts.events import ContentRecord, PrincipalKind
 
 MAGIC = b"GWC1"
@@ -174,9 +175,26 @@ def _key_filter(kind: PrincipalKind | str, principal_id: str, day: date) -> Any:
 class ContentKeyStore:
     """content_key 表的读写。DEK 只以包裹形式落库，明文只存在于进程内存。"""
 
-    def __init__(self, engine: AsyncEngine, keyring: KeyRing) -> None:
+    def __init__(
+        self, engine: AsyncEngine, keyring: KeyRing | None, transit: Transit | None = None
+    ) -> None:
+        if not keyring and not transit:
+            raise ContentArchiveError("未设置归档主密钥")
         self.engine = engine
         self.keyring = keyring
+        self.transit = transit
+
+    @classmethod
+    def configured(
+        cls, engine: AsyncEngine, local: str, endpoint: str, token_file: str, ca: str
+    ) -> "ContentKeyStore":
+        if not endpoint and (token_file or ca):
+            raise ContentArchiveError("归档 Transit 配置不完整")
+        return cls(
+            engine,
+            KeyRing.parse(local) if local else None,
+            Transit(endpoint, token_file, ca) if endpoint else None,
+        )
 
     async def data_key(
         self, kind: PrincipalKind | str, principal_id: str, day: date, *, create: bool
@@ -186,9 +204,21 @@ class ContentKeyStore:
         并发创建由主键冲突裁决：后到者放弃自己生成的密钥，读回先到者的。
         """
         context = _dek_context(kind, principal_id, day)
-        async with self.engine.begin() as conn:
-            if create:
-                kek_id, wrapped = self.keyring.wrap(os.urandom(KEY_BYTES), context)
+        lookup = select(content_key.c.kek_id, content_key.c.wrapped_dek).where(
+            _key_filter(kind, principal_id, day)
+        )
+        async with self.engine.connect() as conn:
+            row = (await conn.execute(lookup)).first()
+        if row is None and create:
+            dek = os.urandom(KEY_BYTES)
+            if self.transit:
+                kek_id = self.transit.key_id
+                wrapped = await self.transit.apply(context, dek=dek)
+            elif self.keyring:
+                kek_id, wrapped = self.keyring.wrap(dek, context)
+            else:
+                raise ContentArchiveError("归档密钥不可用")
+            async with self.engine.begin() as conn:
                 await conn.execute(
                     insert(content_key)
                     .values(
@@ -200,15 +230,15 @@ class ContentKeyStore:
                     )
                     .on_conflict_do_nothing()
                 )
-            row = (
-                await conn.execute(
-                    select(content_key.c.kek_id, content_key.c.wrapped_dek).where(
-                        _key_filter(kind, principal_id, day)
-                    )
-                )
-            ).first()
+                row = (await conn.execute(lookup)).first()
         if row is None or row.wrapped_dek is None:
             return None
+        if row.kek_id.startswith("transit/"):
+            if not self.transit or self.transit.key_id != row.kek_id:
+                raise ContentArchiveError("归档 Transit 密钥不可用")
+            return await self.transit.apply(context, ciphertext=bytes(row.wrapped_dek))
+        if not self.keyring:
+            raise ContentArchiveError("缺少历史归档密钥")
         return self.keyring.unwrap(row.kek_id, bytes(row.wrapped_dek), context)
 
 

@@ -1,0 +1,39 @@
+{
+  "full": [
+    "19 passed in 5.81s",
+    "1072 passed, 23 warnings in 288.97s (0:04:48)"
+  ],
+  "vitest": [
+    "Test Files  19 passed (19)",
+    "Tests  49 passed (49)"
+  ],
+  "type": [
+    "Success: no issues found in 568 source files"
+  ],
+  "ruff": [
+    "All checks passed!"
+  ],
+  "imports": [
+    "Contracts: 4 kept, 0 broken."
+  ],
+  "final89": [
+    "说明直达 164 / 164",
+    "已展示 164 / 164"
+  ],
+  "ship-build": [
+    "✓ built in 1.35s"
+  ],
+  "vue-tsc": "exit 0",
+  "evidence": {
+    "traced_scenarios": 130,
+    "special_runs": 20,
+    "playwright_clicks": 2788,
+    "button_sites": 624,
+    "api_operations": 378
+  },
+  "internal": {
+    "calls": 4,
+    "tokens": 861,
+    "cost_micros": 1231
+  }
+}

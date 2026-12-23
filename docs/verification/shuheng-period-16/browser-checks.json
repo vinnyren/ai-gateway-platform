@@ -1,0 +1,237 @@
+{
+  "z/2-customer": [
+    "PASS registration and sandbox identity",
+    "PASS new organization and gateway team"
+  ],
+  "z/bind": [
+    "PASS register encrypted provider connection",
+    "PASS pool and binding",
+    "PASS live tool call with metering and artifact receipt 414"
+  ],
+  "z/check": [
+    "PASS deployment listed"
+  ],
+  "z/create": [
+    "PASS create channel with discovered inference endpoint"
+  ],
+  "z/customer": [
+    "PASS registration and sandbox identity",
+    "PASS new organization and gateway team"
+  ],
+  "z/onboard": [
+    "PASS isolated onboarding controls 7"
+  ],
+  "z/pay": [
+    "PASS sandbox recharge credited"
+  ],
+  "z/pricing": [
+    "PASS submit sale and cost",
+    "PASS independent pricing approval"
+  ],
+  "z/product": [
+    "PASS local-only listing submission",
+    "PASS listing approved by second operator"
+  ],
+  "zasr/bind": [
+    "PASS register encrypted provider connection",
+    "PASS pool and binding",
+    "PASS live tool call with metering and artifact receipt 2"
+  ],
+  "zasr/check": [
+    "PASS deployment listed"
+  ],
+  "zasr/create": [
+    "PASS create channel with discovered inference endpoint"
+  ],
+  "zasr/pricing": [
+    "PASS submit sale and cost",
+    "PASS independent pricing approval"
+  ],
+  "zasr/product": [
+    "PASS local-only listing submission",
+    "PASS listing approved by second operator"
+  ],
+  "zranker/bind": [
+    "PASS register encrypted provider connection",
+    "PASS pool and binding",
+    "PASS live tool call with metering and artifact receipt 10000"
+  ],
+  "zranker/check": [
+    "PASS deployment listed"
+  ],
+  "zranker/create": [
+    "PASS create channel with discovered inference endpoint"
+  ],
+  "zranker/pricing": [
+    "PASS submit sale and cost",
+    "PASS independent pricing approval"
+  ],
+  "zranker/product": [
+    "PASS local-only listing submission",
+    "PASS listing approved by second operator"
+  ],
+  "zart/asr": [
+    "PASS virtual key issued",
+    "PASS discovery true",
+    "PASS real media local-asr 66efd0b5207149ce893041097d202bca",
+    "PASS scoped receipt 55e4e58f-3a63-418a-b4fa-fbad142710ff",
+    "PASS test token revoked"
+  ],
+  "zart/bind": [
+    "PASS register encrypted provider connection",
+    "PASS pool and binding",
+    "PASS live tool call with metering and artifact receipt 2"
+  ],
+  "zart/check": [
+    "PASS deployment listed"
+  ],
+  "zart/create": [
+    "PASS create channel with discovered inference endpoint"
+  ],
+  "zart/customer": [
+    "PASS registration and sandbox identity",
+    "PASS new organization and gateway team"
+  ],
+  "zart/diffusion": [
+    "PASS virtual key issued",
+    "PASS discovery true",
+    "PASS real media local-diffusion d45eae0e08194949b9d5488dfa11ea66",
+    "PASS scoped receipt 71255982-63ce-4ef6-a085-9f42098c54c1",
+    "PASS test token revoked"
+  ],
+  "zart/pay": [
+    "PASS sandbox recharge credited"
+  ],
+  "zart/play": [
+    "PASS virtual key issued",
+    "PASS discovery true",
+    "PASS real media local-diffusion a4cdd1dafb7a4debbf88db9f789221a2",
+    "PASS scoped receipt 36a4a1b2-7f3b-4eae-bc28-17a07afcaf65",
+    "PASS test token revoked"
+  ],
+  "zart/pricing": [
+    "PASS submit sale and cost",
+    "PASS independent pricing approval"
+  ],
+  "zart/product": [
+    "PASS local-only listing submission",
+    "PASS listing approved by second operator"
+  ],
+  "zart/routing": [
+    "PASS verified weight and priority 3 0"
+  ],
+  "ac/approval": [
+    "PASS independent approval"
+  ],
+  "ac/channels": [
+    "PASS connection 研发甲",
+    "PASS connection 研发乙",
+    "PASS add model unlisted/Chat-v1",
+    "PASS add model unlisted/Chat-v2",
+    "PASS add model unlisted/Chat-v3",
+    "PASS add model unlisted/Chat-v4",
+    "PASS immutable endpoint and credential rotation"
+  ],
+  "ac/pricing": [
+    "PASS request channel costs"
+  ],
+  "ac/publish": [
+    "PASS unverified model blocked unlisted/Chat-v1",
+    "PASS unverified model blocked unlisted/Chat-v2",
+    "PASS unverified model blocked unlisted/Chat-v3",
+    "PASS unverified model blocked unlisted/Chat-v4"
+  ],
+  "ac/round": [
+    "PASS role isolation",
+    "PASS department scope and channel procurement",
+    "PASS PUT /api/v1/routing/internal, read-back matched original settings",
+    "PASS metered calls in platform and scoped reports 24",
+    "PASS missing index response → sync and refetch",
+    "PASS 24 receipts, 48 trace views, 24 metered, amount micros 8903"
+  ],
+  "ac/scope": [
+    "PASS scoped employee test token"
+  ],
+  "ac/setup": [
+    "PASS grant by second administrator, manager cannot invoke",
+    "PASS department, owner and project"
+  ],
+  "demo-asr/bind": [
+    "PASS register encrypted provider connection",
+    "PASS pool and binding",
+    "PASS live tool call with metering and artifact receipt 2"
+  ],
+  "demo-asr/check": [
+    "PASS deployment listed"
+  ],
+  "demo-asr/create": [
+    "PASS create channel with discovered inference endpoint"
+  ],
+  "demo-asr/play": [
+    "PASS virtual key issued",
+    "PASS discovery true",
+    "PASS real media local-asr 1a03355df72e47c1a254d191e98be3e9",
+    "PASS test token revoked"
+  ],
+  "demo-asr/pricing": [
+    "PASS submit sale and cost",
+    "PASS independent pricing approval"
+  ],
+  "demo-asr/product": [
+    "PASS local-only listing submission",
+    "PASS listing approved by second operator"
+  ],
+  "demo-ranker/bind": [
+    "PASS register encrypted provider connection",
+    "PASS pool and binding",
+    "PASS live tool call with metering and artifact receipt 10000"
+  ],
+  "demo-ranker/check": [
+    "PASS deployment listed"
+  ],
+  "demo-ranker/create": [
+    "PASS create channel with discovered inference endpoint"
+  ],
+  "demo-ranker/play": [
+    "PASS virtual key issued",
+    "PASS discovery true",
+    "PASS real media local-ranker f9a6806474244335a953d2ef6b2f6ae3",
+    "PASS test token revoked"
+  ],
+  "demo-ranker/pricing": [
+    "PASS submit sale and cost",
+    "PASS independent pricing approval"
+  ],
+  "demo-ranker/product": [
+    "PASS local-only listing submission",
+    "PASS listing approved by second operator"
+  ],
+  "zart/ranker-before-trace-fix": [
+    "PASS virtual key issued",
+    "PASS discovery true",
+    "PASS real media local-ranker e1847a0ee0fb4805ae1f9859be01ac85",
+    "PASS scoped receipt 183aba1f-fef5-41da-86cd-cbd1c2e92e7a",
+    "PASS test token revoked"
+  ],
+  "zart/ranker": [
+    "PASS virtual key issued",
+    "PASS discovery true",
+    "PASS real media local-ranker ae7ce981fca8491db00b94ff08ad3417",
+    "PASS scoped receipt d5e6d3de-4dec-45bf-b5c3-3f2e6186d1f5",
+    "PASS test token revoked"
+  ],
+  "final-demo/asr": [
+    "PASS virtual key issued",
+    "PASS discovery true",
+    "PASS real media local-asr d82691fa03a94e3fbc70c2ec1c07c096",
+    "PASS scoped receipt 5812a66f-52d9-4992-a4e3-409243843891",
+    "PASS test token revoked"
+  ],
+  "final-demo/ranker": [
+    "PASS virtual key issued",
+    "PASS discovery true",
+    "PASS real media local-ranker 4384768d48a442b8a7e31db2e9b0bd71",
+    "PASS scoped receipt 1c683e07-95a0-4e0b-95d0-e3260ae28341",
+    "PASS test token revoked"
+  ]
+}

@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from portal_api import audit
@@ -61,7 +61,12 @@ def get_item(key: str) -> Item:
 def signoff_state(row: ComplianceSignoff | None) -> dict[str, object] | None:
     if row is None:
         return None
-    return {"reference": row.reference, "value": row.value, "signed_by": row.signed_by}
+    return {
+        "reference": row.reference,
+        "value": row.value,
+        "signed_by": row.signed_by,
+        "expires_at": row.expires_at.isoformat() if row.expires_at else None,
+    }
 
 
 async def signoffs(session: AsyncSession) -> dict[str, ComplianceSignoff]:
@@ -70,7 +75,12 @@ async def signoffs(session: AsyncSession) -> dict[str, ComplianceSignoff]:
 
 
 def readiness(rows: dict[str, ComplianceSignoff], retention_months: int) -> Readiness:
-    missing = tuple(item.key for item in ITEMS if item.key not in rows)
+    now = datetime.now(UTC)
+    missing = tuple(
+        item.key
+        for item in ITEMS
+        if item.key not in rows or ((end := rows[item.key].expires_at) is not None and end <= now)
+    )
     retention = rows.get(RETENTION_ITEM)
     mismatch = retention is not None and retention.value != retention_months
     return Readiness(
@@ -91,6 +101,16 @@ async def ensure_ready(session: AsyncSession, retention_months: int) -> None:
     raise HTTPException(status.HTTP_409_CONFLICT, "; ".join(detail))
 
 
+async def lock_onboarding(session: AsyncSession, *, shared: bool = False) -> None:
+    """签字、开关和开户共享同一事务锁。首次配置空表时也能串行化，开户可并行。"""
+    sql = (
+        "SELECT pg_advisory_xact_lock_shared(7140, 1)"
+        if shared
+        else "SELECT pg_advisory_xact_lock(7140, 1)"
+    )
+    await session.execute(text(sql))
+
+
 async def sign(
     session: AsyncSession,
     actor: audit.Actor,
@@ -99,7 +119,14 @@ async def sign(
     value: int | None,
     note: str,
     retention_months: int,
+    expires_at: datetime | None = None,
 ) -> ComplianceSignoff:
+    await lock_onboarding(session)
+    if expires_at is not None and (expires_at.tzinfo is None or expires_at <= datetime.now(UTC)):
+        raise HTTPException(422, "签核到期时间应晚于当前时间")
+    reference = reference.strip()
+    if not reference:
+        raise HTTPException(422, "请填写凭据")
     item = get_item(key)
     if item.numeric and value is None:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "value is required")
@@ -118,6 +145,7 @@ async def sign(
         row = ComplianceSignoff(item=key, reference=reference, signed_by=actor.subject)
         session.add(row)
     row.reference = reference
+    row.expires_at = expires_at
     row.value = value
     row.note = note
     row.signed_by = actor.subject
@@ -138,6 +166,7 @@ async def sign(
 
 async def revoke(session: AsyncSession, actor: audit.Actor, key: str, note: str) -> bool:
     """撤销签字，并关闭开户开关。返回开关是否因此被关闭。"""
+    await lock_onboarding(session)
     get_item(key)
     row = await session.get(ComplianceSignoff, key, with_for_update=True)
     if row is None:

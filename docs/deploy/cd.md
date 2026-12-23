@@ -52,7 +52,7 @@ identity: https://github.com/<owner>/<repo>/.github/workflows/cd.yml@refs/heads/
 生产作业（ADR-0024）：
 
 1. `release.sh canary`：起 `litellm.canary.replicas` 个新镜像的 LiteLLM 副本，与稳定版同挂一个 Service，按副本数分得流量；稳定版与门户不动。首次安装没有稳定版，跳过灰度直接全量。
-2. 等观察期，`release.sh check`：灰度副本就绪、无重启、已在 Service 后端；配了 `CD_PROMETHEUS_URL` 时，再查灰度副本「计费不可用」拒绝占全部预扣的比例（默认上限 2%，`CANARY_MAX_ERROR_RATIO`）。
+2. 等观察期，`release.sh check`：灰度副本就绪、无重启、已在 Service 后端；配了 `CD_PROMETHEUS_URL` 时，再查灰度副本「计费不可用」拒绝占全部预扣的比例（默认上限 2%，`CANARY_MAX_ERROR_RATIO`）。按 namespace 与灰度 Pod 过滤。窗口内总预扣增量不足 `CANARY_MIN_REQUESTS`（默认 1）、未采集或无效数据会终止发布。
 3. 核对失败：`release.sh abort` 关闭灰度，作业失败，生产保持原版本。
 4. 核对通过：`release.sh deploy` 全量换新镜像（含门户与迁移）并关闭灰度。
 

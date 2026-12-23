@@ -24,7 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import aliased
 
 from gw_domain.plans import BILLING_TZ
-from portal_api import ledger, notifications, sms
+from portal_api import ledger, notifications, risk_alerts, sms
 from portal_api.models import CustomerOrg, CustomerOrgStatus, Plan, PlanSubscription
 from portal_api.settings import Settings
 
@@ -37,6 +37,7 @@ class AlertRun:
     credit_near_limit: list[uuid.UUID] = field(default_factory=list)
     plan_expiring: list[uuid.UUID] = field(default_factory=list)  # plan_subscription.id
     rearmed: int = 0
+    risk_sent: int = 0
     # 处理出错的组织或订阅 id：只回滚这一个，不挡后面的；任务据此失败告警
     failed: list[uuid.UUID] = field(default_factory=list)
 
@@ -51,6 +52,7 @@ async def _check_org(
     session: AsyncSession, org: CustomerOrg, settings: Settings, now: datetime, run: AlertRun
 ) -> None:
     current = await ledger.balances(session, org.id)
+    run.risk_sent += await risk_alerts.scan_locked(session, org, current, settings, now)
     if org.credit_limit_micros > 0:
         used = current.receivable_micros
         limit = org.credit_limit_micros

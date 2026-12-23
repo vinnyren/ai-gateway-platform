@@ -4,10 +4,20 @@ from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
-from gw_domain.catalog import ComplianceLevel, Provider
+from gw_domain.catalog import (
+    EXPERIMENT_GROUP,
+    MODEL_NAME,
+    PUBLIC_GROUP,
+    ComplianceLevel,
+    ModelKind,
+    Provider,
+)
 from gw_domain.identity import SubjectType
 from gw_domain.network import MAX_CIDRS, CidrError, normalize_cidrs
-from portal_api.models import DataScope
+from gw_domain.points import PointQuote
+from portal_api.models import ApprovalStatus, DataScope
+from portal_api.price_book import PriceWindow
+from portal_api.team_alerts import Notice
 
 
 class _Out(BaseModel):
@@ -27,6 +37,7 @@ class DepartmentOut(_Out):
     budget_micros: int | None
     budget_period: str | None
     retain_content: bool
+    content_sample_percent: int = 100
     budget_suspended: bool  # 门户对账发现本周期超额而停用
     experiment_access: bool  # 可调用 exp/ 内部实验模型（ADR-0018）
 
@@ -52,6 +63,22 @@ class ProjectOut(_Out):
     id: uuid.UUID
     department_id: uuid.UUID
     name: str
+
+
+class ApplicationIn(ProjectIn):
+    project_id: uuid.UUID
+
+
+class ApplicationOut(_Out):
+    id: uuid.UUID
+    name: str
+    project_id: uuid.UUID
+
+
+class DepartmentWorkspace(BaseModel):
+    permissions: list[str]
+    applications: list[ApplicationOut]
+    notices: list[Notice]
 
 
 class RoleBindingIn(BaseModel):
@@ -98,6 +125,10 @@ ExpiresAt = Annotated[AwareDatetime | None, AfterValidator(_expires_at)]
 class _TokenStatusOut(_Out):
     """令牌到期后网关即拒绝（LiteLLM key 的 expires）；对外把到期的有效令牌显示为 expired。"""
 
+    environment: str | None = None
+    group_name: str | None = None
+    temporary: bool | None = None
+
     status: str
     expires_at: datetime | None = None
 
@@ -113,12 +144,40 @@ class TokenCidrsIn(BaseModel):
     allowed_cidrs: AllowedCidrs
 
 
-class TokenIn(BaseModel):
-    alias: str = Field(min_length=1, max_length=100)
+class TokenOptions(BaseModel):
     models: list[str] = Field(default_factory=list, max_length=50)
-    allowed_cidrs: AllowedCidrs = Field(default_factory=list)
     expires_at: ExpiresAt = None
+    ttl_minutes: int | None = Field(default=None, ge=1, le=60)
+    environment: Literal["test", "prod"] | None = None
+    group_name: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_.-]{1,40}$")
+
+    @model_validator(mode="after")
+    def short_term(self) -> "TokenOptions":
+        if self.ttl_minutes and (self.expires_at or not self.models):
+            raise ValueError("临时凭证须指定模型，不可同时设置普通有效期")
+        reserved = {PUBLIC_GROUP, EXPERIMENT_GROUP, "all-team-models", "all-proxy-models"}
+        if self.ttl_minutes and any(
+            not MODEL_NAME.fullmatch(model) or model.lower() in reserved for model in self.models
+        ):
+            raise ValueError("须指定单个模型 ID，不能包含通配符或模型组")
+        return self
+
+    def metadata(self) -> dict[str, Any]:
+        policy: dict[str, Any] = {}
+        if self.environment:
+            policy["environment"] = self.environment
+        if self.group_name:
+            policy["group_name"] = self.group_name
+        if self.ttl_minutes:
+            policy["temporary"] = "true"
+        return policy
+
+
+class TokenIn(TokenOptions):
+    alias: str = Field(min_length=1, max_length=100)
+    allowed_cidrs: AllowedCidrs = Field(default_factory=list)
     project_id: uuid.UUID | None = None
+    application_id: uuid.UUID | None = None
     # 为空表示给自己签发；给他人签发需要 token:manage
     employee_id: uuid.UUID | None = None
 
@@ -132,6 +191,7 @@ class TokenOut(_TokenStatusOut):
     customer_org_id: uuid.UUID | None = None
     member_id: uuid.UUID | None = None
     project_id: uuid.UUID | None
+    application_id: uuid.UUID | None
     alias: str
     models: list[str]
     allowed_cidrs: list[str] = Field(default_factory=list)
@@ -151,6 +211,7 @@ class MeOut(BaseModel):
     member: "MemberOut | None" = None
     # 员工侧：内置、部门域与自定义角色的功能点并集（obj:act），用于渲染菜单与按钮（ADR-0022）
     permissions: list[str] = []
+    global_permissions: list[str] = []
     account_disabled: bool = False
 
 
@@ -179,6 +240,10 @@ class BudgetRequestIn(BaseModel):
 
 
 class ApprovalOut(_Out):
+    reviewers: int
+    review_hours: int
+    first_checker: str | None
+    first_note: str | None
     id: uuid.UUID
     type: str
     target_type: str
@@ -205,11 +270,13 @@ class RejectIn(BaseModel):
 
 
 class PriceBookRequestIn(BaseModel):
+    release: PriceWindow | None = None
     content: dict[str, object] = Field(description="完整的新价目表，格式见 gw_domain.price_book")
     reason: str = Field(min_length=1, max_length=2000)
 
 
 class PriceBookVersionOut(_Out):
+    active: bool | None = None
     version: int
     approval_id: uuid.UUID
     maker: str
@@ -233,6 +300,8 @@ class QuoteIn(BaseModel):
     """按某个价目表版本试算一次调用：给 model 算售价，给 channel 算成本价，可同时给。"""
 
     usage: UsageIn
+    started_at: AwareDatetime | None = None
+    succeeded: bool = True
     model: str | None = None
     tier: str = "standard"
     customer_org_id: str | None = None
@@ -240,6 +309,7 @@ class QuoteIn(BaseModel):
 
 
 class QuoteOut(BaseModel):
+    points: PointQuote | None = None
     version: int
     sell_micros: int | None
     cost_micros: int | None
@@ -305,11 +375,9 @@ class PriceTierIn(NoteIn):
     tier: str = Field(min_length=1, max_length=50)
 
 
-class CustomerTokenIn(BaseModel):
+class CustomerTokenIn(TokenOptions):
     alias: str = Field(min_length=1, max_length=100)
-    models: list[str] = Field(default_factory=list, max_length=50)
     allowed_cidrs: AllowedCidrs = Field(default_factory=list)
-    expires_at: ExpiresAt = None
     # 为空表示给自己签发；给其他成员签发需要 token:manage
     member_id: uuid.UUID | None = None
 
@@ -463,6 +531,14 @@ class BankAccountIn(BaseModel):
     bank_name: str = Field(min_length=1, max_length=200)
 
 
+class RefundBankAccountOut(BaseModel):
+    """仅供有打款权限的财务逐单核对。"""
+
+    account_name: str
+    account_no: str
+    bank_name: str
+
+
 class RefundRequestIn(BaseModel):
     amount_micros: int = Field(gt=0)
     route: Literal["original", "bank_transfer"]
@@ -500,6 +576,12 @@ class CreditSetIn(ReasonIn):
 
 
 class StatementOut(_Out):
+    revision: int = 1
+    paid_adjustment: int = 0
+    gift_adjustment: int = 0
+    collection_stage: str = ""
+    customer_org_name: str = ""
+    overdue: bool = False
     id: uuid.UUID
     customer_org_id: uuid.UUID
     period: str
@@ -575,6 +657,7 @@ class ModerationSettingsOut(BaseModel):
 
 
 class ModerationEventOut(_Out):
+    appeal: ApprovalStatus | None = None
     event_id: str
     call_id: str
     customer_org_id: uuid.UUID
@@ -613,6 +696,8 @@ class LedgerEntryOut(BaseModel):
 
 
 class LedgerAdjustIn(BaseModel):
+    statement_id: uuid.UUID | None = None
+    statement_revision: int | None = Field(default=None, ge=1)
     account: Literal["paid", "gifted"]
     delta_micros: int = Field(description="客户视角，正数为增加余额")
     memo: str = Field(min_length=1, max_length=500, description="调账原因，记入分录")
@@ -626,14 +711,28 @@ class WebConfigOut(BaseModel):
     """前端启动时读取的公开配置：OIDC 登录用的 issuer 与公开客户端 id（授权码＋PKCE）。"""
 
     client_id: str
+    recovery_issuer: str | None = None
     staff_issuer: str
     customer_issuer: str | None
     payment_channels: list[str]  # 已启用的线上支付渠道（alipay / wechat / sandbox）
+    report_timezone: str
+    gateway_simulated: bool = False
     gateway_base_url: str | None  # 客户调用网关的公开地址（OpenAI 兼容 base URL）
     internal_control_enabled: bool  # 白牌实例为 false：前端不显示内控后台
 
 
-Capability = Literal["chat", "vision", "tools", "reasoning", "json", "embedding", "audio"]
+Capability = Literal[
+    "chat",
+    "vision",
+    "tools",
+    "reasoning",
+    "json",
+    "embedding",
+    "audio",
+    "rerank",
+    "image_generation",
+    "audio_transcription",
+]
 
 
 class ModelListingIn(BaseModel):
@@ -641,7 +740,7 @@ class ModelListingIn(BaseModel):
     vendor: str = Field(min_length=1, max_length=100)
     description: str = Field(default="", max_length=2000)
     context_tokens: int | None = Field(default=None, gt=0)
-    capabilities: list[Capability] = Field(default_factory=list, max_length=7)
+    capabilities: list[Capability] = Field(default_factory=list, max_length=8)
     hidden: bool = False
     sort_order: int = 0
 
@@ -681,6 +780,19 @@ class SellPriceOut(BaseModel):
 
 
 class MarketplaceModelOut(BaseModel):
+    inputs: list[str] = Field(default_factory=list)
+    outputs: list[str] = Field(default_factory=list)
+    product_kind: str | None = None
+    release_version: str | None = None
+    announcement: str | None = None
+    max_output: int | None = None
+    languages: list[str] = Field(default_factory=list)
+    documentation: str | None = None
+    members: list[str] = Field(default_factory=list)
+    plan_code: str | None = None
+    model_kind: ModelKind | None
+    dimensions: int | None
+    max_documents: int | None
     model: str
     display_name: str
     vendor: str | None
@@ -697,7 +809,16 @@ class MarketplaceOut(BaseModel):
     models: list[MarketplaceModelOut]
 
 
+class UsageDebit(BaseModel):
+    points: str
+    requests: int
+    tokens: int
+
+
 class UsageRecordOut(_Out):
+    wallet_debit: UsageDebit | None = None
+    environment: str | None = None
+    model_kind: ModelKind | None = None
     id: int
     call_id: str
     token_id: str
@@ -715,6 +836,7 @@ class UsageRecordOut(_Out):
 
 
 class ChecklistItemOut(BaseModel):
+    expires_at: AwareDatetime | None = None
     key: str
     title: str
     reference_hint: str
@@ -738,6 +860,7 @@ class ChecklistOut(BaseModel):
 
 
 class SignoffIn(NoteIn):
+    expires_at: AwareDatetime | None = None
     reference: str = Field(min_length=1, max_length=200)
     value: int | None = Field(default=None, ge=1, le=120)
 
@@ -790,7 +913,20 @@ class KycRevealOut(BaseModel):
 # ---- 渠道（cleanroom/channels.md） ----
 
 
-class ChannelIn(BaseModel):
+class ChannelLimits(BaseModel):
+    rpm: int | None = Field(default=None, ge=1, le=10_000_000, strict=True)
+    tpm: int | None = Field(default=None, ge=1, le=2_000_000_000, strict=True)
+    timeout_seconds: int | None = Field(default=None, ge=1, le=600, strict=True)
+    max_retries: int | None = Field(default=None, ge=0, le=5, strict=True)
+    context_tokens: int | None = Field(default=None, ge=1, le=10_000_000, strict=True)
+    dimensions: int | None = Field(default=None, ge=1, le=65536, strict=True)
+    max_documents: int | None = Field(default=None, ge=1, le=10000, strict=True)
+
+
+class ChannelIn(ChannelLimits):
+    personal_connection_id: uuid.UUID | None = None
+    model_config = ConfigDict(extra="forbid")
+    model_kind: ModelKind = ModelKind.LARGE_CHAT
     name: str = Field(min_length=2, max_length=63)
     model: str = Field(min_length=1, max_length=128)
     compliance_level: ComplianceLevel
@@ -803,9 +939,12 @@ class ChannelIn(BaseModel):
     priority: int = Field(default=0, ge=0, le=100)
 
 
-class ChannelPatch(BaseModel):
-    """name、model、compliance_level、provider 不可改（ADR-0018），要换就新建渠道。"""
+class ChannelPatch(ChannelLimits):
+    """名称、对外模型、模型类型、合规等级与供应商不可改。限制项传 null 清除。"""
 
+    model_config = ConfigDict(extra="forbid")
+
+    binding_revision: int | None = Field(default=None, ge=1)
     upstream_model: str | None = Field(default=None, min_length=1, max_length=200)
     base_url: str | None = Field(default=None, max_length=500)
     clear_base_url: bool = False
@@ -816,10 +955,22 @@ class ChannelPatch(BaseModel):
 
 
 class ChannelSecretIn(BaseModel):
+    expires_at: AwareDatetime | None = None
     secret: str = Field(min_length=1, max_length=4096)
 
 
 class ChannelOut(_Out):
+    personal_plan: bool
+    secret_expires_at: datetime | None = None
+    secret_version: int = 0
+    model_kind: ModelKind
+    rpm: int | None
+    tpm: int | None
+    timeout_seconds: int | None
+    max_retries: int | None
+    context_tokens: int | None
+    dimensions: int | None
+    max_documents: int | None
     id: uuid.UUID
     name: str
     model: str
@@ -840,7 +991,9 @@ class ChannelOut(_Out):
 
 class ChannelHealthOut(BaseModel):
     name: str
-    status: Literal["idle", "healthy", "degraded"]
+    status: Literal["idle", "insufficient", "healthy", "degraded"]
+    min_calls: int
+    source: Literal["attempts", "metered"]
     calls: int
     failed: int
     window_minutes: int

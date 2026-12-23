@@ -198,6 +198,8 @@ async def test_permissions(
     a, b = world["a"], world["b"]
     month = {"month": "2026-12"}
     bob = idp.headers(a["bob"])
+    scopes = await report_client.get("/api/v1/reports/departments", headers=bob)
+    assert scopes.json() == [{"id": a["dept"], "name": "研发部"}]
     # 部门管理员只能看本部门
     r = await report_client.get(URL, params=month | {"department_id": a["dept"]}, headers=bob)
     assert r.status_code == 200
@@ -269,3 +271,132 @@ def test_yuan_formatting() -> None:
     assert yuan(1) == "0.000001"
     assert yuan(12_345_678) == "12.345678"
     assert yuan(-1_500_000) == "-1.500000"
+
+
+async def test_cost_access_audits_only_scope_and_counts(
+    report_client: httpx.AsyncClient, idp: FakeIdP, world: dict[str, Any]
+) -> None:
+    department = world["a"]["dept"]
+    headers = idp.headers(world["a"]["bob"])
+    params = {"month": "2026-12", "department_id": department, "group_by": "project"}
+    result = await report_client.get(URL, params=params, headers=headers)
+    assert result.json()["total"]["cost_unknown_calls"] == 6
+    csv_result = await report_client.get(URL + ".csv", params=params, headers=headers)
+    assert "成本状态未知次数" in csv_result.text
+    events = (
+        await report_client.get(
+            "/api/v1/audit/events", params={"action": "cost_report."}, headers=_admin(idp)
+        )
+    ).json()["items"]
+    assert [e["action"] for e in events] == ["cost_report.export", "cost_report.read"]
+    for event in events:
+        assert event["resource_id"] == department and event["actor"] == world["a"]["bob"]
+        assert event["before"] is None and event["note"] is None
+        assert event["after"] == {
+            "start": "2026-12-01",
+            "end": "2027-01-01",
+            "group_by": "project",
+            "rows": 2,
+        }
+
+
+async def test_showback_period_and_scope(
+    report_client: httpx.AsyncClient, idp: FakeIdP, world: dict[str, Any]
+) -> None:
+    url = "/api/v1/reports/showback"
+    query = {"anchor": "2026-12-15", "cadence": "month"}
+    bob = idp.headers(world["a"]["bob"])
+    assert (await report_client.get(url, headers=bob, params=query)).status_code == 403
+    r = await report_client.get(
+        url, headers=bob, params={**query, "department_id": world["a"]["dept"]}
+    )
+    assert r.status_code == 200 and r.json()["total"] == "1.750007"
+    assert r.json()["prior"] == "0.000999"
+    r = await report_client.get(url, headers=_admin(idp), params={**query, "cadence": "week"})
+    assert r.json()["start"] == "2026-12-14" and r.json()["until"] == "2026-12-21"
+    assert r.json()["previous"] == "2026-12-07"
+    assert (
+        await report_client.get(
+            url, headers=bob, params={**query, "department_id": world["b"]["dept"]}
+        )
+    ).status_code == 403
+
+
+async def test_inbox_scope_delivery_and_unsubscribe(
+    report_client: httpx.AsyncClient,
+    idp: FakeIdP,
+    world: dict[str, Any],
+    ch: ClickHouse,
+    sessionmaker: Any,
+) -> None:
+    from datetime import date, timedelta
+
+    from portal_api.cost_inbox import publish
+
+    dept = world["a"]["dept"]
+    bob = idp.headers(world["a"]["bob"])
+    other = idp.headers(world["b"]["bob"])
+    path = f"/api/v1/reports/cost-inbox/{dept}/week"
+    yes = {"enabled": True}
+    assert (await report_client.put(path, headers=other, json=yes)).status_code == 403
+    first = (await report_client.put(path, headers=bob, json=yes)).json()
+    assert first["subscribed"] and first["report"]["until"] <= first["due"]
+    assert (await report_client.put(path, headers=bob, json=yes)).json() == first
+    assert not (await report_client.get(path, headers=_admin(idp))).json()["subscribed"]
+    assert (await report_client.get(path, headers=other)).status_code == 403
+    when = date.fromisoformat(first["due"])
+    assert await publish(sessionmaker, ch, when - timedelta(days=1), "Asia/Shanghai") == 0
+    assert await publish(sessionmaker, ch, when, "Asia/Shanghai") == 1
+    assert await publish(sessionmaker, ch, when, "Asia/Shanghai") == 0
+    newer = (await report_client.get(path, headers=bob)).json()
+    assert newer["report"]["until"] == first["due"]
+    assert not (await report_client.put(path, headers=bob, json={"enabled": False})).json()[
+        "subscribed"
+    ]
+    assert not (await report_client.get(path, headers=bob)).json()["report"]
+
+
+async def test_showback_calls_rechecks_department_and_redacts(
+    report_client: httpx.AsyncClient, idp: FakeIdP, world: dict[str, Any], ch: ClickHouse
+) -> None:
+    a, b = world["a"], world["b"]
+    actor = idp.headers(a["bob"])
+    path = "/api/v1/reports/showback/calls"
+    params = {"start": "2026-12-01", "end": "2027-01-01", "department_id": a["dept"]}
+    rows = [
+        {
+            "principal_kind": "department",
+            "principal_id": a["dept"] if i < 52 else b["dept"],
+            "project_id": a["project"] if i < 51 else "",
+            "call_id": f"private-call-{i}",
+            "token_id": "private-key",
+            "model": "cost-model",
+            "channel_id": "test",
+            "occurred_at": "2026-12-01 01:02:03.000",
+            "cost_micros": 100,
+            "cost_reported": i != 51,
+            "succeeded": True,
+        }
+        for i in range(53)
+    ]
+    await ch.insert("usage_event", rows)
+
+    async def fetch(**kw: Any) -> httpx.Response:
+        return await report_client.get(path, params={**params, **kw}, headers=actor)
+
+    result = await fetch()
+    assert result.status_code == 200, result.text
+    assert "private" not in result.text
+    assert result.json()["count"] == 52 and result.json()["known_yuan"] == "0.005100"
+    last = await fetch(page=2)
+    assert len(last.json()["calls"]) == 2
+    assert len({i["call_ref"] for i in result.json()["calls"] + last.json()["calls"]}) == 52
+    assert (await fetch(dimension="project", key=a["project"])).json()["count"] == 51
+    assert (await fetch(dimension="project", key="")).json()["calls"][0]["cost_micros"] is None
+    assert (await fetch(dimension="model", key="unknown")).json()["count"] == 0
+    assert (await fetch(department_id=b["dept"])).status_code == 403
+    assert (await fetch(end="2027-01-02")).status_code == 422
+    assert (await fetch(page=3)).status_code == 404
+    assert (
+        await report_client.get(path, params=params, headers=idp.customer_headers("admin"))
+    ).status_code == 403

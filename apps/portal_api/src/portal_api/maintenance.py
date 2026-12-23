@@ -5,6 +5,7 @@
     python -m portal_api.maintenance budget-guard
     python -m portal_api.maintenance sync-staff
     python -m portal_api.maintenance anchor-audit
+    python -m portal_api.maintenance retry-checks
     python -m portal_api.maintenance reconcile-ledger
     python -m portal_api.maintenance poll-payments
     python -m portal_api.maintenance reconcile-payments [--date YYYY-MM-DD]
@@ -79,7 +80,16 @@ from gw_contracts.content_archive import ObjectStore
 from gw_contracts.litellm_admin import LiteLLMAdmin
 from gw_domain.plans import BILLING_TZ
 from gw_domain.statements import Period, last_closed_period
-from portal_api import alerts, channels, notifications, sms
+from portal_api import (
+    alerts,
+    billing_clock,
+    channels,
+    closing,
+    notifications,
+    point_maintenance,
+    run_center,
+    sms,
+)
 from portal_api import experiment_guard as guard
 from portal_api.approvals import reapply_approved
 from portal_api.audit_anchor import anchor_store, anchor_tail
@@ -95,6 +105,7 @@ from portal_api.credit import (  # noqa: F401  注册审批类型
 )
 from portal_api.db import make_engine, make_sessionmaker
 from portal_api.ledger import reconcile as reconcile_ledger_check
+from portal_api.lens_policy import LENS_GUARD  # noqa: F401  注册审批类型
 from portal_api.moderation import ORG_UNFREEZE, moderation_guard  # noqa: F401  注册审批类型
 from portal_api.offboarding import DirectoryError, KeycloakDirectory, sync_staff
 from portal_api.payments import service as payments
@@ -104,10 +115,12 @@ from portal_api.payments.approvals import (  # noqa: F401  注册审批类型
 )
 from portal_api.payments.gateways import build_gateways
 from portal_api.payments.redeem import REDEEM_BATCH_CREATE  # noqa: F401  注册审批类型
+from portal_api.payments.vouchers import reclaim as reclaim_vouchers
 from portal_api.plans import PLAN_PUBLISH  # noqa: F401  注册审批类型
 from portal_api.price_book import PRICE_BOOK_PUBLISH  # noqa: F401  注册审批类型
 from portal_api.projection import reconcile_pending_tokens, sync_team_models
 from portal_api.retention import prune_moderation_events, prune_usage_records
+from portal_api.retention_matrix import effective as retention_periods
 from portal_api.settings import Settings
 
 logger = logging.getLogger("portal_api.maintenance")
@@ -120,13 +133,27 @@ async def reconcile(settings: Settings) -> int:
         settings.litellm_base_url, settings.litellm_master_key.get_secret_value()
     )
     try:
+        from portal_api.api.key_policy_routes import reconcile_grants
+
         tokens = await reconcile_pending_tokens(sessionmaker, litellm)
-        applied, still_failing = await reapply_approved(sessionmaker, litellm)
+        applied, still_failing = await reapply_approved(
+            sessionmaker,
+            litellm,
+            gateway_valkey_url=settings.gateway_valkey_url or settings.valkey_url,
+        )
+        still_failing += await reconcile_grants(sessionmaker, litellm)
+        from portal_api.identity import monthly_review
+        from portal_api.rotation import retire
+
+        still_failing += await retire(sessionmaker, litellm)
+
+        async with sessionmaker() as session, session.begin():
+            await monthly_review(session, settings.internal_control_enabled)
     finally:
         await litellm.aclose()
         await engine.dispose()
     logger.info(
-        "reconcile done: tokens_failed=%d approvals_applied=%d approvals_still_failing=%d",
+        "reconcile done: tokens_failed=%d approvals_applied=%d reconciliation_failures=%d",
         tokens,
         applied,
         still_failing,
@@ -158,12 +185,14 @@ async def shred_content(
     finally:
         await engine.dispose()
     logger.info(
-        "shred-content done: keys_destroyed=%d days_purged=%d objects_deleted=%d",
+        "shred-content: destroyed=%d purged=%d objects=%d failures=%d held=%d",
         report.destroyed,
         report.purged_days,
         report.purged_objects,
+        report.purge_failures,
+        report.held_days,
     )
-    return 0
+    return 1 if report.purge_failures else 0
 
 
 async def budget_guard(settings: Settings) -> int:
@@ -179,7 +208,11 @@ async def budget_guard(settings: Settings) -> int:
     )
     try:
         report = await enforce(
-            make_sessionmaker(engine), litellm, ch, local_today(settings.report_timezone)
+            make_sessionmaker(engine),
+            litellm,
+            ch,
+            local_today(settings.report_timezone),
+            settings.report_timezone,
         )
     finally:
         await ch.aclose()
@@ -187,13 +220,14 @@ async def budget_guard(settings: Settings) -> int:
         await engine.dispose()
     logger.info(
         "budget-guard done: checked=%d suspended=%d resumed=%d still_suspended=%d "
-        "manually_blocked=%d failed=%d",
+        "manually_blocked=%d failed=%d verification=%d",
         report.checked,
         len(report.suspended),
         len(report.resumed),
         len(report.still_suspended),
         len(report.manually_blocked),
         len(report.failed),
+        len(report.verification),
     )
     # 新停用或网关调用失败时非零退出，让 CronJob 告警
     return 1 if report.alert else 0
@@ -211,7 +245,7 @@ async def sync_staff_task(settings: Settings) -> int:
         settings.idp_sync_client_secret.get_secret_value(),
     )
     try:
-        report = await sync_staff(make_sessionmaker(engine), litellm, directory)
+        report = await sync_staff(make_sessionmaker(engine), litellm, directory, settings)
     except DirectoryError as exc:
         logger.error("sync-staff: directory unavailable, nothing changed: %s", exc)
         return 1
@@ -265,13 +299,26 @@ async def reconcile_ledger(settings: Settings) -> int:
     try:
         async with make_sessionmaker(engine)() as session:
             check = await reconcile_ledger_check(session)
+            exceptions, delta = await closing.recheck(session, datetime.now(BILLING_TZ).date())
+            await session.commit()
+        point_differences = await point_maintenance.run(
+            engine, datetime.now(UTC), trial=settings.env in {"dev", "test", "e2e"}
+        )
     finally:
         await engine.dispose()
     FINDINGS.differences = len(check.drifted_accounts) + len(check.unbalanced_txns)
     FINDINGS.difference_micros = abs(check.total_micros) + sum(
         abs(cached - actual) for _, cached, actual in check.drifted_accounts
     )
-    if not check.ok:
+    FINDINGS.differences += point_differences + exceptions
+    FINDINGS.difference_micros += delta
+    if exceptions:
+        logger.error(
+            "reconcile-ledger: %d unmatched calls or entries, absolute delta=%d", exceptions, delta
+        )
+    if point_differences:
+        logger.error("reconcile-ledger: %d point differences", point_differences)
+    if not check.ok or point_differences or exceptions:
         logger.error(
             "reconcile-ledger: differences found: drifted_accounts=%s unbalanced_txns=%s total=%d",
             check.drifted_accounts,
@@ -297,6 +344,18 @@ async def poll_payments(settings: Settings) -> int:
             close_after_s=settings.payment_close_after_s,
         )
         refunds = await payments.execute_refunds(sessionmaker, gateways)
+        if settings.voucher_bucket and settings.s3_access_key:
+            vouchers = ObjectStore.create(
+                settings.s3_endpoint,
+                settings.voucher_bucket,
+                settings.s3_access_key,
+                settings.s3_secret_key.get_secret_value(),
+                settings.s3_region,
+            )
+            async with sessionmaker() as session, session.begin():
+                removed = await reclaim_vouchers(session, vouchers)
+            if removed:
+                logger.info("poll-payments: reclaimed %d abandoned vouchers", removed)
     finally:
         for gateway in gateways.values():
             await gateway.aclose()
@@ -330,9 +389,10 @@ async def reconcile_payments(settings: Settings, day: date | None) -> int:
 
 async def issue_statements_task(settings: Settings, period: Period | None) -> int:
     engine = make_engine(settings.database_url)
-    period = period or last_closed_period(datetime.now(UTC))
+    scheduled = period is None
+    period = period or last_closed_period(billing_clock.now())
     try:
-        run = await issue_statements(make_sessionmaker(engine), period)
+        run = await issue_statements(make_sessionmaker(engine), period, scheduled=scheduled)
     finally:
         await engine.dispose()
     logger.info("issue-statements %s: issued %d, empty %d", run.period, len(run.issued), run.empty)
@@ -373,9 +433,9 @@ async def prune_usage_records_task(settings: Settings) -> int:
         settings.clickhouse_password.get_secret_value(),
     )
     try:
-        report = await prune_usage_records(
-            make_sessionmaker(engine), ch, days=settings.usage_record_retention_days
-        )
+        async with make_sessionmaker(engine)() as session:
+            periods = await retention_periods(session, settings)
+        report = await prune_usage_records(make_sessionmaker(engine), ch, days=periods.usage)
     finally:
         await ch.aclose()
         await engine.dispose()
@@ -385,7 +445,7 @@ async def prune_usage_records_task(settings: Settings) -> int:
     if report.missing:
         logger.error(
             "prune-usage-records: %d records not yet in ClickHouse, kept (e.g. %s)",
-            len(report.missing),
+            report.missing_count,
             report.missing[:5],
         )
         return 1
@@ -395,9 +455,9 @@ async def prune_usage_records_task(settings: Settings) -> int:
 async def prune_moderation_events_task(settings: Settings) -> int:
     engine = make_engine(settings.database_url)
     try:
-        report = await prune_moderation_events(
-            make_sessionmaker(engine), months=settings.moderation_retention_months
-        )
+        async with make_sessionmaker(engine)() as session:
+            periods = await retention_periods(session, settings)
+        report = await prune_moderation_events(make_sessionmaker(engine), months=periods.review)
     finally:
         await engine.dispose()
     logger.info(
@@ -415,9 +475,19 @@ async def project_channels_task(settings: Settings) -> int:
         settings.litellm_base_url, settings.litellm_master_key.get_secret_value()
     )
     try:
-        errors = await channels.project_all(
-            sessionmaker, litellm, channels.SecretBox.from_settings(settings)
+        from portal_api import supplier, supply_guard
+
+        box = channels.SecretBox.from_settings(settings)
+        await supplier.scheduled(sessionmaker, settings)
+        await supply_guard.scheduled(
+            sessionmaker,
+            box,
+            settings.env == "prod",
+            settings.gateway_valkey_url or settings.valkey_url,
+            settings.hosted(),
+            local_only=settings.env == "e2e" and not settings.simulated_gateway,
         )
+        errors = await channels.project_all(sessionmaker, litellm, box)
         fixed = await sync_team_models(sessionmaker, litellm)
     finally:
         await litellm.aclose()
@@ -454,11 +524,18 @@ async def send_sms_task(settings: Settings) -> int:
 
 async def send_email_task(settings: Settings) -> int:
     """投递通知邮件发件箱里到期的邮件；放弃的记为 failed 并让 Job 失败告警。"""
+    from portal_api import duty_mail
+
     engine = make_engine(settings.database_url)
     try:
-        run = await notifications.deliver(
-            make_sessionmaker(engine), notifications.SmtpMailer.create(settings), settings
-        )
+        factory = make_sessionmaker(engine)
+        mailer = notifications.SmtpMailer.create(settings)
+        duty = await duty_mail.deliver(factory, mailer, settings)
+        run = await notifications.deliver(factory, mailer, settings)
+        run.sent += duty.sent
+        run.retrying += duty.retrying
+        run.skipped += duty.skipped
+        run.failed.extend(duty.failed)
     finally:
         await engine.dispose()
     for message_id in run.failed:
@@ -473,11 +550,37 @@ async def send_email_task(settings: Settings) -> int:
     return 1 if run.failed else 0
 
 
-async def notify_alerts_task(settings: Settings) -> int:
+async def notify_alerts_task(settings: Settings, *, queue_external: bool = True) -> int:
     """余额不足、授信将用尽、套餐将到期提醒（只写通知，投递由 send-email、send-sms 负责）。"""
     engine = make_engine(settings.database_url)
     try:
+        from portal_api import billing_delivery, cost_inbox
+        from portal_api.api.digest_routes import deliver
+
         run = await alerts.scan(make_sessionmaker(engine), settings)
+        await deliver(make_sessionmaker(engine), datetime.now(UTC))
+        if queue_external:
+            await billing_delivery.publish(
+                make_sessionmaker(engine),
+                settings.gateway_valkey_url or settings.valkey_url,
+                datetime.now(UTC),
+            )
+        if settings.internal_control_enabled:
+            ch = ClickHouse.create(
+                settings.clickhouse_url,
+                settings.clickhouse_database,
+                settings.clickhouse_user,
+                settings.clickhouse_password.get_secret_value(),
+            )
+            try:
+                await cost_inbox.publish(
+                    make_sessionmaker(engine),
+                    ch,
+                    local_today(settings.report_timezone),
+                    settings.report_timezone,
+                )
+            finally:
+                await ch.aclose()
     finally:
         await engine.dispose()
     logger.info(
@@ -539,6 +642,7 @@ def main(argv: list[str] | None = None) -> int:
             "sync-staff",
             "anchor-audit",
             "reconcile-ledger",
+            "retry-checks",
             "poll-payments",
             "reconcile-payments",
             "issue-statements",
@@ -567,6 +671,11 @@ def main(argv: list[str] | None = None) -> int:
     task = f"{args.task}-drill" if args.as_of else args.task
     FINDINGS.differences = FINDINGS.difference_micros = None
     started = datetime.now(UTC)
+    if args.task == "reconcile-payments":
+        if args.date is not None:
+            task = "reconcile-payments-manual"
+        else:
+            args.date = started.astimezone(BILLING_TZ).date() - timedelta(days=1)
     code = 1
     try:
         code = _dispatch(args)
@@ -594,7 +703,41 @@ async def _record_run(task: str, started: datetime, code: int) -> None:
         await engine.dispose()
 
 
+async def retry_checks(settings: Settings) -> int:
+    """按原计划任务的账日核对。重试结果单独保存，避免掩盖定时任务停摆。"""
+    engine = make_engine(settings.database_url)
+
+    async def check(task: str, original: datetime) -> int:
+        if task == "reconcile-ledger":
+            return await reconcile_ledger(settings)
+        if task == "reconcile-payments":
+            day = original.astimezone(BILLING_TZ).date() - timedelta(days=1)
+            return await reconcile_payments(settings, day)
+        if (
+            task == "hosted-health"
+            and settings.env == "e2e"
+            and not settings.simulated_gateway
+            and settings.hosted()
+        ):
+            from portal_api import supply_guard
+
+            return await supply_guard.recheck_hosted(
+                make_sessionmaker(engine),
+                channels.SecretBox.from_settings(settings),
+                settings.hosted(),
+            )
+        raise ValueError("unexpected retry task")
+
+    try:
+        return await run_center.process_one(make_sessionmaker(engine), check)
+    finally:
+        FINDINGS.differences = FINDINGS.difference_micros = None
+        await engine.dispose()
+
+
 def _dispatch(args: argparse.Namespace) -> int:
+    if args.task == "retry-checks":
+        return asyncio.run(retry_checks(Settings()))
     if args.task == "shred-content":
         return asyncio.run(shred_content(Settings(), args.as_of, args.department))
     if args.task == "budget-guard":

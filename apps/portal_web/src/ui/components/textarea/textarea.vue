@@ -7,7 +7,8 @@ import { textareaVariants } from '#ui/styles/textarea';
 import type { TextareaProps, TextareaEmits, TextareaSlots } from './types';
 
 defineOptions({
-  name: 'STextarea'
+  name: 'STextarea',
+  inheritAttrs: false
 });
 
 const props = defineProps<TextareaProps>();
@@ -35,7 +36,7 @@ provideTextareaUi(ui);
 </script>
 
 <template>
-  <TextareaCompact v-bind="forwardedProps" @update:model-value="emit('update:modelValue', $event)">
+  <TextareaCompact v-bind="forwardedProps" :control-props="{ ...props.controlProps, ...$attrs }" @update:model-value="emit('update:modelValue', $event)">
     <template v-for="slotName in slotNames" :key="slotName" #[slotName]="slotProps">
       <slot :name="slotName" v-bind="slotProps" />
     </template>

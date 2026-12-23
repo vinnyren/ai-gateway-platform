@@ -6,6 +6,8 @@ import { registerLocale } from '@vean/aria/locale'
 import zhCN from '@vean/aria/locale/zh-CN'
 import '@unocss/reset/tailwind.css'
 import 'uno.css'
+import './workspace.css'
+import './views/ops/downstream.css'
 
 import App from './App.vue'
 import icons from './ui/icons.generated.json'

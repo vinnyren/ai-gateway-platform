@@ -69,6 +69,9 @@ secrets:
   channelKek:
     name: gateway-channel-kek
     key: kek
+    # 启用后 kek 保存 Transit 密文，tokenKey 指向同一 Secret 的解封令牌。
+    transitDecryptUrl: ""
+    tokenKey: transit-token
   # 离职断权同步用的 Keycloak 服务账号客户端口令（staff realm 的 portal-sync 客户端）。
   # 内置 Keycloak 导入 realm 时以此作为客户端口令；外部 IdP 时填该 IdP 上同名客户端的口令
   idpSync:
@@ -100,6 +103,7 @@ secrets:
 # 数据面：LiteLLM
 # ---------------------------------------------------------------------------
 litellm:
+  dynamicRateLimiter: false
   replicas: 3                     # 可用性目标 99.9%：≥3 副本跨可用区（方案 11.1）；开启 HPA 时为最小副本数
   port: 4000
   # 每个 pod 单进程（单 uvicorn worker），一个 worker 吃满一个核即饱和（docs/perf/P1-loadtest-report.md），
@@ -124,6 +128,8 @@ litellm:
   # 内容安全（方案 5.12）：客户令牌的输入审核与输出按句送审截断，关键词表由门户维护。
   # 审核不可用时默认 fail-closed（输入 503、流式输出截断）；只有监管允许时才设 failOpen
   moderation:
+    # 先发布双向审核，再开启启动时强制核验。
+    requirePolicy: false
     enabled: true
     failOpen: false
     # 未遇句末标点时最多积攒的字符数，超过即强制送审（截断粒度上限）
@@ -158,7 +164,7 @@ langfuse:
 # ---------------------------------------------------------------------------
 brand:
   # 产品名：页头、浏览器标题、Keycloak 登录页标题、邮件发件人名称
-  name: AI 网关
+  name: 枢衡 AI 网关
   # 主色（#rrggbb），为空用主题默认色
   primaryColor: ""
   footerText: ""                  # 为空显示「© 年份 产品名」
@@ -233,6 +239,7 @@ portal:
     # 审计链尾锚定（每日，UTC 日期为锚点名）
     anchorAuditSchedule: "47 0 * * *"
     # 账本自洽对账：有差异即 Job 失败告警
+    retryChecksSchedule: "*/2 * * * *"
     reconcileLedgerSchedule: "53 * * * *"
     # 支付：回调迟到的订单主动查单、超时关单、执行已批准的原路退款；有挂起单或退款失败即 Job 失败告警
     pollPaymentsSchedule: "*/2 * * * *"
@@ -316,6 +323,10 @@ portal:
     # 为空时由 keycloak.hostname 推出 {hostname}/realms/staff
     issuer: ""
     audience: portal
+    # 已确认身份源可为完整登录签发 amr 后开启。存量 realm 需同步配置。
+    requireStaffMfa: false
+    # 例 https://portal.example.com/api/v1/oidc/backchannel-logout
+    backchannelLogoutUrl: ""
     # 为空且 keycloak.enabled 时走集群内 Keycloak 服务取 JWKS
     jwksUrl: ""
     # customer realm（客户组织成员，开放注册）；门户不信任该 realm 令牌中的任何角色
@@ -510,6 +521,7 @@ monitoring:
     # 定时任务多久没有成功即告警（任务名 → 时长）；未列出的任务不做停摆告警
     jobStaleness:
       reconcile: 30m
+      retry-checks: 15m
       reconcile-ledger: 3h
       reconcile-payments: 30h
       poll-payments: 30m
@@ -586,3 +598,15 @@ experiment:
       - 127.0.0.0/8
     # 额外放行的出站（NetworkPolicy egress 规则，原样写入），例如企业出口代理
     extraEgress: []
+
+# 预批准的网关 HTTPS 端点，名称按 mcp.、agent.、pass. 或 guard. 分组。
+gatewayTargets: {}
+
+# 本地规则调查使用 ClickHouse 和 PostgreSQL。在线模型另行配置专用预算令牌。
+lens:
+  schedule: "*/5 * * * *"
+  gatewayUrl: ""
+  models: []
+  dailyCalls: 100
+  keySecretName: ""
+  keySecretKey: gateway-key

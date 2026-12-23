@@ -2,6 +2,8 @@
 # 不挂 Langfuse（压测不向观测后端写数据）。渠道与令牌由 setup_litellm.py 经管理 API 写入，
 # 与门户投影的路径相同。
 litellm_settings:
+  # OpenAI 兼容渠道仅保证 Chat Completions，Messages 转换不能假定支持 Responses。
+  use_chat_completions_url_for_anthropic_messages: true
   callbacks:
     - gateway_ext.hooks.proxy_handler_instance
 

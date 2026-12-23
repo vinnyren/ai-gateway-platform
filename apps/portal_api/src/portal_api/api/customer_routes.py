@@ -1,15 +1,16 @@
 """客户组织 API（方案 5.1、7.1）：注册、开户、成员、价格等级、令牌，以及合规持有的开户开关。"""
 
 import uuid
+from datetime import UTC, datetime, timedelta
 
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, HTTPException, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from gw_contracts.litellm_admin import LiteLLMAdminError
 from gw_domain.catalog import ChannelRuleError, check_token_models
 from gw_domain.price_book import PriceBook
-from portal_api import audit, customer, token_issue
+from portal_api import audit, behavior, customer, token_issue
 from portal_api.api.deps import (
     ActorDep,
     LiteLLMDep,
@@ -41,7 +42,7 @@ from portal_api.models import (
     MemberRole,
     MemberStatus,
 )
-from portal_api.price_book import latest
+from portal_api.price_book import latest, lock_tiers
 from portal_api.projection import project_customer_org
 
 router = APIRouter(prefix="/api/v1")
@@ -55,7 +56,11 @@ async def get_onboarding(
     request: Request, session: SessionDep, principal: PrincipalDep
 ) -> OnboardingOut:
     await require(request, session, principal, None, "onboarding", "read")
-    return OnboardingOut(enabled=await customer.onboarding_enabled(session))
+    return OnboardingOut(
+        enabled=await customer.onboarding_enabled(
+            session, request.app.state.settings.content_retention_months
+        )
+    )
 
 
 @router.put("/onboarding", response_model=OnboardingOut)
@@ -78,16 +83,26 @@ async def set_onboarding(
     return OnboardingOut(enabled=flag.enabled)
 
 
+@router.post("/human-check/{action}")
+async def human_check(
+    action: behavior.Action, actor: ActorDep, principal: PrincipalDep, session: SessionDep
+) -> behavior.Question:
+    if principal.realm != CUSTOMER_REALM:
+        raise HTTPException(403, "仅客户可申请核验")
+    return await behavior.issue(session, actor, action)
+
+
 # ---- 客户组织 ----
 
 
 @router.post("/customer-orgs", response_model=CustomerOrgOut, status_code=status.HTTP_201_CREATED)
 async def signup(
-    body: SignupIn, session: SessionDep, principal: PrincipalDep, actor: ActorDep
+    body: SignupIn, request: Request, session: SessionDep, principal: PrincipalDep, actor: ActorDep
 ) -> CustomerOrg:
     """customer realm 账号自助注册：建客户组织（待开户）并成为其管理员。"""
     if principal.realm != CUSTOMER_REALM:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "only customer accounts can sign up")
+    await behavior.guard(request, actor, "signup")
     org = CustomerOrg(id=uuid.uuid4(), name=body.org_name)
     member = Member(
         id=uuid.uuid4(),
@@ -156,7 +171,13 @@ async def open_org(
 ) -> CustomerOrg:
     await require(request, session, principal, None, "customer_org", "open")
     try:
-        org = await customer.open_org(session, litellm, actor, org_id)
+        org = await customer.open_org(
+            session,
+            litellm,
+            actor,
+            org_id,
+            retention_months=request.app.state.settings.content_retention_months,
+        )
     except LiteLLMAdminError as exc:
         raise token_issue.upstream_error(exc) from exc
     await session.commit()
@@ -174,6 +195,7 @@ async def set_price_tier(
     litellm: LiteLLMDep,
 ) -> CustomerOrg:
     await require(request, session, principal, None, "customer_org", "set_tier")
+    await lock_tiers(session, publishing=False)
     book = await latest(session)
     if book is None or body.tier not in PriceBook.parse(book.content).tiers:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "tier is not in the price book")
@@ -270,7 +292,9 @@ async def disable_member(
     if target is None or target.customer_org_id != org_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "member not found")
     try:
-        member = await customer.disable_member(session, litellm, actor, member_id, body.note)
+        member = await customer.disable_member(
+            session, litellm, actor, member_id, body.note, request.app.state.settings
+        )
     except LiteLLMAdminError as exc:
         raise token_issue.upstream_error(exc) from exc
     await session.commit()
@@ -288,6 +312,7 @@ async def disable_member(
 async def issue_token(
     org_id: uuid.UUID,
     body: CustomerTokenIn,
+    response: Response,
     request: Request,
     session: SessionDep,
     principal: PrincipalDep,
@@ -298,7 +323,7 @@ async def issue_token(
     try:
         check_token_models(body.models, customer=True, experiment_access=False)  # ADR-0018
     except ChannelRuleError as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
     me = await member_of(session, principal)
     for_self = body.member_id is None or (me is not None and body.member_id == me.id)
     if for_self:
@@ -329,7 +354,10 @@ async def issue_token(
         alias=body.alias,
         models=body.models,
         allowed_cidrs=body.allowed_cidrs,
-        expires_at=body.expires_at,
+        expires_at=datetime.now(UTC) + timedelta(minutes=body.ttl_minutes)
+        if body.ttl_minutes
+        else body.expires_at,
+        portal_policy=body.metadata(),
     )
     issued = await token_issue.issue(
         session,
@@ -338,6 +366,7 @@ async def issue_token(
         token,
         daily_fuse_micros=request.app.state.settings.customer_key_daily_fuse_micros,
     )
+    response.headers["Cache-Control"] = "no-store"
     return IssuedCustomerTokenOut(
         **CustomerTokenOut.model_validate(issued.token).model_dump(), key=issued.plaintext
     )

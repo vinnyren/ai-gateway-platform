@@ -3,7 +3,7 @@ import { cv } from '@soybeanjs/cva';
 import type { VariantProps } from '@soybeanjs/cva';
 
 export const tagVariants = cv({
-  base: 'inline-flex items-center border font-semibold',
+  base: 'work-tag inline-flex items-center border font-semibold',
   variants: {
     color: {
       primary: 'border-primary text-primary',

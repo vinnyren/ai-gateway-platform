@@ -53,6 +53,7 @@ services:
     environment: &portal-env
       PORTAL_DATABASE_URL: postgresql+asyncpg://gateway:gateway@postgres:5432/portal
       PORTAL_VALKEY_URL: redis://valkey:6379/1
+      PORTAL_GATEWAY_VALKEY_URL: redis://valkey:6379/0
       PORTAL_LITELLM_BASE_URL: http://litellm:4000
       PORTAL_S3_ENDPOINT: http://seaweedfs:8333
       PORTAL_S3_ACCESS_KEY: local
@@ -81,6 +82,17 @@ services:
     ports: ["8000:8000"]
     depends_on:
       portal-migrate: { condition: service_completed_successfully }
+
+  lens-worker:
+    image: ghcr.io/astral-sh/uv:python3.12-bookworm-slim
+    working_dir: /repo
+    command: ["uv", "run", "--frozen", "python", "-m", "portal_api.lens_worker"]
+    environment: *portal-env
+    volumes:
+      - ../..:/repo
+    depends_on:
+      portal-migrate: { condition: service_completed_successfully }
+      portal-worker-migrate: { condition: service_completed_successfully }
 
   # ---------- 分析与观测 ----------
 

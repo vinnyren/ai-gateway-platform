@@ -16,6 +16,8 @@ import redis.asyncio as redis
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from gw_contracts.content_policy import RESOURCE, ContentPolicy, PublishedContent, publish_content
+from gw_contracts.lens_guard import GUARDS, LensGuard, publish_guard
 from gw_contracts.moderation import (
     MODERATION_STREAM,
     TERMS_KEY,
@@ -94,13 +96,64 @@ async def sync_terms(engine: AsyncEngine, valkey: "redis.Redis") -> bool:
     return True
 
 
+async def sync_guards(engine: AsyncEngine, valkey: "redis.Redis") -> int:
+    """审批成功后门户立即下发。这里补偿 Valkey 重启、切换或短暂不可用。"""
+    async with engine.connect() as conn:
+        rows = (
+            (
+                await conn.execute(
+                    text("""
+            SELECT DISTINCT ON (g.model) g.model, g.version, g.rules
+            FROM lens_guard g JOIN approval a ON a.id=g.approval_id
+            WHERE a.type='lens_guard' AND a.target_id=g.model AND a.checker<>a.maker
+                AND a.status IN ('approved','applied')
+            ORDER BY g.model,g.version DESC
+        """)
+                )
+            )
+            .mappings()
+            .all()
+        )
+    if not rows:
+        return 0
+    guards = [LensGuard.model_validate(dict(r)) for r in rows]
+    remote = await valkey.hmget(GUARDS, [g.model for g in guards])
+    restored = 0
+    for guard, raw in zip(guards, remote, strict=True):
+        if raw not in (guard.model_dump_json(), guard.model_dump_json().encode()):
+            restored += int(await publish_guard(valkey, guard))
+    return restored
+
+
+async def sync_content_policy(engine: AsyncEngine, valkey: "redis.Redis") -> None:
+    async with engine.connect() as conn:
+        row = (
+            await conn.execute(
+                text(
+                    "SELECT id,after FROM audit_log WHERE resource_type=:res "
+                    "AND resource_id='active' ORDER BY id DESC LIMIT 1"
+                ),
+                {"res": RESOURCE},
+            )
+        ).first()
+    if row:
+        await publish_content(
+            valkey, PublishedContent(version=row.id, policy=ContentPolicy.model_validate(row.after))
+        )
+
+
 async def run_periodic(
     engine: AsyncEngine, valkey: "redis.Redis", stop: asyncio.Event, *, interval: float
 ) -> None:
     while not stop.is_set():
         try:
             await sync_terms(engine, valkey)
+            await sync_content_policy(engine, valkey)
         except Exception:
             logger.exception("moderation term sync failed")
+        try:
+            await sync_guards(engine, valkey)
+        except Exception:
+            logger.exception("Lens guard sync failed")
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), timeout=interval)

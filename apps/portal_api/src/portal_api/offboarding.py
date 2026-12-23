@@ -19,13 +19,22 @@ from datetime import UTC, datetime
 from typing import Any, Protocol
 
 import httpx
-from sqlalchemy import ColumnElement, select
+from sqlalchemy import ColumnElement, select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from gw_contracts.litellm_admin import LiteLLMAdmin, LiteLLMAdminError
-from portal_api import audit
-from portal_api.models import ApiToken, Employee, EmployeeStatus, TokenStatus
+from portal_api import audit, token_guard
+from portal_api.models import (
+    ApiToken,
+    Employee,
+    EmployeeStatus,
+    PortalSession,
+    StaffAccount,
+    TokenStatus,
+)
 from portal_api.projection import token_snapshot
+from portal_api.settings import Settings
 
 logger = logging.getLogger("portal_api.offboarding")
 
@@ -88,6 +97,25 @@ class KeycloakDirectory:
         except httpx.HTTPError as exc:
             raise DirectoryError(f"{type(exc).__name__}: {exc}") from exc
 
+    async def employee(self, subject: str) -> dict[str, Any]:
+        from urllib.parse import quote
+
+        r = await self._request(
+            "GET",
+            f"/admin/realms/{self._realm}/users/{quote(subject, safe='')}",
+            headers={"Authorization": f"Bearer {await self._token()}"},
+        )
+        if r.status_code != 200:
+            raise DirectoryError("目录身份不存在或读取失败")
+        row = r.json()
+        if (
+            not isinstance(row, dict)
+            or row.get("id") != subject
+            or type(row.get("enabled")) is not bool
+        ):
+            raise DirectoryError("目录缺少明确的账号状态")
+        return row
+
     async def gone(self, subjects: list[str]) -> dict[str, str]:
         headers = {"Authorization": f"Bearer {await self._token()}"}
         users_path = f"/admin/realms/{self._realm}/users"
@@ -103,7 +131,14 @@ class KeycloakDirectory:
             if r.status_code != 200:
                 raise DirectoryError(f"list users {r.status_code}: {r.text[:200]}")
             page = r.json()
-            enabled.update({str(u["id"]): bool(u.get("enabled", False)) for u in page})
+            if not isinstance(page, list):
+                raise DirectoryError("目录列表无效")
+            for u in page:
+                if not isinstance(u, dict) or not u.get("id") or type(u.get("enabled")) is not bool:
+                    raise DirectoryError("目录账号缺少明确的在职状态，已中止同步")
+                if str(u["id"]) in enabled:
+                    raise DirectoryError("目录分页包含重复账号，已中止同步")
+                enabled[str(u["id"])] = u["enabled"]
             if len(page) < self.PAGE:
                 break
             first += self.PAGE
@@ -118,7 +153,14 @@ class KeycloakDirectory:
             if r.status_code == 404:
                 result[subject] = "deleted"
             elif r.status_code == 200:
-                if not r.json().get("enabled", False):
+                row = r.json()
+                if (
+                    not isinstance(row, dict)
+                    or row.get("id") != subject
+                    or type(row.get("enabled")) is not bool
+                ):
+                    raise DirectoryError("核对身份或在职状态失败，已中止同步")
+                if not row["enabled"]:
                     result[subject] = "disabled"
             else:
                 raise DirectoryError(f"get user {r.status_code}: {r.text[:200]}")
@@ -148,6 +190,7 @@ async def revoke_all_tokens(
     owner: ColumnElement[bool],
     *,
     note: str,
+    settings: Settings | None = None,
 ) -> list[ApiToken]:
     """在调用方事务内吊销某归属的全部有效令牌（含签发中的），逐条入审计，返回被吊销的令牌。
 
@@ -175,6 +218,11 @@ async def revoke_all_tokens(
         await litellm.delete_keys(hashes)
         token.status = TokenStatus.REVOKED
         token.revoked_at = now
+        live = (
+            await token_guard.contain(session, settings, token.id, "人员与组织断权")
+            if settings
+            else None
+        )
         await audit.append(
             session,
             actor,
@@ -182,14 +230,18 @@ async def revoke_all_tokens(
             "api_token",
             str(token.id),
             before=before,
-            after=token_snapshot(token),
+            after={**token_snapshot(token), "in_flight": live},
             note=note,
         )
     return list(tokens)
 
 
 async def offboard_employee(
-    session: AsyncSession, litellm: LiteLLMAdmin, employee_id: uuid.UUID, reason: str
+    session: AsyncSession,
+    litellm: LiteLLMAdmin,
+    employee_id: uuid.UUID,
+    reason: str,
+    settings: Settings | None = None,
 ) -> int | None:
     """在调用方事务内停用员工并吊销其全部令牌，返回吊销的令牌数；员工已不是在职状态时返回 None。"""
     employee = await session.get(
@@ -197,11 +249,28 @@ async def offboard_employee(
     )
     if employee is None or employee.status != EmployeeStatus.ACTIVE:
         return None
+    # 离职人可能从未打开 /me，仍须挡住尚在有效期内的 IdP 角色和自定义角色。
+    # 与 register_login 共享唯一键；失败时随撤销事务整体回滚。
+    await session.execute(
+        insert(StaffAccount)
+        .values(idp_subject=employee.idp_subject, disabled=True)
+        .on_conflict_do_update(index_elements=[StaffAccount.idp_subject], set_={"disabled": True})
+    )
+    await session.execute(
+        update(PortalSession)
+        .where(
+            PortalSession.realm == "staff",
+            PortalSession.subject == employee.idp_subject,
+            ~PortalSession.revoked,
+        )
+        .values(revoked=True, trusted=False)
+    )
     tokens = await revoke_all_tokens(
         session,
         litellm,
         SYSTEM_ACTOR,
         ApiToken.employee_id == employee_id,
+        settings=settings,
         note=f"offboarding: idp user {reason}",
     )
     before = _employee_state(employee)
@@ -213,7 +282,7 @@ async def offboard_employee(
         "employee",
         str(employee.id),
         before=before,
-        after=_employee_state(employee),
+        after={**_employee_state(employee), "account_disabled": True},
         note=f"idp user {reason}; tokens revoked: {len(tokens)}",
     )
     return len(tokens)
@@ -223,6 +292,7 @@ async def sync_staff(
     sessionmaker: async_sessionmaker[AsyncSession],
     litellm: LiteLLMAdmin,
     directory: StaffDirectory,
+    settings: Settings | None = None,
 ) -> SyncReport:
     async with sessionmaker() as session:
         active = (
@@ -241,9 +311,18 @@ async def sync_staff(
             continue
         try:
             async with sessionmaker() as session, session.begin():
-                revoked = await offboard_employee(session, litellm, employee_id, reason)
+                revoked = await offboard_employee(session, litellm, employee_id, reason, settings)
         except LiteLLMAdminError as exc:
             logger.error("offboarding employee %s failed: %s", employee_id, exc)
+            async with sessionmaker() as session, session.begin():
+                await audit.append(
+                    session,
+                    SYSTEM_ACTOR,
+                    "employee.offboard_failed",
+                    "employee",
+                    str(employee_id),
+                    after={"reason": reason, "gateway_status": exc.status},
+                )
             report.failed.append(employee_id)
             continue
         if revoked is None:

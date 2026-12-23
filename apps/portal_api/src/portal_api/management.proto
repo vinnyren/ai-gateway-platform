@@ -1,0 +1,69 @@
+syntax = "proto3";
+package portal.management.v1;
+
+// 所有业务方法使用 authorization 元数据传入门户 Bearer 令牌。
+// 余额、金额均为整数微元。省略业务权限和审计之外的内部字段。
+service Management {
+  rpc Check(Empty) returns (Status);
+  rpc ListChannels(Empty) returns (Channels);
+  rpc SetChannelWeight(Weight) returns (Channel);
+  rpc ListPriceBooks(Empty) returns (PriceBooks);
+  rpc Quote(QuoteInput) returns (QuoteResult);
+  rpc ListStaff(StaffPage) returns (Staff);
+  rpc GetBalance(Organization) returns (Balance);
+  rpc ListLedger(LedgerPage) returns (Ledger);
+}
+message Empty {}
+message Status { string version = 1; }
+message Channel {
+  string id = 1;
+  string name = 2;
+  string model = 3;
+  string provider = 4;
+  string status = 5;
+  uint32 weight = 6;
+  uint32 priority = 7;
+  bool projected = 8;
+}
+message Channels { repeated Channel items = 1; }
+message Weight { string channel_id = 1; uint32 weight = 2; string note = 3; }
+message PriceBook { uint64 version = 1; string published_at = 2; }
+message PriceBooks { repeated PriceBook items = 1; }
+message QuoteInput {
+  uint64 version = 1; // 0 表示当前生效版本
+  string model = 2;
+  string tier = 3;
+  string channel = 4;
+  uint64 input_tokens = 5;
+  uint64 output_tokens = 6;
+  uint64 reasoning_tokens = 7;
+  uint64 cache_read_tokens = 8;
+  uint64 cache_write_tokens = 9;
+}
+message QuoteResult {
+  uint64 version = 1;
+  optional int64 sell_micros = 2;
+  optional int64 cost_micros = 3;
+}
+message StaffPage { uint32 page = 1; uint32 page_size = 2; string search = 3; }
+message Account { string id = 1; string username = 2; bool disabled = 3; }
+message Staff { uint64 total = 1; repeated Account items = 2; }
+message Organization { string org_id = 1; }
+message Balance {
+  int64 paid_micros = 1;
+  int64 gifted_micros = 2;
+  int64 receivable_micros = 3;
+  int64 refunding_micros = 4;
+  int64 credit_limit_micros = 5;
+  int64 available_micros = 6;
+}
+message LedgerPage { string org_id = 1; uint32 limit = 2; uint64 before = 3; }
+message Entry {
+  uint64 entry_id = 1;
+  string txn_id = 2;
+  string kind = 3;
+  string account = 4;
+  int64 delta_micros = 5;
+  string created_at = 6;
+}
+message Ledger { repeated Entry items = 1; }

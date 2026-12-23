@@ -47,6 +47,10 @@ def hash_key(plaintext: str) -> str:
 _CLEARABLE_PARAMS = frozenset(
     {
         "api_base",
+        "rpm",
+        "tpm",
+        "timeout",
+        "max_retries",
         "input_cost_per_token",
         "output_cost_per_token",
         "cache_read_input_token_cost",
@@ -98,7 +102,13 @@ class LiteLLMAdmin:
             raise LiteLLMAdminError(0, f"{type(exc).__name__}: {exc}") from exc
         if response.status_code >= 400:
             raise LiteLLMAdminError(response.status_code, response.text)
+        if response.status_code == 204 or (method == "DELETE" and not response.content.strip()):
+            return None
         return response.json()
+
+    async def liveliness(self) -> None:
+        """仅检查代理进程，不发起模型调用。"""
+        await self._call("GET", "/health/liveliness")
 
     # ---- team ----
 
@@ -167,12 +177,18 @@ class LiteLLMAdmin:
         metadata: dict[str, Any],
         budget: TeamBudget | None = None,
         expires_in_s: int | None = None,
+        limits: dict[str, int] | None = None,
     ) -> IssuedKey:
         """budget 为 key 自身的花费上限（如日熔断），与 team 预算独立。
 
         expires_in_s：key 从现在起的有效秒数，LiteLLM 据此写 expires，到期后鉴权 401。
         """
         payload: dict[str, Any] = {
+            **{
+                k: v
+                for k, v in (limits or {}).items()
+                if k in {"rpm_limit", "tpm_limit", "max_parallel_requests"}
+            },
             "key_alias": alias,
             "team_id": team_id,
             "models": models,
@@ -183,7 +199,11 @@ class LiteLLMAdmin:
             payload["budget_duration"] = budget.budget_duration
         if expires_in_s is not None:
             payload["duration"] = f"{expires_in_s}s"
-        data = await self._call("POST", "/key/generate", json=payload)
+        endpoint = "/key/generate"
+        if metadata.get("service_account_id"):
+            payload["key_type"] = "llm_api"
+            endpoint = "/key/service-account/generate"
+        data = await self._call("POST", endpoint, json=payload)
         plaintext = str(data["key"])
         key_hash = data.get("token_id") or hash_key(plaintext)
         return IssuedKey(plaintext=plaintext, key_hash=str(key_hash))
@@ -247,7 +267,17 @@ class LiteLLMAdmin:
         if current is not None:
             params = current.get("litellm_params") or {}
             stale = {k for k in _CLEARABLE_PARAMS if params.get(k) is not None}
-            if stale - set(desired.litellm_params):
+            info = current.get("model_info") or {}
+            clear_info = any(
+                info.get(k) is not None and k not in desired.model_info
+                for k in (
+                    "gw_context_tokens",
+                    "gw_dimensions",
+                    "gw_max_documents",
+                    "gw_request_cost_micros",
+                )
+            )
+            if clear_info or stale - set(desired.litellm_params):
                 await self.delete_deployment(desired.model_id)
                 current = None
         if current is None:

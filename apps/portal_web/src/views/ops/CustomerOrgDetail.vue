@@ -27,7 +27,7 @@ const balance = useQuery({
   enabled: computed(() => can('ledger:read'))
 })
 
-const tab = ref('ledger')
+const tab = ref(can('ledger:read') ? 'ledger' : 'members')
 const tabs = computed(() =>
   [
     { value: 'ledger', label: '账本', show: can('ledger:read') },
@@ -60,7 +60,7 @@ const plans = useQuery({
 const payments = useQuery({ queryKey: key('org-payments'), queryFn: () => unwrap(api.GET('/api/v1/customer-orgs/{org_id}/payment-orders', path.value)), enabled: on('payments') })
 const refunds = useQuery({ queryKey: key('org-refunds'), queryFn: () => unwrap(api.GET('/api/v1/customer-orgs/{org_id}/refund-orders', path.value)), enabled: on('refunds') })
 const statements = useQuery({ queryKey: key('org-statements'), queryFn: () => unwrap(api.GET('/api/v1/customer-orgs/{org_id}/statements', path.value)), enabled: on('statements') })
-const moderation = useQuery({ queryKey: key('org-moderation'), queryFn: () => unwrap(api.GET('/api/v1/customer-orgs/{org_id}/moderation-events', path.value)), enabled: on('moderation') })
+const moderation = useQuery({ queryKey: key('org-moderation'), queryFn: () => unwrap(api.GET('/api/v1/moderation/events', { params: { query: { customer_org_id: props.orgId } } })), enabled: on('moderation') })
 const emails = useQuery({ queryKey: key('org-emails'), queryFn: () => unwrap(api.GET('/api/v1/customer-orgs/{org_id}/email-messages', path.value)), enabled: on('emails') })
 const sms = useQuery({ queryKey: key('org-sms'), queryFn: () => unwrap(api.GET('/api/v1/customer-orgs/{org_id}/sms-messages', path.value)), enabled: on('sms') })
 
@@ -107,12 +107,14 @@ async function requestCredit(reason: string) {
 const adjAccount = ref<'paid' | 'gifted'>('gifted')
 const adjAmount = ref('')
 const adjMemo = ref('')
+const adjBill = ref('')
+const chosenBill = computed(() => statements.data.value?.find(s=>s.id===adjBill.value))
 const adjMicros = computed(() => parseAmount(adjAmount.value, { allowNegative: true }))
 async function requestAdjust(reason: string) {
   await unwrap(
     api.POST('/api/v1/customer-orgs/{org_id}/ledger-adjustments', {
       ...path.value,
-      body: { account: adjAccount.value, delta_micros: adjMicros.value as number, memo: adjMemo.value.trim(), reason }
+      body: { statement_id: chosenBill.value?.id, statement_revision: chosenBill.value?.revision, account: adjAccount.value, delta_micros: adjMicros.value as number, memo: adjMemo.value.trim(), reason }
     })
   )
 }
@@ -222,10 +224,18 @@ const money = (v: unknown) => (v == null ? '不限' : formatMicros(Number(v)))
           v-if="can('ledger:adjust_request')"
           label="申请调账"
           description="正数加款、负数扣款；需审批后入账。"
-          :ready="adjMicros != null && adjMemo.trim() !== ''"
+          :ready="adjMicros != null && adjMemo.trim() !== '' && (!adjBill || !!chosenBill)"
           :action="requestAdjust"
-          @open="adjAmount = ''; adjMemo = ''"
+          @open="adjAmount = ''; adjMemo = ''; adjBill = ''; statements.refetch()"
         >
+          <label class="grid gap-1 text-sm">关联争议账单
+            <select class="rounded-md border p-2" v-model="adjBill">
+              <option value="">独立余额调整</option>
+              <option v-for="b in statements.data.value" :key="b.id" :value="b.id">{{b.period}} · 第 {{b.revision}} 版 · 应付 {{formatMicros(b.amount_due_micros)}}</option>
+            </select>
+          </label>
+          <p v-if="chosenBill" class="text-xs text-muted-foreground">复核后向余额入账，在原账单上追加修订差异并通知客户。发票、应付和核销记录保持不变。</p>
+          <SAlert v-if="statements.isError.value" color="destructive" description="账单加载失败，请关闭重试。" />
           <SSelect v-model="adjAccount" :items="[{ label: '赠送余额', value: 'gifted' }, { label: '充值余额', value: 'paid' }]" aria-label="科目" />
           <label class="flex flex-col gap-1 text-sm">金额（元，可为负）<SInput v-model="adjAmount" /></label>
           <label class="flex flex-col gap-1 text-sm">账本摘要（客户可见）<SInput v-model="adjMemo" :maxlength="200" /></label>
@@ -327,7 +337,7 @@ const money = (v: unknown) => (v == null ? '不限' : formatMicros(Number(v)))
               label="设置限额"
               variant="ghost"
               field="备注"
-              description="单位为元，留空表示不限。"
+              description="按令牌实际扣费统计，套餐内调用不计。日、月额度按北京时间重置，总限额不重置。任一上限触发都会限制调用。单位为元，留空表示不限制该项。"
               :ready="limitsValid"
               :action="(n: string) => saveLimits(row, n)"
               @open="editLimits(row)"
@@ -417,6 +427,7 @@ const money = (v: unknown) => (v == null ? '不限' : formatMicros(Number(v)))
       </template>
 
       <template v-else-if="tab === 'moderation'">
+        <SAlert v-if="moderation.isError.value" color="destructive" :description="errorText(moderation.error.value)" />
         <STable
           :columns="[
             { accessorKey: 'occurred_at', header: '时间' },

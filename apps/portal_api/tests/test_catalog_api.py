@@ -41,9 +41,12 @@ async def _signup(client: httpx.AsyncClient, idp: FakeIdP, sub: str) -> str:
     return org_id
 
 
-async def test_web_config_and_marketplace(client: httpx.AsyncClient, idp: FakeIdP) -> None:
+async def test_web_config_and_marketplace(
+    client: httpx.AsyncClient, idp: FakeIdP, sessionmaker: async_sessionmaker[AsyncSession]
+) -> None:
     r = await client.get("/api/v1/web-config")  # 公开
     assert r.status_code == 200
+    assert r.json()["report_timezone"] == "Asia/Shanghai"
     assert (r.json()["client_id"], r.json()["payment_channels"]) == ("portal-web", [])
     empty = (await client.get("/api/v1/marketplace")).json()
     assert (empty["price_version"], empty["models"]) == (None, [])
@@ -83,6 +86,17 @@ async def test_web_config_and_marketplace(client: httpx.AsyncClient, idp: FakeId
 
     market = (await client.get("/api/v1/marketplace")).json()
     assert market["price_tier"] == "standard" and market["price_version"] == 1
+    assert market["models"] == []  # 定价和维护展示资料不能绕过发布
+    from sqlalchemy import text
+
+    async with sessionmaker.begin() as session:
+        await session.execute(
+            text(
+                "INSERT INTO catalog_release(model,legacy) VALUES ('chat',true),"
+                "('openai/gpt-x',true)"
+            )
+        )
+    market = (await client.get("/api/v1/marketplace")).json()
     gpt, chat = market["models"]  # sort_order 小的在前；没有展示信息的模型只有模型名
     assert (gpt["display_name"], gpt["vendor"], gpt["capabilities"]) == (
         "GPT X",
@@ -145,6 +159,7 @@ async def test_usage_records_scoped_to_member(
                 customer_org_id=uuid.UUID(org_id),
                 member_id=member,
                 alias=f"{name}-key",
+                portal_policy={"environment": "test" if name == "dan" else "prod"},
                 models=[],
             )
             session.add(token)
@@ -173,12 +188,26 @@ async def test_usage_records_scoped_to_member(
     assert r.status_code == 200, r.text
     assert [row["call_id"] for row in r.json()][:2] == ["dan-2", "carol-2"]
     assert len(r.json()) == 6
-
     dan = idp.customer_headers("dan")
+    stats = f"{base}/usage-by-environment"
+    both = [{"environment": e, "calls": 3, "bill_micros": 303} for e in ("prod", "test")]
+    assert (await client.get(stats, headers=carol)).json() == both
+    assert (await client.get(stats, headers=dan)).json() == both[1:]
+    assert (await client.get(f"{base}/usage-records?environment=prod", headers=dan)).json() == []
+    assert (await client.get(stats + "?token_id=" + tokens["carol"], headers=dan)).json() == []
+    assert [
+        s["environment"]
+        for s in (await client.get(f"{base}/usage-records?environment=prod", headers=carol)).json()
+    ] == ["prod"] * 3
+
     rows = (await client.get(f"{base}/usage-records?limit=2", headers=dan)).json()
     assert [row["call_id"] for row in rows] == ["dan-2", "dan-1"]
     rest = await client.get(f"{base}/usage-records?before_id={rows[-1]['id']}", headers=dan)
     assert [row["call_id"] for row in rest.json()] == ["dan-0"]
+    own = await client.get(f"{base}/usage-records?call_id=dan-1", headers=dan)
+    assert [r["call_id"] for r in own.json()] == ["dan-1"]
+    other = await client.get(f"{base}/usage-records?call_id=carol-1", headers=dan)
+    assert other.json() == []
     # 按令牌筛选不能越权：成员看别人的令牌只得到空列表
     r = await client.get(f"{base}/usage-records?token_id={tokens['carol']}", headers=dan)
     assert r.json() == []

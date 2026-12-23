@@ -1,0 +1,44 @@
+{
+  "revision": "ab87422",
+  "backend": [
+    "19 passed in 7.03s",
+    "1042 passed, 23 warnings in 170.88s (0:02:50)"
+  ],
+  "frontend": [
+    "Test Files  17 passed (17)",
+    "Tests  44 passed (44)"
+  ],
+  "ruff": [
+    "All checks passed!"
+  ],
+  "architecture": [
+    "Contracts: 4 kept, 0 broken."
+  ],
+  "mypy": [
+    "Success: no issues found in 556 source files"
+  ],
+  "vue-tsc": "passed",
+  "production": [
+    "✓ built in 1.06s"
+  ],
+  "fresh": [
+    "说明直达 164 / 164",
+    "已展示 164 / 164"
+  ],
+  "release": [
+    "说明直达 164 / 164",
+    "已展示 164 / 164"
+  ],
+  "layout": [
+    "1440 [ 1440, 1440 ]",
+    "drawer { x: 864, y: 0, width: 576, height: 925.4375 }",
+    "390 [ 390, 390 ]",
+    "drawer { x: 0, y: 0, width: 390, height: 810.234375 }"
+  ],
+  "api": [
+    "OpenAPI 共 374 个操作，373 个在常规跟踪中观察到 2xx。共 157 条 Playwright 跟踪记录，含 3471 次已完成的点击。"
+  ],
+  "buttons": [
+    "共 620 个业务模板位置，实际触发 620 个。"
+  ]
+}

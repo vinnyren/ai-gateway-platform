@@ -1,0 +1,3 @@
+PASS persisted single custom channel
+PASS persisted approved, revoked and rejected service addresses
+PASS initial price version survived restart without E2E_EMPTY

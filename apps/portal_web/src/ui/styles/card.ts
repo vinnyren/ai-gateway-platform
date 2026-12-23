@@ -3,7 +3,7 @@ import { scv } from '@soybeanjs/cva';
 
 export const cardVariants = scv({
   slots: {
-    root: 'flex flex-col items-stretch rounded-md border bg-card text-foreground shadow-sm',
+    root: 'work-panel flex flex-col items-stretch rounded-md border bg-card text-foreground shadow-sm',
     header: 'flex items-center justify-between flex-wrap',
     content: [
       // `transition-all` keeps the full default property list and owns no duration, so

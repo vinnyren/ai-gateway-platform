@@ -19,6 +19,16 @@ export function parseAmount(
   return m[1] ? -micros : micros
 }
 
+/** 推理成本及日预算可精确至微元。支付、授信等表单仍使用两位小数。 */
+export function parseUsageAmount(input:string): number | null | undefined {
+  const value=input.trim()
+  if(!value) return undefined
+  const parts = /^(\d+)(?:\.(\d{1,6}))?$/.exec(value)
+  if(!parts) return null
+  const micros=Number(parts[1])*MICROS_PER_YUAN+Number((parts[2]??'').padEnd(6,'0'))
+  return Number.isSafeInteger(micros) && micros>0 && micros<=1e15?micros:null
+}
+
 /** 微元 → 输入框里的元字符串 */
 export function toYuanInput(micros: number | null | undefined): string {
   if (micros == null) return ''

@@ -57,4 +57,5 @@ def test_notice_texts_are_deduplicated_and_platform_bindings_skipped() -> None:
     assert notices._text_id(texts, "   ") is None
     assert len(texts) == 1
     assert notices.PLATFORM_BINDING.search("@rolldown/binding-linux-x64-gnu")
+    assert notices.PLATFORM_BINDING.search("fsevents")
     assert not notices.PLATFORM_BINDING.search("vue-router")

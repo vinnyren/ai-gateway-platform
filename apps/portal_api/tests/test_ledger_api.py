@@ -99,6 +99,12 @@ async def test_adjustment_maker_checker_and_reads(client: httpx.AsyncClient, idp
     }
     # 客户组织管理员能看自己组织的余额与分录，看不到别的组织
     alice = idp.customer_headers("alice")
+    messages = (
+        await client.get(f"/api/v1/customer-orgs/{org_id}/notifications", headers=alice)
+    ).json()
+    changes = [v["body"] for v in messages["items"] if v["kind"] == "ledger_adjusted"]
+    assert len(changes) == 2 and "+30.000000" in changes[0] and "+100.000000" in changes[1]
+    assert "开户赠送" not in "".join(changes)
     r = await client.get(f"/api/v1/customer-orgs/{org_id}/ledger", headers=alice)
     assert r.status_code == 200
     entries = r.json()
@@ -289,3 +295,266 @@ async def test_reconcile_ledger_task_exit_code(
         await session.execute(text("SET LOCAL session_replication_role = replica"))
         await session.execute(text("UPDATE ledger_account SET balance_micros = 0"))
     assert await maintenance.reconcile_ledger(settings) == 1
+
+
+async def test_daily_reconciliation_no_netting_and_scoping(
+    sessionmaker: async_sessionmaker[AsyncSession], client: httpx.AsyncClient, idp: FakeIdP
+) -> None:
+    from datetime import datetime
+
+    from gw_contracts import ledger_store
+    from gw_domain.plans import BILLING_TZ
+    from portal_api.models import UsageRecord
+
+    now = datetime.now(BILLING_TZ)
+    org = await _org(sessionmaker, credit=100000)
+    async with sessionmaker.begin() as session:
+        for key, billed, posted in (
+            ("under", 90, 100),
+            ("over", 110, 100),
+            ("missing", 50, 0),
+            ("orphan", 0, 50),
+        ):
+            txn = (
+                await ledger_store.consume(
+                    session, org.id, 100000, posted, idempotency_key=key, actor="seed"
+                )
+                if posted
+                else None
+            )
+            if billed:
+                session.add(
+                    UsageRecord(
+                        settle_key=key,
+                        call_id="=SUM(1)",
+                        customer_org_id=org.id,
+                        token_id="id",
+                        model="chat",
+                        channel_id="demo",
+                        usage={},
+                        usage_source="reported",
+                        succeeded=True,
+                        price_tier="standard",
+                        bill_micros=billed,
+                        occurred_at=now,
+                        ledger_txn_id=txn.txn_id if txn else None,
+                    )
+                )
+    endpoint = "/api/v1/daily-closing"
+    read = idp.headers("f", ["finance"])
+    params = {"day": now.date().isoformat()}
+    assert (
+        await client.get(endpoint, headers=idp.headers("unknown", []), params=params)
+    ).status_code == 403
+    assert (
+        await client.get(endpoint, headers=read, params={"day": "2000-01-01"})
+    ).status_code == 422
+    res = await client.get(endpoint, headers=read, params=params)
+    assert res.status_code == 200, res.text
+    data = res.json()
+    assert data["billed"] == data["posted"] == 250
+    assert data["absolute_delta"] == 120 and data["exceptions"] == 4
+    assert {x["result"] for x in data["rows"]} == {"金额不符", "缺入账", "缺计量"}
+    csv = await client.get(endpoint + ".csv", headers=read, params=params)
+    assert csv.status_code == 200 and "'=SUM(1)" in csv.text
+
+    from datetime import timedelta
+
+    from gw_domain.statements import Period
+    from portal_api import closing, credit
+
+    day = now.date()
+    async with sessionmaker.begin() as session:
+        assert await closing.recheck(session, day) == (0, 0)
+        assert await closing.recheck(session, day + timedelta(days=1)) == (4, 120)
+        assert await closing.recheck(session, day + timedelta(days=8)) == (4, 120)
+        assert (
+            await session.scalar(
+                text("SELECT count(*) FROM support_ticket WHERE org=:org AND severity='high'"),
+                {"org": org.id},
+            )
+            == 4
+        )
+        assert (
+            await session.scalar(
+                text("SELECT count(*) FROM support_ticket WHERE org=:org AND call_id IS NOT NULL"),
+                {"org": org.id},
+            )
+            > 0
+        )
+        assert not await closing.blocked(session, org.id, day - timedelta(days=1))
+        assert not await closing.blocked(session, uuid.uuid4(), day)
+        assert (
+            await credit._issue_one(session, org.id, Period.of(day).next)
+            == "日对账差异未解除，暂停出账"
+        )
+    res = await client.get(endpoint, headers=read, params=params)
+    assert res.json()["held_customers"] == [org.name]
+
+
+async def test_closing_clears_only_after_match(
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    from datetime import datetime, timedelta
+
+    from gw_contracts import ledger_store
+    from gw_domain.plans import BILLING_TZ
+    from portal_api import closing
+    from portal_api.models import UsageRecord
+
+    now = datetime.now(BILLING_TZ)
+    day = now.date() + timedelta(days=1)
+    org = await _org(sessionmaker, credit=100000)
+    async with sessionmaker.begin() as session:
+        txn = await ledger_store.consume(
+            session, org.id, 100000, 57, idempotency_key="late", actor="test"
+        )
+        assert await closing.recheck(session, day) == (1, 57)
+        assert await closing.blocked(session, org.id, day)
+        session.add(
+            UsageRecord(
+                settle_key="late",
+                call_id="a",
+                customer_org_id=org.id,
+                token_id="id",
+                model="chat",
+                channel_id="demo",
+                usage={},
+                usage_source="reported",
+                succeeded=True,
+                price_tier="standard",
+                bill_micros=57,
+                occurred_at=now,
+                ledger_txn_id=txn.txn_id,
+            )
+        )
+        await session.flush()
+        assert await closing.recheck(session, day) == (0, 0)
+        assert not await closing.blocked(session, org.id, day)
+
+
+async def test_supplier_overbilling_closes_with_distinct_correction(
+    sessionmaker: async_sessionmaker[AsyncSession], client: httpx.AsyncClient, idp: FakeIdP
+) -> None:
+    from datetime import datetime, timedelta
+
+    from gw_contracts import ledger_store
+    from gw_domain.plans import BILLING_TZ
+    from portal_api import closing
+    from portal_api.models import UsageRecord
+
+    now = datetime.now(BILLING_TZ)
+    previous = now - timedelta(days=28)
+    org = await _org(sessionmaker, credit=100000)
+    async with sessionmaker.begin() as db:
+        txn = await ledger_store.consume(
+            db, org.id, 100000, 1700, idempotency_key="supplier-ref", actor="test"
+        )
+        db.add(
+            UsageRecord(
+                settle_key="supplier-ref",
+                call_id="original-request",
+                customer_org_id=org.id,
+                token_id="test",
+                model="chat",
+                channel_id="service",
+                usage={},
+                usage_source="reported",
+                succeeded=True,
+                price_tier="standard",
+                bill_micros=1700,
+                cost_micros=1200,
+                occurred_at=previous,
+                created_at=previous,
+                ledger_txn_id=txn.txn_id,
+            )
+        )
+    base = "/api/v1/daily-closing"
+    endpoint = base + "/supplier"
+    maker = idp.headers("maker", ["finance"])
+    reviewer = idp.headers("reviewer", ["platform_admin"])
+    data = {
+        "day": previous.date().isoformat(),
+        "channel": "service",
+        "reference": "supplier-ref",
+        "line": "L-09",
+        "revision": 0,
+        "micros": 1260,
+    }
+    for who in (reviewer, idp.customer_headers("maker"), idp.headers("audit", ["auditor"])):
+        assert (await client.post(endpoint, json=data, headers=who)).status_code == 403
+    for changes, code in (
+        ({"channel": "other"}, 404),
+        ({"day": str(now.date())}, 422),
+        ({"micros": -1}, 422),
+        ({"line": "=12"}, 422),
+    ):
+        assert (
+            await client.post(endpoint, json={**data, **changes}, headers=maker)
+        ).status_code == code
+    for _ in range(2):
+        res = await client.post(endpoint, json=data, headers=maker)
+        assert res.status_code == 200, res.text
+        assert res.json()["revision"] == 1 and res.json()["result"] == "上游多计"
+        assert res.json()["call_id"] == "original-request"
+        assert res.json()["billed"] == res.json()["posted"] == 1700
+        assert res.json()["ticket_id"] == str(closing.case_id(org.id, "supplier-ref"))
+    async with sessionmaker.begin() as db:
+        assert await closing.blocked(db, org.id, now.date())
+        assert await closing.recheck(db, now.date()) == (1, 60)
+        assert (
+            await db.scalar(
+                text("SELECT count(*) FROM support_ticket WHERE call_id='original-request'")
+            )
+            == 1
+        )
+        record = await db.scalar(
+            text("SELECT id FROM usage_record WHERE settle_key='supplier-ref'")
+        )
+    from portal_api import retention
+
+    assert await retention._delete_batch(sessionmaker, [record], now) == 0
+    correction = {**data, "line": "L-10", "micros": 1200, "revision": 1}
+    for who, changes in ((maker, {}), (maker, {"revision": 0}), (reviewer, {"line": "L-09"})):
+        assert (
+            await client.post(endpoint, json={**correction, **changes}, headers=who)
+        ).status_code == 409
+    ok = await client.post(endpoint, json=correction, headers=reviewer)
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["result"] == "正常" and ok.json()["revision"] == 2
+    async with sessionmaker.begin() as db:
+        assert not await closing.blocked(db, org.id, now.date())
+        assert list(
+            await db.scalars(text("SELECT amount FROM supplier_charge ORDER BY revision"))
+        ) == [1260, 1200]
+        assert (
+            await db.scalar(text("SELECT count(*) FROM audit_log WHERE action='closing.supplier'"))
+            == 2
+        )
+    report = (await client.get(base, headers=maker, params={"day": str(data["day"])})).json()
+    assert report["absolute_delta"] == report["exceptions"] == 0
+    assert report["rows"][0]["ticket_id"] == ok.json()["ticket_id"]
+    assert report["rows"][0]["supplier_cost"] == 1200
+    from portal_api import audit, business
+
+    async with sessionmaker() as db:
+        await business.register(
+            db,
+            audit.Actor("finance", "staff"),
+            business.ExpenseInput(
+                period=previous.strftime("%Y-%m"),
+                revision=0,
+                amount_micros=123,
+                basis="calls",
+                note="复核分摊",
+            ),
+        )
+        board = await business.summary(
+            db,
+            previous - timedelta(seconds=1),
+            previous + timedelta(seconds=1),
+            previous - timedelta(days=31),
+        )
+        [row] = board.channels
+        assert row.invoiced_calls == 1 and row.invoiced_micros == 1200 and not row.discrepancies
+        assert row.verified_margin == 1700 - 1200 - 123

@@ -1,0 +1,319 @@
+{
+  "apiVersion": "autoscaling/v2",
+  "kind": "HorizontalPodAutoscaler",
+  "metadata": {
+    "name": "shuheng-web"
+  },
+  "spec": {
+    "behavior": {
+      "scaleDown": {
+        "policies": [
+          {
+            "periodSeconds": 15,
+            "type": "Percent",
+            "value": 100
+          }
+        ],
+        "selectPolicy": "Max",
+        "stabilizationWindowSeconds": 25
+      },
+      "scaleUp": {
+        "policies": [
+          {
+            "periodSeconds": 15,
+            "type": "Pods",
+            "value": 4
+          },
+          {
+            "periodSeconds": 15,
+            "type": "Percent",
+            "value": 100
+          }
+        ],
+        "selectPolicy": "Max",
+        "stabilizationWindowSeconds": 0
+      }
+    },
+    "maxReplicas": 4,
+    "metrics": [
+      {
+        "resource": {
+          "name": "cpu",
+          "target": {
+            "averageUtilization": 55,
+            "type": "Utilization"
+          }
+        },
+        "type": "Resource"
+      }
+    ],
+    "minReplicas": 2,
+    "scaleTargetRef": {
+      "apiVersion": "apps/v1",
+      "kind": "Deployment",
+      "name": "shuheng-web"
+    }
+  },
+  "status": {
+    "conditions": [
+      {
+        "lastTransitionTime": "2026-12-20T15:05:00Z",
+        "message": "recommended size matches current size",
+        "reason": "ReadyForNewScale",
+        "status": "True",
+        "type": "AbleToScale"
+      },
+      {
+        "lastTransitionTime": "2026-12-20T15:06:01Z",
+        "message": "the HPA was able to successfully calculate a replica count from cpu resource utilization (percentage of request)",
+        "reason": "ValidMetricFound",
+        "status": "True",
+        "type": "ScalingActive"
+      },
+      {
+        "lastTransitionTime": "2026-12-20T15:07:31Z",
+        "message": "the desired replica count is less than the minimum replica count",
+        "reason": "TooFewReplicas",
+        "status": "True",
+        "type": "ScalingLimited"
+      }
+    ],
+    "currentMetrics": [
+      {
+        "resource": {
+          "current": {
+            "averageUtilization": 10,
+            "averageValue": "1m"
+          },
+          "name": "cpu"
+        },
+        "type": "Resource"
+      }
+    ],
+    "currentReplicas": 2,
+    "desiredReplicas": 2,
+    "lastScaleTime": "2026-12-20T15:07:31Z"
+  },
+  "observed_at": "2026-12-20T15:08:17.779662+00:00",
+  "drill": {
+    "workload": "shuheng-web",
+    "started_at": "2026-12-20T15:05:41.648000+00:00",
+    "samples": [
+      {
+        "at": "2026-12-20T15:06:02.699099+00:00",
+        "phase": "baseline",
+        "cpu": 15,
+        "current": 2,
+        "desired": 2,
+        "ready": 2
+      },
+      {
+        "at": "2026-12-20T15:06:10.692676+00:00",
+        "phase": "load",
+        "cpu": 15,
+        "current": 2,
+        "desired": 2,
+        "ready": 2
+      },
+      {
+        "at": "2026-12-20T15:06:15.895796+00:00",
+        "phase": "load",
+        "cpu": 15,
+        "current": 2,
+        "desired": 2,
+        "ready": 2
+      },
+      {
+        "at": "2026-12-20T15:06:21.096954+00:00",
+        "phase": "load",
+        "cpu": 10,
+        "current": 2,
+        "desired": 2,
+        "ready": 2
+      },
+      {
+        "at": "2026-12-20T15:06:26.305046+00:00",
+        "phase": "load",
+        "cpu": 10,
+        "current": 2,
+        "desired": 2,
+        "ready": 2
+      },
+      {
+        "at": "2026-12-20T15:06:31.525983+00:00",
+        "phase": "load",
+        "cpu": 540,
+        "current": 2,
+        "desired": 4,
+        "ready": 2
+      },
+      {
+        "at": "2026-12-20T15:06:36.731683+00:00",
+        "phase": "load",
+        "cpu": 540,
+        "current": 2,
+        "desired": 4,
+        "ready": 4
+      },
+      {
+        "at": "2026-12-20T15:06:42.361865+00:00",
+        "phase": "recovery",
+        "cpu": 540,
+        "current": 2,
+        "desired": 4,
+        "ready": 4
+      },
+      {
+        "at": "2026-12-20T15:06:47.599669+00:00",
+        "phase": "recovery",
+        "cpu": 210,
+        "current": 4,
+        "desired": 4,
+        "ready": 4
+      },
+      {
+        "at": "2026-12-20T15:06:52.796839+00:00",
+        "phase": "recovery",
+        "cpu": 210,
+        "current": 4,
+        "desired": 4,
+        "ready": 4
+      },
+      {
+        "at": "2026-12-20T15:06:57.988110+00:00",
+        "phase": "recovery",
+        "cpu": 210,
+        "current": 4,
+        "desired": 4,
+        "ready": 4
+      },
+      {
+        "at": "2026-12-20T15:07:03.174701+00:00",
+        "phase": "recovery",
+        "cpu": 123,
+        "current": 4,
+        "desired": 4,
+        "ready": 4
+      },
+      {
+        "at": "2026-12-20T15:07:08.364619+00:00",
+        "phase": "recovery",
+        "cpu": 123,
+        "current": 4,
+        "desired": 4,
+        "ready": 4
+      },
+      {
+        "at": "2026-12-20T15:07:13.576631+00:00",
+        "phase": "recovery",
+        "cpu": 123,
+        "current": 4,
+        "desired": 4,
+        "ready": 4
+      },
+      {
+        "at": "2026-12-20T15:07:18.774012+00:00",
+        "phase": "recovery",
+        "cpu": 10,
+        "current": 4,
+        "desired": 4,
+        "ready": 4
+      },
+      {
+        "at": "2026-12-20T15:07:23.964143+00:00",
+        "phase": "recovery",
+        "cpu": 10,
+        "current": 4,
+        "desired": 4,
+        "ready": 4
+      },
+      {
+        "at": "2026-12-20T15:07:29.153178+00:00",
+        "phase": "recovery",
+        "cpu": 10,
+        "current": 4,
+        "desired": 4,
+        "ready": 4
+      },
+      {
+        "at": "2026-12-20T15:07:34.339123+00:00",
+        "phase": "recovery",
+        "cpu": 10,
+        "current": 4,
+        "desired": 2,
+        "ready": 2
+      }
+    ],
+    "before": {
+      "shuheng-web-5fdbf44cbd-ks5v7": "hub",
+      "shuheng-web-5fdbf44cbd-n7pf6": "edge"
+    },
+    "removed": "shuheng-web-5fdbf44cbd-n7pf6",
+    "after": {
+      "shuheng-web-5fdbf44cbd-ks5v7": "hub",
+      "shuheng-web-5fdbf44cbd-vf7b4": "edge"
+    },
+    "restore_ms": 2629,
+    "requests": [
+      30,
+      24,
+      30
+    ],
+    "responders": [
+      [
+        "shuheng-web-5fdbf44cbd-ks5v7",
+        "shuheng-web-5fdbf44cbd-n7pf6"
+      ],
+      [
+        "shuheng-web-5fdbf44cbd-ks5v7"
+      ],
+      [
+        "shuheng-web-5fdbf44cbd-ks5v7",
+        "shuheng-web-5fdbf44cbd-vf7b4"
+      ]
+    ],
+    "events": [
+      {
+        "at": "2026-12-20T15:05:00Z",
+        "reason": "FailedGetResourceMetric",
+        "message": "failed to get cpu utilization: unable to get metrics for resource cpu: unable to fetch metrics from resource metrics API: the server is currently unable to handle the request (get pods.metrics.k8s.io)"
+      },
+      {
+        "at": "2026-12-20T15:05:01Z",
+        "reason": "FailedComputeMetricsReplicas",
+        "message": "invalid metrics (1 invalid out of 1), first error is: failed to get cpu resource metric value: failed to get cpu utilization: unable to get metrics for resource cpu: unable to fetch metrics from resource metrics API: the server is currently"
+      },
+      {
+        "at": "2026-12-20T15:05:46Z",
+        "reason": "FailedGetResourceMetric",
+        "message": "failed to get cpu utilization: did not receive metrics for targeted pods (pods might be unready)"
+      },
+      {
+        "at": "2026-12-20T15:05:46Z",
+        "reason": "FailedComputeMetricsReplicas",
+        "message": "invalid metrics (1 invalid out of 1), first error is: failed to get cpu resource metric value: failed to get cpu utilization: did not receive metrics for targeted pods (pods might be unready)"
+      },
+      {
+        "at": "2026-12-20T15:05:31Z",
+        "reason": "FailedGetResourceMetric",
+        "message": "failed to get cpu utilization: unable to get metrics for resource cpu: no metrics returned from resource metrics API"
+      },
+      {
+        "at": "2026-12-20T15:05:31Z",
+        "reason": "FailedComputeMetricsReplicas",
+        "message": "invalid metrics (1 invalid out of 1), first error is: failed to get cpu resource metric value: failed to get cpu utilization: unable to get metrics for resource cpu: no metrics returned from resource metrics API"
+      },
+      {
+        "at": "2026-12-20T15:06:31Z",
+        "reason": "SuccessfulRescale",
+        "message": "New size: 4; reason: cpu resource utilization (percentage of request) above target"
+      },
+      {
+        "at": "2026-12-20T15:07:31Z",
+        "reason": "SuccessfulRescale",
+        "message": "New size: 2; reason: All metrics below target"
+      }
+    ],
+    "completed_at": "2026-12-20T15:07:34.514640+00:00"
+  }
+}

@@ -56,6 +56,7 @@ async def get_checklist(
                 note=row.note if row else None,
                 signed_by=row.signed_by if row else None,
                 signed_at=row.signed_at if row else None,
+                expires_at=row.expires_at if row else None,
             )
         )
     return ChecklistOut(
@@ -64,7 +65,7 @@ async def get_checklist(
         missing=list(state.missing),
         retention_mismatch=state.retention_mismatch,
         retention_months=months,
-        onboarding_enabled=await customer.onboarding_enabled(session),
+        onboarding_enabled=await customer.onboarding_enabled(session, months),
     )
 
 
@@ -79,7 +80,14 @@ async def sign_item(
 ) -> ChecklistOut:
     await require(request, session, principal, None, "onboarding", "manage")
     await compliance.sign(
-        session, actor, item, body.reference, body.value, body.note, _retention_months(request)
+        session,
+        actor,
+        item,
+        body.reference,
+        body.value,
+        body.note,
+        _retention_months(request),
+        body.expires_at,
     )
     await session.commit()
     return await get_checklist(request, session, principal)

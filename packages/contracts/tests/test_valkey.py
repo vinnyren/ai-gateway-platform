@@ -1,9 +1,10 @@
+import asyncio
 import os
 import time
 from typing import Any
 
 import pytest
-from redis.asyncio.sentinel import SentinelConnectionPool
+from redis.asyncio.sentinel import MasterNotFoundError, SentinelConnectionPool
 
 from gw_contracts.valkey import (
     SentinelTarget,
@@ -84,13 +85,28 @@ async def test_writes_survive_failover() -> None:
     pool = client.connection_pool
     assert isinstance(pool, SentinelConnectionPool)
     master: Any = pool.get_master_address  # redis-py 未标注类型
-    before = await master()
-    sentinel = pool.sentinel_manager.sentinels[0]
-    await sentinel.execute_command("SENTINEL", "FAILOVER", pool.service_name)
-    deadline = time.monotonic() + 30
-    while await master() == before:
-        await client.set("failover-probe", "1")
+    try:
+        before = await master()
+        sentinel = pool.sentinel_manager.sentinels[0]
+        await sentinel.execute_command("SENTINEL", "FAILOVER", pool.service_name)
+        # The raw discovery API can report an election in progress. Client writes must
+        # still succeed. Pace polling so that it cannot starve the Sentinel event loop.
+        deadline = time.monotonic() + 30
+        async with asyncio.timeout_at(asyncio.get_running_loop().time() + 30):
+            while True:
+                assert await client.set("failover-probe", "electing")
+                await asyncio.sleep(0.05)
+                try:
+                    current = await master()
+                except MasterNotFoundError:
+                    continue
+                if current != before:
+                    break
         assert time.monotonic() < deadline, "Sentinel 未在 30 s 内完成切换"
-    for _ in range(20):
-        await client.set("failover-probe", "1")
-    await client.aclose()
+        for i in range(20):
+            assert await client.set("failover-probe", str(i))
+        assert await client.get("failover-probe") == b"19"
+    finally:
+        await client.aclose()
+        for peer in pool.sentinel_manager.sentinels:
+            await peer.aclose()

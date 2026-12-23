@@ -1,0 +1,67 @@
+.alert-controls {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+}
+.alert-controls > summary {
+  cursor: pointer;
+  padding: 14px 18px;
+  font-weight: 600;
+}
+.alert-controls .content {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+  padding: 4px 18px 16px;
+}
+.alert-controls .help, .alert-controls small {
+  font-size: 13px;
+  color: hsl(var(--muted-foreground));
+}
+.alert-controls article, .alert-controls .bar {
+  display: flex;
+  gap: 8px 14px;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.alert-controls article {
+  padding-block: 10px;
+  border-top: 1px solid hsl(var(--border));
+}
+.alert-controls .choices, .alert-fields .choices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+.alert-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(148px, 100%),1fr));
+  gap: 12px;
+  min-width: 0;
+  font-size: 14px;
+}
+.alert-fields .wide { grid-column: 1 / -1 }
+.alert-fields label { display: grid; align-content: start; gap: 4px; min-width: 0 }
+.alert-fields label:has(input[type=checkbox]) {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.alert-fields input:not([type=checkbox]), .alert-controls select {
+  min-width: 0;
+  max-width: 100%;
+  padding: 7px 9px;
+  font-size: 14px;
+  border: 1px solid hsl(var(--border));
+  background: hsl(var(--background));
+  border-radius: 6px;
+}
+.alert-controls .risk { color: hsl(var(--destructive)) }
+.alert-controls :where(a, button:focus-visible) { color: hsl(var(--primary)) }
+@media (max-width: 620px) {
+  .alert-controls > summary, .alert-controls .content { padding-inline: 12px }
+  .alert-controls article { align-items: start; flex-direction: column }
+}
