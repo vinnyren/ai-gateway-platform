@@ -99,11 +99,21 @@ async def sync_once(engine: AsyncEngine, valkey: "redis.Redis") -> int | None:
 async def run_periodic(
     engine: AsyncEngine, valkey: "redis.Redis", stop: asyncio.Event, *, interval: float
 ) -> None:
+    # 目录和组合模型按配置周期刷新。两次刷新之间只检查价目主键，避免每秒遍历目录。
+    loop = asyncio.get_running_loop()
+    next_refresh = 0.0
     while not stop.is_set():
         try:
-            await sync_once(engine, valkey)
+            refresh = loop.time() >= next_refresh
+            if not refresh:
+                async with engine.connect() as conn:
+                    latest = await conn.scalar(text("SELECT max(version) FROM price_book"))
+                refresh = latest is not None and latest != await current_version(valkey)
+            if refresh:
+                await sync_once(engine, valkey)
+                next_refresh = loop.time() + interval
         except Exception:
             # 同步失败时网关继续用旧快照，下一轮重试；不能拖垮结算消费
             logger.exception("price snapshot sync failed")
         with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(stop.wait(), timeout=interval)
+            await asyncio.wait_for(stop.wait(), timeout=min(1.0, interval))

@@ -55,7 +55,18 @@ async def publish(valkey: "redis.Redis", snapshot: PriceSnapshot) -> None:
         sort_keys=True,
     )
     await valkey.set(version_key(snapshot.version), body)
-    await valkey.set(CURRENT_KEY, str(snapshot.version))
+    # 回退同样发布新版本。多个同步进程乱序完成时，迟到的旧版本不能覆盖新版本。
+    await valkey.eval(
+        """
+        local active = redis.call('GET', KEYS[1])
+        if active and tonumber(active) > tonumber(ARGV[1]) then return 0 end
+        redis.call('SET', KEYS[1], ARGV[1])
+        return 1
+        """,
+        1,
+        CURRENT_KEY,
+        str(snapshot.version),
+    )
 
 
 async def load(valkey: "redis.Redis", version: int) -> PriceSnapshot | None:

@@ -73,7 +73,7 @@ class GatewayHooks(CustomLogger):
         super().__init__()
         self.publisher = publisher or UsagePublisher()
         self.content_publisher = content_publisher or ContentPublisher()
-        self.reserver = reserver or Reserver()
+        self.reserver = reserver or Reserver(refresh_s=1.0)
         self.moderation = moderation or ModerationGate()
 
         self.trace_publisher = trace_publisher
@@ -725,5 +725,5 @@ def _filtered(response: Any) -> bool:
 
 
 proxy_handler_instance = GatewayHooks(
-    trace_publisher=TracePublisher(), reserver=Reserver(require_publication=True)
+    trace_publisher=TracePublisher(), reserver=Reserver(require_publication=True, refresh_s=1.0)
 )
