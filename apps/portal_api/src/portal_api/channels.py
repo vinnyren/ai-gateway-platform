@@ -282,6 +282,7 @@ async def project(
     channel_id: uuid.UUID,
     *,
     verify_only: bool = False,
+    withdraw_only: bool = False,
 ) -> str | None:
     """把一个渠道投影到 LiteLLM。返回错误说明，成功时为 None。"""
     async with sessionmaker() as session, session.begin():
@@ -292,6 +293,8 @@ async def project(
             return "channel not found"
         # The employee transport never exposes its credential or a callable deployment to LiteLLM.
         if channel.personal_connection_id is not None:
+            if withdraw_only:
+                return None
             if (
                 channel.compliance_level != ComplianceLevel.INTERNAL_EXPERIMENT
                 or channel.secret_sealed
@@ -301,9 +304,6 @@ async def project(
             channel.projected_at = datetime.now(UTC)
             channel.projection_error = None
             return None
-        binding = await session.get(ReleaseBinding, channel_id)
-        if binding:
-            binding.observed = binding.read_at = None
         try:
             guard = (
                 await session.execute(
@@ -316,13 +316,20 @@ async def project(
             ).first()
             control = await supplier.load(session, channel_id)
             blocked = await supplier.block_reason(session, channel, control)
+            # 抽检任务只允许摘除。锁内复核，不能因并发复核或改版误发健康渠道。
+            if withdraw_only and (channel.status != ChannelStatus.ACTIVE or not (guard or blocked)):
+                return None
+            binding = await session.get(ReleaseBinding, channel_id)
+            if binding:
+                binding.observed = binding.read_at = None
             if channel.status is ChannelStatus.ACTIVE and (guard or blocked):
                 if not verify_only:
                     await admin.delete_deployment(channel.name)
                 if await admin.deployment(channel.name) is not None:
                     raise ChannelError(502, "渠道摘除未通过回读，请重试")
                 reason = (guard.guard_reason or "折扣合同已到期") if guard else blocked
-                raise ChannelError(409, f"渠道已摘除，{reason}。请在渠道预案中核查")
+                channel.projection_error = f"渠道已摘除，{reason}。请在渠道预案中核查"[:1000]
+                return None if withdraw_only else channel.projection_error
             if channel.status is ChannelStatus.ACTIVE:
                 if channel.secret_expires_at and channel.secret_expires_at <= datetime.now(UTC):
                     if not verify_only:

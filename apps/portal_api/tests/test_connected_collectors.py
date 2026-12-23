@@ -9,7 +9,7 @@ from uuid import UUID
 import httpx
 import pytest
 from delivery_inbox import tls_pair
-from portal_fakes import FakeIdP
+from portal_fakes import FakeIdP, FakeLiteLLM
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from test_probes import ROOT, _create, _sample
 
@@ -25,6 +25,7 @@ async def test_tls_collectors(
     tmp_path: Path,
     client: httpx.AsyncClient,
     idp: FakeIdP,
+    litellm: FakeLiteLLM,
     sessionmaker: async_sessionmaker[AsyncSession],
 ) -> None:
     ca = tmp_path / "ca.pem"
@@ -78,7 +79,7 @@ async def test_tls_collectors(
                 assert all(set(x) == {"key", "prompt"} for x in task["items"])
                 requested = {q["key"] for q in task["items"]}
                 jobs.append((task["scope"], len(requested)))
-                trace = _sample(target)
+                trace = _sample(target, "mismatch" if len(jobs) == 4 else "normal")
                 trace.samples = [s for s in trace.samples if s.key in requested]
                 if len(jobs) == 1:
                     trace.samples.pop()
@@ -145,3 +146,62 @@ async def test_tls_collectors(
             70,
             530,
         ]
+
+        quote["remaining"] = 200
+        async with sessionmaker.begin() as db:
+            channel = await db.get(Channel, key)
+            assert channel is not None
+            data = await supplier.load(db, key)
+            await supplier.sync(db, channel, data, settings)
+            assert data.adjustment.factor > 0
+        guard = f"/api/v1/channels/{key}/guard"
+        enable = await client.put(
+            guard, headers=headers, json={"revision": 0, "verify_hold": True, "note": "抽检摘除"}
+        )
+        assert enable.status_code == 200, enable.text
+        admin = litellm.admin()
+        try:
+            assert "inspected" in litellm.deployments
+            # 指纹不符后，模拟首次下发失败。重跑只重试摘除，不能重复抽样或建单。
+            due = monday + timedelta(days=2)
+            litellm.fail_next["/model/delete"] = 503
+            assert await schedule(sessionmaker, due, settings, admin=admin) == 1
+            board = (await client.get(path, headers=headers)).json()
+            assert board["admission"] == "hold"
+            assert "inspected" in litellm.deployments
+            assert await schedule(sessionmaker, due, settings, admin=admin) == 0
+            assert "inspected" not in litellm.deployments
+            assert len(jobs) == 4
+            detail = (await client.get(guard, headers=headers)).json()
+            assert detail["status"]["state"] == "held"
+            assert [o["severity"] for o in detail["orders"] if o["category"] == "验真复核"] == [
+                "P1"
+            ]
+            resume = {"revision": detail["status"]["revision"], "note": "人工复验"}
+            assert (
+                await client.post(guard + "/resume", headers=headers, json=resume)
+            ).status_code == 409
+            [pending] = board["pending"]
+            review = await client.post(
+                path + "/reviews",
+                headers=headers,
+                json={"revision": board["revision"], "note": "已定位指纹差异", "run_id": pending},
+            )
+            assert review.status_code == 201
+            retest = await client.post(
+                path + "/runs",
+                headers=headers,
+                json={
+                    "revision": review.json(),
+                    "note": "整改后完整复测",
+                    "retest_of": pending,
+                    "evidence": _sample(target).model_dump(mode="json"),
+                },
+            )
+            assert retest.status_code == 201, retest.text
+            assert "inspected" not in litellm.deployments
+            recovered = await client.post(guard + "/resume", headers=headers, json=resume)
+            assert recovered.status_code == 200, recovered.text
+            assert "inspected" in litellm.deployments
+        finally:
+            await admin.aclose()

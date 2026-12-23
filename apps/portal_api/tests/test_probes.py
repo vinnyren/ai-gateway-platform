@@ -287,3 +287,35 @@ async def test_authorized_import_requires_independent_source_and_new_evidence(
     assert expired["profile"] is None and expired["admission"] == "expired"
     assert expired["history"][-1]["source_id"] == direct
     assert await schedule(sessionmaker, datetime.now(BILLING_TZ)) == 1
+
+
+async def test_schedule_once_per_profile_after_same_day_rebuild(
+    client: httpx.AsyncClient,
+    headers: dict[str, str],
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> None:
+    target = await _create(client, headers, "rebuild")
+    path = f"{ROOT}/{target}"
+    at = datetime.now(BILLING_TZ)
+    revision = 0
+    for version in (VERSION, "model-v2"):
+        if revision:
+            changed = await client.patch(
+                f"/api/v1/channels/{target}",
+                headers=headers,
+                json={"upstream_model": version, "note": "同日换版"},
+            )
+            assert changed.status_code == 200
+            assert (await client.get(path, headers=headers)).json()["profile"] is None
+        profile = await client.post(
+            path + "/profiles", headers=headers, json={"revision": revision, "note": "重新建档"}
+        )
+        assert profile.status_code < 300, profile.text
+        for _ in range(2):
+            assert await schedule(sessionmaker, at) == 0
+        board = (await client.get(path, headers=headers)).json()
+        checks = [e for e in board["history"] if e.get("profile_id") == profile.json()]
+        assert len(checks) == 1
+        assert checks[0]["due"] == at.date().isoformat()
+        assert checks[0]["version"] == version
+        revision = board["revision"]

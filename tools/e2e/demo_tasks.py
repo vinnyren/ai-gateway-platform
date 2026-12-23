@@ -126,13 +126,9 @@ async def due(engine: AsyncEngine, settings: Settings, task: str, interval: time
         elif task == "hosted-health":
             code = await hosted_health(engine, settings)
         elif task == "probe-schedule":
-            # Passing no supplier settings queues real profiles without external collection.
-            code = int(
-                bool(
-                    await probe_schedule.schedule(
-                        make_sessionmaker(engine), now.astimezone(BILLING_TZ)
-                    )
-                )
+            # Queue authorized evidence for manual upload. Still enforce gateway removal.
+            code = await probe_schedule.run_task(
+                make_sessionmaker(engine), now.astimezone(BILLING_TZ), settings, queue_only=True
             )
         else:
             raise ValueError("unsupported local task")
