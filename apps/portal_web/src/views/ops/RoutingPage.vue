@@ -50,7 +50,7 @@ function describe(key: string) {
   return (runtime ? '进程 · ' : '配置 · ') + (fieldNames[name] ?? name)
 }
 const { can, me } = useStaff()
-const circuitStates = { closed:'正常', open:'熔断', half_open:'半开待探测', probing:'半开探测中' }
+const circuitStates = { closed:'正常', open:'熔断', manual:'熔断（需人工）', half_open:'半开待探测', probing:'半开探测中' }
 const healthLabels = { healthy: '健康', unhealthy: '异常', partial: '部分异常' }
 const client = useQueryClient()
 const endpoints: Schemas['EndpointVersion']['endpoint'][] = ['chat/completions', 'completions', 'messages', 'responses', 'embeddings', 'rerank', 'images/generations', 'audio/transcriptions']
@@ -80,13 +80,14 @@ function addProject(p: Policy) {
   const next = Object.keys(projectChoices.value).find(id => !rows.some(r => r.project === id))
   if (next) rows.push({project:next, daily_micros:1000000})
 }
+const draft = ref<Policy>()
 const queryKey = ['routing']
 const query = useQuery({
   queryKey, queryFn: () => unwrap(api.GET('/api/v1/routing')),
+  refetchInterval: q => q.state.data?.policy.admission?.breaker_percent && !draft.value ? 5000 : false,
   retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false
 })
 const board = computed(() => query.data.value)
-const draft = ref<Policy>()
 const policy = computed(() => draft.value ?? board.value?.policy as Policy | undefined)
 const ineligibleModels = computed(() => {
   const plan = policy.value?.cost_plan
@@ -272,16 +273,20 @@ function newBudget(p: Policy) {
         </div>
         <template v-if="board.policy.admission?.breaker_percent">
           <h2>共享熔断状态</h2>
+          <p>恢复后 10 分钟内再次熔断会暂停自动回切，并通知值班人员。排障后由渠道管理员处理工单，冷却结束后仅放行一次探测。</p>
           <p v-if="!board.circuits">尚未回读熔断状态，请核对网关策略同步及 Valkey 连接。</p>
           <p v-else-if="!Object.keys(board.circuits).length">暂无可监控的公开渠道。</p>
           <div v-else class="overflow-auto">
             <table class="w-full whitespace-nowrap text-left">
               <thead><tr>
-                <th>渠道</th><th>状态</th><th>故障 / 样本</th><th>剩余秒数</th><th>最近熔断</th><th>最近探测</th><th>最近恢复</th>
+                <th>渠道</th><th>状态</th><th>故障 / 样本</th><th>剩余秒数 / 处置</th><th>最近熔断</th><th>最近探测</th><th>最近恢复</th>
               </tr></thead>
               <tbody><tr v-for="(c, name) in board.circuits" :key="name">
                 <td>{{ name }}</td><td :class="{unavailable: c.state !== 'closed'}">{{ circuitStates[c.state] }}</td>
-                <td>{{ c.failures }} / {{ c.samples }}</td><td>{{ c.seconds }}</td>
+                <td>{{ c.failures }} / {{ c.samples }}</td><td>
+                  <RouterLink v-if="c.state === 'manual' && can('channel:read')" :to="{path:'/admin/channels', query:{guard:name}}">查看工单</RouterLink>
+                  <template v-else>{{ c.state === 'manual' ? '等待人工处置' : c.seconds }}</template>
+                </td>
                 <td>{{ formatTime(c.opened) }}</td><td>{{ formatTime(c.probed) }}</td><td>{{ formatTime(c.recovered) }}</td>
               </tr></tbody>
             </table>

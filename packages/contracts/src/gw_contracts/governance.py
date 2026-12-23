@@ -16,6 +16,7 @@ Period = Literal["day", "week", "month", "year"]
 
 
 TEAM_SIGNALS = "gw:team:signals"
+CIRCUIT_HOLDS = "gw:route:held"
 
 
 class Ceiling(BaseModel):

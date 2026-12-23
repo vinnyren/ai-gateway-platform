@@ -15,9 +15,11 @@ const queries = useQueryClient()
 const params = {path: {channel_id:props.channel.id}}
 const board = useQuery({
   queryKey: ['supply-guard', props.channel.id],
+  refetchInterval: 3000,
   queryFn: () => unwrap(api.GET('/api/v1/channels/{channel_id}/guard', {params}))
 })
 const status = computed(() => board.data.value?.status)
+const manual = computed(() => board.data.value?.orders.find(o => !o.closed_at && o.evidence.startsWith('circuit:')))
 const readonly = computed(() => !props.manage || props.channel.status === 'archived')
 const labels = {normal:'未摘除', open:'已申请摘除', observing:'回切观察中', held:'等待人工复核'}
 const result = ref('')
@@ -83,7 +85,8 @@ async function resolve(order_id:number,note:string) {
       <template v-if="status">
         <div class="bar">
           <div>
-            <strong :class="{risk:status.state==='held'||status.state==='open'}">{{ labels[status.state] }}</strong>
+            <strong v-if="manual" class="risk" role="alert">熔断（需人工） · 工单 #{{ manual.id }}</strong>
+            <strong v-else :class="{risk:status.state==='held'||status.state==='open'}">{{ labels[status.state] }}</strong>
             · {{ status.automatic ? '自动巡检' : '仅手动拨测' }} · {{ status.verify_hold ? '验真异常自动摘除' : '验真异常仅告警' }}
             <p v-if="status.guard_reason">{{ status.guard_reason }}</p>
           </div>
@@ -122,7 +125,9 @@ async function resolve(order_id:number,note:string) {
               <p v-if="order.closed_at">已处理 · {{order.resolved_by}} · {{order.resolution}}</p>
             </div>
             <ActionDialog v-if="!readonly && !order.closed_at && (!order.evidence.startsWith('probe:') || can('channel:manage_experiment'))"
-              label="处理工单" field="处理结论" :description="'登记处理结果并关闭工单 #' + order.id + '。该操作不改变渠道状态。'"
+              label="处理工单" field="处理结论" :description="order.evidence.startsWith('circuit:')
+                ? '请先排查真实失败请求。结单后将在冷却结束时允许一次探测，成功后回切，失败后重新锁定并建单。'
+                : '登记处理结果并关闭工单 #' + order.id + '。该操作不改变渠道状态。'"
               @open="capture" :action="(note:string) => resolve(order.id,note)" />
           </article>
         </div>

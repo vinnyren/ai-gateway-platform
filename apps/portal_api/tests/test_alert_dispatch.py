@@ -226,3 +226,68 @@ async def test_shared_recovery_and_gateway_region_change() -> None:
             assert (await risk_alerts._regions(settings, [token], NOW)) == {token: 2}
         finally:
             await cache.delete(region, circuit)
+
+
+async def test_manual_circuit_order_immediate_idempotent_and_authorized(
+    sessionmaker: Sessions, idp: FakeIdP, litellm: FakeLiteLLM
+) -> None:
+    import asyncio
+
+    import pytest
+
+    from gw_contracts.governance import CIRCUIT_HOLDS
+    from portal_api import circuit_orders
+
+    url = os.environ.get("WORKER_TEST_VALKEY_URL")
+    if not url:
+        pytest.skip("未配置隔离 Valkey")
+    name = "isolated-" + uuid4().hex[:12]
+    circuit = "gw:route:circuit:" + name
+    admin = idp.headers("admin", ["platform_admin"])
+    auditor = idp.headers("auditor", ["auditor"])
+    settings = Settings(channel_kek=SecretStr(_kek()))
+    async with (
+        _client(settings, sessionmaker, idp, litellm) as client,
+        valkey.connect(url, decode_responses=True) as cache,
+    ):
+        created = await client.post("/api/v1/channels", headers=admin, json=_official(name=name))
+        base = "/api/v1/channels/" + created.json()["id"] + "/guard"
+        shift = {
+            "primary_name": "主值",
+            "backup_name": "备值",
+            "starts_at": (NOW - timedelta(hours=1)).isoformat(),
+            "ends_at": (NOW + timedelta(hours=1)).isoformat(),
+            "note": "回归",
+            "media": ["IM"],
+        }
+        assert (await client.post(DUTY + "/shifts", headers=admin, json=shift)).status_code == 200
+        event = str(int(NOW.timestamp()))
+        try:
+            await cache.hset(circuit, mapping={"manual": event, "until": "1"})
+            await cache.hset(CIRCUIT_HOLDS, name, event)
+            await asyncio.gather(*(circuit_orders.deliver(sessionmaker, url) for _ in range(3)))
+            [order] = (await client.get(base, headers=admin)).json()["orders"]
+            assert order["severity"] == "P1" and order["evidence"] == "circuit:" + event
+            receipts = (await client.get(DUTY, headers=auditor)).json()["receipts"]
+            assert [r["level"] for r in receipts] == ["P1", "P1"]
+            resolution = f"{base}/orders/{order['id']}/resolve"
+            body = {"note": "恢复后只允许单路探测", "revision": 0}
+            assert (await client.post(resolution, headers=auditor, json=body)).status_code == 403
+            await circuit_orders.deliver(sessionmaker, url)
+            assert await cache.hget(circuit, "manual") == event
+            assert (await client.post(resolution, headers=admin, json=body)).status_code == 200
+            assert (await client.post(resolution, headers=admin, json=body)).status_code == 409
+            await circuit_orders.deliver(sessionmaker, url)
+            assert not await cache.hexists(circuit, "manual")
+            assert not await cache.hexists(CIRCUIT_HOLDS, name)
+            assert await cache.hget(circuit, "retry") == "1"
+            newer = str(int(event) + 1)
+            await cache.hset(circuit, "manual", newer)
+            await cache.hset(CIRCUIT_HOLDS, name, newer)
+            await cache.eval(circuit_orders._RELEASE, 2, CIRCUIT_HOLDS, circuit, name, event)
+            assert await cache.hget(circuit, "manual") == newer
+            await circuit_orders.deliver(sessionmaker, url)
+            assert len((await client.get(base, headers=admin)).json()["orders"]) == 2
+        finally:
+            await cache.hdel(CIRCUIT_HOLDS, name)
+            await cache.delete(circuit)

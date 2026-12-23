@@ -25,6 +25,7 @@ from gateway_ext.http_contract import InferenceContract, current
 from gateway_ext.moderation import ModerationGate
 from gw_contracts.admission import AdmissionLimits, EndpointVersion
 from gw_contracts.events import normalize_usage
+from gw_contracts.governance import CIRCUIT_HOLDS
 from gw_contracts.inference import normalize_chat
 
 
@@ -95,11 +96,14 @@ async def test_half_open_probe_competes_and_stale_success_cannot_reset(
         opened = (await circuit.status([channel]))[channel]["opened"]
         assert int(await client.hget(key, "relapsed") or 0) == opened
         await client.hset(key, "until", "1")
-        await second.start(channel)
-        await second.finish(False)
-        assert (await circuit.status([channel]))[channel]["state"] == "closed"
-        assert int(await client.hget(key, "relapsed") or 0) == opened
+        assert (await circuit.status([channel]))[channel]["state"] == "manual"
+        assert int(await client.hget(CIRCUIT_HOLDS, channel) or 0) == opened
+        assert await client.ttl(key) == -1
+        with pytest.raises(ProxyException):
+            await second.start(channel)
+        assert not await first.available([channel])
     finally:
+        await client.hdel(CIRCUIT_HOLDS, channel)
         await client.delete(key)
         await client.aclose()
 

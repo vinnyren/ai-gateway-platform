@@ -157,6 +157,7 @@ test("团队预算分级站内通知、自动转低价、拒绝、调额恢复�
     };
     const data = {
       model,
+      temperature: 0,
       max_tokens: 1024,
       stream: true,
       stream_options: { include_usage: true },
@@ -164,8 +165,7 @@ test("团队预算分级站内通知、自动转低价、拒绝、调额恢复�
         {
           role: "user",
           content:
-            "Count slowly from 1 to 1000 writing out every number in English in a long numbered list. " +
-            alias,
+            "Print the numbers from 1 to 1000 in order, separated by commas, with no other text. Start with 1, 2, 3, 4, 5, 6, 7, 8, 9, 10,",
         },
       ],
     };

@@ -11,7 +11,7 @@ from gw_contracts.clickhouse import ClickHouse
 from gw_contracts.content_archive import ContentKeyStore, ObjectStore
 from gw_contracts.litellm_admin import LiteLLMAdmin
 from gw_domain.payments import Channel
-from portal_api import channels, kyc, metrics, sms, team_alerts
+from portal_api import channels, circuit_orders, kyc, metrics, sms, team_alerts
 from portal_api.api import (
     approval_routes,
     audit_routes,
@@ -198,6 +198,15 @@ def create_app(
             )
         )
         budget_task = None
+        circuit_task = None
+        if settings.litellm_master_key.get_secret_value():
+            circuit_task = asyncio.create_task(
+                circuit_orders.consume(
+                    app.state.sessionmaker,
+                    settings.gateway_valkey_url or settings.valkey_url,
+                    stop_metrics,
+                )
+            )
         if settings.internal_control_enabled and settings.litellm_master_key.get_secret_value():
             budget_task = asyncio.create_task(
                 team_alerts.consume(
@@ -213,6 +222,8 @@ def create_app(
             await job_metrics
             if budget_task:
                 await budget_task
+            if circuit_task:
+                await circuit_task
             for gateway in owned_gateways:
                 await gateway.aclose()
             if owned_sms is not None:

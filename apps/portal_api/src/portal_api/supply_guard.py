@@ -21,6 +21,7 @@ from portal_api.settings import HostedArtifact, match_hosted
 
 logger = logging.getLogger(__name__)
 SYSTEM = audit.Actor("system:supply-monitor", "system")
+CIRCUIT_CATEGORY = "共享熔断器假恢复"
 
 
 class GuardRule(BaseModel):
@@ -362,7 +363,7 @@ async def circuit_order(session: AsyncSession, key: UUID, opened: int) -> None:
     await order(
         session,
         key,
-        "共享熔断器假恢复",
+        CIRCUIT_CATEGORY,
         "P1",
         "恢复后 10 分钟内再次熔断，请核查真实失败请求。",
         f"circuit:{opened}",

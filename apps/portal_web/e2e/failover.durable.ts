@@ -11,7 +11,7 @@ test("最低价自托管节点实停、转移、半开后再熔断及人工处�
   browser,
   baseURL,
 }) => {
-  test.setTimeout(285000);
+  test.setTimeout(110000);
   const weight = process.env.TEST_BREAKER_GGUF,
     file = process.env.TEST_PROXY_KEY_FILE;
   const url = "http://127.0.0.1:19897";
@@ -112,7 +112,33 @@ test("最低价自托管节点实停、转移、半开后再熔断及人工处�
         );
       }).toPass({ timeout: 13000, intervals: [250, 500, 900] });
     };
-    let relapsed = 0;
+    await second.goto("/admin/runtime");
+    const duty = second.locator("details").filter({
+      has: second.locator("summary").filter({ hasText: "值班与回执" }),
+    });
+    await duty.locator("summary").click();
+    await button(duty, "刷新回执").click();
+    const routingRow = () =>
+      row(page.getByRole("table").filter({ hasText: "最近熔断" }), channel);
+    // 隔离节点可能在上轮故障中断后仍锁定。只能从工单处置，不能清缓存跳过。
+    await page.goto("/admin/routing");
+    await expect(routingRow()).toBeVisible();
+    if (
+      (await routingRow().getByRole("cell").nth(1).innerText()) ===
+      "熔断（需人工）"
+    ) {
+      await routingRow().getByRole("link", { name: "查看工单" }).click();
+      const pending = page
+        .getByRole("region", { name: "渠道预案与工单" })
+        .getByRole("article")
+        .filter({ hasText: "共享熔断器假恢复" })
+        .filter({ has: button(page, "处理工单") });
+      await submit(
+        await open(pending, "处理工单"),
+        "专用节点已重启，继续受控探测",
+      );
+      await state("半开待探测");
+    }
     await withKey(customer, async (key) => {
       const send = async () => {
         const response = await customer.request.post("/v1/chat/completions", {
@@ -132,9 +158,16 @@ test("最低价自托管节点实停、转移、半开后再熔断及人工处�
         expect((await response.json()).usage.total_tokens).toBeGreaterThan(0);
       };
       // 新启动时可能仍在上次摘除窗口内，等冷却结束后用实际请求预热。
+      let recovered = 0;
       await expect(async () => {
         await send();
+        const report = page.waitForResponse(
+          (r) => new URL(r.url()).pathname === "/api/v1/routing",
+        );
         await page.goto("/admin/routing");
+        recovered = Date.parse(
+          (await (await report).json()).circuits[channel].recovered,
+        );
         const table = page.getByRole("table").filter({ hasText: "最近熔断" });
         await expect(row(table, channel).getByRole("cell").nth(1)).toHaveText(
           "正常",
@@ -143,44 +176,82 @@ test("最低价自托管节点实停、转移、半开后再熔断及人工处�
       }).toPass({ timeout: 30000, intervals: [1000, 2000] });
       // 上次若停在半开，首个成功只负责重置窗口，需再预热一条样本。
       await send();
-      for (let round = 1; round <= 2; round++) {
+      // 10 分钟内重复演练时，再次停机本身就是假恢复。
+      for (
+        let round = Date.now() - recovered < 600000 ? 2 : 1;
+        round <= 2;
+        round++
+      ) {
         await stop();
         const begin = Date.now();
-        if (round === 2) relapsed = Math.floor(begin / 1000);
         await send();
-        await state("熔断");
+        await state(round === 1 ? "熔断" : "熔断（需人工）");
         const delay = Date.now() - begin;
         expect(delay).toBeLessThanOrEqual(10000);
-        await send();
         console.log("REMOVED", round, delay, "ms");
-        await start();
+        if (round === 2) {
+          await routingRow().getByRole("link", { name: "查看工单" }).click();
+          const desk = page.getByRole("region", { name: "渠道预案与工单" });
+          const order = desk
+            .getByRole("article")
+            .filter({ hasText: "共享熔断器假恢复" })
+            .filter({ has: button(page, "处理工单") });
+          await expect(order).toHaveCount(1, { timeout: 5000 });
+          const text = await order.innerText();
+          const opened = Number(/circuit:(\d+)/.exec(text)?.[1]);
+          expect(opened).toBeGreaterThanOrEqual(Math.floor(begin / 1000) - 1);
+          const ticket = /#(\d+)/.exec(text)?.[1];
+          expect(ticket).toBeTruthy();
+          const elapsed = Date.now() - begin;
+          expect(elapsed).toBeLessThan(5000);
+          await button(duty, "刷新回执").click();
+          await expect(
+            duty
+              .getByRole("article")
+              .filter({ hasText: "渠道工单 #" + ticket })
+              .first(),
+          ).toContainText("P1");
+          console.log(
+            "MANUAL",
+            ticket,
+            "UI ms",
+            elapsed,
+            "DUTY ms",
+            Date.now() - begin,
+          );
+          await send();
+          await start();
+          // 冷却后即使故障进程已恢复也不可回切。用另一个角色的界面重新回读。
+          await expect
+            .poll(() => Date.now() - begin, { timeout: 13000 })
+            .toBeGreaterThan(8500);
+          await send();
+          await second.goto("/admin/routing");
+          const table = second
+            .getByRole("table")
+            .filter({ hasText: "最近熔断" });
+          await expect(row(table, channel)).toContainText("熔断（需人工）");
+          const resolution = "核对备用渠道与恢复节点 " + runId();
+          await submit(await open(order, "处理工单"), resolution);
+          await expect(desk).toContainText(resolution);
+          await expect(
+            desk.getByRole("article").filter({ hasText: "circuit:" + opened }),
+          ).toHaveCount(1);
+        } else {
+          await send();
+          await start();
+        }
         await state("半开待探测");
         await send();
         await state("正常");
         await send();
       }
     });
+    // 测试进程退出前先从投影摘除，避免后续验收被故意停机的渠道污染。
     await page.goto("/admin/channels");
-    await button(row(page, channel), "渠道预案").click();
-    const desk = page.getByRole("region", { name: "渠道预案与工单" });
-    const order = desk
-      .getByRole("article")
-      .filter({ hasText: "共享熔断器假恢复" })
-      .filter({
-        hasText: new RegExp(
-          "circuit:(" +
-            Array.from({ length: 13 }, (_, i) => relapsed - 1 + i).join("|") +
-            ")\\b",
-        ),
-      })
-      .filter({ has: button(page, "处理工单") });
-    await expect(async () => {
-      await button(desk, "刷新预案").click();
-      await expect(order.first()).toBeVisible({ timeout: 2000 });
-    }).toPass({ timeout: 142000, intervals: [2000, 5000] });
-    const resolution = "已复测正常 " + runId();
-    await submit(await open(order.first(), "处理工单"), resolution);
-    await expect(desk).toContainText(resolution);
+    const channelRow = row(page, channel);
+    await submit(await open(channelRow, "停用"), "隔离熔断演练结束");
+    await expect(button(channelRow, "启用")).toBeVisible();
   } finally {
     await stop();
     await second.close();

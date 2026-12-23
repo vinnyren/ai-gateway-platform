@@ -108,7 +108,7 @@ class RouteSpend(BaseModel):
 
 
 class CircuitStatus(BaseModel):
-    state: Literal["open", "half_open", "probing", "closed"]
+    state: Literal["open", "manual", "half_open", "probing", "closed"]
     samples: int = Field(ge=0)
     failures: int = Field(ge=0)
     seconds: int = Field(ge=0)

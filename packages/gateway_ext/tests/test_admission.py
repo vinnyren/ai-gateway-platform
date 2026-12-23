@@ -37,6 +37,11 @@ async def test_shared_concurrency_queue_and_rate(
     }
     limits = AdmissionLimits(scopes=[ScopeLimit(scope=scope, rpm=2, tpm=10, parallel=1)])
     try:
+        # 限流按 Valkey 自然分钟重置，三个请求必须在相同窗口内才可断言超额。
+        seconds, micros = await cache.time()
+        remaining = 60 - seconds % 60 - micros / 1_000_000
+        if remaining < 2:
+            await asyncio.sleep(remaining + 0.05)
         await admission.acquire(limits, auth, data, 5)
         with pytest.raises(ProxyException) as err:
             await asyncio.create_task(admission.acquire(limits, auth, data, 1))

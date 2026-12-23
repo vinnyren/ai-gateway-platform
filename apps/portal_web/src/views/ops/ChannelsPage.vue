@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** 渠道：上游供应商账号与路由权重（ADR-0018）。名称、模型、合规等级、供应商建后不可改。 */
 import { computed, nextTick, reactive, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 
 import { api, errorText, unwrap } from '../../api/client'
@@ -43,6 +44,9 @@ const releases = useQuery({ queryKey: ['model-releases'], queryFn: () => unwrap(
 const guardId = ref('')
 const guarded = computed(() => channels.data.value?.find(c => c.id === guardId.value && c.status !== 'archived'))
 const guardPanel = ref<HTMLElement>()
+const route = useRoute()
+watch(() => channels.data.value?.find(c => c.name === route.query.guard && c.status !== 'archived')?.id,
+  id => { if (id) void showGuard(id) }, { immediate: true })
 async function showGuard(id: string) {
   guardId.value = id
   await nextTick()
