@@ -23,6 +23,11 @@ test("团队预算分级站内通知、自动转低价、拒绝、调额恢复�
   const peer = process.env.TEST_SECOND_GATEWAY!;
   if (!cheaper || !/^http:\/\/127\.0\.0\.1:\d+$/.test(peer))
     throw Error("缺少受控第二网关和低价供给");
+  // TC-ORG-02 的百元组使用独立自托管模型报价，不能修改在用模型的采购价。
+  const hundred = process.env.TEST_TEAM_BUDGET_CNY === "100";
+  const amounts = hundred
+    ? { initial: "100", restored: "267", stream: "433", final: "800" }
+    : { initial: "0.0015", restored: "0.004", stream: "0.0065", final: "0.012" };
   const team = "预算-" + runId();
   await login(page, "admin", "/admin/departments");
   const create = await open(page, "新建部门");
@@ -110,7 +115,7 @@ test("团队预算分级站内通知、自动转低价、拒绝、调额恢复�
   try {
     await login(ops, "admin", "/admin/routing");
     await login(review, "admin2", "/admin/routing");
-    await configure("0.0015", true);
+    await configure(amounts.initial, true);
     let calls = 0;
     while (calls < 130) {
       const result = await call();
@@ -130,11 +135,21 @@ test("团队预算分级站内通知、自动转低价、拒绝、调额恢复�
     console.log("PEER stop", blocked.status());
     expect(blocked.status()).toBe(402);
     const inbox = page.getByRole("region", { name: "团队预算通知" });
-    for (const n of [70, 85, 95])
-      await expect(inbox).toContainText("已达 " + n + "%", { timeout: 16000 });
+    for (const n of [70, 85, 95]) {
+      const notice = inbox.locator("li").filter({ hasText: "已达 " + n + "%" });
+      await expect(notice).toHaveCount(1, { timeout: 16000 });
+      if (hundred) {
+        const summary = await notice.locator("strong").innerText();
+        const value = summary.match(/已达 \d+% · [¥￥]([\d.]+) \/ [¥￥]100\.00$/);
+        expect(value).not.toBeNull();
+        expect(Number(value![1])).toBeGreaterThanOrEqual(n);
+        expect(Number(value![1])).toBeLessThanOrEqual(100);
+        console.log("TEAM threshold", summary);
+      }
+    }
     await expect(inbox).toContainText("预算降档");
     await expect(inbox).toContainText(cheaper);
-    const at = await configure("0.004");
+    const at = await configure(amounts.restored);
     await expect
       .poll(
         async () =>
@@ -150,7 +165,7 @@ test("团队预算分级站内通知、自动转低价、拒绝、调额恢复�
     await expect(inbox.locator("li").first()).toContainText(channel);
     await expect(inbox.locator("li")).toHaveCount(5);
     // 让一个正常流先获得剩余额度，再从另一副本申请同等上限。
-    await configure("0.0065");
+    await configure(amounts.stream);
     const headers = {
       Authorization: "Bearer " + key,
       "Content-Type": "application/json",
@@ -221,7 +236,7 @@ test("团队预算分级站内通知、自动转低价、拒绝、调额恢复�
       "STREAM peer 402 while admitted, natural finish, total tokens",
       tokens,
     );
-    await configure("0.012");
+    await configure(amounts.final);
     expect((await call(peer)).status()).toBe(200);
   } finally {
     await review.close();

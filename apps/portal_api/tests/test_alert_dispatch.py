@@ -291,3 +291,51 @@ async def test_manual_circuit_order_immediate_idempotent_and_authorized(
         finally:
             await cache.hdel(CIRCUIT_HOLDS, name)
             await cache.delete(circuit)
+
+
+async def test_budget_retry_after_lost_ack_has_one_notice(
+    sessionmaker: Sessions, client: httpx.AsyncClient, idp: FakeIdP
+) -> None:
+    import asyncio
+    from unittest.mock import AsyncMock, patch
+
+    import pytest
+    from test_api import _setup_dept
+
+    from portal_api import team_alerts
+
+    url = os.environ.get("WORKER_TEST_VALKEY_URL")
+    if not url:
+        pytest.skip("未配置隔离 Valkey")
+    team, _, _ = await _setup_dept(client, idp)
+    stream = "isolated-budget-" + uuid4().hex
+    stop = asyncio.Event()
+    async with valkey.connect(url, decode_responses=True) as cache:
+        await cache.xadd(
+            stream, {"team": team, "kind": "threshold", "percent": 70, "spent": 70, "limit": 100}
+        )
+        delete_event = cache.xdel
+        acknowledgments = 0
+
+        async def acknowledge(key: str, item: str) -> None:
+            nonlocal acknowledgments
+            acknowledgments += 1
+            if acknowledgments == 1:
+                raise TimeoutError("数据库已提交，本轮未能确认消费")
+            await delete_event(key, item)
+            stop.set()
+
+        try:
+            with (
+                patch.object(team_alerts, "TEAM_SIGNALS", stream),
+                patch.object(type(cache), "xdel", AsyncMock(side_effect=acknowledge)),
+            ):
+                async with asyncio.timeout(5):
+                    await team_alerts.consume(sessionmaker, url, stop)
+                assert acknowledgments == 2
+                assert await cache.xlen(stream) == 0
+                async with sessionmaker() as db:
+                    [notice] = await team_alerts.recent(db, UUID(team))
+                    assert (notice.kind, notice.percent, notice.spent) == ("threshold", 70, 70)
+        finally:
+            await cache.delete(stream)

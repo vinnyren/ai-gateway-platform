@@ -57,6 +57,8 @@ for (const timed of [false, true]) {
         if (timed) {
           await d.getByLabel("宽限单位").selectOption({ label: "分钟" });
           await d.getByLabel("宽限期（1 至 59 分钟）").fill("1");
+        } else {
+          await expect(d.getByLabel("宽限期（1 至 168 小时）")).toHaveValue("24");
         }
         const list = page.waitForResponse(
           (r) =>
@@ -64,6 +66,7 @@ for (const timed of [false, true]) {
             new URL(r.url()).pathname.endsWith("/tokens") &&
             r.ok(),
         );
+        const submitted = Date.now();
         await submit(d, undefined, "签发替换令牌");
         const rows: Array<{ alias: string; expires_at: string }> = await (
           await list
@@ -71,7 +74,10 @@ for (const timed of [false, true]) {
         const until = Date.parse(
           rows.find((t) => t.alias === old)?.expires_at ?? "",
         );
-        expect(until - Date.now()).toBeGreaterThan(timed ? 52000 : 0);
+        // 以提交和回读的实际区间校验截止值，允许秒级时间戳截断。
+        const duration = timed ? 60_000 : 86_400_000;
+        expect(until).toBeGreaterThanOrEqual(submitted + duration - 1000);
+        expect(until).toBeLessThanOrEqual(Date.now() + duration + 1000);
         const replacement = (await impact.locator("code").innerText()).trim();
         expect(replacement !== previous).toBeTruthy();
         await button(impact, "已安全保存").click();

@@ -52,7 +52,8 @@ async def recent(session: AsyncSession, team: UUID) -> list[Notice]:
 
 async def deliver(factory: async_sessionmaker[AsyncSession], url: str) -> None:
     async with valkey.connect(url, decode_responses=True) as cache:
-        if not await cache.exists(TEAM_SIGNALS):
+        # XDEL 清空后流仍存在。空队列无需再开启数据库事务和获取锁。
+        if not await cache.xlen(TEAM_SIGNALS):
             return
         async with factory() as session, session.begin():
             if not await session.scalar(text("SELECT pg_try_advisory_xact_lock(902121832)")):
@@ -85,13 +86,17 @@ async def deliver(factory: async_sessionmaker[AsyncSession], url: str) -> None:
 
 
 async def consume(factory: async_sessionmaker[AsyncSession], url: str, stop: asyncio.Event) -> None:
+    retry = 1
     while not stop.is_set():
-        delay = 2
         try:
             async with asyncio.timeout(5):
                 await deliver(factory, url)
+            delay = 2
+            retry = 1
         except Exception:
-            log.exception("budget notifications delayed")
-            delay = 20
+            # 事务提交后丢失确认可以按流 ID 重放。短暂故障先快速重试，持续故障再退避。
+            delay = retry
+            retry = min(retry * 2, 20)
+            log.exception("budget notifications delayed, retry in %s seconds", delay)
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(stop.wait(), delay)
