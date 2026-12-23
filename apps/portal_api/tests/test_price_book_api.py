@@ -2,7 +2,7 @@
 
 import json
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -343,9 +343,54 @@ async def test_point_replay_prices_produced_members_and_ignores_final_alias_toke
     assert impact["original_micros"] == 5_000 and impact["projected_micros"] == 10_000
     excluded = draft | {"release": {"base": 1, "orgs": [str(uuid.uuid4())]}}
     outside = (await client.post(preview, headers=ops, json=excluded)).json()
-    assert outside["examined"] == outside["affected_customers"] == 0
+    assert outside["examined"] == outside["affected_customers"] == outside["sampled_windows"] == 0
+    assert outside["oldest_sample"] is outside["newest_sample"] is None
+    assert impact["sampled_windows"] == 1
+    assert impact["oldest_sample"] == impact["newest_sample"]
     assert len((await client.get("/api/v1/price-books", headers=ops)).json()) == 1
     await _publish(client, ops, fin, _content())
     assert (await client.post(preview, headers=ops, json=draft)).status_code == 409
     missing = await client.get("/api/v1/price-books/2/points-replay", headers=fin)
     assert missing.json()["missing_price"] == 1
+
+
+async def test_replay_window_coverage_uses_only_in_scope_untruncated_records(
+    client: httpx.AsyncClient,
+    ops: dict[str, str],
+    fin: dict[str, str],
+    sessionmaker: async_sessionmaker[AsyncSession],
+    idp: FakeIdP,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    org = await _active_org(client, idp, sessionmaker, "window")
+    await _publish(client, ops, fin, _content(1_000_000))
+    now = datetime.now(UTC)
+    async with sessionmaker.begin() as db:
+        for i in range(-1, 31):
+            db.add(
+                UsageRecord(
+                    settle_key=f"days-{i}",
+                    call_id=f"days-{i}",
+                    customer_org_id=org,
+                    token_id="key",
+                    model="chat",
+                    channel_id="chan-a",
+                    usage={"input_tokens": 1_000},
+                    usage_source="real",
+                    succeeded=True,
+                    price_tier="standard",
+                    price_version=1,
+                    bill_micros=0,
+                    occurred_at=now - timedelta(days=i, hours=3),
+                )
+            )
+    endpoint = "/api/v1/price-books/1/points-replay"
+    full = (await client.get(endpoint, headers=fin)).json()
+    assert full["examined"] == full["sampled_windows"] == 30
+    assert not full["limited"]
+    assert datetime.fromisoformat(full["oldest_sample"]) == now - timedelta(days=29, hours=3)
+    assert datetime.fromisoformat(full["newest_sample"]) == now - timedelta(hours=3)
+    monkeypatch.setattr("portal_api.point_replay.SAMPLE_LIMIT", 2)
+    partial = (await client.get(endpoint, headers=fin)).json()
+    assert partial["limited"] and partial["examined"] == partial["sampled_windows"] == 2
+    assert datetime.fromisoformat(partial["oldest_sample"]) == now - timedelta(days=1, hours=3)

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ReplayCoverage from './ReplayCoverage.vue'
 import { ref, watch } from 'vue'
 import { api, unwrap, errorText, type Schemas } from '../../api/client'
 import { formatMicros, formatTime } from '../../format'
@@ -42,6 +43,7 @@ async function run() {
     <div v-if="result" role="status" class="text-sm mt-4">
       <p>v{{ result.version }} · 每元 {{ result.policy.points_per_yuan }} 点 · {{ result.policy.rounding === 'up' ? '向上取整' : '四舍五入' }} · 截至 {{ formatTime(result.end) }}</p>
       <p class="mt-2">检查 {{ result.examined }} 条{{ result.limited ? '（已截取）' : '' }}，可比 {{ result.matched }} 条，排除套餐 {{ result.excluded_plan }} 条、缺价 {{ result.missing_price }} 条。</p>
+      <ReplayCoverage :report="result" />
       <p v-if="result.ledger_mismatch" class="text-destructive">计量与原账借方不符 {{ result.ledger_mismatch }} 条，需财务核对。</p>
       <div v-if="result.matched" class="results">
         <span>原计费折元<b>{{ formatMicros(result.original_micros) }}</b></span>

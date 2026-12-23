@@ -94,6 +94,8 @@ test("售价灰度与全量回退在两个入口按组织计量", async ({ page,
         await expect(draft).toContainText("实际占比 10.0%");
         await button(draft, "回放调价影响").click();
         await expect(draft).toContainText(/变价 [1-9]\d* \/ [1-9]\d* 笔/);
+        await expect(draft).toContainText(/有用量的时段 [1-9]\d* \/ 30/);
+        await expect(draft).toContainText("最早记录");
         await submit(draft, "双节点灰度-" + tag);
         try {
           await approve("双节点灰度-" + tag, "canary");

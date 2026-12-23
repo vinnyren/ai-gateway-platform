@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ReplayCoverage from './ReplayCoverage.vue'
 import {computed,ref,watch} from 'vue'
 import {useQuery} from '@tanstack/vue-query'
 import {api,errorText,unwrap,type Schemas} from '../../api/client'
@@ -81,7 +82,8 @@ async function preview() {
       <div v-if="result" role="status">
         <strong>受影响组织 {{result.affected_customers}} / {{result.sampled_customers}} 家 · 变价 {{result.affected_calls}} / {{result.matched}} 笔</strong>
         <p>历史 {{formatMicros(result.original_micros)}} · 草稿 {{formatMicros(result.projected_micros)}} · 收入差额 {{formatMicros(result.projected_micros-result.original_micros)}}</p>
-        <p>排除套餐 {{result.excluded_plan}} 笔、缺价 {{result.missing_price}} 笔。{{result.limited?'仅计算最近 '+result.examined+' 笔。':''}}{{result.matched?'':'暂无可比用量。'}}</p>
+        <p>排除套餐 {{result.excluded_plan}} 笔、缺价 {{result.missing_price}} 笔。{{result.matched?'':'暂无可比用量。'}}</p>
+        <ReplayCoverage :report="result" />
         <p v-if="result.ledger_mismatch" class="text-destructive">有 {{result.ledger_mismatch}} 笔与原账不符，请先核对。</p>
       </div>
     </section>

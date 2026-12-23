@@ -23399,6 +23399,30 @@
             "title": "Missing Price",
             "type": "integer"
           },
+          "newest_sample": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Newest Sample"
+          },
+          "oldest_sample": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oldest Sample"
+          },
           "original_micros": {
             "title": "Original Micros",
             "type": "integer"
@@ -23422,6 +23446,10 @@
             "title": "Sampled Customers",
             "type": "integer"
           },
+          "sampled_windows": {
+            "title": "Sampled Windows",
+            "type": "integer"
+          },
           "start": {
             "format": "date-time",
             "title": "Start",
@@ -23439,6 +23467,9 @@
           "end",
           "limited",
           "examined",
+          "sampled_windows",
+          "oldest_sample",
+          "newest_sample",
           "matched",
           "excluded_plan",
           "missing_price",

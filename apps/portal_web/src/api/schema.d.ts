@@ -14393,6 +14393,10 @@ export interface components {
             matched: number;
             /** Missing Price */
             missing_price: number;
+            /** Newest Sample */
+            newest_sample: string | null;
+            /** Oldest Sample */
+            oldest_sample: string | null;
             /** Original Micros */
             original_micros: number;
             policy: components["schemas"]["PointPolicy"];
@@ -14404,6 +14408,8 @@ export interface components {
             residue: string;
             /** Sampled Customers */
             sampled_customers: number;
+            /** Sampled Windows */
+            sampled_windows: number;
             /**
              * Start
              * Format: date-time

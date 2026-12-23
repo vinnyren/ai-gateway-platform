@@ -68,6 +68,9 @@ class Replay(BaseModel):
     end: datetime
     limited: bool
     examined: int
+    sampled_windows: int
+    oldest_sample: datetime | None
+    newest_sample: datetime | None
     matched: int
     excluded_plan: int
     missing_price: int
@@ -190,6 +193,9 @@ async def replay(
             comparison.tokens,
             selected_time,
         )
+    # 与查询使用相同的半开区间。按北京时间日期去重可能把一次跨午夜调用算作两天。
+    sample = records[:SAMPLE_LIMIT]
+    windows = {(item.occurred_at - start) // timedelta(days=1) for item, _, _ in sample}
     return Replay(
         comparison=comparison,
         version=row.version,
@@ -197,7 +203,10 @@ async def replay(
         start=start,
         end=end,
         limited=len(records) > SAMPLE_LIMIT,
-        examined=min(len(records), SAMPLE_LIMIT),
+        examined=len(sample),
+        sampled_windows=len(windows),
+        oldest_sample=sample[-1][0].occurred_at if sample else None,
+        newest_sample=sample[0][0].occurred_at if sample else None,
         matched=matched,
         excluded_plan=plan,
         missing_price=missing,

@@ -37,6 +37,7 @@ test('运营发布价目，财务审批后试算、上架模型、编辑与隐�
   await expect(page.getByText(/影子计价 0.648 点/)).toBeVisible()
   await button(page, '回放近 30 天').click()
   await expect(page.getByRole('region', { name: '点点回放' })).toContainText('每元 100 点')
+  await expect(page.getByRole('region', { name: '点点回放' })).toContainText('有用量的时段')
   const dialog = await open(page, '提交新版本', '提交价目表新版本')
   await dialog.getByLabel('每元点数').fill('120')
   await dialog.getByLabel('舍入方式').selectOption('up')
