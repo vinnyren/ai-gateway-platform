@@ -434,6 +434,8 @@ const main = async () => {
     await p.keyboard.press('Escape')
   }
   await visit('insights?metric=tokens')
+  await expect(p.getByLabel('统计范围')).toHaveValue('all')
+  await visit('insights?metric=tokens&scope=personal')
   await expect(p.getByLabel('统计范围')).toHaveValue('personal')
   const bills = p.getByRole('region',{ name: '最近调用明细' })
   await btn('计费明细',bills).first().click()

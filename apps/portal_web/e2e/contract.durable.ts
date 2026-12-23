@@ -1,9 +1,11 @@
+import { recordClick } from "./record-click.mjs";
 import { readFile } from "node:fs/promises";
 import { expect } from "@playwright/test";
 import { test } from "./durable-helpers";
 import { button, close, login, open, row, runId, submit } from "./staff-helpers";
 
 test("自托管渠道从零登记后修正未试跑的契约并重新读取", async ({ page }) => {
+  page.on("console", recordClick);
   const key = await readFile(process.env.TEST_PROXY_KEY_FILE!, "utf8");
   const name = "draft-" + runId().toLowerCase();
   await login(page, "admin", "/admin/channels");

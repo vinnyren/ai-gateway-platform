@@ -21,8 +21,13 @@ test("自建渠道策略仿真、审批、回读和真实受限令牌调用", as
     await page.getByLabel("熔断样本数").fill("30");
     await page.getByLabel("按近期故障调整重试率").check();
     await page.getByLabel("默认选路档位").selectOption("balanced");
-    if (!(await page.getByLabel("评分渠道").count()))
-      await button(page, "登记渠道评分").click();
+    const channels = await page.getByLabel("评分渠道").evaluateAll(
+      rows => rows.map(row => (row as HTMLSelectElement).value)
+    );
+    const current = channels.indexOf(channel);
+    if (current >= 0)
+      await button(page, "移除评分").nth(current).click();
+    await button(page, "登记渠道评分").click();
     await page.getByLabel("评分渠道").last().selectOption(channel);
     const score = page.getByLabel("质量评分").last();
     await score.fill((await score.inputValue()) === "82" ? "83" : "82");

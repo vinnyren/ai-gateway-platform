@@ -18,6 +18,7 @@ test("试算平台费 · 真实部门用量的均摊、按成本和基点，修�
     .locator("input:visible");
   await amount.fill("0.010001");
   const region = dialog.getByRole("region", { name: "平台费试算" });
+  await expect(region).toContainText("正式分摊前需补齐项目");
   const submit = region.getByRole("button", { name: "试算平台费" });
   for (const basis of ["equal", "usage", "fixed"]) {
     await dialog.getByLabel("分摊方式").selectOption(basis);

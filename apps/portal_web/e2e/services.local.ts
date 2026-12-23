@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test'
-import { button, download, login, open, seed, submit, test } from './staff-helpers'
+import { button, decide, download, login, open, row, seed, submit, test } from './staff-helpers'
 
 const exercise = (page: Page) => page.locator('details.exercise')
 const lab = '/api/v1/operations/local-lab'
@@ -105,16 +105,34 @@ test('运行中心核对两个节点故障前后、指标失败与伸缩历史',
 })
 
 test('独立票据服务生成测试回执，红冲核对原票与净额', async ({ page, request, colleague }) => {
-  const { tag } = await seed(request, 'statement')
+  const { tag, org } = await seed(request, 'statement')
   await page.goto('/admin/my/billing')
   await button(page, '登录 / 注册').click()
   await page.getByLabel('用户名').fill('customer-' + tag)
   await button(page, '登录').click()
+  const delivery=page.getByRole('region',{name:'账单订阅与预算预测'})
+  await delivery.getByLabel('站内订阅频率').selectOption('monthly')
+  await button(delivery,'保存订阅').click()
+  await expect(delivery).toContainText('已更新站内订阅频率')
+  const billId=await delivery.getByLabel('后台导出账期').inputValue()
+  expect(billId).toHaveLength(36)
+  const generate=async(version=1)=>{
+    await button(delivery,'后台导出月账单').click()
+    await expect(delivery).toContainText('已提交后台导出')
+    await expect(delivery).toContainText('七天内有效')
+    await expect(delivery).toContainText(billId.slice(-8))
+    const ready=delivery.locator('div').filter({has:page.locator('span',{hasText:'第 '+version+' 版'})}).filter({has:button(page,'下载导出文件')}).last()
+    await expect(ready).toBeVisible()
+    return download(page,()=>button(ready,'下载导出文件').click(),new RegExp('-v'+version+'\\.xlsx$'))
+  }
+  const original=await generate()
   const name = '内部测试票据-' + tag
   const customer = page.getByRole('region', { name: '客户发票与工单' })
   const form = await open(customer, '申请发票')
   await form.getByLabel('发票抬头').fill(name)
+  const applied=page.waitForResponse(r=>r.url().endsWith('/invoices')&&r.request().method()==='POST')
   await submit(form)
+  expect((await applied).request().postDataJSON().statement_id).toBe(billId)
   const f = await colleague('finance', '/admin/payments')
   const invoice = f.getByRole('article', { name })
   await submit(await open(invoice, '登记开票'), '本机签发')
@@ -127,4 +145,20 @@ test('独立票据服务生成测试回执，红冲核对原票与净额', async
   await expect(invoice).toContainText('已开净额 ¥0.00')
   await f.getByText('沙箱查单与三方对账').click()
   await expect(f.locator('details.receipts')).toContainText('本机独立收付服务')
+  const maker=await colleague('finance','/admin/customer-orgs')
+  const detail=await open(row(maker,org),'管理','客户组织详情')
+  const adjust=await open(detail,'申请调账')
+  await adjust.getByLabel('关联争议账单').selectOption(billId)
+  await adjust.getByLabel('金额').fill('1.50')
+  await adjust.getByLabel('账本摘要').fill('争议补偿-'+tag)
+  await submit(adjust,'争议申请-'+tag)
+  const checker=await colleague('admin','/admin/approvals')
+  await decide(checker,'争议申请-'+tag)
+  await page.reload()
+  await expect(page.getByText('第 2 版',{exact:false}).first()).toBeVisible()
+  await expect(page.getByText(/赠送.*1.50/).first()).toBeVisible()
+  const updated=await generate(2)
+  expect(updated.equals(original)).toBe(false)
+  await page.goto('/admin/my/notifications')
+  await expect(page.getByText(new RegExp('关联账单 '+billId)).first()).toBeVisible()
 })

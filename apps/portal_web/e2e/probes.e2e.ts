@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test'
 import type { APIRequestContext, Locator } from '@playwright/test'
-import { button, cancel, choose, download, login, open, submit, test } from './staff-helpers'
+import { button, cancel, choose, download, login, open, row, submit, test } from './staff-helpers'
 
 async function fixture(request: APIRequestContext, path = '') {
   const response = await request.post('/e2e/staff/probes' + path)
@@ -65,11 +65,37 @@ test('导入独立基准与授权采样，按任务提交，限额后复核并�
   await upload(await open(block, '导入复测', /导入复测 #/), await fixture(request, `/${target}`))
   await expect(block).toContainText('复测恢复')
   await expect(block).toContainText('指标达标，可提交人工准入')
+  const monitor=async()=>{
+    await page.goto('/admin/channels')
+    await button(row(page,name),'渠道预案').click()
+    return page.getByRole('region',{name:'渠道预案与工单'})
+  }
+  const panel=await monitor()
+  const guard=await open(panel,'设置预案')
+  await guard.getByLabel('按渠道同步周期拨测并自动摘除、回切').check()
+  await guard.getByLabel('正式验真异常时摘除',{exact:false}).check()
+  await submit(guard,'在隔离渠道验证自动摘除')
+  await expect(panel).toContainText('验真异常自动摘除')
+  await page.goto('/admin/runtime?probe='+target)
   await upload(await open(block, '导入抽检', `导入抽检 · ${name}`), await fixture(request, `/${target}?scenario=degraded`))
   await expect(block).toContainText('暂缓准入')
   await block.locator('summary').first().click()
   await expect(block.getByText('-50.00').first()).toBeVisible()
   await expect(button(block, '演练建档')).toHaveCount(0)
+  const held=await monitor()
+  await expect(held).toContainText('等待人工复核')
+  const ticket=held.getByRole('article').filter({hasText:'P1 验真复核'})
+  await expect(ticket).toContainText('验真未通过')
+  await page.goto('/admin/runtime?probe='+target)
+  await submit(await open(block,'复核异常',/复核异常 #/),'核查版本指纹差异并隔离')
+  await upload(await open(block,'导入复测',/导入复测 #/),await fixture(request,'/'+target))
+  await expect(block).toContainText('指标达标，可提交人工准入')
+  const ready=await monitor()
+  await expect(ready).toContainText('等待人工复核')
+  await submit(await open(ready,'人工恢复'),'复测通过后恢复')
+  await expect(ready).toContainText('回切观察中')
+  await submit(await open(ticket,'处理工单'),'已复核指纹并完成准入复测')
+  await expect(ticket).toContainText('已处理')
 })
 
 test('演练链接直达异常档案，切换渠道时隔离记录', async ({ page, request }) => {
